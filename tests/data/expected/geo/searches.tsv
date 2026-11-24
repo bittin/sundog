@@ -15,3 +15,5 @@ typed	sent	url	message
 "a&b=c?#/+%"	yes	https://geocoding-api.open-meteo.com/v1/search?name=a%26b%3Dc%3F%23%2F%2B%25&count=10&language=en&format=json	
 "東京"	yes	https://geocoding-api.open-meteo.com/v1/search?name=%E6%9D%B1%E4%BA%AC&count=10&language=en&format=json	
 "Denver, Colorado, United States"	yes	https://geocoding-api.open-meteo.com/v1/search?name=Denver%2C%20Colorado%2C%20United%20States&count=10&language=en&format=json	
+" Denver "	yes	https://geocoding-api.open-meteo.com/v1/search?name=Denver&count=10&language=en&format=json	
+" D"	no		Type at least 2 letters

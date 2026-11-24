@@ -1,5 +1,5 @@
 status: 200
-source: derived: alerts/live/ocean-shores-several with eight more features: a Test, a Cancel, one of severity Extreme, one of severity Catastrophic, one with no event and no properties.id, one with an empty event, no headline, no id and no area, a string, and one with properties null
+source: derived: alerts/live/ocean-shores-several with ten more features: a Test, a Cancel, one of severity Extreme, one of severity Catastrophic, one with no event and no properties.id, one with an empty event, no headline, no id and no area, a string, one with properties null, an Ack and an Error
 kind: alerts
 url: https://api.weather.gov/alerts/active?point=46.97,-124.16
 content-type: application/geo+json

@@ -1,0 +1,6 @@
+status: 200
+source: derived: alerts/live/denver-none with no Cache-Control and no Expires header, so that its lifetime is the default of the kind alerts
+kind: alerts
+url: https://api.weather.gov/alerts/active?point=39.74,-104.99
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 20:36:48 GMT

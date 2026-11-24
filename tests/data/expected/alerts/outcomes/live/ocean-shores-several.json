@@ -11,6 +11,7 @@
       "level": "moderate",
       "start": "2026-11-26T11:00:00Z",
       "end": "2026-11-27T01:00:00Z",
+      "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "Coastal Flood Watch issued November 24 at 7:42AM PST until November 26 at 5:00PM PST by NWS Seattle WA",
       "description": [
@@ -33,6 +34,7 @@
       "level": "minor",
       "start": "2026-11-24T18:00:00Z",
       "end": "2026-11-26T00:00:00Z",
+      "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "High Surf Advisory issued November 24 at 7:42AM PST until November 25 at 4:00PM PST by NWS Seattle WA",
       "description": [
@@ -55,6 +57,7 @@
       "level": "severe",
       "start": "2026-11-24T16:00:00Z",
       "end": "2026-11-24T23:00:00Z",
+      "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "Coastal Flood Warning issued November 24 at 7:42AM PST until November 24 at 3:00PM PST by NWS Seattle WA",
       "description": [
@@ -77,6 +80,7 @@
       "level": "moderate",
       "start": "2026-11-25T10:00:00Z",
       "end": "2026-11-26T01:00:00Z",
+      "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "Coastal Flood Watch issued November 24 at 7:42AM PST until November 25 at 5:00PM PST by NWS Seattle WA",
       "description": [
@@ -99,6 +103,7 @@
       "level": "moderate",
       "start": "2026-11-24T09:38:00Z",
       "end": "2026-11-25T06:00:00Z",
+      "expires": "2026-11-24T22:00:00Z",
       "sent": "2026-11-24T09:38:00Z",
       "headline": "Wind Advisory issued November 24 at 1:38AM PST until November 24 at 10:00PM PST by NWS Seattle WA",
       "description": [

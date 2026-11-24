@@ -27,6 +27,18 @@
       "timezone": "America/Denver",
       "label": "Kremmling Reservoir",
       "place": "40.06,-106.39"
+    },
+    {
+      "id": 9000006,
+      "name": "Kremmling",
+      "latitude": 40.05887,
+      "longitude": -106.38892,
+      "admin1": null,
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kremmling, United States",
+      "place": "40.06,-106.39"
     }
   ]
 }

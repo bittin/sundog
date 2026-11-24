@@ -4,6 +4,7 @@ alerts/derived/expired.json	200	5
 alerts/derived/features-missing.json	200	5
 alerts/derived/features-not-list.json	200	5
 alerts/derived/mixed.json	200	5
+alerts/derived/no-cache-headers.json	200	60
 alerts/derived/no-end.json	200	5
 alerts/derived/truncated.json	200	5
 alerts/hand/server-error-500.json	500	0

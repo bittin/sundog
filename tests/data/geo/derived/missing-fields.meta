@@ -1,5 +1,5 @@
 status: 200
-source: derived: geo/live/kremmling-co with five more results: one with no admin1 and no country, one with no latitude, one with latitude 91, one with an empty name, one with a longitude as text
+source: derived: geo/live/kremmling-co with six more results: one with no admin1 and no country, one with no latitude, one with latitude 91, one with an empty name, one with a longitude as text, one with an admin1 of one space
 kind: search
 url: https://geocoding-api.open-meteo.com/v1/search?name=Kremmling%2C%20CO&count=10&language=en&format=json
 content-type: application/json; charset=utf-8

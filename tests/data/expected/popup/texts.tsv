@@ -31,6 +31,13 @@ clock America/Denver	2026-11-24T19:00:00Z	12 PM
 clock America/Denver	2026-11-24T20:00:00Z	1 PM
 clock America/Denver	2026-11-24T01:10:00Z	6:10 PM
 clock America/Denver	2026-11-24T06:59:00Z	11:59 PM
+zone	America/Denver|Europe/Paris	America/Denver
+zone	America/Denver|-	America/Denver
+zone	-|Europe/Paris	Europe/Paris
+zone	Mars/Olympus|Europe/Paris	Europe/Paris
+zone	Mars/Olympus|-	UTC
+zone	-|Mars/Olympus	UTC
+zone	-|-	UTC
 age	0	Updated just now
 age	59	Updated just now
 age	60	Updated 1 min ago
