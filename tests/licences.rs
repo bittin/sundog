@@ -1,0 +1,298 @@
+//! Tests of the licence tool, `tools/licences.py`, which the `licences`
+//! stage of `make check` runs. Each test writes a small made-up dependency
+//! graph, in the form of `cargo metadata`, into a folder under `target/`,
+//! with a folder for each package that holds its licence files, and runs the
+//! tool on it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const TOOL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/licences.py");
+
+/// One package of a made-up graph.
+struct Package {
+    name: &'static str,
+    licence: Option<&'static str>,
+    /// Licence files in the package's root, as (file name, text).
+    files: &'static [(&'static str, &'static str)],
+    /// The kind of the dependency from the root: "normal", "build" or "dev".
+    kind: &'static str,
+}
+
+const fn package(name: &'static str, licence: &'static str) -> Package {
+    Package {
+        name,
+        licence: Some(licence),
+        files: &[("LICENSE", "Some licence text.")],
+        kind: "normal",
+    }
+}
+
+struct Graph {
+    folder: PathBuf,
+}
+
+impl Graph {
+    /// Write the graph of `packages`, all direct dependencies of the root,
+    /// and the rows of the licence-files table, into a new folder.
+    fn new(test: &str, packages: &[Package], rows: &str) -> Self {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("licences")
+            .join(test);
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let mut entries = vec![format!(
+            r#"{{"id":"root","name":"root","version":"1.0.0","license":"MIT","license_file":null,"source":null,"manifest_path":{}}}"#,
+            json_string(&folder.join("root/Cargo.toml"))
+        )];
+        let mut deps = Vec::new();
+        for package in packages {
+            let root = folder.join(package.name);
+            fs::create_dir_all(&root).unwrap();
+            for (file, text) in package.files {
+                fs::write(root.join(file), text).unwrap();
+            }
+            let licence = package
+                .licence
+                .map_or("null".to_string(), |text| format!("{text:?}"));
+            entries.push(format!(
+                r#"{{"id":"{name}","name":"{name}","version":"1.0.0","license":{licence},"license_file":null,"source":"registry+https://github.com/rust-lang/crates.io-index","manifest_path":{path}}}"#,
+                name = package.name,
+                path = json_string(&root.join("Cargo.toml")),
+            ));
+            let kind = match package.kind {
+                "normal" => "null".to_string(),
+                other => format!("{other:?}"),
+            };
+            deps.push(format!(
+                r#"{{"name":"{name}","pkg":"{name}","dep_kinds":[{{"kind":{kind},"target":null}}]}}"#,
+                name = package.name
+            ));
+        }
+        let mut nodes = vec![format!(r#"{{"id":"root","deps":[{}]}}"#, deps.join(","))];
+        for package in packages {
+            nodes.push(format!(r#"{{"id":"{}","deps":[]}}"#, package.name));
+        }
+        let metadata = format!(
+            r#"{{"packages":[{}],"resolve":{{"root":"root","nodes":[{}]}}}}"#,
+            entries.join(","),
+            nodes.join(",")
+        );
+        fs::write(folder.join("metadata.json"), metadata).unwrap();
+        fs::write(
+            folder.join("licence-files.tsv"),
+            format!("package\tlicence\tlicence file\n{rows}"),
+        )
+        .unwrap();
+        Graph { folder }
+    }
+
+    fn run(&self, write: bool) -> Output {
+        let mut command = Command::new("python3");
+        command.arg(TOOL);
+        if write {
+            command.arg("--write");
+        }
+        command
+            .arg("--metadata")
+            .arg(self.folder.join("metadata.json"))
+            .arg("--licence-files")
+            .arg(self.folder.join("licence-files.tsv"))
+            .arg("--output")
+            .arg(self.output());
+        command.output().expect("cannot run the licence tool")
+    }
+
+    fn output(&self) -> PathBuf {
+        self.folder.join("THIRD-PARTY.md")
+    }
+}
+
+fn json_string(path: &Path) -> String {
+    format!("{:?}", path.to_str().unwrap())
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+// A package under the GPL fails the check, and the failure line names the
+// package, its version and the refused licence.
+#[test]
+fn refused_licence_fails_and_names_the_package() {
+    let graph = Graph::new(
+        "refused",
+        &[package("fine", "MIT"), package("copyleft", "GPL-3.0-only")],
+        "",
+    );
+    let output = graph.run(true);
+    assert!(!output.status.success());
+    let errors = stderr(&output);
+    assert!(errors.contains("copyleft 1.0.0"), "{errors}");
+    assert!(errors.contains("GPL-3.0-only"), "{errors}");
+    assert!(!errors.contains("fine 1.0.0"), "{errors}");
+}
+
+// Every member of the three refused families is refused, with any version,
+// suffix or exception.
+#[test]
+fn every_gpl_family_form_is_refused() {
+    for licence in [
+        "GPL-2.0",
+        "GPL-2.0+",
+        "GPL-3.0-or-later",
+        "LGPL-2.1-only",
+        "AGPL-3.0-only",
+        "GPL-2.0-only WITH Classpath-exception-2.0",
+    ] {
+        let graph = Graph::new("families", &[package("copyleft", licence)], "");
+        let output = graph.run(true);
+        assert!(!output.status.success(), "{licence} passes");
+        assert!(stderr(&output).contains("refused"), "{licence}");
+    }
+}
+
+// An ID on neither list fails, named in the failure line, so that a person
+// decides about it before it ships.
+#[test]
+fn licence_on_neither_list_fails_and_is_named() {
+    let graph = Graph::new("unknown", &[package("odd", "Odd-License-1.0")], "");
+    let output = graph.run(true);
+    assert!(!output.status.success());
+    let errors = stderr(&output);
+    assert!(errors.contains("odd 1.0.0"), "{errors}");
+    assert!(
+        errors.contains("on neither list: Odd-License-1.0"),
+        "{errors}"
+    );
+}
+
+// Public-domain and file-level copyleft licences pass, as do expressions
+// where one alternative is made of allowed IDs only.
+#[test]
+fn allowed_licences_and_expressions_pass() {
+    let graph = Graph::new(
+        "allowed",
+        &[
+            package("public", "CC0-1.0"),
+            package("filelevel", "MPL-2.0"),
+            package("either", "MIT OR GPL-3.0-only"),
+            package("slash", "MIT/Apache-2.0"),
+            package("both", "(MIT OR Apache-2.0) AND Unicode-3.0"),
+            package("llvm", "Apache-2.0 WITH LLVM-exception"),
+        ],
+        "",
+    );
+    let output = graph.run(true);
+    assert!(output.status.success(), "{}", stderr(&output));
+    // The check of the file it just wrote passes too.
+    let output = graph.run(false);
+    assert!(output.status.success(), "{}", stderr(&output));
+}
+
+// An alternative passes only when every one of its IDs is allowed, so an
+// AND with a refused licence fails.
+#[test]
+fn and_with_a_refused_licence_fails() {
+    let graph = Graph::new("and", &[package("mixed", "MIT AND LGPL-3.0-only")], "");
+    assert!(!graph.run(true).status.success());
+}
+
+// A committed file that is not the tool's output fails the check, and
+// writing it again makes the check pass.
+#[test]
+fn stale_third_party_file_fails_the_check() {
+    let graph = Graph::new("stale", &[package("fine", "MIT")], "");
+    assert!(graph.run(true).status.success());
+    let text = fs::read_to_string(graph.output()).unwrap();
+    fs::write(graph.output(), text.replace("fine", "other")).unwrap();
+    let output = graph.run(false);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("THIRD-PARTY.md"));
+    assert!(graph.run(true).status.success());
+    assert!(graph.run(false).status.success());
+}
+
+// A missing file fails the check as a stale one does.
+#[test]
+fn missing_third_party_file_fails_the_check() {
+    let graph = Graph::new("missing", &[package("fine", "MIT")], "");
+    let output = graph.run(false);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("THIRD-PARTY.md"));
+}
+
+// The file lists each package with its version, licence and source, and
+// writes a licence text that two packages share only once, under both
+// names.
+#[test]
+fn third_party_file_lists_packages_and_shares_texts() {
+    let shared: &[(&str, &str)] = &[("LICENSE-MIT", "Same words.")];
+    let graph = Graph::new(
+        "shared",
+        &[
+            Package {
+                files: shared,
+                ..package("one", "MIT")
+            },
+            Package {
+                files: &[("LICENSE", "Same   words.\n"), ("COPYING", "Other.")],
+                ..package("two", "MIT")
+            },
+        ],
+        "",
+    );
+    assert!(graph.run(true).status.success());
+    let text = fs::read_to_string(graph.output()).unwrap();
+    assert!(text.contains("| one | 1.0.0 | MIT | crates.io |"), "{text}");
+    assert!(text.contains("| two | 1.0.0 | MIT | crates.io |"), "{text}");
+    assert_eq!(text.matches("Same").count(), 1, "{text}");
+    assert!(text.contains("Used by: one 1.0.0, two 1.0.0."), "{text}");
+    assert!(text.contains("Other."), "{text}");
+}
+
+// A package with no licence field fails unless a row of the licence-files
+// table gives its licence and file; with the row it passes, and the file of
+// the row, even outside the package's root, is in the output.
+#[test]
+fn package_without_licence_needs_a_row() {
+    let bare = || Package {
+        licence: None,
+        files: &[],
+        ..package("bare", "MIT")
+    };
+    let graph = Graph::new("no-row", &[bare()], "");
+    let output = graph.run(true);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("bare 1.0.0"));
+
+    let graph = Graph::new("row", &[bare()], "bare\tMPL-2.0\t../repo-licence.txt\n");
+    fs::write(graph.folder.join("repo-licence.txt"), "Repository licence.").unwrap();
+    let output = graph.run(true);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = fs::read_to_string(graph.output()).unwrap();
+    assert!(text.contains("| bare | 1.0.0 | MPL-2.0 |"), "{text}");
+    assert!(text.contains("Repository licence."), "{text}");
+}
+
+// A dev dependency builds only the tests, so its licence is not judged and
+// it is not listed.
+#[test]
+fn dev_dependencies_are_not_walked() {
+    let graph = Graph::new(
+        "dev",
+        &[
+            package("fine", "MIT"),
+            Package {
+                kind: "dev",
+                ..package("testonly", "GPL-3.0-only")
+            },
+        ],
+        "",
+    );
+    let output = graph.run(true);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = fs::read_to_string(graph.output()).unwrap();
+    assert!(!text.contains("testonly"));
+}

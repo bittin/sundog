@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Check the licences of the applet's dependencies and write THIRD-PARTY.md.
+
+sundog is MIT licensed, and a dependency may have any licence that sets no
+terms on the licence of sundog's own code. The tool walks the normal and build
+dependencies of the binary, as cargo metadata lists them for x86_64 Linux, and
+checks each package's licence expression against two lists: the licences that
+are allowed, and the GPL, LGPL and AGPL families, which are refused. An ID on
+neither list fails too, so that a new licence is looked at by a person before
+it ships.
+
+The same walk writes THIRD-PARTY.md: every package with its version, licence
+and source, and the text of its licence files, because the bundle is a binary
+distribution of these packages and MIT, BSD and Apache-2.0 ask that their
+notices go with it.
+
+usage: licences.py [--write] [--metadata FILE] [--licence-files FILE] [--output FILE]
+
+With no option the tool checks: it exits 1 when a package does not pass or when
+the committed THIRD-PARTY.md is not what it would write. With --write it writes
+the file, and still exits 1 when a package does not pass. --metadata reads the
+output of cargo metadata from a file instead of running cargo, and the other
+two options replace the default paths; the tests use them.
+"""
+
+import argparse
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+ALLOWED = {
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "BSL-1.0",
+    "0BSD",
+    "Unlicense",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+}
+# Every version and suffix of these families binds the licence of the code that
+# links them, with or without an exception.
+REFUSED_PREFIXES = ("GPL-", "LGPL-", "AGPL-")
+
+# The names of the files in a package's root that hold its licence or its
+# notices, compared without regard to case.
+LICENCE_FILE_PREFIXES = ("license", "licence", "copying", "notice", "copyright")
+
+TARGET = "x86_64-unknown-linux-gnu"
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+TOKEN = re.compile(r"\s*(\(|\)|/|[A-Za-z0-9.+:-]+)")
+
+
+class ExpressionError(Exception):
+    """A licence expression that cannot be read."""
+
+
+def tokens(expression):
+    found = []
+    position = 0
+    expression = expression.strip()
+    while position < len(expression):
+        match = TOKEN.match(expression, position)
+        if not match:
+            raise ExpressionError(f"unexpected text at {expression[position:]!r}")
+        found.append(match.group(1))
+        position = match.end()
+        while position < len(expression) and expression[position].isspace():
+            position += 1
+    return found
+
+
+def alternatives(expression):
+    """Return the expression as a list of alternatives, each a list of terms.
+
+    The expression is read with the usual SPDX precedence: WITH binds tightest,
+    then AND, then OR; the older slash counts as OR. A term is an ID, or an ID
+    with its exception, as "Apache-2.0 WITH LLVM-exception". The expression
+    passes when one alternative is made of allowed terms only, so expanding it
+    into alternatives answers that directly.
+    """
+    words = tokens(expression)
+    position = 0
+
+    def peek():
+        return words[position] if position < len(words) else None
+
+    def take():
+        nonlocal position
+        word = peek()
+        if word is None:
+            raise ExpressionError("the expression ends too early")
+        position += 1
+        return word
+
+    def any_of():
+        result = all_of()
+        while peek() in ("OR", "/"):
+            take()
+            result = result + all_of()
+        return result
+
+    def all_of():
+        result = term()
+        while peek() == "AND":
+            take()
+            right = term()
+            result = [left + other for left in result for other in right]
+        return result
+
+    def term():
+        word = take()
+        if word == "(":
+            inner = any_of()
+            if take() != ")":
+                raise ExpressionError("a parenthesis is not closed")
+            return inner
+        if word in (")", "/", "AND", "OR", "WITH"):
+            raise ExpressionError(f"{word!r} where a licence ID belongs")
+        if peek() == "WITH":
+            take()
+            word = f"{word} WITH {take()}"
+        return [[word]]
+
+    result = any_of()
+    if peek() is not None:
+        raise ExpressionError(f"unexpected {peek()!r}")
+    return result
+
+
+def is_refused(term):
+    return term.split(" WITH ")[0].startswith(REFUSED_PREFIXES)
+
+
+def judge(expression):
+    """Return (passes, refused terms, terms on neither list) for an expression."""
+    options = alternatives(expression)
+    passes = any(all(term in ALLOWED for term in option) for option in options)
+    refused, unknown = [], []
+    for option in options:
+        for term in option:
+            if term in ALLOWED:
+                continue
+            target = refused if is_refused(term) else unknown
+            if term not in target:
+                target.append(term)
+    return passes, refused, unknown
+
+
+def read_metadata(path):
+    if path is not None:
+        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    command = ["cargo", "metadata", "--locked", "--format-version", "1",
+               "--filter-platform", TARGET]
+    result = subprocess.run(command, cwd=ROOT, check=False, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(f"licences: cargo metadata failed: {result.stderr.strip()}")
+    return json.loads(result.stdout)
+
+
+def shipped_packages(metadata):
+    """The packages that the binary is built from, without the binary itself.
+
+    The walk follows normal and build dependencies only: a dev dependency builds
+    the tests and never reaches the binary or the bundle.
+    """
+    packages = {package["id"]: package for package in metadata["packages"]}
+    nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
+    root = metadata["resolve"]["root"]
+    seen = set()
+    todo = [root]
+    while todo:
+        for dependency in nodes[todo.pop()]["deps"]:
+            kinds = {kind["kind"] for kind in dependency["dep_kinds"]}
+            if kinds & {None, "build"} and dependency["pkg"] not in seen:
+                seen.add(dependency["pkg"])
+                todo.append(dependency["pkg"])
+    seen.discard(root)
+    chosen = [packages[package] for package in seen]
+    return sorted(chosen, key=lambda p: (p["name"], p["version"], p.get("source") or ""))
+
+
+def read_licence_files(path):
+    """Read the rows that give a licence to a package with no licence field."""
+    rows = {}
+    if not path.exists():
+        return rows
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if number == 1 or not line.strip():
+            continue
+        cells = line.split("\t")
+        if len(cells) != 3:
+            raise SystemExit(f"licences: {path.name}:{number}: a row has three cells, "
+                             "package, licence and licence file, separated by tabs")
+        rows[cells[0]] = (cells[1], cells[2])
+    return rows
+
+
+def package_root(package):
+    return pathlib.Path(package["manifest_path"]).parent
+
+
+def licence_texts(package, row_file):
+    """Return (file name, text) for each licence file of a package."""
+    root = package_root(package)
+    paths = sorted(path for path in root.iterdir()
+                   if path.is_file() and path.name.lower().startswith(LICENCE_FILE_PREFIXES))
+    if row_file is not None:
+        named = (root / row_file).resolve()
+        if named not in [path.resolve() for path in paths]:
+            paths.append(named)
+    texts = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+        text = "\n".join(line.rstrip() for line in text.split("\n")).strip("\n")
+        texts.append((path.name, text))
+    return texts
+
+
+def describe_source(source):
+    if source is None:
+        return "local"
+    if source == CRATES_IO:
+        return "crates.io"
+    if source.startswith("git+"):
+        url, _, commit = source[4:].partition("#")
+        return f"{url.split('?')[0]} at {commit}"
+    return source
+
+
+def fence(text):
+    """A code fence longer than any run of backticks in the text."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def render(packages, texts_of, licence_of):
+    lines = [
+        "# Third-party software",
+        "",
+        "cosmic-applet-sundog is built from the packages below. This file is",
+        "written by `tools/licences.py`; `make check` fails when it is out of date.",
+        "",
+        "| Package | Version | Licence | Source |",
+        "| --- | --- | --- | --- |",
+    ]
+    for package in packages:
+        lines.append(f"| {package['name']} | {package['version']} | "
+                     f"{licence_of[package['id']]} | {describe_source(package.get('source'))} |")
+    # A text that several packages share word for word is written once, under
+    # the list of those packages, in the order of its first package.
+    groups = {}
+    for package in packages:
+        for _name, text in texts_of[package["id"]]:
+            key = " ".join(text.split())
+            group = groups.setdefault(key, {"text": text, "users": []})
+            label = f"{package['name']} {package['version']}"
+            if label not in group["users"]:
+                group["users"].append(label)
+    lines += ["", "## Licence texts"]
+    for group in groups.values():
+        marks = fence(group["text"])
+        lines += ["", "Used by: " + ", ".join(group["users"]) + ".", "", marks + "text",
+                  group["text"], marks]
+    bare = [f"{p['name']} {p['version']}" for p in packages if not texts_of[p["id"]]]
+    if bare:
+        lines += ["", "## Packages with no licence file", "",
+                  "These packages ship no licence file: " + ", ".join(bare) + "."]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="licences.py")
+    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--metadata")
+    parser.add_argument("--licence-files", default=str(ROOT / "tools" / "licence-files.tsv"))
+    parser.add_argument("--output", default=str(ROOT / "THIRD-PARTY.md"))
+    args = parser.parse_args(argv)
+
+    rows = read_licence_files(pathlib.Path(args.licence_files))
+    packages = shipped_packages(read_metadata(args.metadata))
+    failures = []
+    texts_of = {}
+    licence_of = {}
+    for package in packages:
+        label = f"{package['name']} {package['version']}"
+        expression = package.get("license")
+        row_file = None
+        if not expression:
+            if package["name"] not in rows:
+                failures.append(f"{label}: no licence field and no row in "
+                                "tools/licence-files.tsv")
+                texts_of[package["id"]] = licence_texts(package, None)
+                licence_of[package["id"]] = "unknown"
+                continue
+            expression, row_file = rows[package["name"]]
+        licence_of[package["id"]] = expression
+        try:
+            passes, refused, unknown = judge(expression)
+        except ExpressionError as error:
+            failures.append(f"{label}: cannot read the licence {expression!r}: {error}")
+            passes, refused, unknown = True, [], []
+        if not passes:
+            parts = []
+            if refused:
+                parts.append("refused: " + ", ".join(refused))
+            if unknown:
+                parts.append("on neither list: " + ", ".join(unknown))
+            failures.append(f"{label}: {expression}: " + "; ".join(parts))
+        try:
+            texts_of[package["id"]] = licence_texts(package, row_file)
+        except OSError as error:
+            failures.append(f"{label}: cannot read its licence file: {error}")
+            texts_of[package["id"]] = []
+
+    output = pathlib.Path(args.output)
+    rendered = render(packages, texts_of, licence_of)
+    if args.write:
+        output.write_text(rendered, encoding="utf-8")
+    elif not output.exists() or output.read_text(encoding="utf-8") != rendered:
+        failures.append(f"{output.name} is not the output of the tool; "
+                        "run tools/licences.py --write")
+    for failure in failures:
+        print(f"licences: {failure}", file=sys.stderr)
+    if failures:
+        return 1
+    print(f"licences: {len(packages)} packages pass")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
