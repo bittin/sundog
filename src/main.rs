@@ -4,7 +4,10 @@
 //! an icon for the current weather and the current temperature beside it.
 
 mod applet;
-// The transport is used by the provider, which the panel does not call yet.
+// The cache and the transport serve the provider, which the panel does not
+// call yet.
+#[allow(dead_code)]
+mod cache;
 #[allow(dead_code)]
 mod http;
 mod panel;
