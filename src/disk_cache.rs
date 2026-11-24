@@ -83,10 +83,6 @@ impl DiskCache {
         }
     }
 
-    pub fn folder(&self) -> &Path {
-        &self.folder
-    }
-
     fn file_name(&self, kind: &str) -> String {
         format!("{}-{kind}.json", self.provider)
     }

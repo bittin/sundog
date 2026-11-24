@@ -11,6 +11,8 @@ mod condition;
 mod grid;
 mod model;
 mod quantity;
+#[cfg(test)]
+mod refresh_rounds;
 mod request;
 mod round;
 

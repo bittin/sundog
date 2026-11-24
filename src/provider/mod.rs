@@ -17,6 +17,7 @@ use crate::cache::MemoryCache;
 use crate::http::RealTransport;
 use crate::time::{Date, Time};
 use serde::Serialize;
+use std::sync::Arc;
 
 /// The weather of one place, as one provider gave it at one moment.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -222,6 +223,16 @@ impl ProviderError {
             ProviderError::Data(_) => "data",
         }
     }
+
+    /// The wait that the error asks for before the place is asked again,
+    /// in seconds, when it asks for one.
+    pub fn wait_seconds(&self) -> Option<i64> {
+        match self {
+            ProviderError::Service { wait_seconds, .. } => *wait_seconds,
+            ProviderError::NotCovered { wait_seconds } => Some(*wait_seconds),
+            ProviderError::Network | ProviderError::Data(_) => None,
+        }
+    }
 }
 
 /// A place as providers receive it: the configured coordinates rounded to 2
@@ -271,8 +282,10 @@ pub struct Answer {
     pub fresh_until: Time,
 }
 
-/// What every provider gives the rest of the applet.
-pub trait Provider {
+/// What every provider gives the rest of the applet. A provider is shared
+/// with the background task that runs a round, so it is safe to send to
+/// another thread.
+pub trait Provider: Send + Sync {
     /// A short fixed text that names the provider in the cache file.
     fn identity(&self) -> &'static str;
 
@@ -298,8 +311,14 @@ pub trait Provider {
 
 /// The provider that the applet uses, sending its requests through the
 /// real HTTP client.
-pub fn provider() -> Box<dyn Provider> {
-    Box::new(nws::Nws::new(Box::new(RealTransport::new())))
+pub fn provider() -> Arc<dyn Provider> {
+    Arc::new(nws::Nws::new(Box::new(RealTransport::new())))
+}
+
+/// A complete model, for the tests of the code that holds or shows one.
+#[cfg(test)]
+pub fn sample_model() -> Forecast {
+    nws::denver_model()
 }
 
 /// Fetches the model of a place. The cache first forgets the answers of any

@@ -134,6 +134,7 @@ impl Schedule {
         }
     }
 
+    #[cfg(test)]
     pub fn failures(&self) -> u32 {
         self.failures
     }

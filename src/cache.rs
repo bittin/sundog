@@ -60,7 +60,7 @@ pub enum DiskChange {
 
 /// The answers of one place, by URL. An answer that is no longer fresh is
 /// kept until a new answer of its URL replaces it.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct MemoryCache {
     place: Option<String>,
     answers: BTreeMap<String, Cached>,

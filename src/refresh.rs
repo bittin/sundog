@@ -1,0 +1,484 @@
+//! The forecast that the panel shows, and the work that keeps it current.
+//!
+//! `Refresh` holds the settings, the schedule, the memory cache and the
+//! last model. It never waits: each change of the settings, each tick of
+//! the clocks and each end of a background job is a quick change of memory
+//! that may hand back a new job. A job, the start-up read of the disk cache
+//! or one round of requests, carries the memory cache with it and gives it
+//! back when it ends, so that the applet can run it on another thread while
+//! the panel keeps answering. Only one job runs at a time.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+
+use crate::cache::MemoryCache;
+use crate::config::Settings;
+use crate::disk_cache::{self, DiskCache};
+use crate::provider::{Forecast, Place, Provider, ProviderError};
+use crate::schedule::{Clocks, Outcome, Schedule};
+use crate::time::Time;
+use crate::units::Unit;
+
+/// Work that touches the disk or the network, to run off the applet's
+/// update and view.
+#[derive(Clone)]
+pub struct Job {
+    work: Work,
+    provider: Arc<dyn Provider>,
+    disk: Option<DiskCache>,
+    place: Place,
+    cache: MemoryCache,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Work {
+    /// Read the usable cache files and make a model from them.
+    Load,
+    /// Run one round of requests.
+    Round,
+}
+
+impl std::fmt::Debug for Job {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Job")
+            .field("work", &self.work)
+            .field("place", &self.place.text)
+            .finish()
+    }
+}
+
+/// What a job gives back: the memory cache, and the model or the error.
+#[derive(Clone, Debug)]
+pub struct Done {
+    work: Work,
+    place: Place,
+    cache: MemoryCache,
+    /// For a load, the model of the cached answers when they were enough;
+    /// for a round, its model or its error.
+    result: Option<Result<Forecast, ProviderError>>,
+}
+
+impl Job {
+    /// Runs the job at the current wall-clock time.
+    pub fn run(self) -> Done {
+        self.run_at(Time::now())
+    }
+
+    /// Runs the job with `now` as the wall-clock time of its requests and
+    /// its model. A panic inside the provider is caught and taken as a
+    /// failed round with an empty cache, so that the refresh goes on.
+    pub fn run_at(self, now: Time) -> Done {
+        let Job {
+            work,
+            provider,
+            disk,
+            place,
+            mut cache,
+        } = self;
+        let ran = catch_unwind(AssertUnwindSafe(|| match work {
+            Work::Load => {
+                disk_cache::load_at_start(provider.as_ref(), disk.as_ref(), &place, now, &mut cache)
+                    .map(Ok)
+            }
+            Work::Round => Some(disk_cache::round(
+                provider.as_ref(),
+                disk.as_ref(),
+                &place,
+                now,
+                &mut cache,
+            )),
+        }));
+        match ran {
+            Ok(result) => Done {
+                work,
+                place,
+                cache,
+                result,
+            },
+            Err(_) => {
+                crate::log("a round stopped on an internal error");
+                Done {
+                    work,
+                    place,
+                    cache: MemoryCache::new(),
+                    result: Some(Err(ProviderError::Data("internal error".to_owned()))),
+                }
+            }
+        }
+    }
+}
+
+/// The state of the forecast and of its refresh.
+pub struct Refresh {
+    provider: Arc<dyn Provider>,
+    disk: Option<DiskCache>,
+    /// The settings, once the first reading of them has arrived.
+    settings: Option<Settings>,
+    place: Option<Place>,
+    schedule: Schedule,
+    /// The memory cache, while no job holds it.
+    cache: Option<MemoryCache>,
+    model: Option<Forecast>,
+    error: Option<ProviderError>,
+}
+
+impl Refresh {
+    /// A refresh that does nothing until the settings arrive.
+    pub fn new(provider: Arc<dyn Provider>, disk: Option<DiskCache>) -> Refresh {
+        Refresh {
+            provider,
+            disk,
+            settings: None,
+            place: None,
+            schedule: Schedule::new(crate::config::DEFAULT_REFRESH_MINUTES),
+            cache: Some(MemoryCache::new()),
+            model: None,
+            error: None,
+        }
+    }
+
+    // The model, the error and the unit are what the view shows; until the
+    // view shows the forecast, only the tests read them.
+
+    /// The model to show, when there is one for the configured place.
+    #[allow(dead_code)]
+    pub fn model(&self) -> Option<&Forecast> {
+        self.model.as_ref()
+    }
+
+    /// The error of the last round, when it failed.
+    #[allow(dead_code)]
+    pub fn error(&self) -> Option<&ProviderError> {
+        self.error.as_ref()
+    }
+
+    /// The unit to show temperatures in.
+    #[allow(dead_code)]
+    pub fn unit(&self) -> Unit {
+        self.settings
+            .as_ref()
+            .map_or(Settings::default().unit, |s| s.unit)
+    }
+
+    /// The boot time at which the next round is due, so that the applet
+    /// can wake then.
+    pub fn due(&self) -> Option<std::time::Duration> {
+        self.schedule.due()
+    }
+
+    #[cfg(test)]
+    pub fn failures(&self) -> u32 {
+        self.schedule.failures()
+    }
+
+    /// New settings have been read. The first reading starts the applet:
+    /// with a place, the disk cache is read before any request. Later, a
+    /// new place drops the model and the answers of the old one and is
+    /// asked at once, and a new interval applies from the next wait. A new
+    /// unit only changes what the view shows.
+    pub fn settings_changed(&mut self, settings: Settings, now: Clocks) -> Option<Job> {
+        let first = self.settings.is_none();
+        let old = self.settings.replace(settings.clone());
+        if old.as_ref().map(|o| o.refresh_minutes) != Some(settings.refresh_minutes) {
+            self.schedule.interval_changed(settings.refresh_minutes);
+        }
+        let place = settings.place();
+        let place_changed = place.as_ref().map(|p| &p.text) != self.place.as_ref().map(|p| &p.text);
+        self.place = place;
+        if first {
+            return match &self.place {
+                Some(place) => self.job(Work::Load, place.clone()),
+                None => None,
+            };
+        }
+        if place_changed {
+            self.model = None;
+            self.error = None;
+            if let Some(cache) = self.cache.as_mut() {
+                *cache = MemoryCache::new();
+            }
+            match self.place {
+                Some(_) => self.schedule.place_changed(now),
+                None => self.schedule.no_place(),
+            }
+        }
+        self.poll(now)
+    }
+
+    /// The clocks are read every 30 s: a suspend since the last tick starts
+    /// a round, and a round that came due while the system slept starts.
+    pub fn tick(&mut self, now: Clocks) -> Option<Job> {
+        self.schedule.tick(now);
+        self.poll(now)
+    }
+
+    /// Starts a round when one is due and no job holds the cache.
+    pub fn poll(&mut self, now: Clocks) -> Option<Job> {
+        let place = self.place.clone()?;
+        if self.cache.is_none() || !self.schedule.begin(now) {
+            return None;
+        }
+        self.job(Work::Round, place)
+    }
+
+    fn job(&mut self, work: Work, place: Place) -> Option<Job> {
+        let cache = self.cache.take()?;
+        Some(Job {
+            work,
+            provider: self.provider.clone(),
+            disk: self.disk.clone(),
+            place,
+            cache,
+        })
+    }
+
+    /// A job ended without giving the cache back. The refresh goes on with
+    /// an empty cache, the lost job counting as a failed round, so that it
+    /// never stops for good.
+    pub fn lost(&mut self, now: Clocks) -> Option<Job> {
+        self.cache = Some(MemoryCache::new());
+        if self.schedule.is_running() {
+            self.schedule
+                .finished(now, Outcome::Failure { wait_seconds: None });
+        } else if self.place.is_some() {
+            self.schedule.start(now);
+        }
+        self.poll(now)
+    }
+
+    /// A job ended. Its result counts only for the place that is still
+    /// configured. A failed round leaves the model of an earlier round in
+    /// place, so that the panel shows the last data with its age.
+    pub fn finished(&mut self, done: Done, now: Clocks) -> Option<Job> {
+        let current = self
+            .place
+            .as_ref()
+            .is_some_and(|p| p.text == done.place.text);
+        self.cache = Some(if current {
+            done.cache
+        } else {
+            MemoryCache::new()
+        });
+        match done.work {
+            Work::Load => {
+                if current {
+                    if let Some(Ok(model)) = done.result {
+                        self.model = Some(model);
+                    }
+                    self.schedule.start(now);
+                }
+            }
+            Work::Round => {
+                let outcome = match done.result {
+                    _ if !current => Outcome::Discarded,
+                    Some(Ok(model)) => {
+                        self.model = Some(model);
+                        self.error = None;
+                        Outcome::Success
+                    }
+                    Some(Err(error)) => {
+                        let wait_seconds = error.wait_seconds();
+                        crate::log(&format!("round failed: {}", error.kind()));
+                        self.error = Some(error);
+                        Outcome::Failure { wait_seconds }
+                    }
+                    None => Outcome::Discarded,
+                };
+                self.schedule.finished(now, outcome);
+            }
+        }
+        self.poll(now)
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A reading with no suspend so far: both clocks at `seconds`.
+    pub fn at(seconds: u64) -> Clocks {
+        Clocks {
+            boot: Duration::from_secs(seconds),
+            monotonic: Duration::from_secs(seconds),
+        }
+    }
+
+    /// A provider that counts its rounds and answers each with the next
+    /// result of its list, the last one again when the list runs out.
+    pub struct Counting {
+        pub rounds: std::sync::Mutex<u32>,
+        pub results: Vec<Result<(), ProviderError>>,
+        pub model: Forecast,
+    }
+
+    impl Provider for Counting {
+        fn identity(&self) -> &'static str {
+            "counting"
+        }
+
+        fn fetch(
+            &self,
+            _place: &Place,
+            now: Time,
+            _cache: &mut MemoryCache,
+        ) -> Result<Forecast, ProviderError> {
+            let mut rounds = self.rounds.lock().unwrap();
+            let result = self.results[(*rounds as usize).min(self.results.len() - 1)].clone();
+            *rounds += 1;
+            result.map(|()| Forecast {
+                now,
+                ..self.model.clone()
+            })
+        }
+
+        fn reads_as(&self, _kind: &str, _body: &[u8]) -> bool {
+            true
+        }
+
+        fn cached_model(&self, _: &Place, _: Time, _: &mut MemoryCache) -> Option<Forecast> {
+            None
+        }
+    }
+
+    pub fn denver_settings() -> Settings {
+        Settings {
+            latitude: Some(39.7392),
+            longitude: Some(-104.9903),
+            ..Settings::default()
+        }
+    }
+
+    /// Runs `job` and every job that follows from it at boot time `second`,
+    /// the wall clock being `wall` seconds past the epoch plus `second`.
+    pub fn drive(refresh: &mut Refresh, mut job: Option<Job>, second: u64, wall: i64) -> u32 {
+        let mut jobs = 0;
+        while let Some(next) = job {
+            jobs += 1;
+            let done = next.run_at(Time::from_unix(wall + second as i64));
+            job = refresh.finished(done, at(second));
+        }
+        jobs
+    }
+
+    fn counting(results: Vec<Result<(), ProviderError>>) -> Arc<Counting> {
+        Arc::new(Counting {
+            rounds: std::sync::Mutex::new(0),
+            results,
+            model: crate::provider::sample_model(),
+        })
+    }
+
+    // With no place in the settings, no job ever starts: no cache file is
+    // read and no request is made, whatever the clocks say.
+    #[test]
+    fn no_place_makes_no_job() {
+        let provider = counting(vec![Ok(())]);
+        let mut refresh = Refresh::new(provider.clone(), None);
+        assert!(
+            refresh
+                .settings_changed(Settings::default(), at(0))
+                .is_none()
+        );
+        for second in (0..100_000).step_by(30) {
+            assert!(refresh.tick(at(second)).is_none());
+        }
+        assert_eq!(*provider.rounds.lock().unwrap(), 0);
+        assert!(refresh.model().is_none());
+    }
+
+    // The first settings with a place start with the read of the disk
+    // cache, and the first round follows it at once. While that round
+    // runs, no second job starts; a tick with a suspend during it gives one
+    // round right after it.
+    #[test]
+    fn the_disk_is_read_first_and_one_job_runs_at_a_time() {
+        let provider = counting(vec![Ok(())]);
+        let mut refresh = Refresh::new(provider.clone(), None);
+        let load = refresh.settings_changed(denver_settings(), at(0)).unwrap();
+        assert_eq!(load.work, Work::Load);
+        assert!(refresh.tick(at(0)).is_none());
+        let round = refresh
+            .finished(load.run_at(Time::from_unix(0)), at(0))
+            .unwrap();
+        assert_eq!(round.work, Work::Round);
+        assert!(refresh.poll(at(1)).is_none());
+
+        refresh.tick(at(10));
+        let woke = Clocks {
+            boot: Duration::from_secs(100),
+            monotonic: Duration::from_secs(40),
+        };
+        assert!(refresh.tick(woke).is_none());
+        let again = refresh
+            .finished(round.run_at(Time::from_unix(0)), woke)
+            .unwrap();
+        assert_eq!(again.work, Work::Round);
+        assert_eq!(drive(&mut refresh, Some(again), 100, 0), 1);
+        assert_eq!(*provider.rounds.lock().unwrap(), 2);
+        assert!(refresh.model().is_some());
+    }
+
+    // A failed round leaves the model of the round before in place, with
+    // the error beside it, and the next good round replaces both.
+    #[test]
+    fn a_failed_round_keeps_the_last_model() {
+        let provider = counting(vec![Ok(()), Err(ProviderError::Network), Ok(())]);
+        let mut refresh = Refresh::new(provider, None);
+        let load = refresh.settings_changed(denver_settings(), at(0));
+        drive(&mut refresh, load, 0, 1000);
+        assert_eq!(refresh.model().unwrap().now, Time::from_unix(1000));
+
+        let round = refresh.poll(at(900));
+        drive(&mut refresh, round, 900, 1000);
+        assert_eq!(refresh.model().unwrap().now, Time::from_unix(1000));
+        assert_eq!(refresh.error(), Some(&ProviderError::Network));
+
+        let round = refresh.poll(at(910));
+        drive(&mut refresh, round, 910, 1000);
+        assert_eq!(refresh.model().unwrap().now, Time::from_unix(1910));
+        assert_eq!(refresh.error(), None);
+    }
+
+    // A new place drops the model of the old one and starts a round at
+    // once, also during the wait of an error; the result of a round that
+    // ran for the old place is not shown. A new unit starts nothing.
+    #[test]
+    fn a_new_place_starts_over_and_a_new_unit_only_changes_the_view() {
+        let not_covered = ProviderError::NotCovered {
+            wait_seconds: 86400,
+        };
+        let provider = counting(vec![Err(not_covered), Ok(())]);
+        let mut refresh = Refresh::new(provider.clone(), None);
+        let load = refresh.settings_changed(denver_settings(), at(0));
+        drive(&mut refresh, load, 0, 0);
+        assert!(refresh.model().is_none());
+        assert!(refresh.poll(at(86399)).is_none());
+
+        let celsius = Settings {
+            unit: Unit::Celsius,
+            ..denver_settings()
+        };
+        assert!(refresh.settings_changed(celsius.clone(), at(100)).is_none());
+        assert_eq!(refresh.unit(), Unit::Celsius);
+
+        let elsewhere = Settings {
+            latitude: Some(40.0),
+            ..celsius.clone()
+        };
+        let round = refresh
+            .settings_changed(elsewhere.clone(), at(200))
+            .unwrap();
+        assert_eq!(round.place.text, "40.00,-104.99");
+
+        let back = refresh.settings_changed(celsius, at(201));
+        assert!(back.is_none());
+        let next = refresh
+            .finished(round.run_at(Time::from_unix(0)), at(202))
+            .unwrap();
+        assert!(refresh.model().is_none());
+        assert_eq!(next.place.text, "39.74,-104.99");
+        drive(&mut refresh, Some(next), 202, 0);
+        assert!(refresh.model().is_some());
+    }
+}

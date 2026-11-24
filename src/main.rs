@@ -4,28 +4,20 @@
 //! an icon for the current weather and the current temperature beside it.
 
 mod applet;
-// The settings are read by the refresh, which the panel does not run yet.
-#[allow(dead_code)]
-mod config;
-// The cache and the transport serve the provider, which the panel does not
-// call yet.
-#[allow(dead_code)]
 mod cache;
-#[allow(dead_code)]
+mod config;
 mod disk_cache;
-#[allow(dead_code)]
 mod http;
 mod panel;
 // The forecast model, its reading from the weather service and the unit
-// texts come before the code that fetches and shows them; until the panel
-// reads a model, only the tests use them.
+// texts come before the view that shows them; until the panel shows a
+// model, only the tests read most of it.
 #[allow(dead_code, unused_imports)]
 mod provider;
+mod refresh;
+mod schedule;
 #[cfg(test)]
 mod testing;
-// The schedule is driven by the refresh, which the panel does not run yet.
-#[allow(dead_code)]
-mod schedule;
 #[allow(dead_code)]
 mod time;
 #[allow(dead_code)]

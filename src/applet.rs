@@ -11,7 +11,11 @@ use cosmic::widget::wayland::tooltip::widget::Tooltip;
 use cosmic::widget::{self, autosize};
 use cosmic::{Element, theme};
 
+use crate::config::Settings;
+use crate::disk_cache::{self, DiskCache};
 use crate::panel::{PanelInputs, TextStyle};
+use crate::refresh::{Done, Job, Refresh};
+use crate::schedule::{Clocks, TICK};
 use crate::window::{self as applet_window, Layout, SPACING};
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
@@ -51,12 +55,30 @@ pub struct Sundog {
     /// The largest size that the panel suggests for the window, once it has
     /// sent one.
     bound: Option<Size>,
+    /// The forecast and the state of its refresh.
+    refresh: Refresh,
+    /// The boot time for which a wake-up is already set, so that each due
+    /// round gets one wake-up, not one per message.
+    wake_at: Option<Duration>,
 }
 
 #[derive(Clone, Debug)]
 pub enum Message {
     /// The panel suggested a new largest size for the window.
     Bounds(Option<Size>),
+    /// The settings were read, at start or after a change of their files.
+    Settings(Settings),
+    /// A background job ended. The result holds the whole memory cache, so
+    /// it is boxed to keep the other messages small.
+    Done(Box<Done>),
+    /// A background job ended without a result, which happens only when
+    /// the runtime shuts its thread down.
+    Lost,
+    /// The clocks are read every 30 s, to see a resume and to update the
+    /// age of the data.
+    Tick,
+    /// The time set for the next round has come.
+    Wake,
     /// The button was pressed. The popup that a press opens comes later; for
     /// now the press only keeps the button in its enabled look.
     Pressed,
@@ -85,16 +107,47 @@ impl cosmic::Application for Sundog {
         // compositor could then let the user drag the panel button larger.
         let main = core.main_window_id().unwrap_or(window::Id::RESERVED);
         let task = window::set_resizable(main, false);
+        let provider = crate::provider::provider();
+        let disk = disk_cache::account_folder().map(|f| DiskCache::new(f, provider.identity()));
+        if disk.is_none() {
+            crate::log("no cache folder: neither XDG_CACHE_HOME nor HOME is set");
+        }
         let applet = Self {
             core,
             panel,
             bound: None,
+            refresh: Refresh::new(provider, disk),
+            wake_at: None,
         };
         (applet, task)
     }
 
+    // Every arm changes memory only and returns at once: the disk and the
+    // network are reached only by the jobs that `after` starts on other
+    // threads, so the panel answers while a request hangs.
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Settings(settings) => {
+                let job = self.refresh.settings_changed(settings, Clocks::read());
+                return self.after(job);
+            }
+            Message::Done(done) => {
+                let job = self.refresh.finished(*done, Clocks::read());
+                return self.after(job);
+            }
+            Message::Lost => {
+                let job = self.refresh.lost(Clocks::read());
+                return self.after(job);
+            }
+            Message::Tick => {
+                let job = self.refresh.tick(Clocks::read());
+                return self.after(job);
+            }
+            Message::Wake => {
+                self.wake_at = None;
+                let job = self.refresh.poll(Clocks::read());
+                return self.after(job);
+            }
             Message::Bounds(bound) => self.bound = bound,
             Message::Pressed => {}
             Message::Surface(action) => {
@@ -105,7 +158,13 @@ impl cosmic::Application for Sundog {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        event::listen_with(suggested_bounds)
+        Subscription::batch([
+            event::listen_with(suggested_bounds),
+            self.core
+                .watch_config::<Settings>(APP_ID)
+                .map(|update| Message::Settings(update.config)),
+            cosmic::iced::time::every(TICK).map(|_| Message::Tick),
+        ])
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -173,6 +232,38 @@ impl cosmic::Application for Sundog {
 
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(applet_window::style())
+    }
+}
+
+impl Sundog {
+    /// The tasks that follow a change of the refresh: the job it handed
+    /// back, run on a thread of its own, and a wake-up at the time of the
+    /// next round when that time has changed.
+    fn after(&mut self, job: Option<Job>) -> Task<Message> {
+        let mut tasks: Vec<cosmic::Task<Message>> = Vec::new();
+        if let Some(job) = job {
+            tasks.push(cosmic::task::future(async move {
+                match tokio::task::spawn_blocking(move || job.run()).await {
+                    Ok(done) => Message::Done(Box::new(done)),
+                    Err(_) => Message::Lost,
+                }
+            }));
+        }
+        let due = self.refresh.due();
+        if due != self.wake_at {
+            self.wake_at = due;
+            if let Some(due) = due {
+                // The sleep runs on the monotonic clock, which stops during a
+                // suspend; the tick every 30 s catches a round that came due
+                // while the system slept.
+                let wait = due.saturating_sub(Clocks::read().boot);
+                tasks.push(cosmic::task::future(async move {
+                    tokio::time::sleep(wait).await;
+                    Message::Wake
+                }));
+            }
+        }
+        cosmic::task::batch(tasks)
     }
 }
 
