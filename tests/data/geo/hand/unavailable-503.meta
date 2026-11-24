@@ -1,0 +1,7 @@
+status: 503
+source: handwritten
+kind: search
+url: https://geocoding-api.open-meteo.com/v1/search?name=Denver&count=10&language=en&format=json
+content-type: text/html
+date: Tue, 24 Nov 2026 20:30:00 GMT
+retry-after: 30

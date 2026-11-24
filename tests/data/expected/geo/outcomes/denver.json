@@ -1,0 +1,128 @@
+{
+  "text": "Denver",
+  "outcome": "results",
+  "status": 200,
+  "message": null,
+  "results": [
+    {
+      "id": 5419384,
+      "name": "Denver",
+      "latitude": 39.73915,
+      "longitude": -104.9847,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Denver, Colorado, United States",
+      "place": "39.74,-104.98"
+    },
+    {
+      "id": 5186794,
+      "name": "Denver",
+      "latitude": 40.23315,
+      "longitude": -76.13717,
+      "admin1": "Pennsylvania",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/New_York",
+      "label": "Denver, Pennsylvania, United States",
+      "place": "40.23,-76.14"
+    },
+    {
+      "id": 4463523,
+      "name": "Denver",
+      "latitude": 35.53125,
+      "longitude": -81.0298,
+      "admin1": "North Carolina",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/New_York",
+      "label": "Denver, North Carolina, United States",
+      "place": "35.53,-81.03"
+    },
+    {
+      "id": 4853799,
+      "name": "Denver",
+      "latitude": 42.67137,
+      "longitude": -92.3374,
+      "admin1": "Iowa",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Denver, Iowa, United States",
+      "place": "42.67,-92.34"
+    },
+    {
+      "id": 4919636,
+      "name": "Denver",
+      "latitude": 40.86615,
+      "longitude": -86.07749,
+      "admin1": "Indiana",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Indiana/Indianapolis",
+      "label": "Denver, Indiana, United States",
+      "place": "40.87,-86.08"
+    },
+    {
+      "id": 5054704,
+      "name": "Denver",
+      "latitude": 40.39722,
+      "longitude": -94.32273,
+      "admin1": "Missouri",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Denver, Missouri, United States",
+      "place": "40.40,-94.32"
+    },
+    {
+      "id": 5114896,
+      "name": "Denver",
+      "latitude": 42.21259,
+      "longitude": -74.56932,
+      "admin1": "New York",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/New_York",
+      "label": "Denver, New York, United States",
+      "place": "42.21,-74.57"
+    },
+    {
+      "id": 2169039,
+      "name": "Denver",
+      "latitude": -37.28569,
+      "longitude": 144.29463,
+      "admin1": "Victoria",
+      "country": "Australia",
+      "country_code": "AU",
+      "timezone": "Australia/Melbourne",
+      "label": "Denver, Victoria, Australia",
+      "place": "-37.29,144.29"
+    },
+    {
+      "id": 5520110,
+      "name": "Denver City",
+      "latitude": 32.96455,
+      "longitude": -102.8291,
+      "admin1": "Texas",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Denver City, Texas, United States",
+      "place": "32.96,-102.83"
+    },
+    {
+      "id": 2651353,
+      "name": "Denver",
+      "latitude": 52.58816,
+      "longitude": 0.38107,
+      "admin1": "England",
+      "country": "United Kingdom",
+      "country_code": "GB",
+      "timezone": "Europe/London",
+      "label": "Denver, England, United Kingdom",
+      "place": "52.59,0.38"
+    }
+  ]
+}

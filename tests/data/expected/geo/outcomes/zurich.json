@@ -1,0 +1,128 @@
+{
+  "text": "Zürich",
+  "outcome": "results",
+  "status": 200,
+  "message": null,
+  "results": [
+    {
+      "id": 2657896,
+      "name": "Zurich",
+      "latitude": 47.36667,
+      "longitude": 8.55,
+      "admin1": "Canton of Zurich",
+      "country": "Switzerland",
+      "country_code": "CH",
+      "timezone": "Europe/Zurich",
+      "label": "Zurich, Canton of Zurich, Switzerland",
+      "place": "47.37,8.55"
+    },
+    {
+      "id": 2743611,
+      "name": "Zurich",
+      "latitude": 53.11134,
+      "longitude": 5.39437,
+      "admin1": "Friesland",
+      "country": "The Netherlands",
+      "country_code": "NL",
+      "timezone": "Europe/Amsterdam",
+      "label": "Zurich, Friesland, The Netherlands",
+      "place": "53.11,5.39"
+    },
+    {
+      "id": 5687626,
+      "name": "Zurich",
+      "latitude": 48.58444,
+      "longitude": -109.03044,
+      "admin1": "Montana",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Zurich, Montana, United States",
+      "place": "48.58,-109.03"
+    },
+    {
+      "id": 4282139,
+      "name": "Zurich",
+      "latitude": 39.23445,
+      "longitude": -99.43816,
+      "admin1": "Kansas",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Zurich, Kansas, United States",
+      "place": "39.23,-99.44"
+    },
+    {
+      "id": 2657894,
+      "name": "Zürichberg",
+      "latitude": 47.38572,
+      "longitude": 8.56687,
+      "admin1": "Canton of Zurich",
+      "country": "Switzerland",
+      "country_code": "CH",
+      "timezone": "Europe/Zurich",
+      "label": "Zürichberg, Canton of Zurich, Switzerland",
+      "place": "47.39,8.57"
+    },
+    {
+      "id": 5145326,
+      "name": "Zurich",
+      "latitude": 43.15062,
+      "longitude": -77.0433,
+      "admin1": "New York",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/New_York",
+      "label": "Zurich, New York, United States",
+      "place": "43.15,-77.04"
+    },
+    {
+      "id": 5411240,
+      "name": "Zurich",
+      "latitude": 37.18271,
+      "longitude": -118.2601,
+      "admin1": "California",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Los_Angeles",
+      "label": "Zurich, California, United States",
+      "place": "37.18,-118.26"
+    },
+    {
+      "id": 6186201,
+      "name": "Zurich",
+      "latitude": 43.42163,
+      "longitude": -81.62773,
+      "admin1": "Ontario",
+      "country": "Canada",
+      "country_code": "CA",
+      "timezone": "America/Toronto",
+      "label": "Zurich, Ontario, Canada",
+      "place": "43.42,-81.63"
+    },
+    {
+      "id": 2481095,
+      "name": "Sidi Amar",
+      "latitude": 36.54212,
+      "longitude": 2.3054,
+      "admin1": "Tipaza Province",
+      "country": "Algeria",
+      "country_code": "DZ",
+      "timezone": "Africa/Algiers",
+      "label": "Sidi Amar, Tipaza Province, Algeria",
+      "place": "36.54,2.31"
+    },
+    {
+      "id": 2657893,
+      "name": "Zürichhorn",
+      "latitude": 47.35389,
+      "longitude": 8.55174,
+      "admin1": "Canton of Zurich",
+      "country": "Switzerland",
+      "country_code": "CH",
+      "timezone": "Europe/Zurich",
+      "label": "Zürichhorn, Canton of Zurich, Switzerland",
+      "place": "47.35,8.55"
+    }
+  ]
+}

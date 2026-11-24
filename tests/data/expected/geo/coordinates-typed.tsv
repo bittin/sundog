@@ -1,0 +1,29 @@
+typed	result	latitude	longitude	place	message
+"39.74, -104.99"	ok	39.74	-104.99	39.74,-104.99	
+"39.74,-104.99"	ok	39.74	-104.99	39.74,-104.99	
+"39.74 -104.99"	ok	39.74	-104.99	39.74,-104.99	
+"  39.7456   -104.9923 "	ok	39.7456	-104.9923	39.75,-104.99	
+"+39.74, −104.99"	ok	39.74	-104.99	39.74,-104.99	
+"39.745, -104.995"	ok	39.745	-104.995	39.74,-105.00	
+"39.7449, -104.9851"	ok	39.7449	-104.9851	39.74,-104.99	
+"90, 180"	ok	90.0	180.0	90.00,180.00	
+"-90, -180"	ok	-90.0	-180.0	-90.00,-180.00	
+"-0.001, 0.004"	ok	-0.001	0.004	0.00,0.00	
+"0,0"	ok	0.0	0.0	0.00,0.00	
+"39, -105"	ok	39.0	-105.0	39.00,-105.00	
+"90.01, 0"	refused				The latitude is a number from -90 to 90
+"0, 180.5"	refused				The longitude is a number from -180 to 180
+"91, 200"	refused				The latitude is a number from -90 to 90
+"-90.5, 0"	refused				The latitude is a number from -90 to 90
+"abc"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+"39.74"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+"39.74,, -104.99"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+"39,74, -104,99"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+"1e1, 2"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+"39.74; -104.99"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+""	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+".5, 1"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+"39., -104"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+"39.74, -104.99, 0"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99
+"39.74\t-104.99"	ok	39.74	-104.99	39.74,-104.99	
+"N39.74, W104.99"	refused				Write the latitude and the longitude as two numbers, such as 39.74, -104.99

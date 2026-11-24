@@ -1,0 +1,360 @@
+{
+  "input": {
+    "model": "leadville/model.json",
+    "now": "2026-11-24T01:32:57Z",
+    "unit": "fahrenheit",
+    "refresh_minutes": 15,
+    "place_name": null,
+    "place": "39.25,-106.29",
+    "last_error": null
+  },
+  "view": {
+    "header": {
+      "place": "Leadville, CO",
+      "status": [
+        "Updated just now"
+      ]
+    },
+    "current": {
+      "icon": "weather-clear-night-symbolic",
+      "temperature": "19°F",
+      "condition": "Clear",
+      "feels_like": "Feels like 13°F",
+      "wind": "Wind E 5 mph",
+      "humidity": "Humidity 93%",
+      "precipitation": "Precipitation 69%",
+      "snow": "Snow 0.3 in",
+      "source": "Measured at KLXV at 6:10 PM"
+    },
+    "hourly": [
+      {
+        "time": "Now",
+        "icon": "weather-snow-symbolic",
+        "temperature": "24°F",
+        "feels_like": "Feels like 19°F",
+        "wind": "Wind N 5 mph, gusts 6 mph",
+        "humidity": "Humidity 75%",
+        "precipitation": "Precipitation 69%",
+        "snow": "Snow 0.3 in"
+      },
+      {
+        "time": "7 PM",
+        "icon": "weather-snow-symbolic",
+        "temperature": "24°F",
+        "feels_like": "Feels like 19°F",
+        "wind": "Wind NNW 5 mph, gusts 6 mph",
+        "humidity": "Humidity 73%",
+        "precipitation": "Precipitation 65%",
+        "snow": "Snow 0.3 in"
+      },
+      {
+        "time": "8 PM",
+        "icon": "weather-snow-symbolic",
+        "temperature": "23°F",
+        "feels_like": "Feels like 17°F",
+        "wind": "Wind NNW 5 mph, gusts 7 mph",
+        "humidity": "Humidity 72%",
+        "precipitation": "Precipitation 62%",
+        "snow": "Snow 0.3 in"
+      },
+      {
+        "time": "9 PM",
+        "icon": "weather-snow-symbolic",
+        "temperature": "23°F",
+        "feels_like": "Feels like 17°F",
+        "wind": "Wind N 5 mph, gusts 7 mph",
+        "humidity": "Humidity 70%",
+        "precipitation": "Precipitation 49%",
+        "snow": "Snow 0.3 in"
+      },
+      {
+        "time": "10 PM",
+        "icon": "weather-snow-symbolic",
+        "temperature": "23°F",
+        "feels_like": "Feels like 17°F",
+        "wind": "Wind N 5 mph, gusts 7 mph",
+        "humidity": "Humidity 68%",
+        "precipitation": "Precipitation 37%",
+        "snow": "Snow 0.3 in"
+      },
+      {
+        "time": "11 PM",
+        "icon": "weather-snow-symbolic",
+        "temperature": "22°F",
+        "feels_like": "Feels like 16°F",
+        "wind": "Wind N 5 mph, gusts 7 mph",
+        "humidity": "Humidity 71%",
+        "precipitation": "Precipitation 25%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "12 AM",
+        "icon": "weather-snow-symbolic",
+        "temperature": "22°F",
+        "feels_like": "Feels like 16°F",
+        "wind": "Wind N 5 mph, gusts 7 mph",
+        "humidity": "Humidity 71%",
+        "precipitation": "Precipitation 23%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "1 AM",
+        "icon": "weather-snow-symbolic",
+        "temperature": "21°F",
+        "feels_like": "Feels like 13°F",
+        "wind": "Wind N 5 mph, gusts 9 mph",
+        "humidity": "Humidity 71%",
+        "precipitation": "Precipitation 21%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "2 AM",
+        "icon": "weather-snow-symbolic",
+        "temperature": "20°F",
+        "feels_like": "Feels like 12°F",
+        "wind": "Wind N 5 mph, gusts 9 mph",
+        "humidity": "Humidity 74%",
+        "precipitation": "Precipitation 19%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "3 AM",
+        "icon": "weather-overcast-symbolic",
+        "temperature": "18°F",
+        "feels_like": "Feels like 9°F",
+        "wind": "Wind N 5 mph, gusts 10 mph",
+        "humidity": "Humidity 77%",
+        "precipitation": "Precipitation 14%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "4 AM",
+        "icon": "weather-few-clouds-night-symbolic",
+        "temperature": "18°F",
+        "feels_like": "Feels like 9°F",
+        "wind": "Wind N 5 mph, gusts 10 mph",
+        "humidity": "Humidity 74%",
+        "precipitation": "Precipitation 10%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "5 AM",
+        "icon": "weather-few-clouds-night-symbolic",
+        "temperature": "17°F",
+        "feels_like": "Feels like 8°F",
+        "wind": "Wind N 5 mph, gusts 10 mph",
+        "humidity": "Humidity 73%",
+        "precipitation": "Precipitation 5%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "6 AM",
+        "icon": "weather-few-clouds-symbolic",
+        "temperature": "16°F",
+        "feels_like": "Feels like 7°F",
+        "wind": "Wind N 5 mph, gusts 9 mph",
+        "humidity": "Humidity 77%",
+        "precipitation": "Precipitation 3%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "7 AM",
+        "icon": "weather-few-clouds-symbolic",
+        "temperature": "13°F",
+        "feels_like": "Feels like 4°F",
+        "wind": "Wind NNW 5 mph, gusts 9 mph",
+        "humidity": "Humidity 87%",
+        "precipitation": "Precipitation 2%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "8 AM",
+        "icon": "weather-few-clouds-symbolic",
+        "temperature": "16°F",
+        "feels_like": "Feels like 9°F",
+        "wind": "Wind NNW 5 mph, gusts 7 mph",
+        "humidity": "Humidity 77%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "9 AM",
+        "icon": "weather-clear-symbolic",
+        "temperature": "21°F",
+        "feels_like": "Feels like 15°F",
+        "wind": "Wind NNW 5 mph, gusts 7 mph",
+        "humidity": "Humidity 62%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "10 AM",
+        "icon": "weather-clear-symbolic",
+        "temperature": "27°F",
+        "feels_like": "Feels like 22°F",
+        "wind": "Wind NNW 5 mph, gusts 7 mph",
+        "humidity": "Humidity 48%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "11 AM",
+        "icon": "weather-few-clouds-symbolic",
+        "temperature": "28°F",
+        "feels_like": "Feels like 23°F",
+        "wind": "Wind NNW 5 mph, gusts 7 mph",
+        "humidity": "Humidity 46%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "12 PM",
+        "icon": "weather-few-clouds-symbolic",
+        "temperature": "31°F",
+        "feels_like": "Feels like 24°F",
+        "wind": "Wind NNW 5 mph, gusts 10 mph",
+        "humidity": "Humidity 39%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "1 PM",
+        "icon": "weather-few-clouds-symbolic",
+        "temperature": "35°F",
+        "feels_like": "Feels like 28°F",
+        "wind": "Wind NW 10 mph, gusts 13 mph",
+        "humidity": "Humidity 32%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "2 PM",
+        "icon": "weather-few-clouds-symbolic",
+        "temperature": "35°F",
+        "feels_like": "Feels like 28°F",
+        "wind": "Wind NW 10 mph, gusts 13 mph",
+        "humidity": "Humidity 32%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "3 PM",
+        "icon": "weather-clear-symbolic",
+        "temperature": "33°F",
+        "feels_like": "Feels like 26°F",
+        "wind": "Wind NW 10 mph, gusts 13 mph",
+        "humidity": "Humidity 34%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "4 PM",
+        "icon": "weather-clear-symbolic",
+        "temperature": "30°F",
+        "feels_like": "Feels like 24°F",
+        "wind": "Wind NW 5 mph, gusts 9 mph",
+        "humidity": "Humidity 39%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "time": "5 PM",
+        "icon": "weather-few-clouds-symbolic",
+        "temperature": "29°F",
+        "feels_like": "Feels like 24°F",
+        "wind": "Wind NNW 5 mph, gusts 7 mph",
+        "humidity": "Humidity 40%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      }
+    ],
+    "hourly_note": null,
+    "daily": [
+      {
+        "day": "Tomorrow",
+        "icon": "weather-few-clouds-symbolic",
+        "condition": "Partly cloudy",
+        "high": "High 35°F",
+        "low": "Low 11°F",
+        "feels_like": "Feels like 28°F / 2°F",
+        "wind": "Wind NNW 10 mph, gusts 13 mph",
+        "humidity": "Humidity 51%",
+        "precipitation": "Precipitation 3%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "day": "Wed",
+        "icon": "weather-few-clouds-symbolic",
+        "condition": "Partly cloudy",
+        "high": "High 43°F",
+        "low": "Low 16°F",
+        "feels_like": "Feels like 40°F / 10°F",
+        "wind": "Wind WNW 5 mph, gusts 9 mph",
+        "humidity": "Humidity 41%",
+        "precipitation": "Precipitation 0%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "day": "Thu",
+        "icon": "weather-few-clouds-symbolic",
+        "condition": "Partly cloudy",
+        "high": "High 41°F",
+        "low": "Low 17°F",
+        "feels_like": "Feels like 36°F / 5°F",
+        "wind": "Wind NW 15 mph, gusts 22 mph",
+        "humidity": "Humidity 47%",
+        "precipitation": "Precipitation 23%",
+        "snow": "Snow 0.0 in"
+      },
+      {
+        "day": "Fri",
+        "icon": "weather-snow-symbolic",
+        "condition": "Snow",
+        "high": "High 40°F",
+        "low": "Low 21°F",
+        "feels_like": "Feels like 24°F / 9°F",
+        "wind": "Wind WNW 20 mph, gusts 40 mph",
+        "humidity": "Humidity 65%",
+        "precipitation": "Precipitation 39%",
+        "snow": "Snow 0.2 in"
+      },
+      {
+        "day": "Sat",
+        "icon": "weather-snow-symbolic",
+        "condition": "Snow",
+        "high": "High 41°F",
+        "low": "Low 19°F",
+        "feels_like": "Feels like 27°F / 8°F",
+        "wind": "Wind W 20 mph, gusts 40 mph",
+        "humidity": "Humidity 63%",
+        "precipitation": "Precipitation 41%",
+        "snow": "Snow 0.5 in"
+      },
+      {
+        "day": "Sun",
+        "icon": "weather-snow-symbolic",
+        "condition": "Snow",
+        "high": "High 40°F",
+        "low": "Low 18°F",
+        "feels_like": "Feels like 29°F / 10°F",
+        "wind": "Wind W 10 mph, gusts 22 mph",
+        "humidity": "Humidity 57%",
+        "precipitation": "Precipitation 40%",
+        "snow": "Snow 0.2 in"
+      },
+      {
+        "day": "Mon",
+        "icon": "weather-snow-symbolic",
+        "condition": "Snow",
+        "high": "High 38°F",
+        "low": "Low --°F",
+        "feels_like": "Feels like 27°F / --°F",
+        "wind": "Wind W 10 mph, gusts 23 mph",
+        "humidity": "Humidity --",
+        "precipitation": "Precipitation 44%",
+        "snow": "Snow 0.1 in"
+      }
+    ],
+    "daily_note": null
+  }
+}

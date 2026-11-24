@@ -1,0 +1,42 @@
+rule	input	text
+compass	0.0	N
+compass	11.2	N
+compass	11.25	NNE
+compass	22.5	NNE
+compass	33.74	NNE
+compass	33.75	NE
+compass	45.0	NE
+compass	90.0	E
+compass	180.0	S
+compass	270.0	W
+compass	337.5	NNW
+compass	348.74	NNW
+compass	348.75	N
+compass	359.9	N
+compass	360.0	N
+compass	-22.5	NNW
+compass	720.0	N
+percent	0.0	0%
+percent	0.4	0%
+percent	0.5	1%
+percent	49.5	50%
+percent	50.5	51%
+percent	64.0	64%
+percent	86.183759484386	86%
+percent	99.5	100%
+percent	100.0	100%
+clock America/Denver	2026-11-24T07:00:00Z	12 AM
+clock America/Denver	2026-11-24T08:00:00Z	1 AM
+clock America/Denver	2026-11-24T19:00:00Z	12 PM
+clock America/Denver	2026-11-24T20:00:00Z	1 PM
+clock America/Denver	2026-11-24T01:10:00Z	6:10 PM
+clock America/Denver	2026-11-24T06:59:00Z	11:59 PM
+age	0	Updated just now
+age	59	Updated just now
+age	60	Updated 1 min ago
+age	3599	Updated 59 min ago
+age	3600	Updated 1 h ago
+age	7199	Updated 1 h ago
+age	172799	Updated 47 h ago
+age	172800	Updated 2 d ago
+age	259199	Updated 2 d ago

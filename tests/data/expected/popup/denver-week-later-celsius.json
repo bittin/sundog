@@ -1,0 +1,34 @@
+{
+  "input": {
+    "model": "denver/model.json",
+    "now": "2026-12-02T01:32:25Z",
+    "unit": "celsius",
+    "refresh_minutes": 15,
+    "place_name": null,
+    "place": "39.74,-104.99",
+    "last_error": null
+  },
+  "view": {
+    "header": {
+      "place": "Denver, CO",
+      "status": [
+        "Out of date, updated 8 d ago"
+      ]
+    },
+    "current": {
+      "icon": "weather-clear-night-symbolic",
+      "temperature": "-2°C",
+      "condition": "Clear",
+      "feels_like": "Feels like -6°C",
+      "wind": "Wind NE 11 km/h",
+      "humidity": "Humidity 86%",
+      "precipitation": "Precipitation 7%",
+      "snow": "Snow 0.0 cm",
+      "source": "Measured at KAPA at 6:10 PM"
+    },
+    "hourly": [],
+    "hourly_note": "No hourly forecast",
+    "daily": [],
+    "daily_note": "No daily forecast"
+  }
+}

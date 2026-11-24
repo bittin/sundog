@@ -1,0 +1,6 @@
+status: 400
+source: live
+kind: search
+url: https://geocoding-api.open-meteo.com/v1/search?name=Denver&count=0&language=en&format=json
+content-type: application/json; charset=utf-8
+date: Tue, 24 Nov 2026 20:15:21 GMT

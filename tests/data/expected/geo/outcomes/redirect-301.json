@@ -1,0 +1,7 @@
+{
+  "text": "Denver",
+  "outcome": "service",
+  "status": 301,
+  "message": "The place search did not answer (HTTP 301)",
+  "results": []
+}

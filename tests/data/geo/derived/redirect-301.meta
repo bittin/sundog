@@ -1,0 +1,8 @@
+status: 301
+source: derived: geo/live/denver with status 301, a Location and an empty body
+kind: search
+url: https://geocoding-api.open-meteo.com/v1/search?name=Denver&count=10&language=en&format=json
+content-type: application/json; charset=utf-8
+date: Tue, 24 Nov 2026 20:15:17 GMT
+cache-control: public, max-age=86400
+location: https://geocoding-api.open-meteo.com/v2/search?name=Denver

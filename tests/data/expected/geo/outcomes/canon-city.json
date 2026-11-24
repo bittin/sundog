@@ -1,0 +1,44 @@
+{
+  "text": "Cañon City",
+  "outcome": "results",
+  "status": 200,
+  "message": null,
+  "results": [
+    {
+      "id": 5416005,
+      "name": "Cañon City",
+      "latitude": 38.44098,
+      "longitude": -105.24245,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Cañon City, Colorado, United States",
+      "place": "38.44,-105.24"
+    },
+    {
+      "id": 5501265,
+      "name": "Canon City",
+      "latitude": 39.45659,
+      "longitude": -117.12926,
+      "admin1": "Nevada",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Los_Angeles",
+      "label": "Canon City, Nevada, United States",
+      "place": "39.46,-117.13"
+    },
+    {
+      "id": 5422449,
+      "name": "Cañon City Airport",
+      "latitude": 38.43093,
+      "longitude": -105.10453,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Cañon City Airport, Colorado, United States",
+      "place": "38.43,-105.10"
+    }
+  ]
+}

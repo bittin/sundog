@@ -1,0 +1,17 @@
+typed	sent	url	message
+"Denver"	yes	https://geocoding-api.open-meteo.com/v1/search?name=Denver&count=10&language=en&format=json	
+"  Denver  "	yes	https://geocoding-api.open-meteo.com/v1/search?name=Denver&count=10&language=en&format=json	
+"\tDenver "	yes	https://geocoding-api.open-meteo.com/v1/search?name=Denver&count=10&language=en&format=json	
+"Leadville, CO"	yes	https://geocoding-api.open-meteo.com/v1/search?name=Leadville%2C%20CO&count=10&language=en&format=json	
+"Cañon City"	yes	https://geocoding-api.open-meteo.com/v1/search?name=Ca%C3%B1on%20City&count=10&language=en&format=json	
+"Zürich"	yes	https://geocoding-api.open-meteo.com/v1/search?name=Z%C3%BCrich&count=10&language=en&format=json	
+"D"	no		Type at least 2 letters
+"Ü"	no		Type at least 2 letters
+""	no		Type at least 2 letters
+"   "	no		Type at least 2 letters
+"Ab"	yes	https://geocoding-api.open-meteo.com/v1/search?name=Ab&count=10&language=en&format=json	
+"St. Louis"	yes	https://geocoding-api.open-meteo.com/v1/search?name=St.%20Louis&count=10&language=en&format=json	
+"O'Fallon"	yes	https://geocoding-api.open-meteo.com/v1/search?name=O%27Fallon&count=10&language=en&format=json	
+"a&b=c?#/+%"	yes	https://geocoding-api.open-meteo.com/v1/search?name=a%26b%3Dc%3F%23%2F%2B%25&count=10&language=en&format=json	
+"東京"	yes	https://geocoding-api.open-meteo.com/v1/search?name=%E6%9D%B1%E4%BA%AC&count=10&language=en&format=json	
+"Denver, Colorado, United States"	yes	https://geocoding-api.open-meteo.com/v1/search?name=Denver%2C%20Colorado%2C%20United%20States&count=10&language=en&format=json	

@@ -1,0 +1,7 @@
+status: 200
+source: live
+kind: search
+url: https://geocoding-api.open-meteo.com/v1/search?name=Ca%C3%B1on%20City&count=10&language=en&format=json
+content-type: application/json; charset=utf-8
+date: Tue, 24 Nov 2026 20:15:20 GMT
+cache-control: public, max-age=86400

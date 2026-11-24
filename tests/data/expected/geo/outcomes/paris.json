@@ -1,0 +1,128 @@
+{
+  "text": "Paris",
+  "outcome": "results",
+  "status": 200,
+  "message": null,
+  "results": [
+    {
+      "id": 2988507,
+      "name": "Paris",
+      "latitude": 48.85341,
+      "longitude": 2.3488,
+      "admin1": "Île-de-France Region",
+      "country": "France",
+      "country_code": "FR",
+      "timezone": "Europe/Paris",
+      "label": "Paris, Île-de-France Region, France",
+      "place": "48.85,2.35"
+    },
+    {
+      "id": 4717560,
+      "name": "Paris",
+      "latitude": 33.66094,
+      "longitude": -95.55551,
+      "admin1": "Texas",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Paris, Texas, United States",
+      "place": "33.66,-95.56"
+    },
+    {
+      "id": 4647963,
+      "name": "Paris",
+      "latitude": 36.302,
+      "longitude": -88.32671,
+      "admin1": "Tennessee",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Paris, Tennessee, United States",
+      "place": "36.30,-88.33"
+    },
+    {
+      "id": 4303602,
+      "name": "Paris",
+      "latitude": 38.2098,
+      "longitude": -84.25299,
+      "admin1": "Kentucky",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/New_York",
+      "label": "Paris, Kentucky, United States",
+      "place": "38.21,-84.25"
+    },
+    {
+      "id": 4246659,
+      "name": "Paris",
+      "latitude": 39.61115,
+      "longitude": -87.69614,
+      "admin1": "Illinois",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Paris, Illinois, United States",
+      "place": "39.61,-87.70"
+    },
+    {
+      "id": 4974617,
+      "name": "Paris",
+      "latitude": 44.25979,
+      "longitude": -70.50062,
+      "admin1": "Maine",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/New_York",
+      "label": "Paris, Maine, United States",
+      "place": "44.26,-70.50"
+    },
+    {
+      "id": 4402452,
+      "name": "Paris",
+      "latitude": 39.48087,
+      "longitude": -92.00128,
+      "admin1": "Missouri",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Paris, Missouri, United States",
+      "place": "39.48,-92.00"
+    },
+    {
+      "id": 5603240,
+      "name": "Paris",
+      "latitude": 42.22715,
+      "longitude": -111.40104,
+      "admin1": "Idaho",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Boise",
+      "label": "Paris, Idaho, United States",
+      "place": "42.23,-111.40"
+    },
+    {
+      "id": 4125402,
+      "name": "Paris",
+      "latitude": 35.29203,
+      "longitude": -93.72992,
+      "admin1": "Arkansas",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Chicago",
+      "label": "Paris, Arkansas, United States",
+      "place": "35.29,-93.73"
+    },
+    {
+      "id": 3703358,
+      "name": "París",
+      "latitude": 8.05267,
+      "longitude": -80.55379,
+      "admin1": "Herrera Province",
+      "country": "Panama",
+      "country_code": "PA",
+      "timezone": "America/Panama",
+      "label": "París, Herrera Province, Panama",
+      "place": "8.05,-80.55"
+    }
+  ]
+}

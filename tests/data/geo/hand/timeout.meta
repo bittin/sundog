@@ -1,0 +1,4 @@
+status: timeout
+source: handwritten
+kind: search
+url: https://geocoding-api.open-meteo.com/v1/search?name=Denver&count=10&language=en&format=json

@@ -1,0 +1,14 @@
+config	minutes	options	selected
+0	5	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	5 min
+1	5	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	5 min
+5	5	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	5 min
+7	7	5 min, 7 min, 10 min, 15 min, 30 min, 1 h, 2 h	7 min
+10	10	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	10 min
+15	15	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	15 min
+30	30	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	30 min
+45	45	5 min, 10 min, 15 min, 30 min, 45 min, 1 h, 2 h	45 min
+60	60	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	1 h
+90	90	5 min, 10 min, 15 min, 30 min, 1 h, 90 min, 2 h	90 min
+120	120	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	2 h
+121	120	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	2 h
+500	120	5 min, 10 min, 15 min, 30 min, 1 h, 2 h	2 h

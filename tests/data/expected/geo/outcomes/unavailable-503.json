@@ -1,0 +1,7 @@
+{
+  "text": "Denver",
+  "outcome": "service",
+  "status": 503,
+  "message": "The place search did not answer (HTTP 503)",
+  "results": []
+}

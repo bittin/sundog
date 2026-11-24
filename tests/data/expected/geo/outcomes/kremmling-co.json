@@ -1,0 +1,20 @@
+{
+  "text": "Kremmling, CO",
+  "outcome": "results",
+  "status": 200,
+  "message": null,
+  "results": [
+    {
+      "id": 5578775,
+      "name": "Kremmling",
+      "latitude": 40.05887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kremmling, Colorado, United States",
+      "place": "40.06,-106.39"
+    }
+  ]
+}

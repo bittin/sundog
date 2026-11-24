@@ -1,0 +1,80 @@
+{
+  "text": "Leadville, CO",
+  "outcome": "results",
+  "status": 200,
+  "message": null,
+  "results": [
+    {
+      "id": 5428184,
+      "name": "Leadville",
+      "latitude": 39.25082,
+      "longitude": -106.29252,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Leadville, Colorado, United States",
+      "place": "39.25,-106.29"
+    },
+    {
+      "id": 7261643,
+      "name": "Leadville North",
+      "latitude": 39.2576,
+      "longitude": -106.30138,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Leadville North, Colorado, United States",
+      "place": "39.26,-106.30"
+    },
+    {
+      "id": 5428186,
+      "name": "Leadville Junction",
+      "latitude": 39.2586,
+      "longitude": -106.33975,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Leadville Junction, Colorado, United States",
+      "place": "39.26,-106.34"
+    },
+    {
+      "id": 5427800,
+      "name": "Lake County Airport",
+      "latitude": 39.22503,
+      "longitude": -106.31624,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Lake County Airport, Colorado, United States",
+      "place": "39.23,-106.32"
+    },
+    {
+      "id": 7305861,
+      "name": "Leadville Historic District",
+      "latitude": 39.24729,
+      "longitude": -106.29132,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Leadville Historic District, Colorado, United States",
+      "place": "39.25,-106.29"
+    },
+    {
+      "id": 5428188,
+      "name": "Leadville National Fish Hatchery",
+      "latitude": 39.2186,
+      "longitude": -106.42725,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Leadville National Fish Hatchery, Colorado, United States",
+      "place": "39.22,-106.43"
+    }
+  ]
+}
