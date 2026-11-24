@@ -17,10 +17,27 @@ jobs:
       - name: Install dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git make python3
+          apt-get install -y --no-install-recommends ca-certificates git make python3 \
+            curl gcc libc6-dev pkg-config libxkbcommon-dev
+      # rustup installs no toolchain here; the first cargo call in the tree
+      # installs the one that rust-toolchain.toml names, with its components.
+      - name: Install rustup
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # A cold build of libcosmic takes about ten minutes; the cache keeps the
+      # downloaded crates and the build of the same Cargo.lock.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       # The container runs as root over a workspace that the runner owns, and git
       # refuses such a clone unless it is marked as safe.
       - name: Trust the workspace
