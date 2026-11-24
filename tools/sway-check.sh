@@ -104,17 +104,21 @@ for _ in $(seq $((wait_seconds * 10))); do
 	sleep 0.1
 done
 
+# The applet's window has to be visible and to have no frame: sway reports the
+# border "csd" for a window that draws its own decorations, which for the
+# applet means none. A window with a sway frame would not fit in the panel.
 tree=$(swaymsg -s "$ipc" -t get_tree -r) || fail "swaymsg could not read the window tree"
-visible=$(python3 -c '
+borders=$(python3 -c '
 import json, sys
 app_id = sys.argv[1]
 def nodes(node):
     yield node
     for child in node.get("nodes", []) + node.get("floating_nodes", []):
         yield from nodes(child)
-print(sum(1 for n in nodes(json.load(sys.stdin))
-          if n.get("app_id") == app_id and n.get("visible")))
+print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
+               if n.get("app_id") == app_id and n.get("visible")))
 ' "$app_id" <<<"$tree")
-[ "$visible" -ge 1 ] || fail "no visible window with app ID $app_id after $wait_seconds s"
+[ -n "$borders" ] || fail "no visible window with app ID $app_id after $wait_seconds s"
+[ "$borders" = csd ] || fail "the window of $app_id has the border \"$borders\", not \"csd\": it has a frame"
 
-echo "sway-check: the applet runs and shows its window ($app_id)"
+echo "sway-check: the applet runs and shows its window with no frame ($app_id)"

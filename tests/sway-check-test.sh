@@ -1,7 +1,8 @@
 #!/bin/bash
 # Test the headless sway check itself: it passes for the real applet without
 # writing outside its own folder, and it fails for an applet that exits at
-# start and for one that stays up but never shows a window.
+# start, for one that stays up but never shows a window, and for a window
+# with a frame.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -60,6 +61,18 @@ fi
 # An applet that runs but never maps a window makes the check fail.
 if "$check" sleep 60 2>/dev/null; then
 	fail "the check passes for an applet that shows no window"
+fi
+
+# The real applet with a frame that sway draws around its window makes the
+# check fail. The command runs inside the check's session, so it finds the
+# session's sway through the runtime folder that the check set.
+applet="$here/../target/debug/cosmic-applet-sundog"
+framed='"$0" & sleep 3
+swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)" \
+	"[app_id=io.github.elalonde.sundog] border normal" >/dev/null
+wait'
+if "$check" sh -c "$framed" "$applet" 2>/dev/null; then
+	fail "the check passes for an applet window with a frame"
 fi
 
 if [ "$failures" -ne 0 ]; then
