@@ -3,12 +3,19 @@
 # shows its window. This finds an applet that crashes at start, or that never
 # maps a window, on a machine that has no display.
 #
-# usage: sway-check.sh [<command> [<argument> ...]]
+# usage: sway-check.sh [--from-disk] [<command> [<argument> ...]]
 #
 # The command starts the applet; it is the binary of target/ by default. Every
 # folder that sway and the applet read or write is a new, empty folder under
 # one new folder in ~/.cache/jig/sundog/, so the run leaves nothing behind
 # and the applet sees no config: with no place set, it makes no request.
+#
+# With --from-disk, the config sets the Denver place and the cache folder
+# holds the recorded Denver answers as saved cache files, ten minutes old.
+# Every proxy variable points at a closed local port, so each request of the
+# applet fails at once and none leaves the machine. The applet then has to
+# log that it shows the saved temperature at start: the only forecast it can
+# have is the one on disk.
 #
 # Exit 0 when the applet still runs after the wait and its window is visible,
 # and 1 with the reason otherwise.
@@ -18,6 +25,11 @@ app_id=io.github.elalonde.sundog
 wait_seconds=10
 here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 
+from_disk=
+if [ "${1:-}" = --from-disk ]; then
+	from_disk=1
+	shift
+fi
 if [ "$#" -eq 0 ]; then
 	set -- "$here/../target/debug/cosmic-applet-sundog"
 fi
@@ -89,7 +101,24 @@ if [ -z "$display" ] || [ -z "$ipc" ]; then
 	fail "sway did not open its sockets within 10 s"
 fi
 
-"${session[@]}" WAYLAND_DISPLAY="$display" "$@" >"$base/applet.log" 2>&1 &
+applet_env=()
+if [ -n "$from_disk" ]; then
+	settings="$base/config/cosmic/$app_id/v1"
+	mkdir -p "$settings"
+	printf '39.7392' >"$settings/latitude"
+	printf '%s' '-104.9903' >"$settings/longitude"
+	recorded="$here/../tests/data/nws/denver"
+	python3 "$here/seed-cache.py" "$base/cache/$app_id" nws 39.74,-104.99 600 \
+		"$recorded"/{points,forecast,hourly,griddata,stations,observation-kapa}.json ||
+		fail "the cache files could not be written"
+	applet_env=(
+		HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9
+		ALL_PROXY=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9
+		https_proxy=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9 NO_PROXY= no_proxy=
+	)
+fi
+
+"${session[@]}" "${applet_env[@]}" WAYLAND_DISPLAY="$display" "$@" >"$base/applet.log" 2>&1 &
 applet_pid=$!
 
 # Poll during the wait, so that an applet that exits at start fails at once
@@ -121,4 +150,18 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 [ -n "$borders" ] || fail "no visible window with app ID $app_id after $wait_seconds s"
 [ "$borders" = csd ] || fail "the window of $app_id has the border \"$borders\", not \"csd\": it has a frame"
 
+if [ -n "$from_disk" ]; then
+	# The recorded Denver observation is -2 °C, which the panel shows as 28°F.
+	# The line comes from the start-up read of the disk, which runs before
+	# the first round, and so before any request.
+	grep -q 'at start the saved forecast shows 28°F$' "$base/applet.log" ||
+		fail "the applet did not show the saved temperature at start: $(tail -n 3 "$base/applet.log")"
+	# The first round follows that line and fails on the closed port as a
+	# network error, which shows that its requests went nowhere.
+	awk '/at start the saved forecast shows/ { shown = 1 }
+		shown && /round failed: network$/ { found = 1 }
+		END { exit !found }' "$base/applet.log" ||
+		fail "no round failed on the closed proxy port after the start: $(tail -n 3 "$base/applet.log")"
+	echo "sway-check: the applet shows the saved temperature at start, before any request"
+fi
 echo "sway-check: the applet runs and shows its window with no frame ($app_id)"

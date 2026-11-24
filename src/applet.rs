@@ -112,7 +112,15 @@ impl cosmic::Application for Sundog {
                 return self.after(job);
             }
             Message::Done(done) => {
+                let from_disk = done.is_load();
                 let job = self.refresh.finished(*done, Clocks::read());
+                // One line at start tells whether the panel could show the
+                // saved forecast before any request, which is otherwise
+                // hard to tell from a panel that shows data either way.
+                if from_disk && self.refresh.model().is_some() {
+                    let shown = view::panel(&self.refresh.view_state(), Time::now());
+                    crate::log(&format!("at start the saved forecast shows {}", shown.text));
+                }
                 return self.after(job);
             }
             Message::Lost => {

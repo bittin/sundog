@@ -59,6 +59,13 @@ pub struct Done {
     result: Option<Result<Forecast, ProviderError>>,
 }
 
+impl Done {
+    /// Whether the job was the start-up read of the disk cache.
+    pub fn is_load(&self) -> bool {
+        self.work == Work::Load
+    }
+}
+
 impl Job {
     /// Runs the job at the current wall-clock time.
     pub fn run(self) -> Done {

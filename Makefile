@@ -50,8 +50,10 @@ lint-a:
 build:
 	cargo build --locked
 
-# The headless sway check, and then the test that the check itself fails for
-# an applet that exits at start or never shows a window.
+# The headless sway check, with no config and then with a saved forecast on
+# disk, and then the test that the check itself fails for an applet that
+# exits at start, never shows a window, or does not show the saved forecast.
 sway-check: build
 	tools/sway-check.sh
+	tools/sway-check.sh --from-disk
 	tests/sway-check-test.sh

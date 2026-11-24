@@ -1,8 +1,8 @@
 #!/bin/bash
 # Test the headless sway check itself: it passes for the real applet without
 # writing outside its own folder, and it fails for an applet that exits at
-# start, for one that stays up but never shows a window, and for a window
-# with a frame.
+# start, for one that stays up but never shows a window, for a window with a
+# frame, and, with a forecast on disk, for an applet that does not show it.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -73,6 +73,14 @@ swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)" \
 wait'
 if "$check" sh -c "$framed" "$applet" 2>/dev/null; then
 	fail "the check passes for an applet window with a frame"
+fi
+
+# The real applet started with an empty cache folder of its own, so that it
+# cannot find the saved forecast, makes the check with a forecast on disk
+# fail.
+no_cache='XDG_CACHE_HOME="$XDG_CACHE_HOME/empty" exec "$0"'
+if "$check" --from-disk sh -c "$no_cache" "$applet" 2>/dev/null; then
+	fail "the check passes for an applet that does not show the saved forecast"
 fi
 
 if [ "$failures" -ne 0 ]; then
