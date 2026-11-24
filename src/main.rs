@@ -12,6 +12,8 @@ mod config;
 #[allow(dead_code)]
 mod cache;
 #[allow(dead_code)]
+mod disk_cache;
+#[allow(dead_code)]
 mod http;
 mod panel;
 // The forecast model, its reading from the weather service and the unit

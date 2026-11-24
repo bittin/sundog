@@ -10,7 +10,7 @@
 use crate::http::Response;
 use crate::provider::Answer;
 use crate::time::Time;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// An answer stays fresh for at least this long, whatever lifetime its
 /// provider gives it, so that the applet never asks for the same URL twice
@@ -48,12 +48,26 @@ impl Cached {
     }
 }
 
+/// A change that the disk copy of the cache still has to take, once the
+/// round that made it has ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DiskChange {
+    /// Write this answer as the one of its kind.
+    Write(Cached),
+    /// Remove the file of this kind.
+    Remove(String),
+}
+
 /// The answers of one place, by URL. An answer that is no longer fresh is
 /// kept until a new answer of its URL replaces it.
 #[derive(Debug, Default)]
 pub struct MemoryCache {
     place: Option<String>,
     answers: BTreeMap<String, Cached>,
+    /// The URLs whose answers arrived since the disk changes were last
+    /// taken, so that an answer already on disk is not written again.
+    arrived: BTreeSet<String>,
+    disk_changes: Vec<DiskChange>,
 }
 
 impl MemoryCache {
@@ -66,6 +80,8 @@ impl MemoryCache {
     pub fn set_place(&mut self, place: &str) {
         if self.place.as_deref() != Some(place) {
             self.answers.clear();
+            self.arrived.clear();
+            self.disk_changes.clear();
             self.place = Some(place.to_owned());
         }
     }
@@ -97,13 +113,40 @@ impl MemoryCache {
         };
         let answer = cached.answer();
         self.answers.insert(url.to_owned(), cached);
+        self.arrived.insert(url.to_owned());
         answer
     }
 
-    /// Drops every answer of one kind, so that the next round asks for it
-    /// again.
+    /// Keeps an answer read back from the disk, with its own times. It is
+    /// not written to the disk again.
+    pub fn insert(&mut self, cached: Cached) {
+        self.answers.insert(cached.url.clone(), cached);
+    }
+
+    /// Marks the answer of `url` as the one of its kind that goes to disk,
+    /// when it arrived in this round; an answer that was already kept
+    /// before is on the disk already.
+    pub fn keep_on_disk(&mut self, url: &str) {
+        if self.arrived.contains(url)
+            && let Some(cached) = self.answers.get(url)
+        {
+            self.disk_changes.push(DiskChange::Write(cached.clone()));
+        }
+    }
+
+    /// Drops every answer of one kind, in memory and on disk, so that the
+    /// next round asks for it again.
     pub fn drop_kind(&mut self, kind: &str) {
         self.answers.retain(|_, cached| cached.kind != kind);
+        self.disk_changes.push(DiskChange::Remove(kind.to_owned()));
+    }
+
+    /// The disk changes of the round that just ended, in the order they
+    /// were made, so that a later change of a kind wins over an earlier
+    /// one.
+    pub fn take_disk_changes(&mut self) -> Vec<DiskChange> {
+        self.arrived.clear();
+        std::mem::take(&mut self.disk_changes)
     }
 }
 

@@ -1,0 +1,409 @@
+//! The copy of the cache on disk, so that the panel has data at once after
+//! a restart, before any request.
+//!
+//! The folder holds one file per kind of answer, `<provider>-<kind>.json`,
+//! with the last answer of that kind that the provider marked for the disk.
+//! A file is a JSON object with a format mark, a version, the place it
+//! belongs to and the answer's body as it arrived. At start, a file is used
+//! only when every one of those still fits; any other file is removed. The
+//! disk is never needed for a round: a file that cannot be written gives
+//! one log line, and the applet goes on from memory.
+
+use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::cache::{Cached, DiskChange, MemoryCache};
+use crate::provider::{Forecast, Place, Provider, ProviderError, fetch};
+use crate::time::{Time, parse_iso};
+
+/// The format mark of a cache file, which tells it apart from any other
+/// JSON file.
+const FORMAT: &str = "sundog-cache";
+
+/// The version of the file layout. A file of another version is not read.
+const VERSION: u64 = 1;
+
+/// A file older than this is not used: a forecast of a week ago tells
+/// nothing about today.
+const MAX_AGE_SECONDS: i64 = 7 * 86400;
+
+/// A file from later than this ahead of now is not used: it was written
+/// under a clock that was wrong, and its age cannot be known.
+const MAX_AHEAD_SECONDS: i64 = 5 * 60;
+
+/// The cache folder of the account: `$XDG_CACHE_HOME/<app ID>/`, or
+/// `~/.cache/<app ID>/` when the variable is unset. Inside the Flatpak,
+/// `XDG_CACHE_HOME` is the app's own folder. A relative path in the
+/// variable is ignored, as the base directory rules ask.
+pub fn account_folder() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            let home = PathBuf::from(std::env::var_os("HOME")?);
+            Some(home.join(".cache"))
+        })?;
+    Some(base.join(crate::applet::APP_ID))
+}
+
+/// One cache file, with its fields in the order in which they are written.
+#[derive(Serialize)]
+struct File<'a> {
+    format: &'a str,
+    version: u64,
+    provider: &'a str,
+    kind: &'a str,
+    place: &'a str,
+    url: &'a str,
+    status: u16,
+    fetched_at: String,
+    fresh_until: String,
+    body: &'a str,
+}
+
+/// The cache files of one provider in one folder.
+#[derive(Clone, Debug)]
+pub struct DiskCache {
+    folder: PathBuf,
+    provider: String,
+}
+
+impl DiskCache {
+    /// The files of `provider`, named by its identity text, in `folder`,
+    /// which is made when the first file is written.
+    pub fn new(folder: PathBuf, provider: &str) -> DiskCache {
+        DiskCache {
+            folder,
+            provider: provider.to_owned(),
+        }
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    fn file_name(&self, kind: &str) -> String {
+        format!("{}-{kind}.json", self.provider)
+    }
+
+    /// Makes the changes of a round for `place`, in order. A change that
+    /// fails gives one log line and does not stop the others. Gives whether
+    /// every change was made.
+    pub fn apply(&self, place: &str, changes: &[DiskChange]) -> bool {
+        let mut all_made = true;
+        for change in changes {
+            let (name, result) = match change {
+                DiskChange::Write(cached) => {
+                    let name = self.file_name(&cached.kind);
+                    (name.clone(), self.write(&name, place, cached))
+                }
+                DiskChange::Remove(kind) => {
+                    let name = self.file_name(kind);
+                    let result = match fs::remove_file(self.folder.join(&name)) {
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                        other => other,
+                    };
+                    (name, result)
+                }
+            };
+            if let Err(e) = result {
+                crate::log(&format!("cache file {name}: not changed ({e})"));
+                all_made = false;
+            }
+        }
+        all_made
+    }
+
+    /// Writes the file of one answer: first to a new file in the same
+    /// folder, then renamed over the old one, so that a crash at any moment
+    /// leaves either the old file or the new one, never half of one. The
+    /// file is made readable by the user only, since it shows where the
+    /// user is.
+    fn write(&self, name: &str, place: &str, cached: &Cached) -> io::Result<()> {
+        let body = std::str::from_utf8(&cached.body)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "body is not UTF-8"))?;
+        let file = File {
+            format: FORMAT,
+            version: VERSION,
+            provider: &self.provider,
+            kind: &cached.kind,
+            place,
+            url: &cached.url,
+            status: cached.status,
+            fetched_at: cached.fetched_at.to_string(),
+            fresh_until: cached.fresh_until.to_string(),
+            body,
+        };
+        let mut text = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
+        text.push('\n');
+
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.folder)?;
+        // The process ID keeps two applets, one in each of two panels, from
+        // writing the same new file at once.
+        let partial = self
+            .folder
+            .join(format!(".{name}.{}.partial", std::process::id()));
+        let written = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&partial)
+            .and_then(|mut f| {
+                f.write_all(text.as_bytes())?;
+                f.sync_all()
+            })
+            .and_then(|()| fs::rename(&partial, self.folder.join(name)));
+        if written.is_err() {
+            let _ = fs::remove_file(&partial);
+        }
+        written
+    }
+
+    /// Reads the files that are still usable for `place` at `now`, with the
+    /// provider's check that each body reads as an answer of its kind.
+    /// Every other file in the folder is removed, with one log line, so
+    /// that a broken or outdated file is not read again at every start.
+    pub fn load(
+        &self,
+        place: &str,
+        now: Time,
+        reads_as: &dyn Fn(&str, &[u8]) -> bool,
+    ) -> Vec<Cached> {
+        let entries = match fs::read_dir(&self.folder) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Vec::new(),
+            Err(e) => {
+                crate::log(&format!("cache folder: cannot be read ({e})"));
+                return Vec::new();
+            }
+        };
+        let mut usable = Vec::new();
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            match self.read(&path, &name, place, now, reads_as) {
+                Ok(cached) => usable.push(cached),
+                Err(why) => {
+                    crate::log(&format!("cache file {name}: {why}; removed"));
+                    if let Err(e) = fs::remove_file(&path) {
+                        crate::log(&format!("cache file {name}: cannot be removed ({e})"));
+                    }
+                }
+            }
+        }
+        usable
+    }
+
+    /// Reads one file and says why it cannot be used, when it cannot.
+    fn read(
+        &self,
+        path: &Path,
+        name: &str,
+        place: &str,
+        now: Time,
+        reads_as: &dyn Fn(&str, &[u8]) -> bool,
+    ) -> Result<Cached, String> {
+        let bytes = fs::read(path).map_err(|e| format!("cannot be read ({e})"))?;
+        let value: Value = serde_json::from_slice(&bytes).map_err(|_| "not JSON".to_owned())?;
+        let text = |field: &str| {
+            value
+                .get(field)
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("no text {field}"))
+        };
+        if value.get("format").and_then(Value::as_str) != Some(FORMAT) {
+            return Err("not a cache file".to_owned());
+        }
+        if value.get("version").and_then(Value::as_u64) != Some(VERSION) {
+            return Err("another version".to_owned());
+        }
+        let provider = text("provider")?;
+        let kind = text("kind")?;
+        if provider != self.provider || name != format!("{provider}-{kind}.json") {
+            return Err("provider or kind does not match the file name".to_owned());
+        }
+        if text("place")? != place {
+            return Err("another place".to_owned());
+        }
+        if value.get("status").and_then(Value::as_u64) != Some(200) {
+            return Err("not a successful answer".to_owned());
+        }
+        let fetched_at = utc(text("fetched_at")?).ok_or("fetched_at does not read")?;
+        let fresh_until = utc(text("fresh_until")?).ok_or("fresh_until does not read")?;
+        if now.seconds_since(fetched_at) > MAX_AGE_SECONDS {
+            return Err("older than 7 days".to_owned());
+        }
+        if fetched_at.seconds_since(now) > MAX_AHEAD_SECONDS {
+            return Err("fetched later than now".to_owned());
+        }
+        let body = text("body")?.as_bytes().to_vec();
+        if !reads_as(kind, &body) {
+            return Err("body does not read as its kind".to_owned());
+        }
+        Ok(Cached {
+            url: text("url")?.to_owned(),
+            kind: kind.to_owned(),
+            status: 200,
+            headers: Vec::new(),
+            body,
+            fetched_at,
+            fresh_until,
+        })
+    }
+}
+
+/// A time in the one form that the files are written in,
+/// `YYYY-MM-DDTHH:MM:SSZ`, and in no other.
+fn utc(text: &str) -> Option<Time> {
+    let time = parse_iso(text)?.time;
+    (time.to_string() == text).then_some(time)
+}
+
+/// The start of the applet for a place: the usable files go into the
+/// memory cache, and the provider makes a model from them alone when they
+/// are enough, so that the panel shows data before any request.
+pub fn load_at_start(
+    provider: &dyn Provider,
+    disk: Option<&DiskCache>,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+) -> Option<Forecast> {
+    cache.set_place(&place.text);
+    let disk = disk?;
+    let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
+    for cached in disk.load(&place.text, now, &reads_as) {
+        cache.insert(cached);
+    }
+    provider.cached_model(place, now, cache)
+}
+
+/// One round for a place: the provider's fetch, then the round's changes
+/// to the disk. The round's result does not depend on the disk: a file
+/// that cannot be written leaves the new answers in memory and the model
+/// as it is.
+pub fn round(
+    provider: &dyn Provider,
+    disk: Option<&DiskCache>,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+) -> Result<Forecast, ProviderError> {
+    let result = fetch(provider, place, now, cache);
+    let changes = cache.take_disk_changes();
+    if let Some(disk) = disk {
+        disk.apply(&place.text, &changes);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::scratch;
+    use std::os::unix::fs::PermissionsExt;
+
+    const AT: Time = Time::from_unix(1_795_483_945);
+
+    fn sample(kind: &str, body: &str) -> Cached {
+        Cached {
+            url: format!("https://example.com/{kind}"),
+            kind: kind.to_owned(),
+            status: 200,
+            headers: vec![("date".to_owned(), "ignored".to_owned())],
+            body: body.as_bytes().to_vec(),
+            fetched_at: AT,
+            fresh_until: AT.plus(3600),
+        }
+    }
+
+    fn mode(path: &Path) -> u32 {
+        fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    // A written file sits in a folder made for the user only, is readable
+    // by the user only, and leaves no partial file behind; read back, it
+    // gives the answer with its own times, and a removal takes it away.
+    #[test]
+    fn a_written_file_is_private_whole_and_reads_back() {
+        let folder = scratch("disk-written").join("cache");
+        let disk = DiskCache::new(folder.clone(), "sample");
+        let cached = sample("daily", "{\"days\": [1, 2]}");
+        assert!(disk.apply("1.00,2.00", &[DiskChange::Write(cached.clone())]));
+
+        assert_eq!(mode(&folder), 0o700);
+        let file = folder.join("sample-daily.json");
+        assert_eq!(mode(&file), 0o600);
+        let names: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, ["sample-daily.json"]);
+
+        let read = disk.load("1.00,2.00", AT.plus(60), &|_, _| true);
+        let mut expected = cached;
+        expected.headers.clear();
+        assert_eq!(read, [expected]);
+
+        assert!(disk.apply("1.00,2.00", &[DiskChange::Remove("daily".to_owned())]));
+        assert!(!file.exists());
+        assert!(disk.apply("1.00,2.00", &[DiskChange::Remove("daily".to_owned())]));
+    }
+
+    // A file within the limits of its age is used: fetched 7 days before
+    // now, or 5 minutes after it. A second more either way, a body that
+    // the provider does not read, a stray file and a file named for
+    // another kind are all removed.
+    #[test]
+    fn files_are_used_only_within_their_limits() {
+        let folder = scratch("disk-limits");
+        let disk = DiskCache::new(folder.clone(), "sample");
+        let place = "1.00,2.00";
+        let fits = |now: Time| {
+            disk.apply(place, &[DiskChange::Write(sample("daily", "{}"))]);
+            disk.load(place, now, &|_, _| true).len() == 1
+        };
+        assert!(fits(AT.plus(7 * 86400)));
+        assert!(!fits(AT.plus(7 * 86400 + 1)));
+        assert!(fits(AT.plus(-300)));
+        assert!(!fits(AT.plus(-301)));
+
+        disk.apply(place, &[DiskChange::Write(sample("daily", "{}"))]);
+        assert!(disk.load(place, AT, &|_, _| false).is_empty());
+        assert!(!folder.join("sample-daily.json").exists());
+
+        disk.apply(place, &[DiskChange::Write(sample("daily", "{}"))]);
+        fs::rename(
+            folder.join("sample-daily.json"),
+            folder.join("sample-hourly.json"),
+        )
+        .unwrap();
+        fs::write(folder.join(".sample-daily.json.1.partial"), "{").unwrap();
+        assert!(disk.load(place, AT, &|_, _| true).is_empty());
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    }
+
+    // A cache folder whose path runs through a plain file cannot be made,
+    // by any user; the change fails, with no panic.
+    #[test]
+    fn a_folder_that_cannot_be_made_fails_the_change_only() {
+        let base = scratch("disk-unwritable");
+        fs::write(base.join("file"), "").unwrap();
+        let disk = DiskCache::new(base.join("file/cache"), "sample");
+        let made = disk.apply("1.00,2.00", &[DiskChange::Write(sample("daily", "{}"))]);
+        assert!(!made);
+        assert!(disk.load("1.00,2.00", AT, &|_, _| true).is_empty());
+    }
+}

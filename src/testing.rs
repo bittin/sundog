@@ -46,25 +46,10 @@ pub fn scratch(name: &str) -> PathBuf {
     let target = binary.ancestors().nth(3).unwrap();
     let folder = target.join("tmp/unit-tests").join(name);
     if folder.exists() {
-        make_writable(&folder);
         std::fs::remove_dir_all(&folder).unwrap();
     }
     std::fs::create_dir_all(&folder).unwrap();
     folder
-}
-
-/// Gives the owner write access again below `folder`, which a test that
-/// takes it away leaves behind, so that the folder can be removed.
-fn make_writable(folder: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700));
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                make_writable(&entry.path());
-            }
-        }
-    }
 }
 
 fn read(name: &str) -> Vec<u8> {

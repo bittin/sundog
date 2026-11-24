@@ -18,11 +18,36 @@ pub fn round(
     place: &Place,
     now: Time,
 ) -> Result<Forecast, ProviderError> {
-    let mut requests = Requests {
-        transport,
-        cache,
-        now,
-    };
+    run(
+        Requests {
+            transport: Some(transport),
+            cache,
+            now,
+        },
+        place,
+    )
+}
+
+/// Makes the model of `place` at `now` from the kept answers alone, fresh
+/// or not, as at start from the disk. An answer that is not kept counts as
+/// failed, so the model needs at least the point and the two forecasts.
+pub fn cached_round(
+    cache: &mut MemoryCache,
+    place: &Place,
+    now: Time,
+) -> Result<Forecast, ProviderError> {
+    run(
+        Requests {
+            transport: None,
+            cache,
+            now,
+        },
+        place,
+    )
+}
+
+fn run(mut requests: Requests<'_>, place: &Place) -> Result<Forecast, ProviderError> {
+    let now = requests.now;
     let points_answer = requests.get(Kind::Points, &points_url(place))?;
     let points = Points::read(&points_answer.body)?;
     let forecast = requests.get(Kind::Forecast, &points.forecast)?;
@@ -46,6 +71,10 @@ pub fn round(
         let usable = usable_observation(&answer.body, now);
         observations.push((station, answer));
         if usable {
+            // Only the observation that gives the current conditions goes
+            // to disk; with none usable, the file keeps the last one that
+            // did.
+            requests.cache.keep_on_disk(&url);
             break;
         }
     }
@@ -68,7 +97,7 @@ pub fn points_url(place: &Place) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::http::Transport;
     use crate::provider::Source;
@@ -78,17 +107,17 @@ mod tests {
     use crate::time::parse_http_date;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
-    const POINTS: &str = "https://api.weather.gov/points/39.74,-104.99";
-    const FORECAST: &str = "https://api.weather.gov/gridpoints/BOU/63,62/forecast";
-    const HOURLY: &str = "https://api.weather.gov/gridpoints/BOU/63,62/forecast/hourly";
-    const GRIDDATA: &str = "https://api.weather.gov/gridpoints/BOU/63,62";
-    const STATIONS: &str = "https://api.weather.gov/gridpoints/BOU/63,62/stations";
-    const KBJC: &str = "https://api.weather.gov/stations/KBJC/observations/latest";
-    const KBKF: &str = "https://api.weather.gov/stations/KBKF/observations/latest";
-    const KAPA: &str = "https://api.weather.gov/stations/KAPA/observations/latest";
+    pub(crate) const POINTS: &str = "https://api.weather.gov/points/39.74,-104.99";
+    pub(crate) const FORECAST: &str = "https://api.weather.gov/gridpoints/BOU/63,62/forecast";
+    pub(crate) const HOURLY: &str = "https://api.weather.gov/gridpoints/BOU/63,62/forecast/hourly";
+    pub(crate) const GRIDDATA: &str = "https://api.weather.gov/gridpoints/BOU/63,62";
+    pub(crate) const STATIONS: &str = "https://api.weather.gov/gridpoints/BOU/63,62/stations";
+    pub(crate) const KBJC: &str = "https://api.weather.gov/stations/KBJC/observations/latest";
+    pub(crate) const KBKF: &str = "https://api.weather.gov/stations/KBKF/observations/latest";
+    pub(crate) const KAPA: &str = "https://api.weather.gov/stations/KAPA/observations/latest";
 
     /// The Denver round, each URL with its recorded answer.
-    const DENVER: [(&str, &str); 8] = [
+    pub(crate) const DENVER: [(&str, &str); 8] = [
         (POINTS, "nws/denver/points"),
         (FORECAST, "nws/denver/forecast"),
         (HOURLY, "nws/denver/hourly"),
@@ -100,7 +129,7 @@ mod tests {
     ];
 
     /// The Denver round with some URLs answered by other files.
-    fn denver_with(changes: &[(&'static str, &'static str)]) -> Scenario {
+    pub(crate) fn denver_with(changes: &[(&'static str, &'static str)]) -> Scenario {
         let mut pairs: Vec<(&str, &str)> = DENVER
             .iter()
             .filter(|(url, _)| changes.iter().all(|(changed, _)| changed != url))
@@ -111,13 +140,13 @@ mod tests {
     }
 
     /// Denver as configured, with more decimals than a request carries.
-    fn denver() -> Place {
+    pub(crate) fn denver() -> Place {
         Place::new(39.7392, -104.9903)
     }
 
     /// Now in the expected Denver model: the Date of the last observation
     /// that the round reads.
-    fn denver_now() -> Time {
+    pub(crate) fn denver_now() -> Time {
         parse_http_date(&recorded("nws/denver/observation-kapa").meta["date"]).unwrap()
     }
 
@@ -444,7 +473,7 @@ mod tests {
             let scenario = Scenario::new(&pairs);
             let mut cache = MemoryCache::new();
             let mut requests = Requests {
-                transport: &scenario,
+                transport: Some(&scenario),
                 cache: &mut cache,
                 now: denver_now(),
             };

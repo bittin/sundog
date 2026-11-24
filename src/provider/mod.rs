@@ -285,6 +285,15 @@ pub trait Provider {
         now: Time,
         cache: &mut MemoryCache,
     ) -> Result<Forecast, ProviderError>;
+
+    /// Whether a body read back from the disk still reads as an answer of
+    /// its kind, so that a damaged file is never used.
+    fn reads_as(&self, kind: &str, body: &[u8]) -> bool;
+
+    /// Makes the model of a place at `now` from the answers in the cache
+    /// alone, fresh or not, with no request. Gives nothing when they are
+    /// not enough for a model.
+    fn cached_model(&self, place: &Place, now: Time, cache: &mut MemoryCache) -> Option<Forecast>;
 }
 
 /// The provider that the applet uses, sending its requests through the

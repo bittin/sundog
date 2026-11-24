@@ -176,7 +176,9 @@ pub fn location_target(location: &str) -> String {
 /// The requests of one round: what the cache gives a provider, and the
 /// transport for what it does not.
 pub struct Requests<'a> {
-    pub transport: &'a dyn Transport,
+    /// Where new answers come from; with none, only kept answers are used,
+    /// fresh or not, as at start before any request.
+    pub transport: Option<&'a dyn Transport>,
     pub cache: &'a mut MemoryCache,
     /// The time the round runs at, which decides what is still fresh.
     pub now: Time,
@@ -186,17 +188,28 @@ impl Requests<'_> {
     /// The answer of `url`: the kept one while it is fresh, else a new one,
     /// which is kept when it reads as an answer of its kind. A body that
     /// does not read is not kept, so that it cannot replace a good answer
-    /// that a failed round could still show.
+    /// that a failed round could still show. Every new answer but an
+    /// observation goes to disk; the round decides which observation does.
     pub fn get(&mut self, kind: Kind, url: &str) -> Result<Answer, ProviderError> {
+        let Some(transport) = self.transport else {
+            return match self.cache.get(url) {
+                Some(cached) => Ok(cached.answer()),
+                None => Err(ProviderError::Network),
+            };
+        };
         if let Some(cached) = self.cache.get(url).filter(|c| c.is_fresh(self.now)) {
             return Ok(cached.answer());
         }
-        let response = self.follow(kind, url)?;
+        let response = follow(transport, kind, url)?;
         match response.status {
             200 => {
                 check(kind, &response.body)?;
                 let lifetime = lifetime(kind, &response);
-                Ok(self.cache.add(url, kind.name(), &response, lifetime))
+                let answer = self.cache.add(url, kind.name(), &response, lifetime);
+                if kind != Kind::Observation {
+                    self.cache.keep_on_disk(url);
+                }
+                Ok(answer)
             }
             // NWS answers 404 for a place outside the area it covers, and
             // says how long that answer holds.
@@ -213,31 +226,26 @@ impl Requests<'_> {
             _ => Err(service(&response)),
         }
     }
+}
 
-    /// Asks for `url`, following redirects on the NWS server, and gives the
-    /// first answer that is not a redirect.
-    fn follow(&self, kind: Kind, first: &str) -> Result<Response, ProviderError> {
-        let mut url = first.to_owned();
-        let mut redirects = 0;
-        loop {
-            let response = self
-                .transport
-                .get(&url, kind.headers())
-                .map_err(|e| match e {
-                    TransportError::Network(_) => ProviderError::Network,
-                    TransportError::TooLarge => {
-                        ProviderError::Data(format!("{}: too large", kind.name()))
-                    }
-                })?;
-            if !REDIRECTS.contains(&response.status) {
-                return Ok(response);
-            }
-            redirects += 1;
-            let target = response.header("location").map(location_target);
-            match target {
-                Some(target) if redirects <= MAX_REDIRECTS && on_origin(&target) => url = target,
-                _ => return Err(service(&response)),
-            }
+/// Asks for `url`, following redirects on the NWS server, and gives the
+/// first answer that is not a redirect.
+fn follow(transport: &dyn Transport, kind: Kind, first: &str) -> Result<Response, ProviderError> {
+    let mut url = first.to_owned();
+    let mut redirects = 0;
+    loop {
+        let response = transport.get(&url, kind.headers()).map_err(|e| match e {
+            TransportError::Network(_) => ProviderError::Network,
+            TransportError::TooLarge => ProviderError::Data(format!("{}: too large", kind.name())),
+        })?;
+        if !REDIRECTS.contains(&response.status) {
+            return Ok(response);
+        }
+        redirects += 1;
+        let target = response.header("location").map(location_target);
+        match target {
+            Some(target) if redirects <= MAX_REDIRECTS && on_origin(&target) => url = target,
+            _ => return Err(service(&response)),
         }
     }
 }

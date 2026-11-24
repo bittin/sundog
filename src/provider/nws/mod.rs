@@ -5,6 +5,8 @@
 //! point names. This folder holds those requests and how their answers are
 //! read into the forecast model.
 
+#[cfg(test)]
+mod cache_files;
 mod condition;
 mod grid;
 mod model;
@@ -43,6 +45,14 @@ impl Provider for Nws {
         cache: &mut MemoryCache,
     ) -> Result<Forecast, ProviderError> {
         round::round(self.transport.as_ref(), cache, place, now)
+    }
+
+    fn reads_as(&self, kind: &str, body: &[u8]) -> bool {
+        Kind::from_name(kind).is_some_and(|kind| model::check(kind, body).is_ok())
+    }
+
+    fn cached_model(&self, place: &Place, now: Time, cache: &mut MemoryCache) -> Option<Forecast> {
+        round::cached_round(cache, place, now).ok()
     }
 }
 
