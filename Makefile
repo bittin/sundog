@@ -2,24 +2,56 @@
 # green result always means every stage really ran.
 SHELL := /bin/bash
 
+# The Rust version that rust-toolchain.toml names; deps checks that rustc in
+# this tree is that version, so that a build never silently uses another one.
+RUST_VERSION := 1.95
+
+# The tests must never reach the network. Pointing every proxy variable at a
+# closed local port makes any request that slips past the recorded answers
+# fail at once, since the HTTP client honours these variables.
+NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
+	ALL_PROXY=http://127.0.0.1:9 NO_PROXY=
+
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
-.PHONY: check deps hook test lint-a
+.PHONY: check deps hook fmt clippy test licences lint-a build sway-check
 
-check: deps hook test lint-a
+check: deps hook fmt clippy test licences lint-a
 
 deps:
-	@for tool in git python3; do \
+	@for tool in git python3 cargo rustc pkg-config; do \
 		command -v "$$tool" >/dev/null || { echo "make: $$tool is missing" >&2; exit 1; }; \
 	done
+	@rustc --version | grep -q '^rustc $(RUST_VERSION)\.' || \
+		{ echo "make: rustc is not $(RUST_VERSION): $$(rustc --version)" >&2; exit 1; }
+	@cargo fmt --version >/dev/null 2>&1 || { echo "make: rustfmt is missing" >&2; exit 1; }
+	@cargo clippy --version >/dev/null 2>&1 || { echo "make: clippy is missing" >&2; exit 1; }
+	@pkg-config --exists xkbcommon || { echo "make: the library xkbcommon is missing" >&2; exit 1; }
 
 # Setting the hooks path in this clone only also overrides any global one.
 hook:
 	git config --local core.hooksPath hooks
 
-# The project adds its tests here.
+fmt:
+	cargo fmt --check
+
+clippy:
+	cargo clippy --locked --all-targets -- -D warnings
+
 test:
-	@echo "make: no tests yet"
+	$(NO_NETWORK) cargo test --locked
+
+licences:
+	python3 tools/licences.py
 
 lint-a:
 	tools/lint-a.sh
+
+build:
+	cargo build --locked
+
+# The headless sway check, and then the test that the check itself fails for
+# an applet that exits at start or never shows a window.
+sway-check: build
+	tools/sway-check.sh
+	tests/sway-check-test.sh

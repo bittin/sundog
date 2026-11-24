@@ -1,0 +1,188 @@
+//! Checks of the build setup: the package, the libcosmic pin, the toolchain,
+//! the desktop entry and the stages of `make check`. A wrong value in any of
+//! these builds fine on one machine and breaks the panel or a clean clone on
+//! another, so the tests pin each one.
+
+use std::path::Path;
+use std::process::Command;
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const LIBCOSMIC_COMMIT: &str = "dd108aa99d7306110eef06da43eafc109e1ab151";
+
+fn read(name: &str) -> String {
+    std::fs::read_to_string(Path::new(ROOT).join(name))
+        .unwrap_or_else(|error| panic!("cannot read {name}: {error}"))
+}
+
+/// The value of `key = "..."` in the first line of `text` that sets it.
+fn toml_string(text: &str, key: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        (name.trim() == key).then(|| value.trim().trim_matches('"').to_string())
+    })
+}
+
+/// The `[[package]]` blocks of Cargo.lock whose name is `name`.
+fn lock_packages(lock: &str, name: &str) -> Vec<String> {
+    lock.split("[[package]]")
+        .filter(|block| toml_string(block, "name").as_deref() == Some(name))
+        .map(str::to_string)
+        .collect()
+}
+
+// The package has the name and edition the panel and the bundle expect, one
+// binary of the same name, and the Rust version that cargo resolves against.
+#[test]
+fn package_has_its_name_edition_licence_and_rust_version() {
+    let manifest = read("Cargo.toml");
+    assert_eq!(
+        toml_string(&manifest, "name").as_deref(),
+        Some("cosmic-applet-sundog")
+    );
+    assert_eq!(toml_string(&manifest, "edition").as_deref(), Some("2024"));
+    assert_eq!(toml_string(&manifest, "license").as_deref(), Some("MIT"));
+    assert_eq!(
+        toml_string(&manifest, "version").as_deref(),
+        Some("0.1.0-dev")
+    );
+    assert_eq!(
+        toml_string(&manifest, "rust-version").as_deref(),
+        Some("1.95")
+    );
+    assert_eq!(env!("CARGO_PKG_NAME"), "cosmic-applet-sundog");
+    assert!(
+        Path::new(env!("CARGO_BIN_EXE_cosmic-applet-sundog")).exists(),
+        "the binary cosmic-applet-sundog is not built"
+    );
+}
+
+// Cargo.lock holds exactly one libcosmic, taken from the pinned commit; a
+// lock that moved to another commit fails here even when it still builds.
+#[test]
+fn lock_pins_libcosmic_to_its_commit() {
+    let lock = read("Cargo.lock");
+    let packages = lock_packages(&lock, "libcosmic");
+    assert_eq!(
+        packages.len(),
+        1,
+        "Cargo.lock has {} libcosmic",
+        packages.len()
+    );
+    let source = toml_string(&packages[0], "source").expect("libcosmic has no source");
+    assert_eq!(
+        source,
+        format!(
+            "git+https://github.com/pop-os/libcosmic?rev={LIBCOSMIC_COMMIT}#{LIBCOSMIC_COMMIT}"
+        )
+    );
+    let manifest = read("Cargo.toml");
+    assert_eq!(
+        toml_string(&manifest, "rev").as_deref(),
+        Some(LIBCOSMIC_COMMIT)
+    );
+    assert!(manifest.contains("default-features = false"));
+    assert!(manifest.contains("features = [\"applet-token\"]"));
+}
+
+// The toolchain file names the Rust version and both components that the
+// fmt and clippy stages need, which the minimal profile leaves out.
+#[test]
+fn toolchain_names_its_version_and_components() {
+    let toolchain = read("rust-toolchain.toml");
+    assert_eq!(toml_string(&toolchain, "channel").as_deref(), Some("1.95"));
+    let components = toml_string(&toolchain, "components").expect("no components line");
+    let mut names: Vec<&str> = components
+        .trim_matches(|c| c == '[' || c == ']')
+        .split(',')
+        .map(|name| name.trim().trim_matches('"'))
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["clippy", "rustfmt"]);
+}
+
+// The desktop entry holds exactly the keys that make COSMIC Settings list
+// the applet and the panel start it, and nothing else, such as the key that
+// would hand the applet the host's display.
+#[test]
+fn desktop_entry_has_exactly_its_keys() {
+    let entry = read("data/io.github.elalonde.sundog.desktop");
+    let mut lines = entry.lines().filter(|line| !line.trim().is_empty());
+    assert_eq!(lines.next(), Some("[Desktop Entry]"));
+    let mut keys: Vec<&str> = lines.collect();
+    keys.sort_unstable();
+    let mut expected = vec![
+        "Name=Weather",
+        "Comment=Weather in the panel",
+        "Type=Application",
+        "Exec=cosmic-applet-sundog",
+        "Terminal=false",
+        "Categories=COSMIC;",
+        "Keywords=COSMIC;Applet;Weather;",
+        "Icon=weather-few-clouds-symbolic",
+        "NoDisplay=true",
+        "X-CosmicApplet=true",
+        "X-CosmicShrinkable=true",
+        "X-CosmicHoverPopup=Auto",
+    ];
+    expected.sort_unstable();
+    assert_eq!(keys, expected);
+}
+
+// A dry run of `make check` lists the commands of its stages in the order
+// they run. Each stage is found by its command, and they must come in
+// order, with the proxy variables on the test command so that a live
+// request in a test fails.
+#[test]
+fn make_check_runs_its_stages_in_order_with_the_proxy_for_tests() {
+    let output = Command::new("make")
+        .args(["--dry-run", "--no-print-directory", "check"])
+        .current_dir(ROOT)
+        .env_remove("MAKEFLAGS")
+        .env_remove("MFLAGS")
+        .env_remove("MAKELEVEL")
+        .output()
+        .expect("cannot run make");
+    assert!(output.status.success(), "make --dry-run check failed");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    let stages = [
+        ("deps", "pkg-config --exists xkbcommon"),
+        ("hook", "git config --local core.hooksPath hooks"),
+        ("fmt", "cargo fmt --check"),
+        (
+            "clippy",
+            "cargo clippy --locked --all-targets -- -D warnings",
+        ),
+        ("test", "cargo test --locked"),
+        ("licences", "python3 tools/licences.py"),
+        ("lint-a", "tools/lint-a.sh"),
+    ];
+    let mut last = None;
+    for (stage, command) in stages {
+        let place = lines
+            .iter()
+            .position(|line| line.contains(command))
+            .unwrap_or_else(|| panic!("the stage {stage} is not in make check"));
+        if let Some((before, at)) = last {
+            assert!(place > at, "the stage {stage} runs before {before}");
+        }
+        last = Some((stage, place));
+    }
+    let test = lines
+        .iter()
+        .find(|line| line.contains("cargo test --locked"))
+        .unwrap();
+    let words: Vec<&str> = test.split_whitespace().collect();
+    for variable in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        let setting = format!("{variable}=http://127.0.0.1:9");
+        assert!(
+            words.contains(&setting.as_str()),
+            "the test stage does not set {variable}"
+        );
+    }
+    assert!(
+        words.contains(&"NO_PROXY="),
+        "the test stage does not empty NO_PROXY"
+    );
+}

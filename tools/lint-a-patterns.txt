@@ -41,3 +41,11 @@ impl-p[0-9]+
 kickoff-r[0-9]+
 
 [control IDs]
+# A Rust test name cannot hold a hyphen, so the class also matches the form
+# with underscores that a name would take.
+control (?:C|c)[-_][a-z]+[-_][0-9]+
+
+[language rust]
+files (?:src|tests)/.*\.rs
+names \bfn\s+[A-Za-z0-9_]+
+strings "(?:[^"\\\n]|\\.)*"
