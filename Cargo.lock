@@ -183,12 +183,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.105"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
-
-[[package]]
 name = "apply"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -917,6 +911,8 @@ name = "cosmic-applet-sundog"
 version = "0.1.0-dev"
 dependencies = [
  "libcosmic",
+ "ron",
+ "serde",
 ]
 
 [[package]]
@@ -1020,20 +1016,6 @@ dependencies = [
  "tracing",
  "which",
  "zbus 6.5.0",
-]
-
-[[package]]
-name = "cosmic-panel-config"
-version = "1.11.0"
-source = "git+https://github.com/pop-os/cosmic-panel#45340f50c8d59135646340f77566390832e8197e"
-dependencies = [
- "anyhow",
- "cosmic-config 1.0.0 (git+https://github.com/pop-os/libcosmic)",
- "serde",
- "smithay-client-toolkit",
- "tracing",
- "wayland-protocols-wlr",
- "xdg-shell-wrapper-config",
 ]
 
 [[package]]
@@ -2983,7 +2965,6 @@ dependencies = [
  "cosmic-config 1.0.0 (git+https://github.com/pop-os/libcosmic?rev=dd108aa99d7306110eef06da43eafc109e1ab151)",
  "cosmic-freedesktop-icons",
  "cosmic-launch",
- "cosmic-panel-config",
  "cosmic-settings-daemon-zbus",
  "cosmic-theme",
  "css-color",
@@ -3007,10 +2988,8 @@ dependencies = [
  "log",
  "palette",
  "phf 0.14.0",
- "ron",
  "roxmltree 0.21.2",
  "rust-embed",
- "rustix 1.1.6",
  "serde",
  "slotmap",
  "taffy",
@@ -6493,15 +6472,6 @@ name = "xdg"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2fb433233f2df9344722454bc7e96465c9d03bff9d77c248f9e7523fe79585b5"
-
-[[package]]
-name = "xdg-shell-wrapper-config"
-version = "1.11.0"
-source = "git+https://github.com/pop-os/cosmic-panel#45340f50c8d59135646340f77566390832e8197e"
-dependencies = [
- "serde",
- "wayland-protocols-wlr",
-]
 
 [[package]]
 name = "xkbcommon"

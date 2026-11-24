@@ -1,0 +1,377 @@
+//! How the applet's window becomes a panel applet.
+//!
+//! The panel embeds the applet's one window. To fit there, the window has no
+//! frame and no header bar, a transparent background, and a size that
+//! follows its content, the panel button. Popups of the window, such as the
+//! tooltip, open beside the button on the side away from the panel edge.
+//! The functions here compute those settings from what the panel told the
+//! applet at start (the `panel` module), so that the tests can check them
+//! without a display.
+
+use cosmic::Core;
+use cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner::{
+    Anchor as EdgeAnchor, Gravity,
+};
+use cosmic::iced::runtime::platform_specific::wayland::popup::{SctkPopupSettings, SctkPositioner};
+use cosmic::iced::{Limits, Rectangle, Size, window};
+
+use crate::panel::{Anchor, Background, Metrics, PanelInputs};
+
+/// The space between the icon and the text in the panel button, and the gap
+/// between the button and a popup that opens from it, in logical pixels.
+pub const SPACING: u16 = 4;
+
+/// The positioner may slide the popup along both axes and flip it to the
+/// other side of the button when it would leave the screen. This is the sum
+/// of the slide and flip flags of the xdg positioner.
+pub const CONSTRAINT_ADJUSTMENT: u32 = 15;
+
+/// The settings of the main window that libcosmic applies when it opens it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowSettings {
+    /// The first size, before the content asks for its own.
+    pub size: Size,
+    pub transparent: bool,
+    /// When on, libcosmic asks the compositor for no frame around the window.
+    pub client_decorations: bool,
+    pub resizable: bool,
+    pub exit_on_close: bool,
+}
+
+/// The settings of the applet's window for these panel inputs.
+pub fn window_settings(inputs: &PanelInputs) -> WindowSettings {
+    let metrics = inputs.size.metrics();
+    let (horizontal, vertical) = button_padding(inputs.anchor, metrics);
+    let icon = f32::from(metrics.icon);
+    WindowSettings {
+        size: Size::new(
+            icon + 2.0 * f32::from(horizontal),
+            icon + 2.0 * f32::from(vertical),
+        ),
+        transparent: true,
+        client_decorations: true,
+        resizable: false,
+        exit_on_close: true,
+    }
+}
+
+/// The libcosmic settings that start the application with this window.
+pub fn app_settings(inputs: &PanelInputs) -> cosmic::app::Settings {
+    let window = window_settings(inputs);
+    let resize_border = if window.resizable { Some(8.0) } else { None };
+    cosmic::app::Settings::default()
+        .size(window.size)
+        .size_limits(Limits::NONE.min_width(1.0).min_height(1.0))
+        .resizable(resize_border)
+        .client_decorations(window.client_decorations)
+        .transparent(window.transparent)
+        .exit_on_close(window.exit_on_close)
+        .theme(theme(inputs.background))
+}
+
+/// Turn off what libcosmic draws around an application's content: the
+/// header bar with its buttons, the rounded corners and the page template.
+/// The app type makes libcosmic use the theme's settings for applets.
+pub fn make_applet_core(core: &mut Core) {
+    core.window.show_headerbar = false;
+    core.window.show_maximize = false;
+    core.window.show_minimize = false;
+    core.window.use_template = false;
+    core.window.sharp_corners = true;
+    core.set_app_type(cosmic::core::AppType::Applet);
+}
+
+/// Which of libcosmic's themes the applet uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeChoice {
+    Dark,
+    Light,
+    /// The dark or light theme, as the system is set.
+    System,
+}
+
+/// A panel with a forced dark or light background gets the matching theme,
+/// so that the button's text stays readable on it. A panel that uses the
+/// theme's background, or a colour of its own, follows the system.
+pub fn theme_choice(background: Background) -> ThemeChoice {
+    match background {
+        Background::Dark => ThemeChoice::Dark,
+        Background::Light => ThemeChoice::Light,
+        Background::ThemeDefault | Background::Color(_) => ThemeChoice::System,
+    }
+}
+
+fn theme(background: Background) -> cosmic::Theme {
+    match theme_choice(background) {
+        ThemeChoice::Dark => {
+            let mut theme = cosmic::theme::system_dark();
+            theme.theme_type.prefer_dark(Some(true));
+            theme
+        }
+        ThemeChoice::Light => {
+            let mut theme = cosmic::theme::system_light();
+            theme.theme_type.prefer_dark(Some(false));
+            theme
+        }
+        ThemeChoice::System => cosmic::theme::system_preference(),
+    }
+}
+
+/// The window's style: a transparent background, so that the panel shows
+/// through, and the theme's colour for content on the background.
+pub fn style() -> cosmic::iced::theme::Style {
+    let theme = cosmic::theme::active();
+    let on_background = theme.cosmic().on_bg_color();
+    cosmic::iced::theme::Style {
+        background_color: cosmic::iced::Color::TRANSPARENT,
+        text_color: on_background.into(),
+        icon_color: on_background.into(),
+    }
+}
+
+/// The padding of the panel button as (horizontal, vertical): the larger
+/// padding runs along the panel, the smaller one across it.
+pub fn button_padding(anchor: Anchor, metrics: Metrics) -> (u16, u16) {
+    if anchor.is_horizontal() {
+        (metrics.padding_along, metrics.padding_across)
+    } else {
+        (metrics.padding_across, metrics.padding_along)
+    }
+}
+
+/// How the icon and the text of the button are placed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// Side by side, for a panel along the top or bottom edge.
+    Row,
+    /// The text under the icon, for a panel along the left or right edge,
+    /// where the button may be no wider than the panel.
+    Column,
+}
+
+pub fn layout(anchor: Anchor) -> Layout {
+    if anchor.is_horizontal() {
+        Layout::Row
+    } else {
+        Layout::Column
+    }
+}
+
+/// The largest size of the window, as (width, height), from the bound that
+/// the panel suggests. Only the size across the panel is capped, since that
+/// is the panel's thickness; along the panel the button takes what its
+/// content needs. A bound of 0, or none, caps nothing.
+pub fn size_caps(anchor: Anchor, bound: Option<Size>) -> (Option<f32>, Option<f32>) {
+    let Some(bound) = bound else {
+        return (None, None);
+    };
+    let positive = |value: f32| (value >= 1.0).then_some(value);
+    if anchor.is_horizontal() {
+        (None, positive(bound.height))
+    } else {
+        (positive(bound.width), None)
+    }
+}
+
+/// Where a popup sits against the button: the edge of the button it is
+/// attached to, the direction it grows in, and its offset from that edge.
+pub fn popup_placement(anchor: Anchor) -> (EdgeAnchor, Gravity, (i32, i32)) {
+    let gap = i32::from(SPACING);
+    match anchor {
+        Anchor::Top => (EdgeAnchor::Bottom, Gravity::Bottom, (0, gap)),
+        Anchor::Bottom => (EdgeAnchor::Top, Gravity::Top, (0, -gap)),
+        Anchor::Left => (EdgeAnchor::Right, Gravity::Right, (gap, 0)),
+        Anchor::Right => (EdgeAnchor::Left, Gravity::Left, (-gap, 0)),
+    }
+}
+
+/// The settings of a popup of the panel window, placed against `button`, the
+/// button's rectangle in the window. A popup that takes a grab gets the
+/// keyboard and closes when the user clicks elsewhere.
+pub fn popup_settings(
+    anchor: Anchor,
+    parent: window::Id,
+    id: window::Id,
+    button: Rectangle,
+    grab: bool,
+) -> SctkPopupSettings {
+    let (edge, gravity, offset) = popup_placement(anchor);
+    SctkPopupSettings {
+        parent,
+        id,
+        positioner: SctkPositioner {
+            size: None,
+            size_limits: Limits::NONE.min_width(1.0).min_height(1.0),
+            anchor_rect: Rectangle {
+                x: button.x.round() as i32,
+                y: button.y.round() as i32,
+                width: button.width.round() as i32,
+                height: button.height.round() as i32,
+            },
+            anchor: edge,
+            gravity,
+            constraint_adjustment: CONSTRAINT_ADJUSTMENT,
+            offset,
+            reactive: true,
+        },
+        parent_size: None,
+        grab,
+        close_with_children: !grab,
+        input_zone: None,
+    }
+}
+
+/// The settings of the tooltip popup. It takes no grab and has an empty
+/// input region, so that the pointer passes through it to the panel and the
+/// tooltip never keeps itself open.
+pub fn tooltip_settings(
+    anchor: Anchor,
+    parent: window::Id,
+    id: window::Id,
+    button: Rectangle,
+) -> SctkPopupSettings {
+    SctkPopupSettings {
+        input_zone: Some(Vec::new()),
+        ..popup_settings(anchor, parent, id, button, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panel::PanelSize;
+
+    // The window of a small top panel is transparent, has no frame, cannot
+    // be resized, ends the applet when it closes, and starts at the icon
+    // size plus twice the paddings.
+    #[test]
+    fn window_is_a_transparent_frameless_fixed_window() {
+        let settings = window_settings(&PanelInputs::default());
+        assert!(settings.transparent);
+        assert!(settings.client_decorations);
+        assert!(!settings.resizable);
+        assert!(settings.exit_on_close);
+        assert_eq!(settings.size, Size::new(20.0 + 20.0, 20.0 + 16.0));
+
+        let left = PanelInputs {
+            size: PanelSize::XL,
+            anchor: Anchor::Left,
+            ..PanelInputs::default()
+        };
+        assert_eq!(
+            window_settings(&left).size,
+            Size::new(48.0 + 24.0, 48.0 + 32.0)
+        );
+    }
+
+    // After the applet's setup, libcosmic draws no header bar, no window
+    // buttons and no page template around the content, and treats the
+    // application as an applet.
+    #[test]
+    fn core_has_no_header_bar_and_is_an_applet() {
+        let mut core = Core::default();
+        make_applet_core(&mut core);
+        assert!(!core.window.show_headerbar);
+        assert!(!core.window.show_maximize);
+        assert!(!core.window.show_minimize);
+        assert!(!core.window.use_template);
+        assert!(core.window.sharp_corners);
+        assert_eq!(core.app_type(), cosmic::core::AppType::Applet);
+    }
+
+    // Each background gives its theme: dark and light are forced, the
+    // theme's default and a colour follow the system.
+    #[test]
+    fn each_background_gives_its_theme() {
+        assert_eq!(theme_choice(Background::Dark), ThemeChoice::Dark);
+        assert_eq!(theme_choice(Background::Light), ThemeChoice::Light);
+        assert_eq!(theme_choice(Background::ThemeDefault), ThemeChoice::System);
+        assert_eq!(
+            theme_choice(Background::Color((0.1, 0.2, 0.3))),
+            ThemeChoice::System
+        );
+    }
+
+    // A top or bottom panel lays the button out in a row with the larger
+    // padding left and right; a left or right panel in a column with the
+    // larger padding above and below.
+    #[test]
+    fn layout_and_padding_follow_the_panel_edge() {
+        let metrics = PanelSize::S.metrics();
+        assert_eq!(layout(Anchor::Top), Layout::Row);
+        assert_eq!(layout(Anchor::Bottom), Layout::Row);
+        assert_eq!(layout(Anchor::Left), Layout::Column);
+        assert_eq!(layout(Anchor::Right), Layout::Column);
+        assert_eq!(button_padding(Anchor::Top, metrics), (10, 8));
+        assert_eq!(button_padding(Anchor::Left, metrics), (8, 10));
+    }
+
+    // A bound of 30 caps the height of the window on a top panel and its
+    // width on a left panel; a bound of 0, or no bound, caps nothing.
+    #[test]
+    fn suggested_bound_caps_the_size_across_the_panel() {
+        let bound = Some(Size::new(30.0, 30.0));
+        assert_eq!(size_caps(Anchor::Top, bound), (None, Some(30.0)));
+        assert_eq!(size_caps(Anchor::Bottom, bound), (None, Some(30.0)));
+        assert_eq!(size_caps(Anchor::Left, bound), (Some(30.0), None));
+        assert_eq!(size_caps(Anchor::Right, bound), (Some(30.0), None));
+        let zero = Some(Size::new(0.0, 0.0));
+        assert_eq!(size_caps(Anchor::Top, zero), (None, None));
+        assert_eq!(size_caps(Anchor::Left, zero), (None, None));
+        assert_eq!(size_caps(Anchor::Top, None), (None, None));
+    }
+
+    // A popup opens on the side of the button away from the panel edge, 4
+    // pixels off it, and may slide and flip on both axes.
+    #[test]
+    fn popup_opens_away_from_the_panel_edge() {
+        let button = Rectangle::new(cosmic::iced::Point::new(10.4, 2.0), Size::new(60.0, 36.0));
+        let cases = [
+            (Anchor::Top, EdgeAnchor::Bottom, Gravity::Bottom, (0, 4)),
+            (Anchor::Bottom, EdgeAnchor::Top, Gravity::Top, (0, -4)),
+            (Anchor::Left, EdgeAnchor::Right, Gravity::Right, (4, 0)),
+            (Anchor::Right, EdgeAnchor::Left, Gravity::Left, (-4, 0)),
+        ];
+        for (anchor, edge, gravity, offset) in cases {
+            let settings = popup_settings(
+                anchor,
+                window::Id::RESERVED,
+                window::Id::unique(),
+                button,
+                true,
+            );
+            let positioner = &settings.positioner;
+            assert_eq!(positioner.anchor, edge, "{anchor:?}");
+            assert_eq!(positioner.gravity, gravity, "{anchor:?}");
+            assert_eq!(positioner.offset, offset, "{anchor:?}");
+            assert_eq!(positioner.constraint_adjustment, 15);
+            assert_eq!(
+                positioner.anchor_rect,
+                Rectangle {
+                    x: 10,
+                    y: 2,
+                    width: 60,
+                    height: 36
+                }
+            );
+            assert!(settings.grab);
+        }
+    }
+
+    // The tooltip takes no grab and has an empty input region, and is placed
+    // like every other popup of the window.
+    #[test]
+    fn tooltip_takes_no_grab_and_no_input() {
+        let button = Rectangle::new(cosmic::iced::Point::ORIGIN, Size::new(40.0, 36.0));
+        let settings = tooltip_settings(
+            Anchor::Bottom,
+            window::Id::RESERVED,
+            window::Id::unique(),
+            button,
+        );
+        assert!(!settings.grab);
+        assert_eq!(settings.input_zone, Some(Vec::new()));
+        assert_eq!(settings.positioner.anchor, EdgeAnchor::Top);
+        assert_eq!(settings.positioner.offset, (0, -4));
+    }
+}

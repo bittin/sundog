@@ -4,7 +4,10 @@
 //! an icon for the current weather and the current temperature beside it.
 
 mod applet;
+mod panel;
+mod window;
 
 fn main() -> cosmic::iced::Result {
-    cosmic::applet::run::<applet::Sundog>(())
+    let panel = panel::PanelInputs::from_environment();
+    cosmic::app::run::<applet::Sundog>(window::app_settings(&panel), panel)
 }

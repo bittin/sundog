@@ -81,7 +81,46 @@ fn lock_pins_libcosmic_to_its_commit() {
         Some(LIBCOSMIC_COMMIT)
     );
     assert!(manifest.contains("default-features = false"));
-    assert!(manifest.contains("features = [\"applet-token\"]"));
+}
+
+// libcosmic is built with exactly the features the applet needs. The
+// feature "applet", and every feature that turns it on, would bring in the
+// panel's configuration crates, which are under the GPL; "desktop" would
+// bring in another GPL crate of the settings daemon.
+#[test]
+fn libcosmic_has_exactly_its_features() {
+    let manifest = read("Cargo.toml");
+    let section = manifest
+        .split("[dependencies.libcosmic]")
+        .nth(1)
+        .expect("Cargo.toml has no [dependencies.libcosmic]");
+    let section = section.split("\n[").next().unwrap();
+    let features = toml_string(section, "features").expect("libcosmic has no features line");
+    let mut names: Vec<&str> = features
+        .trim_matches(|c| c == '[' || c == ']')
+        .split(',')
+        .map(|name| name.trim().trim_matches('"'))
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        ["autosize", "multi-window", "tokio", "wayland", "winit"]
+    );
+    assert_eq!(
+        toml_string(section, "default-features").as_deref(),
+        Some("false")
+    );
+    // The lock agrees: neither of the panel's crates is in it. The settings
+    // daemon's crate may stay in the lock as an optional dependency, but no
+    // feature that is on builds it, so the licence check does not see it.
+    let lock = read("Cargo.lock");
+    for crate_name in ["cosmic-panel-config", "xdg-shell-wrapper-config"] {
+        assert!(
+            lock_packages(&lock, crate_name).is_empty(),
+            "Cargo.lock has {crate_name}"
+        );
+    }
 }
 
 // The toolchain file names the Rust version and both components that the

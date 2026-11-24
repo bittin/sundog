@@ -12,8 +12,12 @@ publish = false
 name = "cosmic-applet-sundog"
 path = "src/main.rs"
 
+[dependencies]
+ron = "0.12"
+serde = { version = "1.0", features = ["derive"] }
+
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic"
 rev = "dd108aa99d7306110eef06da43eafc109e1ab151"
 default-features = false
-features = ["applet-token"]
+features = ["winit", "wayland", "tokio", "multi-window", "autosize"]
