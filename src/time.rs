@@ -1,0 +1,443 @@
+//! Instants in UTC and the three written forms of time that weather answers
+//! use: ISO 8601 date-times with an offset, ISO 8601 durations, and the date
+//! form of HTTP headers.
+//!
+//! The applet needs only whole seconds, a few comparisons and the local date
+//! of a time in its own offset, so this small module does the calendar work
+//! itself instead of bringing in a date library.
+
+use std::fmt;
+
+/// A moment in time, as whole seconds since 1970-01-01T00:00:00Z.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Time(i64);
+
+impl Time {
+    /// The moment that lies `seconds` after 1970-01-01T00:00:00Z.
+    pub const fn from_unix(seconds: i64) -> Time {
+        Time(seconds)
+    }
+
+    /// The seconds since 1970-01-01T00:00:00Z.
+    pub const fn unix(self) -> i64 {
+        self.0
+    }
+
+    /// The moment `seconds` later (or earlier, for a negative count).
+    pub const fn plus(self, seconds: i64) -> Time {
+        Time(self.0 + seconds)
+    }
+
+    /// The seconds from `earlier` to this moment, negative when `earlier`
+    /// is in fact later.
+    pub const fn seconds_since(self, earlier: Time) -> i64 {
+        self.0 - earlier.0
+    }
+
+    /// The current wall-clock time.
+    pub fn now() -> Time {
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        Time(since)
+    }
+}
+
+/// Written in UTC as `YYYY-MM-DDTHH:MM:SSZ`, the form of the expected files.
+impl fmt::Display for Time {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let days = self.0.div_euclid(86_400);
+        let second_of_day = self.0.rem_euclid(86_400);
+        let date = Date::from_days(days);
+        write!(
+            f,
+            "{date}T{:02}:{:02}:{:02}Z",
+            second_of_day / 3600,
+            second_of_day / 60 % 60,
+            second_of_day % 60
+        )
+    }
+}
+
+impl serde::Serialize for Time {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// A calendar date of the proleptic Gregorian calendar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Date {
+    pub year: i64,
+    pub month: u32,
+    pub day: u32,
+}
+
+impl Date {
+    /// The date that lies `days` days after 1970-01-01. This is the
+    /// well-known civil-from-days conversion, which counts in eras of 400
+    /// years so that every leap-year rule falls out of whole divisions.
+    fn from_days(days: i64) -> Date {
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let day_of_era = z.rem_euclid(146_097);
+        let year_of_era =
+            (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let shifted_month = (5 * day_of_year + 2) / 153;
+        let day = (day_of_year - (153 * shifted_month + 2) / 5 + 1) as u32;
+        let month = if shifted_month < 10 {
+            shifted_month + 3
+        } else {
+            shifted_month - 9
+        } as u32;
+        let year = year_of_era + era * 400 + i64::from(month <= 2);
+        Date { year, month, day }
+    }
+
+    /// The number of days from 1970-01-01 to this date; the inverse of
+    /// `from_days`.
+    fn to_days(self) -> i64 {
+        let year = self.year - i64::from(self.month <= 2);
+        let era = year.div_euclid(400);
+        let year_of_era = year.rem_euclid(400);
+        let month = i64::from(self.month);
+        let shifted_month = if month > 2 { month - 3 } else { month + 9 };
+        let day_of_year = (153 * shifted_month + 2) / 5 + i64::from(self.day) - 1;
+        let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+        era * 146_097 + day_of_era - 719_468
+    }
+
+    fn days_in_month(year: i64, month: u32) -> u32 {
+        match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            _ if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+            _ => 28,
+        }
+    }
+
+    fn checked(year: i64, month: u32, day: u32) -> Option<Date> {
+        let valid =
+            (1..=12).contains(&month) && day >= 1 && day <= Date::days_in_month(year, month);
+        valid.then_some(Date { year, month, day })
+    }
+}
+
+/// Written as `YYYY-MM-DD`.
+impl fmt::Display for Date {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+}
+
+impl serde::Serialize for Date {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// A moment together with the UTC offset it was written in, which gives
+/// the local date of the place that wrote it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OffsetTime {
+    pub time: Time,
+    pub offset_seconds: i64,
+}
+
+impl OffsetTime {
+    /// The calendar date at this moment in its own offset.
+    pub fn local_date(self) -> Date {
+        Date::from_days((self.time.0 + self.offset_seconds).div_euclid(86_400))
+    }
+}
+
+/// A small cursor over ASCII text, for the fixed layouts of time texts.
+struct Cursor<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Cursor<'a> {
+    fn new(text: &'a str) -> Cursor<'a> {
+        Cursor {
+            rest: text.as_bytes(),
+        }
+    }
+
+    /// Exactly `count` ASCII digits, read as a number.
+    fn digits(&mut self, count: usize) -> Option<u32> {
+        if self.rest.len() < count || !self.rest[..count].iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let value = self.rest[..count]
+            .iter()
+            .fold(0u32, |n, d| n * 10 + u32::from(d - b'0'));
+        self.rest = &self.rest[count..];
+        Some(value)
+    }
+
+    /// One or more ASCII digits, read as a number.
+    fn number(&mut self) -> Option<i64> {
+        let count = self.rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        if count == 0 || count > 12 {
+            return None;
+        }
+        let value = self.rest[..count]
+            .iter()
+            .fold(0i64, |n, d| n * 10 + i64::from(d - b'0'));
+        self.rest = &self.rest[count..];
+        Some(value)
+    }
+
+    fn byte(&mut self, expected: u8) -> Option<()> {
+        match self.rest.split_first() {
+            Some((&b, rest)) if b == expected => {
+                self.rest = rest;
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.rest.first().copied()
+    }
+
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        if self.rest.len() < count {
+            return None;
+        }
+        let (taken, rest) = self.rest.split_at(count);
+        self.rest = rest;
+        Some(taken)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.rest.is_empty()
+    }
+}
+
+fn seconds_of(date: Date, hour: u32, minute: u32, second: u32) -> Option<i64> {
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    Some(date.to_days() * 86_400 + i64::from(hour * 3600 + minute * 60 + second))
+}
+
+/// Reads an ISO 8601 date-time with an offset, such as
+/// `2026-11-23T18:00:00-07:00` or `2026-11-24T01:10:00+00:00`. A fraction
+/// of a second is allowed and dropped. A text without an offset is refused,
+/// because the instant it names would depend on a time zone that the text
+/// does not give.
+pub fn parse_iso(text: &str) -> Option<OffsetTime> {
+    let mut c = Cursor::new(text);
+    let year = c.digits(4)?;
+    c.byte(b'-')?;
+    let month = c.digits(2)?;
+    c.byte(b'-')?;
+    let day = c.digits(2)?;
+    c.byte(b'T')?;
+    let hour = c.digits(2)?;
+    c.byte(b':')?;
+    let minute = c.digits(2)?;
+    c.byte(b':')?;
+    let second = c.digits(2)?;
+    if c.peek() == Some(b'.') {
+        c.byte(b'.')?;
+        c.number()?;
+    }
+    let offset_seconds = match c.peek()? {
+        b'Z' => {
+            c.byte(b'Z')?;
+            0
+        }
+        sign @ (b'+' | b'-') => {
+            c.byte(sign)?;
+            let hours = c.digits(2)?;
+            if c.peek() == Some(b':') {
+                c.byte(b':')?;
+            }
+            let minutes = c.digits(2)?;
+            if hours > 23 || minutes > 59 {
+                return None;
+            }
+            let magnitude = i64::from(hours * 3600 + minutes * 60);
+            if sign == b'-' { -magnitude } else { magnitude }
+        }
+        _ => return None,
+    };
+    if !c.is_empty() {
+        return None;
+    }
+    let date = Date::checked(i64::from(year), month, day)?;
+    let local = seconds_of(date, hour, minute, second)?;
+    Some(OffsetTime {
+        time: Time(local - offset_seconds),
+        offset_seconds,
+    })
+}
+
+/// Reads an ISO 8601 duration of the form `P[nD][T[nH][nM][nS]]`, in whole
+/// numbers, as seconds. Years, months and weeks are refused, since their
+/// length in seconds depends on the calendar; so is an empty duration.
+pub fn parse_duration(text: &str) -> Option<i64> {
+    let mut c = Cursor::new(text);
+    c.byte(b'P')?;
+    let mut seconds = 0i64;
+    let mut parts = 0;
+    if c.peek().is_some_and(|b| b.is_ascii_digit()) {
+        let days = c.number()?;
+        c.byte(b'D')?;
+        seconds += days * 86_400;
+        parts += 1;
+    }
+    if c.peek() == Some(b'T') {
+        c.byte(b'T')?;
+        let mut time_parts = 0;
+        for (unit, scale) in [(b'H', 3600), (b'M', 60), (b'S', 1)] {
+            if !c.peek().is_some_and(|b| b.is_ascii_digit()) {
+                break;
+            }
+            // Peek ahead: the number belongs to this unit only when the unit
+            // letter follows it; otherwise it is for a later unit.
+            let saved = c.rest;
+            let n = c.number()?;
+            if c.byte(unit).is_some() {
+                seconds += n * scale;
+                time_parts += 1;
+            } else {
+                c.rest = saved;
+            }
+        }
+        if time_parts == 0 {
+            return None;
+        }
+        parts += time_parts;
+    }
+    (parts > 0 && c.is_empty()).then_some(seconds)
+}
+
+/// Reads the date form of HTTP headers, `Tue, 24 Nov 2026 01:31:47 GMT`.
+/// The day name is checked for its form but not against the date, since a
+/// wrong day name says nothing about which instant was meant.
+pub fn parse_http_date(text: &str) -> Option<Time> {
+    const MONTHS: [&[u8]; 12] = [
+        b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov",
+        b"Dec",
+    ];
+    const DAYS: [&[u8]; 7] = [b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat", b"Sun"];
+    let mut c = Cursor::new(text);
+    if !DAYS.contains(&c.take(3)?) {
+        return None;
+    }
+    c.byte(b',')?;
+    c.byte(b' ')?;
+    let day = c.digits(2)?;
+    c.byte(b' ')?;
+    let month_name = c.take(3)?;
+    let month = MONTHS.iter().position(|m| *m == month_name)? as u32 + 1;
+    c.byte(b' ')?;
+    let year = c.digits(4)?;
+    c.byte(b' ')?;
+    let hour = c.digits(2)?;
+    c.byte(b':')?;
+    let minute = c.digits(2)?;
+    c.byte(b':')?;
+    let second = c.digits(2)?;
+    if c.take(4)? != b" GMT" || !c.is_empty() {
+        return None;
+    }
+    let date = Date::checked(i64::from(year), month, day)?;
+    Some(Time(seconds_of(date, hour, minute, second)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Times with an offset name the same instant in every offset, and the
+    // instant is written back in UTC.
+    #[test]
+    fn times_with_an_offset_read_as_instants() {
+        let denver = parse_iso("2026-11-23T18:00:00-07:00").unwrap();
+        let utc = parse_iso("2026-11-24T01:00:00+00:00").unwrap();
+        let zulu = parse_iso("2026-11-24T01:00:00Z").unwrap();
+        assert_eq!(denver.time, utc.time);
+        assert_eq!(utc.time, zulu.time);
+        assert_eq!(denver.time.to_string(), "2026-11-24T01:00:00Z");
+        assert_eq!(denver.offset_seconds, -7 * 3600);
+        assert_eq!(
+            parse_iso("2026-11-24T06:30:00+0530").unwrap().time,
+            utc.time
+        );
+        assert_eq!(
+            parse_iso("2026-11-24T01:10:00.250+00:00")
+                .unwrap()
+                .time
+                .to_string(),
+            "2026-11-24T01:10:00Z"
+        );
+    }
+
+    // A time without an offset, or one that is not a real time, is refused
+    // rather than read in some assumed zone.
+    #[test]
+    fn times_without_an_offset_or_out_of_range_are_refused() {
+        for text in [
+            "2026-11-23T18:00:00",
+            "2026-11-23 18:00:00-07:00",
+            "2026-02-29T00:00:00Z",
+            "2026-11-23T24:00:00Z",
+            "2026-11-23T18:00:00-07:00x",
+            "",
+        ] {
+            assert_eq!(parse_iso(text), None, "{text}");
+        }
+        assert!(parse_iso("2028-02-29T00:00:00Z").is_some());
+    }
+
+    // The local date is the date in the offset the time was written in, so
+    // 18:00 in Denver on the 23rd stays the 23rd although UTC is on the 24th.
+    #[test]
+    fn local_date_is_the_date_in_its_own_offset() {
+        let evening = parse_iso("2026-11-23T18:00:00-07:00").unwrap();
+        assert_eq!(evening.local_date().to_string(), "2026-11-23");
+        let before_midnight = parse_iso("2026-12-31T23:59:59+00:00").unwrap();
+        assert_eq!(before_midnight.local_date().to_string(), "2026-12-31");
+        assert_eq!(Time::from_unix(0).to_string(), "1970-01-01T00:00:00Z");
+        assert_eq!(Time::from_unix(-1).to_string(), "1969-12-31T23:59:59Z");
+    }
+
+    // Durations in days, hours, minutes and seconds read as seconds; years,
+    // months, weeks and malformed forms read as nothing.
+    #[test]
+    fn durations_read_in_days_and_time_parts_only() {
+        assert_eq!(parse_duration("PT1H"), Some(3600));
+        assert_eq!(parse_duration("PT6H"), Some(21_600));
+        assert_eq!(parse_duration("P1D"), Some(86_400));
+        assert_eq!(parse_duration("P1DT2H30M5S"), Some(95_405));
+        assert_eq!(parse_duration("PT45M"), Some(2700));
+        assert_eq!(parse_duration("PT1H30S"), Some(3630));
+        for text in [
+            "P1Y", "P1M", "P1W", "P", "PT", "PT1X", "1H", "PT1H2", "P1DT",
+        ] {
+            assert_eq!(parse_duration(text), None, "{text}");
+        }
+    }
+
+    // The header date form reads as its instant; other forms read as nothing.
+    #[test]
+    fn http_dates_read_in_their_one_form() {
+        let date = parse_http_date("Tue, 24 Nov 2026 01:31:47 GMT").unwrap();
+        assert_eq!(date.to_string(), "2026-11-24T01:31:47Z");
+        for text in [
+            "Tue, 24 Nov 2026 01:31:47 UTC",
+            "Tuesday, 24-Nov-26 01:31:47 GMT",
+            "Tue, 31 Nov 2026 01:31:47 GMT",
+            "Tue, 24 Nov 2026 01:31:47 GMT ",
+        ] {
+            assert_eq!(parse_http_date(text), None, "{text}");
+        }
+    }
+}
