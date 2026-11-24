@@ -23,6 +23,9 @@ mod panel;
 mod provider;
 #[cfg(test)]
 mod testing;
+// The schedule is driven by the refresh, which the panel does not run yet.
+#[allow(dead_code)]
+mod schedule;
 #[allow(dead_code)]
 mod time;
 #[allow(dead_code)]
