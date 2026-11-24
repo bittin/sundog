@@ -1,0 +1,19 @@
+[package]
+name = "cosmic-applet-sundog"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "A weather applet for the COSMIC panel"
+repository = "https://github.com/elalonde/sundog"
+publish = false
+
+[[bin]]
+name = "cosmic-applet-sundog"
+path = "src/main.rs"
+
+[dependencies.libcosmic]
+git = "https://github.com/pop-os/libcosmic"
+rev = "dd108aa99d7306110eef06da43eafc109e1ab151"
+default-features = false
+features = ["applet-token"]

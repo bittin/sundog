@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Weather
+Comment=Weather in the panel
+Type=Application
+Exec=cosmic-applet-sundog
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Weather;
+Icon=weather-few-clouds-symbolic
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicShrinkable=true
+X-CosmicHoverPopup=Auto
