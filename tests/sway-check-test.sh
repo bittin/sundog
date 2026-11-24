@@ -1,0 +1,68 @@
+#!/bin/bash
+# Test the headless sway check itself: it passes for the real applet without
+# writing outside its own folder, and it fails for an applet that exits at
+# start and for one that stays up but never shows a window.
+#
+# usage: sway-check-test.sh    (from any folder; the binary must be built)
+set -euo pipefail
+
+here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+check="$here/../tools/sway-check.sh"
+cache_root="$HOME/.cache/jig/sundog"
+failures=0
+
+fail() {
+	echo "sway-check-test: FAIL: $*" >&2
+	failures=$((failures + 1))
+}
+
+# The places where sway, the applet or the libraries under them would write
+# when the check's folders were not set: the config, cache, state and data
+# folders of the user, and the user's runtime folder with its sockets.
+watched=(
+	"$HOME/.config" "$HOME/.cache" "$HOME/.local/state" "$HOME/.local/share"
+	"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+)
+# Names that only this applet, sway or libcosmic would create there. Other
+# programs of the user may write to the same folders during the test, so a
+# file counts only when its name points at this run.
+written_by_run='(cosmic|sundog|sway|wayland-|fontconfig|mesa_shader)'
+
+mkdir -p "$cache_root"
+marker=$(mktemp "$cache_root/sway-check-test.XXXXXX")
+trap 'rm -f -- "$marker"' EXIT
+before=$(find "$cache_root" -maxdepth 1 -name 'sway-check.*' | sort)
+
+# The real applet starts, stays up and shows its window.
+if ! "$check" >/dev/null; then
+	fail "the check fails for the real applet"
+fi
+
+# Nothing new under the watched folders, apart from the project's own cache
+# folder, where the check keeps its run.
+outside=$(find "${watched[@]}" -path "$cache_root" -prune -o -newer "$marker" -print 2>/dev/null |
+	grep -E "$written_by_run" || true)
+if [ -n "$outside" ]; then
+	fail "the check wrote outside its folder: $(head -n 3 <<<"$outside")"
+fi
+
+# The check removes its folder when it ends.
+after=$(find "$cache_root" -maxdepth 1 -name 'sway-check.*' | sort)
+if [ "$before" != "$after" ]; then
+	fail "the check left its folder behind"
+fi
+
+# An applet that exits at start makes the check fail.
+if "$check" sh -c 'exit 1' 2>/dev/null; then
+	fail "the check passes for an applet that exits at start"
+fi
+
+# An applet that runs but never maps a window makes the check fail.
+if "$check" sleep 60 2>/dev/null; then
+	fail "the check passes for an applet that shows no window"
+fi
+
+if [ "$failures" -ne 0 ]; then
+	exit 1
+fi
+echo "sway-check-test: the check passes for the applet and fails for broken ones"
