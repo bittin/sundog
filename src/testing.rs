@@ -1,0 +1,247 @@
+//! Helpers for the tests: the recorded answers and expected results under
+//! `tests/data/`, and the comparison of a model with an expected file.
+//!
+//! The tests never make a network request. A recorded answer is two files:
+//! `<name>.json`, the body as received, and `<name>.meta`, lines of
+//! `name: value` with the status, the URL asked and the headers.
+
+use crate::provider::Answer;
+use crate::time::{Time, parse_http_date};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// The eleven conditions that may reach the view, written out here rather
+/// than taken from the code, so that a twelfth value in the code fails the
+/// tests instead of joining the list.
+pub const ELEVEN_CONDITIONS: [&str; 11] = [
+    "clear",
+    "partly_cloudy",
+    "cloudy",
+    "fog",
+    "showers",
+    "rain",
+    "snow",
+    "sleet",
+    "thunderstorm",
+    "severe",
+    "unknown",
+];
+
+/// The path of a file under `tests/data/`.
+pub fn data(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name)
+}
+
+fn read(name: &str) -> Vec<u8> {
+    std::fs::read(data(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// The rows of a tab-separated file with a header line, each as a map from
+/// column name to text. An empty last column is kept as an empty text.
+pub fn read_tsv(name: &str) -> Vec<BTreeMap<String, String>> {
+    let text = String::from_utf8(read(name)).unwrap();
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    lines
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let cells: Vec<&str> = line.split('\t').collect();
+            assert!(cells.len() <= header.len(), "{name}: {line}");
+            header
+                .iter()
+                .enumerate()
+                .map(|(i, column)| (column.to_string(), cells.get(i).unwrap_or(&"").to_string()))
+                .collect()
+        })
+        .collect()
+}
+
+/// A number written so that it reads back to the same bits.
+pub fn repr_f64(value: f64) -> String {
+    format!("{value:?}")
+}
+
+/// Whether a number of the model equals an expected one: within 1e-9 of
+/// it, relative to its size once that is above 1. Results that went
+/// through other arithmetic, as the expected files did, may differ in the
+/// last bits, and a fixed absolute bound would be too tight for large
+/// values and too loose for small ones.
+pub fn close(got: f64, expected: f64) -> bool {
+    (got - expected).abs() <= 1e-9 * expected.abs().max(1.0)
+}
+
+/// A recorded answer: its body and the lines of its `.meta` file.
+pub struct Recorded {
+    pub body: Vec<u8>,
+    pub meta: BTreeMap<String, String>,
+}
+
+/// Reads the recorded answer `<name>.json` and `<name>.meta`.
+pub fn recorded(name: &str) -> Recorded {
+    let body = read(&format!("{name}.json"));
+    let meta = String::from_utf8(read(&format!("{name}.meta"))).unwrap();
+    let meta = meta
+        .lines()
+        .filter_map(|line| line.split_once(": "))
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect();
+    Recorded { body, meta }
+}
+
+/// The lifetime in seconds of a recorded answer, from the expected
+/// freshness table.
+fn lifetime(name: &str) -> i64 {
+    let file = format!("{name}.json");
+    read_tsv("expected/freshness.tsv")
+        .into_iter()
+        .find(|row| row["file"] == file)
+        .unwrap_or_else(|| panic!("no lifetime for {file}"))["lifetime_s"]
+        .parse()
+        .unwrap()
+}
+
+/// A recorded answer as the cache gives it to the provider: fetched at the
+/// time of its `Date` header, and fresh until then plus its lifetime, but
+/// for at least a minute.
+pub fn answer(name: &str) -> Answer {
+    let recorded = recorded(name);
+    let fetched_at: Time = parse_http_date(&recorded.meta["date"]).unwrap();
+    Answer {
+        body: recorded.body,
+        fetched_at,
+        fresh_until: fetched_at.plus(lifetime(name).max(60)),
+    }
+}
+
+/// An expected result file, as JSON.
+pub fn expected(name: &str) -> Value {
+    serde_json::from_slice(&read(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// A part of the model in the form of the expected files.
+pub fn to_json<T: serde::Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap()
+}
+
+/// Collects every difference between `got` and `expected` under `path`:
+/// numbers by `close`, every other value exactly, and `null` only with an
+/// absent value.
+pub fn differences(got: &Value, expected: &Value, path: &str, out: &mut Vec<String>) {
+    match (got, expected) {
+        (Value::Number(g), Value::Number(e)) => {
+            let (g, e) = (g.as_f64().unwrap(), e.as_f64().unwrap());
+            if !close(g, e) {
+                out.push(format!(
+                    "{path}: got {}, expected {}",
+                    repr_f64(g),
+                    repr_f64(e)
+                ));
+            }
+        }
+        (Value::Object(g), Value::Object(e)) => {
+            for key in g.keys().chain(e.keys().filter(|k| !g.contains_key(*k))) {
+                let sub = format!("{path}.{key}");
+                match (g.get(key), e.get(key)) {
+                    (Some(g), Some(e)) => differences(g, e, &sub, out),
+                    (Some(_), None) => out.push(format!("{sub}: not in the expected file")),
+                    (None, _) => out.push(format!("{sub}: missing")),
+                }
+            }
+        }
+        (Value::Array(g), Value::Array(e)) => {
+            if g.len() != e.len() {
+                out.push(format!("{path}: {} entries, expected {}", g.len(), e.len()));
+            }
+            for (i, (g, e)) in g.iter().zip(e).enumerate() {
+                differences(g, e, &format!("{path}[{i}]"), out);
+            }
+        }
+        (g, e) if g == e => {}
+        (g, e) => out.push(format!("{path}: got {g}, expected {e}")),
+    }
+}
+
+/// Fails, listing the differences, unless `got` matches `expected` field
+/// by field.
+pub fn assert_matches_expected(got: &Value, expected: &Value) {
+    let mut out = Vec::new();
+    differences(got, expected, "$", &mut out);
+    assert!(
+        out.is_empty(),
+        "{} differences:\n{}",
+        out.len(),
+        out.iter().take(30).cloned().collect::<Vec<_>>().join("\n")
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // A difference of 1e-9 times the size of the expected value, or 1e-9
+    // below a size of 1, passes; twice that fails, whatever the sign.
+    #[test]
+    fn numbers_match_within_a_relative_bound() {
+        assert!(close(1e-9, 0.0));
+        assert!(!close(2e-9, 0.0));
+        assert!(close(0.5 + 0.9e-9, 0.5));
+        assert!(!close(0.5 + 2e-9, 0.5));
+        let large = 1.0e6;
+        assert!(close(large + 0.999e-3, large));
+        assert!(close(-large - 0.999e-3, -large));
+        assert!(!close(large + 2e-3, large));
+        assert!(!close(-large + 2e-3, -large));
+        // A difference far above 1e-9 itself still passes for a large value.
+        assert!(close(large + 0.5e-3, large));
+    }
+
+    // In a comparison of files, a number within the bound matches, null
+    // matches only an absent value, and texts match only exactly.
+    #[test]
+    fn files_match_numbers_by_the_bound_and_null_only_with_absent() {
+        let expected = json!({"a": 1000.0, "b": null, "c": "2026-11-24T01:00:00Z"});
+        let matches = |got: Value| {
+            let mut out = Vec::new();
+            differences(&got, &expected, "$", &mut out);
+            out.is_empty()
+        };
+        assert!(matches(
+            json!({"a": 1000.0 + 0.9e-6, "b": null, "c": "2026-11-24T01:00:00Z"})
+        ));
+        assert!(!matches(
+            json!({"a": 1000.0 + 2e-6, "b": null, "c": "2026-11-24T01:00:00Z"})
+        ));
+        assert!(!matches(
+            json!({"a": 1000.0, "b": 0.0, "c": "2026-11-24T01:00:00Z"})
+        ));
+        assert!(!matches(
+            json!({"a": null, "b": null, "c": "2026-11-24T01:00:00Z"})
+        ));
+        assert!(!matches(json!({"a": 1000.0, "c": "2026-11-24T01:00:00Z"})));
+        assert!(!matches(
+            json!({"a": 1000.0, "b": null, "c": "2026-11-24T01:00:00z"})
+        ));
+    }
+
+    // The expected Denver model matches itself, and a copy with one
+    // temperature off by a tenth of a degree differs in that one field.
+    #[test]
+    fn the_comparison_finds_a_changed_field_of_the_model() {
+        let expected = super::expected("expected/denver/model.json");
+        assert_matches_expected(&expected, &expected);
+        let mut changed = expected.clone();
+        let temperature = &mut changed["hourly"]["entries"][10]["temperature_c"];
+        *temperature = json!(temperature.as_f64().unwrap() + 0.1);
+        let mut out = Vec::new();
+        differences(&changed, &expected, "$", &mut out);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].starts_with("$.hourly.entries[10].temperature_c"),
+            "{out:?}"
+        );
+    }
+}

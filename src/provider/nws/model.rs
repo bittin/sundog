@@ -1,0 +1,429 @@
+//! Making the forecast model from the answers of one NWS round.
+//!
+//! A round asks, in order: the point (which names the grid and the URLs of
+//! the rest), the 12-hour forecast, the hourly forecast, the raw grid data,
+//! the list of nearby stations, and the latest observation of those
+//! stations. The first three are required; without the others the model is
+//! made without what they would give.
+
+use super::condition::condition;
+use super::grid::Grid;
+use super::quantity::{Kind, compass, period_speed, period_temperature, quantity};
+use crate::provider::{
+    Answer, Condition, Current, DailyEntry, Forecast, HourlyEntry, ProviderError, Series, Source,
+};
+use crate::time::{OffsetTime, Time, parse_iso};
+use serde_json::{Map, Value};
+
+/// How old an observation may be and still count as the current weather.
+/// Stations that report rarely, or that stopped, would otherwise show a
+/// temperature from hours ago as if it were now.
+const OBSERVATION_MAX_AGE_SECONDS: i64 = 2 * 3600;
+
+/// How many stations of the list a round asks, at most.
+pub const STATIONS_KEPT: usize = 3;
+
+fn data_error(what: &str) -> ProviderError {
+    ProviderError::Data(what.to_owned())
+}
+
+/// Parses a body that must be a JSON object, and gives its `properties`.
+fn properties(body: &[u8], what: &str) -> Result<Map<String, Value>, ProviderError> {
+    let value: Value =
+        serde_json::from_slice(body).map_err(|e| data_error(&format!("{what}: {e}")))?;
+    match value {
+        Value::Object(mut object) => match object.remove("properties") {
+            Some(Value::Object(properties)) => Ok(properties),
+            _ => Err(data_error(&format!("{what}: no properties"))),
+        },
+        _ => Err(data_error(&format!("{what}: not an object"))),
+    }
+}
+
+/// Reads a time that the answer must give; one that is missing or has no
+/// offset is a data error.
+fn required_time(value: &Value, what: &str) -> Result<OffsetTime, ProviderError> {
+    value
+        .as_str()
+        .and_then(parse_iso)
+        .ok_or_else(|| data_error(&format!("{what}: no time with an offset")))
+}
+
+/// What the round keeps of the point answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Points {
+    pub forecast: String,
+    pub forecast_hourly: String,
+    pub forecast_grid_data: String,
+    pub observation_stations: String,
+    pub time_zone: Option<String>,
+    /// `<city>, <state>` of the town that NWS names as near the point.
+    pub nearby: Option<String>,
+}
+
+impl Points {
+    /// Reads the point answer. The four URLs are required, since the round
+    /// cannot go on without them.
+    pub fn read(body: &[u8]) -> Result<Points, ProviderError> {
+        let p = properties(body, "points")?;
+        let url = |key: &str| {
+            p.get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| data_error(&format!("points: no {key}")))
+        };
+        let town = &p.get("relativeLocation").unwrap_or(&Value::Null)["properties"];
+        let nearby = match (town["city"].as_str(), town["state"].as_str()) {
+            (Some(city), Some(state)) => Some(format!("{city}, {state}")),
+            _ => None,
+        };
+        Ok(Points {
+            forecast: url("forecast")?,
+            forecast_hourly: url("forecastHourly")?,
+            forecast_grid_data: url("forecastGridData")?,
+            observation_stations: url("observationStations")?,
+            time_zone: p.get("timeZone").and_then(Value::as_str).map(str::to_owned),
+            nearby,
+        })
+    }
+}
+
+/// The first stations of the station list, in order, as the round asks
+/// them. A list that cannot be read gives none.
+pub fn stations(body: &[u8]) -> Vec<String> {
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return Vec::new();
+    };
+    let features = value["features"].as_array().map_or(&[][..], Vec::as_slice);
+    features
+        .iter()
+        .take(STATIONS_KEPT)
+        .filter_map(|f| f["properties"]["stationIdentifier"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// One period of either forecast, with its fields in the model's units.
+#[derive(Clone, Debug)]
+struct Period {
+    start: OffsetTime,
+    end: OffsetTime,
+    is_day: bool,
+    condition: Condition,
+    temperature_c: Option<f64>,
+    wind_speed_kmh: Option<f64>,
+    wind_direction_deg: Option<f64>,
+    wind_gust_kmh: Option<f64>,
+    humidity_pct: Option<f64>,
+    precip_chance_pct: Option<f64>,
+}
+
+/// A forecast answer: when it was issued, and its periods in answer order.
+#[derive(Clone, Debug)]
+struct Periods {
+    issued_at: Option<Time>,
+    periods: Vec<Period>,
+}
+
+impl Periods {
+    /// Reads the 12-hour or the hourly forecast. The periods, each with its
+    /// start, end and day flag, are required; every other field may be
+    /// absent.
+    fn read(body: &[u8], what: &str) -> Result<Periods, ProviderError> {
+        let p = properties(body, what)?;
+        let given = |key: &str| p.get(key).filter(|v| !v.is_null());
+        let issued = given("updateTime").or_else(|| given("generatedAt"));
+        let issued_at = match issued {
+            Some(time) => Some(required_time(time, what)?.time),
+            None => None,
+        };
+        let list = p
+            .get("periods")
+            .and_then(Value::as_array)
+            .ok_or_else(|| data_error(&format!("{what}: no periods")))?;
+        let periods = list
+            .iter()
+            .map(|period| Period::read(period, what))
+            .collect::<Result<_, _>>()?;
+        Ok(Periods { issued_at, periods })
+    }
+}
+
+impl Period {
+    fn read(period: &Value, what: &str) -> Result<Period, ProviderError> {
+        let start = required_time(&period["startTime"], what)?;
+        let end = required_time(&period["endTime"], what)?;
+        let is_day = period["isDaytime"]
+            .as_bool()
+            .ok_or_else(|| data_error(&format!("{what}: a period without isDaytime")))?;
+        let (condition, _) = condition(period["icon"].as_str(), period["shortForecast"].as_str());
+        Ok(Period {
+            start,
+            end,
+            is_day,
+            condition,
+            temperature_c: period_temperature(period),
+            wind_speed_kmh: period_speed(period, "windSpeed"),
+            wind_direction_deg: period["windDirection"].as_str().and_then(compass),
+            wind_gust_kmh: period_speed(period, "windGust"),
+            humidity_pct: quantity(&period["relativeHumidity"], Kind::Percent),
+            precip_chance_pct: quantity(&period["probabilityOfPrecipitation"], Kind::Percent),
+        })
+    }
+}
+
+/// The latest observation of a station.
+#[derive(Clone, Debug)]
+struct Observation {
+    timestamp: Option<Time>,
+    icon: Option<String>,
+    text: Option<String>,
+    temperature_c: Option<f64>,
+    wind_chill_c: Option<f64>,
+    heat_index_c: Option<f64>,
+    wind_speed_kmh: Option<f64>,
+    wind_direction_deg: Option<f64>,
+    wind_gust_kmh: Option<f64>,
+    humidity_pct: Option<f64>,
+}
+
+impl Observation {
+    /// Reads an observation answer. An answer that cannot be read gives
+    /// nothing, and the round asks the next station.
+    fn read(body: &[u8]) -> Option<Observation> {
+        let p = properties(body, "observation").ok()?;
+        let get = |key: &str| p.get(key).unwrap_or(&Value::Null);
+        let text = |key: &str| get(key).as_str().map(str::to_owned);
+        Some(Observation {
+            timestamp: get("timestamp")
+                .as_str()
+                .and_then(parse_iso)
+                .map(|t| t.time),
+            icon: text("icon"),
+            text: text("textDescription"),
+            temperature_c: quantity(get("temperature"), Kind::Temperature),
+            wind_chill_c: quantity(get("windChill"), Kind::Temperature),
+            heat_index_c: quantity(get("heatIndex"), Kind::Temperature),
+            wind_speed_kmh: quantity(get("windSpeed"), Kind::Speed),
+            wind_direction_deg: quantity(get("windDirection"), Kind::Angle),
+            wind_gust_kmh: quantity(get("windGust"), Kind::Speed),
+            humidity_pct: quantity(get("relativeHumidity"), Kind::Percent),
+        })
+    }
+
+    /// An observation stands for the weather now when it has a temperature
+    /// and was measured at most two hours before now.
+    fn usable(&self, now: Time) -> bool {
+        self.temperature_c.is_some()
+            && self
+                .timestamp
+                .is_some_and(|t| now.seconds_since(t) <= OBSERVATION_MAX_AGE_SECONDS)
+    }
+}
+
+/// The answers of one round, as the round has them. The optional ones are
+/// `None` when their request failed; `observations` holds the answers of
+/// the stations asked, in the order of the station list.
+pub struct Round<'a> {
+    pub points: &'a Answer,
+    pub forecast: &'a Answer,
+    pub hourly: &'a Answer,
+    pub griddata: Option<&'a Answer>,
+    pub observations: Vec<(String, &'a Answer)>,
+}
+
+/// Whether an observation answer gives the current weather at `now`, so
+/// that the round can stop asking further stations.
+pub fn usable_observation(body: &[u8], now: Time) -> bool {
+    Observation::read(body).is_some_and(|o| o.usable(now))
+}
+
+/// Makes the model of a place at `now` from the answers of a round. A
+/// required answer that cannot be read is a data error; an optional one
+/// that cannot be read is left out.
+pub fn make_model(now: Time, round: &Round<'_>) -> Result<Forecast, ProviderError> {
+    let points = Points::read(&round.points.body)?;
+    let twelve_hour = Periods::read(&round.forecast.body, "forecast")?;
+    let hourly = Periods::read(&round.hourly.body, "hourly")?;
+    let grid = round
+        .griddata
+        .and_then(|answer| serde_json::from_slice::<Value>(&answer.body).ok())
+        .filter(Value::is_object)
+        .map(|body| Grid::read(&body))
+        .unwrap_or_default();
+
+    let hourly_entries: Vec<HourlyEntry> = hourly
+        .periods
+        .iter()
+        .filter(|p| p.end.time > now)
+        .map(|p| hourly_entry(p, &grid))
+        .collect();
+    let daily_entries = daily_entries(&twelve_hour.periods, &hourly.periods, &grid, now);
+
+    let observation = round.observations.iter().find_map(|(station, answer)| {
+        let observation = Observation::read(&answer.body)?;
+        observation
+            .usable(now)
+            .then(|| (station.clone(), observation, *answer))
+    });
+    let current_hour = hourly_entries
+        .iter()
+        .find(|e| e.start <= now && now < e.end);
+    let current = match (observation, current_hour) {
+        (Some((station, observation, answer)), hour) => {
+            Some(observed(station, &observation, answer, hour))
+        }
+        (None, Some(hour)) => Some(Current {
+            source: Source::Forecast,
+            station: None,
+            time: hour.start,
+            fetched_at: round.hourly.fetched_at,
+            fresh_until: round.hourly.fresh_until,
+            is_day: hour.is_day,
+            condition: hour.condition,
+            temperature_c: hour.temperature_c,
+            feels_like_c: hour.feels_like_c,
+            wind_speed_kmh: hour.wind_speed_kmh,
+            wind_direction_deg: hour.wind_direction_deg,
+            wind_gust_kmh: hour.wind_gust_kmh,
+            humidity_pct: hour.humidity_pct,
+            precip_chance_pct: hour.precip_chance_pct,
+            snow_mm: hour.snow_mm,
+        }),
+        (None, None) => None,
+    };
+
+    Ok(Forecast {
+        now,
+        time_zone: points.time_zone,
+        nearby: points.nearby,
+        current,
+        hourly: Series {
+            issued_at: hourly.issued_at,
+            fetched_at: round.hourly.fetched_at,
+            fresh_until: round.hourly.fresh_until,
+            entries: hourly_entries,
+        },
+        daily: Series {
+            issued_at: twelve_hour.issued_at,
+            fetched_at: round.forecast.fetched_at,
+            fresh_until: round.forecast.fresh_until,
+            entries: daily_entries,
+        },
+    })
+}
+
+/// An hourly entry: the period's own fields, with the feels-like
+/// temperature and the snow from the grid, and the gust and humidity from
+/// the grid when the period lacks them.
+fn hourly_entry(p: &Period, grid: &Grid) -> HourlyEntry {
+    let (start, end) = (p.start.time, p.end.time);
+    HourlyEntry {
+        start,
+        end,
+        is_day: p.is_day,
+        condition: p.condition,
+        temperature_c: p.temperature_c,
+        feels_like_c: grid.apparent_temperature.at(start),
+        wind_speed_kmh: p.wind_speed_kmh,
+        wind_direction_deg: p.wind_direction_deg,
+        wind_gust_kmh: p.wind_gust_kmh.or_else(|| grid.wind_gust.at(start)),
+        humidity_pct: p.humidity_pct.or_else(|| grid.relative_humidity.at(start)),
+        precip_chance_pct: p.precip_chance_pct,
+        snow_mm: grid.snowfall_amount.amount_over(start, end),
+    }
+}
+
+/// One daily entry per daytime period of the 12-hour forecast, with the
+/// night that follows it.
+///
+/// The night of a day is the very next period when that is a night period
+/// that does not start before the day ends. A night that comes before the
+/// first day (tonight, in the evening) belongs to no day, so the low of the
+/// night before is never shown as the low of the day after.
+fn daily_entries(periods: &[Period], hourly: &[Period], grid: &Grid, now: Time) -> Vec<DailyEntry> {
+    let mut entries = Vec::new();
+    for (i, day) in periods.iter().enumerate() {
+        if !day.is_day {
+            continue;
+        }
+        let night = periods
+            .get(i + 1)
+            .filter(|next| !next.is_day && next.start.time >= day.end.time);
+        let start = day.start.time;
+        let end = night.map_or(day.end.time, |n| n.end.time);
+        if end <= now {
+            continue;
+        }
+        let (day_start, day_end) = (day.start.time, day.end.time);
+        let humidities: Vec<f64> = hourly
+            .iter()
+            .filter(|h| day_start <= h.start.time && h.start.time < day_end)
+            .filter_map(|h| h.humidity_pct)
+            .collect();
+        let humidity_pct = (!humidities.is_empty())
+            .then(|| humidities.iter().sum::<f64>() / humidities.len() as f64);
+        let precip_chance_pct = match (
+            day.precip_chance_pct,
+            night.and_then(|n| n.precip_chance_pct),
+        ) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        entries.push(DailyEntry {
+            date: day.start.local_date(),
+            start,
+            end,
+            condition: day.condition,
+            temp_high_c: day.temperature_c,
+            temp_low_c: night.and_then(|n| n.temperature_c),
+            feels_like_high_c: grid.apparent_temperature.max_over(day_start, day_end),
+            feels_like_low_c: night
+                .and_then(|n| grid.apparent_temperature.min_over(n.start.time, n.end.time)),
+            wind_speed_kmh: day.wind_speed_kmh,
+            wind_direction_deg: day.wind_direction_deg,
+            wind_gust_kmh: day
+                .wind_gust_kmh
+                .or_else(|| grid.wind_gust.max_over(day_start, day_end)),
+            humidity_pct,
+            precip_chance_pct,
+            snow_mm: grid.snowfall_amount.amount_over(start, end),
+        });
+    }
+    entries
+}
+
+/// The current conditions from a usable observation, with the fields it
+/// lacks taken from the forecast of the current hour.
+fn observed(
+    station: String,
+    o: &Observation,
+    answer: &Answer,
+    hour: Option<&HourlyEntry>,
+) -> Current {
+    let (link_condition, link_is_day) = condition(o.icon.as_deref(), o.text.as_deref());
+    let condition = match (link_condition, hour) {
+        (Condition::Unknown, Some(hour)) => hour.condition,
+        (condition, _) => condition,
+    };
+    let from_hour = |field: fn(&HourlyEntry) -> Option<f64>| hour.and_then(field);
+    Current {
+        source: Source::Observation,
+        station: Some(station),
+        time: o.timestamp.unwrap_or(answer.fetched_at),
+        fetched_at: answer.fetched_at,
+        fresh_until: answer.fresh_until,
+        is_day: link_is_day.or(hour.map(|h| h.is_day)).unwrap_or(true),
+        condition,
+        temperature_c: o.temperature_c,
+        feels_like_c: o.wind_chill_c.or(o.heat_index_c).or(o.temperature_c),
+        wind_speed_kmh: o.wind_speed_kmh.or_else(|| from_hour(|h| h.wind_speed_kmh)),
+        wind_direction_deg: o
+            .wind_direction_deg
+            .or_else(|| from_hour(|h| h.wind_direction_deg)),
+        wind_gust_kmh: o.wind_gust_kmh,
+        humidity_pct: o.humidity_pct.or_else(|| from_hour(|h| h.humidity_pct)),
+        precip_chance_pct: from_hour(|h| h.precip_chance_pct),
+        snow_mm: from_hour(|h| h.snow_mm),
+    }
+}

@@ -1,0 +1,362 @@
+//! The provider for the US National Weather Service, `api.weather.gov`.
+//!
+//! NWS has no single forecast request: a round asks for the grid point of
+//! the place, then for the forecasts, grid data and observations that the
+//! point names. This folder holds how those answers are read into the
+//! forecast model.
+
+mod condition;
+mod grid;
+mod model;
+mod quantity;
+
+pub use model::{Points, Round, STATIONS_KEPT, make_model, stations, usable_observation};
+
+use super::Provider;
+
+/// The NWS provider.
+pub struct Nws;
+
+impl Provider for Nws {
+    fn identity(&self) -> &'static str {
+        "nws"
+    }
+}
+
+/// The Denver model at the time of its expected file, for the tests of the
+/// parts of the applet that read a model.
+#[cfg(test)]
+pub fn denver_model() -> super::Forecast {
+    tests::denver()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::{Answer, Forecast, ProviderError, Source};
+    use crate::testing::{answer, assert_matches_expected, expected, recorded, to_json};
+    use crate::time::{Time, parse_http_date};
+
+    /// The answers of a round, by file name under `tests/data/`.
+    struct Files<'a> {
+        points: &'a str,
+        forecast: &'a str,
+        hourly: &'a str,
+        griddata: Option<&'a str>,
+        stations: &'a str,
+        /// The observation file of each station, by station ID.
+        observation: fn(&str) -> Option<String>,
+    }
+
+    fn denver_files() -> Files<'static> {
+        Files {
+            points: "nws/denver/points",
+            forecast: "nws/denver/forecast",
+            hourly: "nws/denver/hourly",
+            griddata: Some("nws/denver/griddata"),
+            stations: "nws/denver/stations",
+            observation: |id| Some(format!("nws/denver/observation-{}", id.to_lowercase())),
+        }
+    }
+
+    fn leadville_files() -> Files<'static> {
+        Files {
+            points: "nws/leadville/points",
+            forecast: "nws/leadville/forecast",
+            hourly: "nws/leadville/hourly",
+            griddata: Some("nws/leadville/griddata"),
+            stations: "nws/leadville/stations",
+            observation: |id| (id == "KLXV").then(|| "nws/leadville/observation-klxv".to_owned()),
+        }
+    }
+
+    /// Makes the model at `now` from recorded answers, asking the stations
+    /// of the station list in order until one gives a usable observation,
+    /// as a round does.
+    fn model_at(now: Time, files: &Files<'_>) -> Result<Forecast, ProviderError> {
+        let points = answer(files.points);
+        let forecast = answer(files.forecast);
+        let hourly = answer(files.hourly);
+        let griddata = files.griddata.map(answer);
+        let mut observations: Vec<(String, Answer)> = Vec::new();
+        for station in stations(&recorded(files.stations).body) {
+            let Some(file) = (files.observation)(&station) else {
+                break;
+            };
+            let observation = answer(&file);
+            let usable = usable_observation(&observation.body, now);
+            observations.push((station, observation));
+            if usable {
+                break;
+            }
+        }
+        let round = Round {
+            points: &points,
+            forecast: &forecast,
+            hourly: &hourly,
+            griddata: griddata.as_ref(),
+            observations: observations.iter().map(|(s, a)| (s.clone(), a)).collect(),
+        };
+        make_model(now, &round)
+    }
+
+    /// Now in the expected models: the date of the last observation read.
+    fn date_of(file: &str) -> Time {
+        parse_http_date(&recorded(file).meta["date"]).unwrap()
+    }
+
+    pub(super) fn denver() -> Forecast {
+        model_at(date_of("nws/denver/observation-kapa"), &denver_files()).unwrap()
+    }
+
+    fn leadville() -> Forecast {
+        model_at(
+            date_of("nws/leadville/observation-klxv"),
+            &leadville_files(),
+        )
+        .unwrap()
+    }
+
+    // The Denver round gives the expected Denver model field by field, the
+    // times of each answer and the current conditions included.
+    #[test]
+    fn denver_round_gives_the_expected_model() {
+        let model = denver();
+        assert_eq!(model.hourly.entries.len(), 156);
+        assert_eq!(model.daily.entries.len(), 7);
+        assert_matches_expected(&to_json(&model), &expected("expected/denver/model.json"));
+    }
+
+    // The Leadville round, with snow in its forecast, gives the expected
+    // Leadville model field by field.
+    #[test]
+    fn leadville_round_gives_the_expected_model() {
+        let model = leadville();
+        assert!(
+            model
+                .daily
+                .entries
+                .iter()
+                .any(|d| d.snow_mm.unwrap_or(0.0) > 0.0)
+        );
+        assert_matches_expected(&to_json(&model), &expected("expected/leadville/model.json"));
+    }
+
+    // The hourly entries of Denver are those of the expected model, and the
+    // hour that ended before now is not among them.
+    #[test]
+    fn denver_hourly_entries_are_those_that_end_after_now() {
+        let model = denver();
+        let expected_model = expected("expected/denver/model.json");
+        assert_matches_expected(&to_json(&model.hourly), &expected_model["hourly"]);
+        assert!(model.hourly.entries.iter().all(|e| e.end > model.now));
+        // An hour later the first hour has ended and is left out.
+        let later = model.now.plus(3600);
+        let model_later = model_at(later, &denver_files()).unwrap();
+        assert_eq!(model_later.hourly.entries.len(), 155);
+        assert_eq!(model_later.hourly.entries[0], model.hourly.entries[1]);
+    }
+
+    // The hourly feels-like temperature and snow of Leadville come from the
+    // grid as in the expected model; the snow over a span that starts after
+    // the grid's snow layer ends is absent, not 0.
+    #[test]
+    fn leadville_hourly_feels_like_and_snow_come_from_the_grid() {
+        let model = leadville();
+        let expected_model = expected("expected/leadville/model.json");
+        let entries = expected_model["hourly"]["entries"].as_array().unwrap();
+        assert_eq!(model.hourly.entries.len(), entries.len());
+        let mut snowy = 0;
+        for (got, want) in model.hourly.entries.iter().zip(entries) {
+            let got = to_json(got);
+            for field in ["start", "feels_like_c", "snow_mm"] {
+                assert_matches_expected(&got[field], &want[field]);
+            }
+            snowy += usize::from(got["snow_mm"].as_f64().unwrap_or(0.0) > 0.0);
+        }
+        assert!(snowy > 0);
+
+        let grid_body: serde_json::Value =
+            serde_json::from_slice(&recorded("nws/leadville/griddata").body).unwrap();
+        let grid = grid::Grid::read(&grid_body);
+        let layer_end = grid_body["properties"]["snowfallAmount"]["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| {
+                let (start, duration) = v["validTime"].as_str()?.split_once('/')?;
+                let start = crate::time::parse_iso(start)?.time;
+                Some(start.plus(crate::time::parse_duration(duration)?))
+            })
+            .max()
+            .unwrap();
+        assert_eq!(
+            grid.snowfall_amount
+                .amount_over(layer_end, layer_end.plus(3600)),
+            None
+        );
+        assert_eq!(
+            grid.snowfall_amount
+                .amount_over(layer_end.plus(7200), layer_end.plus(10_800)),
+            None
+        );
+        assert!(
+            grid.snowfall_amount
+                .amount_over(layer_end.plus(-3600), layer_end)
+                .is_some()
+        );
+    }
+
+    // The daily entries of Leadville are those of the expected model, and a
+    // forecast that begins with an overnight period gives the expected daily
+    // part, with the overnight period the night of no day.
+    #[test]
+    fn daily_entries_pair_each_day_with_the_night_after_it() {
+        let model = leadville();
+        let expected_model = expected("expected/leadville/model.json");
+        assert_matches_expected(&to_json(&model.daily), &expected_model["daily"]);
+
+        let overnight = Files {
+            forecast: "nws/derived/forecast-overnight",
+            ..denver_files()
+        };
+        let model = model_at(date_of("nws/derived/forecast-overnight"), &overnight).unwrap();
+        assert_matches_expected(
+            &to_json(&model.daily),
+            &expected("expected/denver/daily-overnight.json"),
+        );
+    }
+
+    // The 12-hour forecast in the older plain form gives the expected daily
+    // entries, the same model as the quantity form would.
+    #[test]
+    fn the_older_plain_forecast_gives_the_expected_daily_entries() {
+        let legacy = Files {
+            forecast: "nws/denver/forecast-legacy",
+            ..denver_files()
+        };
+        let model = model_at(date_of("nws/denver/observation-kapa"), &legacy).unwrap();
+        assert_matches_expected(
+            &to_json(&model.daily),
+            &expected("expected/denver/daily-legacy.json"),
+        );
+    }
+
+    // The Denver current conditions come from KAPA, the first station with
+    // a temperature and a recent time, with the times of its answer. With
+    // no usable observation they are the current hour's, with the times of
+    // the hourly answer.
+    #[test]
+    fn current_conditions_come_from_a_usable_observation_else_the_current_hour() {
+        let model = denver();
+        let current = model.current.clone().unwrap();
+        assert_eq!(current.source, Source::Observation);
+        assert_eq!(current.station.as_deref(), Some("KAPA"));
+        let kapa = answer("nws/denver/observation-kapa");
+        assert_eq!(current.fetched_at, kapa.fetched_at);
+        assert_eq!(current.fresh_until, kapa.fresh_until);
+        let expected_model = expected("expected/denver/model.json");
+        assert_matches_expected(&to_json(&current), &expected_model["current"]);
+
+        // The station with no temperature and the one that is too old are
+        // not used, on their own either.
+        for station in ["KBJC", "KBKF"] {
+            let files = Files {
+                observation: if station == "KBJC" {
+                    |id| (id == "KBJC").then(|| "nws/denver/observation-kbjc".to_owned())
+                } else {
+                    |id| {
+                        (id != "KAPA")
+                            .then(|| format!("nws/denver/observation-{}", id.to_lowercase()))
+                    }
+                },
+                ..denver_files()
+            };
+            let model = model_at(model.now, &files).unwrap();
+            assert_eq!(model.current.unwrap().source, Source::Forecast, "{station}");
+        }
+
+        // Without a usable observation: the current hour, with the times of
+        // the hourly answer.
+        let none = Files {
+            observation: |_| None,
+            ..denver_files()
+        };
+        let model = model_at(model.now, &none).unwrap();
+        let current = model.current.unwrap();
+        let hour = &model.hourly.entries[0];
+        assert!(hour.start <= model.now && model.now < hour.end);
+        let hourly = answer("nws/denver/hourly");
+        assert_eq!(current.source, Source::Forecast);
+        assert_eq!(current.station, None);
+        assert_eq!(current.time, hour.start);
+        assert_eq!(current.fetched_at, hourly.fetched_at);
+        assert_eq!(current.fresh_until, hourly.fresh_until);
+        assert_eq!(current.temperature_c, hour.temperature_c);
+        assert_eq!(current.feels_like_c, hour.feels_like_c);
+        assert_eq!(current.condition, hour.condition);
+        assert_eq!(current.snow_mm, hour.snow_mm);
+
+        // An observation two hours and one second old is too old; one of
+        // exactly two hours is not.
+        let kapa_time = crate::time::parse_iso("2026-11-24T01:10:00+00:00")
+            .unwrap()
+            .time;
+        assert!(usable_observation(&kapa.body, kapa_time.plus(7200)));
+        assert!(!usable_observation(&kapa.body, kapa_time.plus(7201)));
+    }
+
+    // The hourly answer with one start time that lacks its offset is a data
+    // error, not a time read in UTC.
+    #[test]
+    fn a_time_without_an_offset_is_a_data_error() {
+        let files = Files {
+            hourly: "nws/derived/hourly-no-offset",
+            ..denver_files()
+        };
+        let result = model_at(date_of("nws/denver/observation-kapa"), &files);
+        let error = result.unwrap_err();
+        assert_eq!(error.kind(), "data", "{error:?}");
+    }
+
+    // Without the grid answer the model is still made, and every value that
+    // only the grid gives is absent.
+    #[test]
+    fn without_the_grid_the_grid_values_are_absent() {
+        let files = Files {
+            griddata: None,
+            ..denver_files()
+        };
+        let model = model_at(date_of("nws/denver/observation-kapa"), &files).unwrap();
+        assert!(
+            model
+                .hourly
+                .entries
+                .iter()
+                .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none())
+        );
+        assert!(
+            model
+                .daily
+                .entries
+                .iter()
+                .all(|e| e.feels_like_high_c.is_none() && e.snow_mm.is_none())
+        );
+    }
+
+    // The point answer gives the four URLs, the time zone and the nearby
+    // town; the station list gives its first three stations in order.
+    #[test]
+    fn points_and_stations_give_what_the_round_needs() {
+        let points = Points::read(&recorded("nws/denver/points").body).unwrap();
+        assert_eq!(
+            points.forecast,
+            "https://api.weather.gov/gridpoints/BOU/63,62/forecast"
+        );
+        assert_eq!(points.time_zone.as_deref(), Some("America/Denver"));
+        assert_eq!(points.nearby.as_deref(), Some("Denver, CO"));
+        let ids = stations(&recorded("nws/denver/stations").body);
+        assert_eq!(ids, ["KBJC", "KBKF", "KAPA"]);
+        assert_eq!(ids.len(), STATIONS_KEPT);
+    }
+}

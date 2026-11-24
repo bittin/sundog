@@ -913,6 +913,7 @@ dependencies = [
  "libcosmic",
  "ron",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
