@@ -1,0 +1,8 @@
+{
+  "file": "alerts/live/bad-point-503.json",
+  "url": "https://api.weather.gov/alerts/active?point=91.00,0.00",
+  "outcome": "service",
+  "status": 503,
+  "wait_s": null,
+  "alerts": null
+}

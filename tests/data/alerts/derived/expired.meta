@@ -1,0 +1,8 @@
+status: 200
+source: derived: alerts/live/dallas-one with its onset moved to 06:00 and its ends and expires to 14:00 local time, before the Date of the answer, so that the alert has ended when the answer arrives
+kind: alerts
+url: https://api.weather.gov/alerts/active?point=32.78,-96.80
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 20:36:49 GMT
+cache-control: public, max-age=5, s-maxage=5
+expires: Tue, 24 Nov 2026 20:36:54 GMT

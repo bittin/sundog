@@ -1,0 +1,4 @@
+status: timeout
+source: handwritten
+kind: alerts
+url: https://api.weather.gov/alerts/active?point=39.74,-104.99

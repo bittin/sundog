@@ -1,0 +1,8 @@
+{
+  "file": "alerts/live/paris-out-of-bounds.json",
+  "url": "https://api.weather.gov/alerts/active?point=48.85,2.35",
+  "outcome": "service",
+  "status": 400,
+  "wait_s": null,
+  "alerts": null
+}

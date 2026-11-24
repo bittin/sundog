@@ -1,0 +1,30 @@
+rule	input	output
+paragraphs	"one line"	["one line"]
+paragraphs	"two\nlines"	["two lines"]
+paragraphs	"* WHAT...Snow.\n\n* WHERE...Lake County."	["* WHAT...Snow.", "* WHERE...Lake County."]
+paragraphs	"  indented\n\tby a tab  \n\n\n\nafter three blank lines"	["indented by a tab", "after three blank lines"]
+paragraphs	"windows\r\nline ends\r\n\r\nand a lone\rreturn"	["windows line ends", "and a lone return"]
+paragraphs	"   \n \t \n"	[]
+paragraphs	""	[]
+time	"2026-11-24T23:00:00-06:00"	2026-11-25T05:00:00Z
+time	"2026-11-24T23:00:00Z"	2026-11-24T23:00:00Z
+time	"2026-11-24T23:00:00.5+00:00"	2026-11-24T23:00:00Z
+time	"2026-11-24T23:00:00"	null
+time	"2026-11-24 23:00:00-06:00"	null
+time	"20261124T230000-0600"	null
+time	"tomorrow"	null
+level	"Extreme"	extreme
+level	"Severe"	severe
+level	"Moderate"	moderate
+level	"Minor"	minor
+level	"Unknown"	unknown
+level	"severe"	severe
+level	" MINOR "	minor
+level	"Catastrophic"	unknown
+level	""	unknown
+when America/Chicago	2026-11-25T15:00:00Z	Wed Nov 25, 9 AM
+when America/Chicago	2026-11-25T05:00:00Z	Tue Nov 24, 11 PM
+when America/Los_Angeles	2026-11-24T23:00:00Z	Tue Nov 24, 3 PM
+when America/Los_Angeles	2026-11-27T01:30:00Z	Thu Nov 26, 5:30 PM
+when America/Denver	2026-11-24T06:00:00Z	Mon Nov 23, 11 PM
+when America/Denver	2027-01-01T07:00:00Z	Fri Jan 1, 12 AM

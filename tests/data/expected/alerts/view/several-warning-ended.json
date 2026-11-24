@@ -1,0 +1,104 @@
+{
+  "input": {
+    "answer": "alerts/live/ocean-shores-several.json",
+    "fetched_at": "2026-11-24T20:36:49Z",
+    "now": "2026-11-24T23:00:00Z",
+    "time_zone": "America/Los_Angeles",
+    "place": "46.97,-124.16",
+    "last_error": null
+  },
+  "alerts": {
+    "shown": true,
+    "rows": [
+      {
+        "id": "urn:oid:2.49.0.1.840.0.8f4e59650e1d1ff89ed4133b3a0b6eac712db8d4.001.1",
+        "title": "Wind Advisory",
+        "level": "Moderate",
+        "start": "From Tue Nov 24, 1:38 AM",
+        "end": "Until Tue Nov 24, 10 PM",
+        "text": [
+          "Wind Advisory issued November 24 at 1:38AM PST until November 24 at 10:00PM PST by NWS Seattle WA",
+          "* WHAT...Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
+          "* WHERE...Foothills of the Western and Southern Olympic Peninsula, Grays Harbor County Coast, and Northern Washington Coast.",
+          "* WHEN...Until 10 PM PST this evening.",
+          "* IMPACTS...Gusty winds will blow around unsecured objects. Tree limbs could be blown down and a few power outages may result.",
+          "Winds this strong can make driving difficult, especially for high profile vehicles. Use extra caution.",
+          "Secure outdoor objects.",
+          "Area: Foothills of the Western and Southern Olympic Peninsula; Northern Washington Coast; Grays Harbor County Coast",
+          "Issued by NWS Seattle WA"
+        ],
+        "expanded": false
+      },
+      {
+        "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.3",
+        "title": "Coastal Flood Watch",
+        "level": "Moderate",
+        "start": "From Wed Nov 25, 2 AM",
+        "end": "Until Wed Nov 25, 5 PM",
+        "text": [
+          "Coastal Flood Watch issued November 24 at 7:42AM PST until November 25 at 5:00PM PST by NWS Seattle WA",
+          "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
+          "* WHERE...Northern Washington Coast zone.",
+          "* WHEN...For the Coastal Flood Warning, from 8 AM to 3 PM PST Tuesday. For the High Surf Advisory, from 10 AM Tuesday to 4 PM PST Wednesday. For the first Coastal Flood Watch, from late Tuesday night through Wednesday afternoon. For the second Coastal Flood Watch, from late Wednesday night through Thursday afternoon.",
+          "* IMPACTS...Significant coastal flooding due to high tides and storm surge is expected. This is expected to lead to numerous road closures. Low lying property including homes, businesses, and some critical infrastructure may be inundated. Shoreline erosion or damage may occur. Large breaking waves can knock people off their feet, move driftwood and debris, and crash over rocks and jetties. People can be injured or drown while observing the ocean. Localized beach and coastal erosion is expected.",
+          "Take the necessary actions to protect flood-prone property. If travel is required, do not drive around barricades or through water of unknown depth.",
+          "Inundation above ground level refers to the height above the Mean Higher High Water (MHHW) level.",
+          "Never turn your back on the ocean and keep children and pets close. Know the tides and forecast conditions. Follow warning signs and respect barriers.",
+          "Area: Northern Washington Coast; Grays Harbor County Coast",
+          "Issued by NWS Seattle WA"
+        ],
+        "expanded": false
+      },
+      {
+        "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.4",
+        "title": "Coastal Flood Watch",
+        "level": "Moderate",
+        "start": "From Thu Nov 26, 3 AM",
+        "end": "Until Thu Nov 26, 5 PM",
+        "text": [
+          "Coastal Flood Watch issued November 24 at 7:42AM PST until November 26 at 5:00PM PST by NWS Seattle WA",
+          "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
+          "* WHERE...Northern Washington Coast zone.",
+          "* WHEN...For the Coastal Flood Warning, from 8 AM to 3 PM PST Tuesday. For the High Surf Advisory, from 10 AM Tuesday to 4 PM PST Wednesday. For the first Coastal Flood Watch, from late Tuesday night through Wednesday afternoon. For the second Coastal Flood Watch, from late Wednesday night through Thursday afternoon.",
+          "* IMPACTS...Significant coastal flooding due to high tides and storm surge is expected. This is expected to lead to numerous road closures. Low lying property including homes, businesses, and some critical infrastructure may be inundated. Shoreline erosion or damage may occur. Large breaking waves can knock people off their feet, move driftwood and debris, and crash over rocks and jetties. People can be injured or drown while observing the ocean. Localized beach and coastal erosion is expected.",
+          "Take the necessary actions to protect flood-prone property. If travel is required, do not drive around barricades or through water of unknown depth.",
+          "Inundation above ground level refers to the height above the Mean Higher High Water (MHHW) level.",
+          "Never turn your back on the ocean and keep children and pets close. Know the tides and forecast conditions. Follow warning signs and respect barriers.",
+          "Area: Northern Washington Coast; Grays Harbor County Coast",
+          "Issued by NWS Seattle WA"
+        ],
+        "expanded": false
+      },
+      {
+        "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.2",
+        "title": "High Surf Advisory",
+        "level": "Minor",
+        "start": "From Tue Nov 24, 10 AM",
+        "end": "Until Wed Nov 25, 4 PM",
+        "text": [
+          "High Surf Advisory issued November 24 at 7:42AM PST until November 25 at 4:00PM PST by NWS Seattle WA",
+          "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
+          "* WHERE...Northern Washington Coast zone.",
+          "* WHEN...For the Coastal Flood Warning, from 8 AM to 3 PM PST Tuesday. For the High Surf Advisory, from 10 AM Tuesday to 4 PM PST Wednesday. For the first Coastal Flood Watch, from late Tuesday night through Wednesday afternoon. For the second Coastal Flood Watch, from late Wednesday night through Thursday afternoon.",
+          "* IMPACTS...Significant coastal flooding due to high tides and storm surge is expected. This is expected to lead to numerous road closures. Low lying property including homes, businesses, and some critical infrastructure may be inundated. Shoreline erosion or damage may occur. Large breaking waves can knock people off their feet, move driftwood and debris, and crash over rocks and jetties. People can be injured or drown while observing the ocean. Localized beach and coastal erosion is expected.",
+          "Take the necessary actions to protect flood-prone property. If travel is required, do not drive around barricades or through water of unknown depth.",
+          "Inundation above ground level refers to the height above the Mean Higher High Water (MHHW) level.",
+          "Never turn your back on the ocean and keep children and pets close. Know the tides and forecast conditions. Follow warning signs and respect barriers.",
+          "Area: Northern Washington Coast; Grays Harbor County Coast",
+          "Issued by NWS Seattle WA"
+        ],
+        "expanded": false
+      }
+    ],
+    "note": null,
+    "error": null
+  },
+  "panel": {
+    "mark": {
+      "icon": "dialog-warning-symbolic",
+      "level": "moderate",
+      "color": "warning"
+    },
+    "tooltip_line": "Wind Advisory and 3 more"
+  }
+}

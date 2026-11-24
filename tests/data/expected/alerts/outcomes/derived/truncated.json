@@ -1,0 +1,8 @@
+{
+  "file": "alerts/derived/truncated.json",
+  "url": "https://api.weather.gov/alerts/active?point=46.97,-124.16",
+  "outcome": "data",
+  "status": 200,
+  "wait_s": null,
+  "alerts": null
+}

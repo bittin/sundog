@@ -1,0 +1,8 @@
+{
+  "file": "alerts/hand/server-error-500.json",
+  "url": "https://api.weather.gov/alerts/active?point=39.74,-104.99",
+  "outcome": "service",
+  "status": 500,
+  "wait_s": null,
+  "alerts": null
+}

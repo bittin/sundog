@@ -1,0 +1,8 @@
+{
+  "file": "alerts/hand/timeout.json",
+  "url": "https://api.weather.gov/alerts/active?point=39.74,-104.99",
+  "outcome": "network",
+  "status": null,
+  "wait_s": null,
+  "alerts": null
+}

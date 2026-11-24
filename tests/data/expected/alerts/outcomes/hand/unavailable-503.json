@@ -1,0 +1,8 @@
+{
+  "file": "alerts/hand/unavailable-503.json",
+  "url": "https://api.weather.gov/alerts/active?point=39.74,-104.99",
+  "outcome": "service",
+  "status": 503,
+  "wait_s": 300,
+  "alerts": null
+}

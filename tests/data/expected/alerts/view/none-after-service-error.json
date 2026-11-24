@@ -1,0 +1,23 @@
+{
+  "input": {
+    "answer": "alerts/live/denver-none.json",
+    "fetched_at": "2026-11-24T20:36:48Z",
+    "now": "2026-11-24T20:36:48Z",
+    "time_zone": "America/Denver",
+    "place": "39.74,-104.99",
+    "last_error": {
+      "kind": "service",
+      "status": 503
+    }
+  },
+  "alerts": {
+    "shown": true,
+    "rows": [],
+    "note": "No active alerts",
+    "error": "Alerts could not be updated: The weather service did not answer (HTTP 503)"
+  },
+  "panel": {
+    "mark": null,
+    "tooltip_line": null
+  }
+}

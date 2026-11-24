@@ -1,0 +1,8 @@
+status: 200
+source: derived: alerts/live/denver-none with features as an object
+kind: alerts
+url: https://api.weather.gov/alerts/active?point=39.74,-104.99
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 20:36:48 GMT
+cache-control: public, max-age=5, s-maxage=5
+expires: Tue, 24 Nov 2026 20:36:53 GMT

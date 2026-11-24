@@ -1,0 +1,8 @@
+status: 200
+source: live
+kind: alerts
+url: https://api.weather.gov/alerts/active?point=46.97,-124.16
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 20:36:49 GMT
+cache-control: public, max-age=5, s-maxage=5
+expires: Tue, 24 Nov 2026 20:36:54 GMT

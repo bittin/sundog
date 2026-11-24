@@ -1,0 +1,22 @@
+{
+  "input": {
+    "answer": null,
+    "fetched_at": null,
+    "now": "2026-11-24T20:40:00Z",
+    "time_zone": "America/Denver",
+    "place": "39.74,-104.99",
+    "last_error": {
+      "kind": "data"
+    }
+  },
+  "alerts": {
+    "shown": true,
+    "rows": [],
+    "note": null,
+    "error": "Alerts could not be updated: The weather service sent an answer that could not be read"
+  },
+  "panel": {
+    "mark": null,
+    "tooltip_line": null
+  }
+}
