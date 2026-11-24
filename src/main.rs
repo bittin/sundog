@@ -4,6 +4,9 @@
 //! an icon for the current weather and the current temperature beside it.
 
 mod applet;
+// The transport is used by the provider, which the panel does not call yet.
+#[allow(dead_code)]
+mod http;
 mod panel;
 // The forecast model, its reading from the weather service and the unit
 // texts come before the code that fetches and shows them; until the panel
