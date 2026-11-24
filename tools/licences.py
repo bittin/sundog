@@ -2,8 +2,9 @@
 """Check the licences of the applet's dependencies and write THIRD-PARTY.md.
 
 sundog is MIT licensed, and a dependency may have any licence that sets no
-terms on the licence of sundog's own code. The tool walks the normal and build
-dependencies of the binary, as cargo metadata lists them for x86_64 Linux, and
+terms on the licence of sundog's own code. The tool takes the packages that
+the binary is built from for x86_64 Linux, as cargo tree lists them with the
+features that are on, and
 checks each package's licence expression against two lists: the licences that
 are allowed, and the GPL, LGPL and AGPL families, which are refused. An ID on
 neither list fails too, so that a new licence is looked at by a person before
@@ -14,13 +15,15 @@ and source, and the text of its licence files, because the bundle is a binary
 distribution of these packages and MIT, BSD and Apache-2.0 ask that their
 notices go with it.
 
-usage: licences.py [--write] [--metadata FILE] [--licence-files FILE] [--output FILE]
+usage: licences.py [--write] [--metadata FILE --tree FILE] [--licence-files FILE]
+                   [--output FILE]
 
 With no option the tool checks: it exits 1 when a package does not pass or when
 the committed THIRD-PARTY.md is not what it would write. With --write it writes
-the file, and still exits 1 when a package does not pass. --metadata reads the
-output of cargo metadata from a file instead of running cargo, and the other
-two options replace the default paths; the tests use them.
+the file, and still exits 1 when a package does not pass. --metadata and --tree
+read the output of cargo metadata and of cargo tree from files instead of
+running cargo, and the other two options replace the default paths; the tests
+use them.
 """
 
 import argparse
@@ -160,37 +163,102 @@ def judge(expression):
     return passes, refused, unknown
 
 
+def run_cargo(arguments):
+    result = subprocess.run(["cargo", *arguments], cwd=ROOT, check=False,
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(f"licences: cargo {arguments[0]} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
 def read_metadata(path):
     if path is not None:
         return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-    command = ["cargo", "metadata", "--locked", "--format-version", "1",
-               "--filter-platform", TARGET]
-    result = subprocess.run(command, cwd=ROOT, check=False, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise SystemExit(f"licences: cargo metadata failed: {result.stderr.strip()}")
-    return json.loads(result.stdout)
+    return json.loads(run_cargo(["metadata", "--locked", "--format-version", "1",
+                                 "--filter-platform", TARGET]))
 
 
-def shipped_packages(metadata):
+def read_tree(path):
+    """The lines of cargo tree for the binary: one package per line.
+
+    cargo tree follows only the dependencies that the build really uses: the
+    normal and build ones (a dev dependency builds the tests, never the
+    binary), for this target, with the features that are on. cargo metadata
+    also lists the optional dependencies of features that are off, which
+    never reach the binary, so the walk takes its packages from cargo tree.
+    """
+    if path is not None:
+        return pathlib.Path(path).read_text(encoding="utf-8").splitlines()
+    return run_cargo(["tree", "--locked", "--edges", "normal,build", "--target", TARGET,
+                      "--prefix", "none", "--format", "{p}"]).splitlines()
+
+
+# A line of cargo tree: the name, the version, then words in parentheses: the
+# source, which is missing for crates.io, and the marks "proc-macro" and "*",
+# the latter for a package already listed above.
+TREE_LINE = re.compile(r"^(?P<name>\S+) v(?P<version>\S+)(?P<rest>( \([^()]*\))*)$")
+TREE_MARKS = ("*", "proc-macro")
+
+
+def parse_tree_line(line):
+    """Return (name, version, source) of a cargo tree line, or None for a blank one."""
+    if not line.strip():
+        return None
+    match = TREE_LINE.match(line.strip())
+    if not match:
+        raise SystemExit(f"licences: cannot read the cargo tree line {line!r}")
+    groups = [group for group in re.findall(r"\(([^()]*)\)", match.group("rest"))
+              if group not in TREE_MARKS]
+    if len(groups) > 1:
+        raise SystemExit(f"licences: cannot read the cargo tree line {line!r}")
+    source = groups[0] if groups else None
+    return match.group("name"), match.group("version"), source
+
+
+def same_source(tree_source, package):
+    """True when the source of a cargo tree line is the source of a package.
+
+    cargo tree writes no source for crates.io, the folder for a local package,
+    and for a git package its URL with the commit cut short after "#"; cargo
+    metadata writes the registry, nothing, or the URL with the full commit.
+    """
+    source = package.get("source")
+    if tree_source is None:
+        return source == CRATES_IO
+    if source is None:
+        return pathlib.Path(tree_source) == package_root(package)
+    if source.startswith("git+"):
+        url, _, commit = source[4:].partition("#")
+        tree_url, _, tree_commit = tree_source.partition("#")
+        return url == tree_url and bool(tree_commit) and commit.startswith(tree_commit)
+    return False
+
+
+def shipped_packages(metadata, tree_lines):
     """The packages that the binary is built from, without the binary itself.
 
-    The walk follows normal and build dependencies only: a dev dependency builds
-    the tests and never reaches the binary or the bundle.
+    The list is that of cargo tree; cargo metadata gives each package's
+    licence and folder, matched by name, version and source.
     """
-    packages = {package["id"]: package for package in metadata["packages"]}
-    nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
+    by_name = {}
+    for package in metadata["packages"]:
+        by_name.setdefault((package["name"], package["version"]), []).append(package)
     root = metadata["resolve"]["root"]
-    seen = set()
-    todo = [root]
-    while todo:
-        for dependency in nodes[todo.pop()]["deps"]:
-            kinds = {kind["kind"] for kind in dependency["dep_kinds"]}
-            if kinds & {None, "build"} and dependency["pkg"] not in seen:
-                seen.add(dependency["pkg"])
-                todo.append(dependency["pkg"])
-    seen.discard(root)
-    chosen = [packages[package] for package in seen]
-    return sorted(chosen, key=lambda p: (p["name"], p["version"], p.get("source") or ""))
+    chosen = {}
+    for line in tree_lines:
+        parsed = parse_tree_line(line)
+        if parsed is None:
+            continue
+        name, version, source = parsed
+        found = [package for package in by_name.get((name, version), [])
+                 if same_source(source, package)]
+        if len(found) != 1:
+            raise SystemExit(f"licences: cargo tree lists {name} {version} ({source}), "
+                             f"which matches {len(found)} packages of cargo metadata")
+        if found[0]["id"] != root:
+            chosen[found[0]["id"]] = found[0]
+    return sorted(chosen.values(),
+                  key=lambda p: (p["name"], p["version"], p.get("source") or ""))
 
 
 def read_licence_files(path):
@@ -213,11 +281,37 @@ def package_root(package):
     return pathlib.Path(package["manifest_path"]).parent
 
 
+def licence_files_in(folder):
+    return sorted(path for path in folder.iterdir()
+                  if path.is_file() and path.name.lower().startswith(LICENCE_FILE_PREFIXES))
+
+
+def checkout_root(folder):
+    """The top of the git checkout that holds a package's folder, or None.
+
+    Cargo writes the file .cargo-ok at the top of each git checkout and of
+    each submodule in it, so the nearest folder upward that holds one is the
+    repository the package came from.
+    """
+    for candidate in (folder, *folder.parents):
+        if (candidate / ".cargo-ok").is_file():
+            return candidate
+    return None
+
+
 def licence_texts(package, row_file):
-    """Return (file name, text) for each licence file of a package."""
+    """Return (file name, text) for each licence file of a package.
+
+    Many crates of a git workspace keep their licence only at the top of the
+    repository. A git package with no licence file of its own, and no row,
+    takes the licence files of its checkout's top folder.
+    """
     root = package_root(package)
-    paths = sorted(path for path in root.iterdir()
-                   if path.is_file() and path.name.lower().startswith(LICENCE_FILE_PREFIXES))
+    paths = licence_files_in(root)
+    if not paths and row_file is None and (package.get("source") or "").startswith("git+"):
+        top = checkout_root(root)
+        if top is not None:
+            paths = licence_files_in(top)
     if row_file is not None:
         named = (root / row_file).resolve()
         if named not in [path.resolve() for path in paths]:
@@ -286,12 +380,15 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="licences.py")
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--metadata")
+    parser.add_argument("--tree")
     parser.add_argument("--licence-files", default=str(ROOT / "tools" / "licence-files.tsv"))
     parser.add_argument("--output", default=str(ROOT / "THIRD-PARTY.md"))
     args = parser.parse_args(argv)
+    if (args.metadata is None) != (args.tree is None):
+        parser.error("--metadata and --tree go together")
 
     rows = read_licence_files(pathlib.Path(args.licence_files))
-    packages = shipped_packages(read_metadata(args.metadata))
+    packages = shipped_packages(read_metadata(args.metadata), read_tree(args.tree))
     failures = []
     texts_of = {}
     licence_of = {}

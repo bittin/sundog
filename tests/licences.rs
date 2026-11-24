@@ -1,8 +1,8 @@
 //! Tests of the licence tool, `tools/licences.py`, which the `licences`
 //! stage of `make check` runs. Each test writes a small made-up dependency
-//! graph, in the form of `cargo metadata`, into a folder under `target/`,
-//! with a folder for each package that holds its licence files, and runs the
-//! tool on it.
+//! graph, in the forms of `cargo metadata` and of `cargo tree`, into a folder
+//! under `target/`, with a folder for each package that holds its licence
+//! files, and runs the tool on it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,8 +17,17 @@ struct Package {
     /// Licence files in the package's root, as (file name, text).
     files: &'static [(&'static str, &'static str)],
     /// The kind of the dependency from the root: "normal", "build" or "dev".
+    /// cargo tree lists the first two only.
     kind: &'static str,
+    /// The source as cargo metadata writes it, and as cargo tree writes it
+    /// (None for crates.io).
+    source: &'static str,
+    tree_source: Option<&'static str>,
+    /// The package's folder, under the graph's folder.
+    folder: Option<&'static str>,
 }
+
+const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
 const fn package(name: &'static str, licence: &'static str) -> Package {
     Package {
@@ -26,6 +35,9 @@ const fn package(name: &'static str, licence: &'static str) -> Package {
         licence: Some(licence),
         files: &[("LICENSE", "Some licence text.")],
         kind: "normal",
+        source: CRATES_IO,
+        tree_source: None,
+        folder: None,
     }
 }
 
@@ -47,8 +59,9 @@ impl Graph {
             json_string(&folder.join("root/Cargo.toml"))
         )];
         let mut deps = Vec::new();
+        let mut tree = vec![format!("root v1.0.0 ({})", folder.join("root").display())];
         for package in packages {
-            let root = folder.join(package.name);
+            let root = folder.join(package.folder.unwrap_or(package.name));
             fs::create_dir_all(&root).unwrap();
             for (file, text) in package.files {
                 fs::write(root.join(file), text).unwrap();
@@ -57,10 +70,17 @@ impl Graph {
                 .licence
                 .map_or("null".to_string(), |text| format!("{text:?}"));
             entries.push(format!(
-                r#"{{"id":"{name}","name":"{name}","version":"1.0.0","license":{licence},"license_file":null,"source":"registry+https://github.com/rust-lang/crates.io-index","manifest_path":{path}}}"#,
+                r#"{{"id":"{name}","name":"{name}","version":"1.0.0","license":{licence},"license_file":null,"source":"{source}","manifest_path":{path}}}"#,
                 name = package.name,
+                source = package.source,
                 path = json_string(&root.join("Cargo.toml")),
             ));
+            if package.kind != "dev" {
+                let source = package
+                    .tree_source
+                    .map_or(String::new(), |source| format!(" ({source})"));
+                tree.push(format!("{} v1.0.0{source}", package.name));
+            }
             let kind = match package.kind {
                 "normal" => "null".to_string(),
                 other => format!("{other:?}"),
@@ -80,6 +100,7 @@ impl Graph {
             nodes.join(",")
         );
         fs::write(folder.join("metadata.json"), metadata).unwrap();
+        fs::write(folder.join("tree.txt"), tree.join("\n") + "\n").unwrap();
         fs::write(
             folder.join("licence-files.tsv"),
             format!("package\tlicence\tlicence file\n{rows}"),
@@ -97,6 +118,8 @@ impl Graph {
         command
             .arg("--metadata")
             .arg(self.folder.join("metadata.json"))
+            .arg("--tree")
+            .arg(self.folder.join("tree.txt"))
             .arg("--licence-files")
             .arg(self.folder.join("licence-files.tsv"))
             .arg("--output")
@@ -276,12 +299,13 @@ fn package_without_licence_needs_a_row() {
     assert!(text.contains("Repository licence."), "{text}");
 }
 
-// A dev dependency builds only the tests, so its licence is not judged and
-// it is not listed.
+// A package that cargo metadata lists but cargo tree does not, such as a dev
+// dependency or an optional one of a feature that is off, never reaches the
+// binary: its licence is not judged and it is not listed.
 #[test]
-fn dev_dependencies_are_not_walked() {
+fn packages_outside_cargo_tree_are_not_checked() {
     let graph = Graph::new(
-        "dev",
+        "outside-tree",
         &[
             package("fine", "MIT"),
             Package {
@@ -295,4 +319,84 @@ fn dev_dependencies_are_not_walked() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = fs::read_to_string(graph.output()).unwrap();
     assert!(!text.contains("testonly"));
+}
+
+const LIBCOSMIC_GIT: &str =
+    "git+https://github.com/pop-os/libcosmic?rev=dd108aa#dd108aa99d7306110eef06da43eafc109e1ab151";
+const LIBCOSMIC_TREE: &str = "https://github.com/pop-os/libcosmic?rev=dd108aa#dd108aa9";
+
+// A git package with no licence file in its own folder takes the licence
+// files of the top of its git checkout, the nearest folder upward that holds
+// Cargo's file `.cargo-ok`; cargo tree's marks after the source are read.
+#[test]
+fn git_package_gets_the_licence_of_its_checkout() {
+    let graph = Graph::new(
+        "checkout",
+        &[Package {
+            files: &[],
+            source: LIBCOSMIC_GIT,
+            tree_source: Some(LIBCOSMIC_TREE),
+            folder: Some("checkout/crates/inner"),
+            ..package("inner", "MIT")
+        }],
+        "",
+    );
+    let checkout = graph.folder.join("checkout");
+    fs::write(checkout.join(".cargo-ok"), "").unwrap();
+    fs::write(checkout.join("LICENSE-MIT"), "Checkout licence.").unwrap();
+    let tree = fs::read_to_string(graph.folder.join("tree.txt")).unwrap();
+    fs::write(
+        graph.folder.join("tree.txt"),
+        tree.replace("inner v1.0.0 (", "inner v1.0.0 (proc-macro) (")
+            + &format!("inner v1.0.0 ({LIBCOSMIC_TREE}) (*)\n"),
+    )
+    .unwrap();
+    let output = graph.run(true);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = fs::read_to_string(graph.output()).unwrap();
+    assert!(text.contains("Checkout licence."), "{text}");
+    assert!(!text.contains("Packages with no licence file"), "{text}");
+}
+
+// The panel's configuration crates, which libcosmic's applet feature brings
+// in from the panel's own repository, have no licence field, and the licence
+// file at the top of that repository is the GPL: the check fails and names
+// the crate. These are the names and sources that cargo tree lists when the
+// feature is on.
+#[test]
+fn panel_crates_of_the_applet_feature_fail_and_are_named() {
+    let panel_git =
+        "git+https://github.com/pop-os/cosmic-panel#45340f50c8d59135646340f77566390832e8197e";
+    let panel_tree = "https://github.com/pop-os/cosmic-panel#45340f50";
+    let graph = Graph::new(
+        "applet-feature",
+        &[
+            Package {
+                licence: None,
+                source: LIBCOSMIC_GIT,
+                tree_source: Some(LIBCOSMIC_TREE),
+                ..package("libcosmic", "MPL-2.0")
+            },
+            Package {
+                licence: None,
+                files: &[],
+                source: panel_git,
+                tree_source: Some(panel_tree),
+                folder: Some("cosmic-panel/cosmic-panel-config"),
+                ..package("cosmic-panel-config", "MIT")
+            },
+        ],
+        "libcosmic\tMPL-2.0\tLICENSE\n",
+    );
+    fs::write(graph.folder.join("cosmic-panel/.cargo-ok"), "").unwrap();
+    fs::write(
+        graph.folder.join("cosmic-panel/LICENSE"),
+        "GNU GENERAL PUBLIC LICENSE Version 3",
+    )
+    .unwrap();
+    let output = graph.run(true);
+    assert!(!output.status.success());
+    let errors = stderr(&output);
+    assert!(errors.contains("cosmic-panel-config 1.0.0"), "{errors}");
+    assert!(!errors.contains("libcosmic"), "{errors}");
 }
