@@ -16,21 +16,14 @@ use crate::disk_cache::{self, DiskCache};
 use crate::panel::{PanelInputs, TextStyle};
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
+use crate::time::Time;
+use crate::view;
 use crate::window::{self as applet_window, Layout, SPACING};
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
 /// how the panel and the compositor know the window, and later as the name
 /// of the config and cache folders.
 pub const APP_ID: &str = "io.github.elalonde.sundog";
-
-/// The icon shown while there is no forecast to show.
-const NO_DATA_ICON: &str = "weather-symbolic";
-
-/// The temperature text shown while there is no temperature to show.
-const NO_DATA_TEXT: &str = "--°F";
-
-/// The tooltip while the applet has no place to show the weather for.
-const NO_PLACE_TOOLTIP: &str = "No place set";
 
 /// How long the pointer rests on the button before the tooltip shows.
 const TOOLTIP_DELAY: Duration = Duration::from_millis(100);
@@ -170,12 +163,15 @@ impl cosmic::Application for Sundog {
     fn view(&self) -> Element<'_, Message> {
         let anchor = self.panel.anchor;
         let metrics = self.panel.size.metrics();
-        let icon = widget::icon::from_name(NO_DATA_ICON)
+        // The age shown is worked out again at each view; the tick every
+        // 30 s makes a view even while no round ends.
+        let shown = view::panel(&self.refresh.view_state(), Time::now());
+        let icon = widget::icon::from_name(shown.icon)
             .symbolic(true)
             .size(metrics.icon)
             .icon()
             .class(on_background_icon());
-        let text = styled_text(metrics.text, NO_DATA_TEXT);
+        let text = styled_text(metrics.text, shown.text);
         let content: Element<'_, Message> = match applet_window::layout(anchor) {
             Layout::Row => widget::row::with_capacity(2)
                 .push(icon)
@@ -201,14 +197,19 @@ impl cosmic::Application for Sundog {
         .on_press(Message::Pressed);
 
         let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
+        let lines = shown.tooltip;
         let tooltip = Tooltip::new(
             button,
             Some(move |button: Rectangle| {
                 applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button)
             }),
-            || {
+            move || {
+                let column = lines.iter().fold(
+                    widget::column::with_capacity(lines.len()),
+                    |column, line| column.push(widget::text(line.clone())),
+                );
                 Element::from(autosize::autosize(
-                    widget::layer_container(widget::text(NO_PLACE_TOOLTIP))
+                    widget::layer_container(column)
                         .layer(cosmic::cosmic_theme::Layer::Background)
                         .padding(4.0),
                     widget::Id::new("sundog-tooltip"),
@@ -280,7 +281,7 @@ fn suggested_bounds(event: Event, _status: event::Status, _window: window::Id) -
 }
 
 /// The text of the button in the style that fits the panel's size.
-fn styled_text(style: TextStyle, text: &str) -> widget::Text<'_, cosmic::Theme> {
+fn styled_text(style: TextStyle, text: String) -> widget::Text<'static, cosmic::Theme> {
     match style {
         TextStyle::Body => widget::text::body(text),
         TextStyle::Title4 => widget::text::title4(text),

@@ -18,6 +18,7 @@ use crate::provider::{Forecast, Place, Provider, ProviderError};
 use crate::schedule::{Clocks, Outcome, Schedule};
 use crate::time::Time;
 use crate::units::Unit;
+use crate::view;
 
 /// Work that touches the disk or the network, to run off the applet's
 /// update and view.
@@ -137,27 +138,39 @@ impl Refresh {
         }
     }
 
-    // The model, the error and the unit are what the view shows; until the
-    // view shows the forecast, only the tests read them.
-
     /// The model to show, when there is one for the configured place.
-    #[allow(dead_code)]
     pub fn model(&self) -> Option<&Forecast> {
         self.model.as_ref()
     }
 
     /// The error of the last round, when it failed.
-    #[allow(dead_code)]
     pub fn error(&self) -> Option<&ProviderError> {
         self.error.as_ref()
     }
 
     /// The unit to show temperatures in.
-    #[allow(dead_code)]
     pub fn unit(&self) -> Unit {
         self.settings
             .as_ref()
             .map_or(Settings::default().unit, |s| s.unit)
+    }
+
+    /// What the panel shows, from memory only. Until the settings are read
+    /// the applet counts as waiting for the forecast, not as having no
+    /// place, since the place may be in the files not read yet.
+    pub fn view_state(&self) -> view::State<'_> {
+        view::State {
+            model: self.model(),
+            error: self.error(),
+            no_place: self.settings.is_some() && self.place.is_none(),
+            unit: self.unit(),
+            refresh_minutes: self
+                .settings
+                .as_ref()
+                .map_or(crate::config::DEFAULT_REFRESH_MINUTES, |s| {
+                    s.refresh_minutes
+                }),
+        }
     }
 
     /// The boot time at which the next round is due, so that the applet

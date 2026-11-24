@@ -22,6 +22,7 @@ mod testing;
 mod time;
 #[allow(dead_code)]
 mod units;
+mod view;
 mod window;
 
 /// Prints one line to standard error, where the panel's session log
