@@ -6,4 +6,4 @@
 set -euo pipefail
 
 here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
-exec python3 "$here/../lib/lint_a.py" "$@"
+exec python3 "$here/lint-a.py" "$@"
