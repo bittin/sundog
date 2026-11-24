@@ -37,6 +37,36 @@ pub fn data(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// A new, empty folder for one test, under the build's `target/tmp/`, so
+/// that a test never writes the config or cache folders of the account. The
+/// folder is found from the test binary, `target/<profile>/deps/<binary>`,
+/// so that it follows a build with its own target folder.
+pub fn scratch(name: &str) -> PathBuf {
+    let binary = std::env::current_exe().unwrap();
+    let target = binary.ancestors().nth(3).unwrap();
+    let folder = target.join("tmp/unit-tests").join(name);
+    if folder.exists() {
+        make_writable(&folder);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Gives the owner write access again below `folder`, which a test that
+/// takes it away leaves behind, so that the folder can be removed.
+fn make_writable(folder: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700));
+    if let Ok(entries) = std::fs::read_dir(folder) {
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                make_writable(&entry.path());
+            }
+        }
+    }
+}
+
 fn read(name: &str) -> Vec<u8> {
     std::fs::read(data(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }

@@ -9,7 +9,7 @@
 
 /// The units that the user sees: Celsius goes with km/h and cm, Fahrenheit
 /// with mph and inches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Unit {
     Celsius,
     Fahrenheit,

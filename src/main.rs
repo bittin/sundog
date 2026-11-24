@@ -4,6 +4,9 @@
 //! an icon for the current weather and the current temperature beside it.
 
 mod applet;
+// The settings are read by the refresh, which the panel does not run yet.
+#[allow(dead_code)]
+mod config;
 // The cache and the transport serve the provider, which the panel does not
 // call yet.
 #[allow(dead_code)]
@@ -23,6 +26,12 @@ mod time;
 #[allow(dead_code)]
 mod units;
 mod window;
+
+/// Prints one line to standard error, where the panel's session log
+/// collects the output of its applets.
+pub fn log(text: &str) {
+    eprintln!("cosmic-applet-sundog: {text}");
+}
 
 fn main() -> cosmic::iced::Result {
     let panel = panel::PanelInputs::from_environment();
