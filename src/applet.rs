@@ -220,7 +220,7 @@ impl cosmic::Application for Sundog {
         .delay(TOOLTIP_DELAY);
 
         let mut sized = autosize::autosize(tooltip, AUTOSIZE_ID.clone());
-        let (max_width, max_height) = applet_window::size_caps(anchor, self.bound);
+        let (max_width, max_height) = applet_window::size_caps(self.bound);
         if let Some(width) = max_width {
             sized = sized.max_width(width);
         }

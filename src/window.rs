@@ -158,19 +158,17 @@ pub fn layout(anchor: Anchor) -> Layout {
 }
 
 /// The largest size of the window, as (width, height), from the bound that
-/// the panel suggests. Only the size across the panel is capped, since that
-/// is the panel's thickness; along the panel the button takes what its
-/// content needs. A bound of 0, or none, caps nothing.
-pub fn size_caps(anchor: Anchor, bound: Option<Size>) -> (Option<f32>, Option<f32>) {
+/// the panel suggests. Each axis is capped on its own: across the panel the
+/// bound is the panel's thickness, and along it the panel may hand the
+/// applet less room than its content would take, which it is allowed to do
+/// because the `.desktop` file marks the applet as shrinkable. A bound of 0
+/// on an axis, or no bound, leaves that axis to the content.
+pub fn size_caps(bound: Option<Size>) -> (Option<f32>, Option<f32>) {
     let Some(bound) = bound else {
         return (None, None);
     };
-    let positive = |value: f32| (value >= 1.0).then_some(value);
-    if anchor.is_horizontal() {
-        (None, positive(bound.height))
-    } else {
-        (positive(bound.width), None)
-    }
+    let positive = |value: f32| (value > 0.0).then_some(value);
+    (positive(bound.width), positive(bound.height))
 }
 
 /// Where a popup sits against the button: the edge of the button it is
@@ -306,19 +304,24 @@ mod tests {
         assert_eq!(button_padding(Anchor::Left, metrics), (8, 10));
     }
 
-    // A bound of 30 caps the height of the window on a top panel and its
-    // width on a left panel; a bound of 0, or no bound, caps nothing.
+    // On a top panel 30 px thick, a bound of (0, 30) caps only the height,
+    // and (40, 30) also caps the width along the panel at 40. On a left
+    // panel, (30, 0) caps only the width and (30, 40) also the height at
+    // 40. A bound of (0, 0), or no bound, caps nothing.
     #[test]
-    fn suggested_bound_caps_the_size_across_the_panel() {
-        let bound = Some(Size::new(30.0, 30.0));
-        assert_eq!(size_caps(Anchor::Top, bound), (None, Some(30.0)));
-        assert_eq!(size_caps(Anchor::Bottom, bound), (None, Some(30.0)));
-        assert_eq!(size_caps(Anchor::Left, bound), (Some(30.0), None));
-        assert_eq!(size_caps(Anchor::Right, bound), (Some(30.0), None));
-        let zero = Some(Size::new(0.0, 0.0));
-        assert_eq!(size_caps(Anchor::Top, zero), (None, None));
-        assert_eq!(size_caps(Anchor::Left, zero), (None, None));
-        assert_eq!(size_caps(Anchor::Top, None), (None, None));
+    fn suggested_bound_caps_each_axis_that_it_names() {
+        assert_eq!(size_caps(Some(Size::new(0.0, 30.0))), (None, Some(30.0)));
+        assert_eq!(
+            size_caps(Some(Size::new(40.0, 30.0))),
+            (Some(40.0), Some(30.0))
+        );
+        assert_eq!(size_caps(Some(Size::new(30.0, 0.0))), (Some(30.0), None));
+        assert_eq!(
+            size_caps(Some(Size::new(30.0, 40.0))),
+            (Some(30.0), Some(40.0))
+        );
+        assert_eq!(size_caps(Some(Size::new(0.0, 0.0))), (None, None));
+        assert_eq!(size_caps(None), (None, None));
     }
 
     // A popup opens on the side of the button away from the panel edge, 4
