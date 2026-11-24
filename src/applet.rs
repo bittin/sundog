@@ -93,26 +93,13 @@ impl cosmic::Application for Sundog {
         &mut self.core
     }
 
-    fn init(mut core: Core, panel: Self::Flags) -> (Self, Task<Message>) {
-        applet_window::make_applet_core(&mut core);
-        // libcosmic gives a window with no resize border, but the window
-        // itself stays resizable unless it is told otherwise, and a
-        // compositor could then let the user drag the panel button larger.
-        let main = core.main_window_id().unwrap_or(window::Id::RESERVED);
-        let task = window::set_resizable(main, false);
+    fn init(core: Core, panel: Self::Flags) -> (Self, Task<Message>) {
         let provider = crate::provider::provider();
         let disk = disk_cache::account_folder().map(|f| DiskCache::new(f, provider.identity()));
         if disk.is_none() {
             crate::log("no cache folder: neither XDG_CACHE_HOME nor HOME is set");
         }
-        let applet = Self {
-            core,
-            panel,
-            bound: None,
-            refresh: Refresh::new(provider, disk),
-            wake_at: None,
-        };
-        (applet, task)
+        Self::new(core, panel, Refresh::new(provider, disk))
     }
 
     // Every arm changes memory only and returns at once: the disk and the
@@ -237,6 +224,25 @@ impl cosmic::Application for Sundog {
 }
 
 impl Sundog {
+    /// The applet with the refresh it shows, which the tests give a
+    /// provider of their own.
+    fn new(mut core: Core, panel: PanelInputs, refresh: Refresh) -> (Self, Task<Message>) {
+        applet_window::make_applet_core(&mut core);
+        // libcosmic gives a window with no resize border, but the window
+        // itself stays resizable unless it is told otherwise, and a
+        // compositor could then let the user drag the panel button larger.
+        let main = core.main_window_id().unwrap_or(window::Id::RESERVED);
+        let task = window::set_resizable(main, false);
+        let applet = Self {
+            core,
+            panel,
+            bound: None,
+            refresh,
+            wake_at: None,
+        };
+        (applet, task)
+    }
+
     /// The tasks that follow a change of the refresh: the job it handed
     /// back, run on a thread of its own, and a wake-up at the time of the
     /// next round when that time has changed.
@@ -304,9 +310,61 @@ fn on_background_icon() -> theme::Svg {
 mod tests {
     use super::*;
 
+    use crate::test_provider::{Almanac, Silent};
+    use crate::units::Unit;
+    use cosmic::Application;
+    use std::sync::Arc;
+    use std::time::Instant;
+
     // The panel button uses libcosmic's style for applet buttons.
     #[test]
     fn panel_button_has_the_applet_class() {
         assert!(matches!(button_class(), theme::Button::AppletIcon));
+    }
+
+    // With a transport whose requests never end, a round is started and
+    // then the clocks tick, the wake-up comes, the unit changes and the
+    // panel is drawn: each update and each view returns within 100 ms,
+    // since the round runs on a thread of its own and the messages change
+    // memory only. The applet runs on a thread of its own here, so that a
+    // view or update that waits on the round fails the test instead of
+    // hanging it.
+    #[test]
+    fn update_and_view_return_at_once_while_a_request_hangs() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let provider = Arc::new(Almanac::new(Arc::new(Silent)));
+            let refresh = Refresh::new(provider, None);
+            let (mut applet, _) = Sundog::new(Core::default(), PanelInputs::default(), refresh);
+            let place = crate::refresh::tests::denver_settings();
+            let load = applet
+                .refresh
+                .settings_changed(place.clone(), Clocks::read())
+                .unwrap();
+            let done = load.run();
+            let celsius = Settings {
+                unit: Unit::Celsius,
+                ..place
+            };
+            let messages = [
+                Message::Done(Box::new(done)),
+                Message::Tick,
+                Message::Wake,
+                Message::Settings(celsius),
+                Message::Pressed,
+            ];
+            let mut longest = Duration::ZERO;
+            for message in messages {
+                let start = Instant::now();
+                let _ = applet.update(message);
+                let _ = applet.view();
+                longest = longest.max(start.elapsed());
+            }
+            sender.send(longest).unwrap();
+        });
+        let longest = receiver
+            .recv_timeout(Duration::from_secs(2))
+            .expect("update or view waited on the round");
+        assert!(longest < Duration::from_millis(100), "{longest:?}");
     }
 }

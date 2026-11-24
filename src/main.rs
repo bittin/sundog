@@ -17,6 +17,8 @@ mod provider;
 mod refresh;
 mod schedule;
 #[cfg(test)]
+mod test_provider;
+#[cfg(test)]
 mod testing;
 #[allow(dead_code)]
 mod time;

@@ -8,11 +8,15 @@ use super::round::tests::{
 use crate::cache::MemoryCache;
 use crate::disk_cache::{DiskCache, load_at_start, round};
 use crate::provider::Provider;
+use crate::refresh::Refresh;
+use crate::refresh::tests::{at, denver_settings};
 use crate::testing::{Scenario, data, scratch};
 use crate::time::{Time, parse_iso};
+use crate::view;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 /// The place of the expected cache files under `expected/cache/`.
 const DENVER_TEXT: &str = "39.74,-104.99";
@@ -145,6 +149,41 @@ fn the_files_of_one_run_give_the_model_at_the_next_start() {
     let network = denver_with(&[]);
     super::round::round(&network, &mut cache, &denver(), denver_now()).unwrap();
     assert_eq!(network.urls(), [KBJC, KBKF]);
+}
+
+// At the next start, half an hour after the files of one run were written,
+// with the hourly file replaced by the expected good file, the read of the
+// disk alone gives the panel the Denver temperature and icon, and the
+// tooltip the age of the observation. Nothing is asked: any request would
+// fail the read. The first round is then due, but has not run. Two hours
+// after the observation, the same model is marked with its age.
+#[test]
+fn at_start_the_panel_shows_the_model_of_the_disk_with_its_age() {
+    let folder = scratch("nws-cache-panel");
+    let disk = DiskCache::new(folder.clone(), "nws");
+    round(
+        &nws(denver_with(&[])),
+        Some(&disk),
+        &denver(),
+        denver_now(),
+        &mut MemoryCache::new(),
+    )
+    .unwrap();
+    place_file(&folder, "hourly-good.json");
+
+    let mut refresh = Refresh::new(Arc::new(nws(Scenario::new(&[]))), Some(disk));
+    let load = refresh.settings_changed(denver_settings(), at(0)).unwrap();
+    let started = denver_now().plus(1800);
+    let first_round = refresh.finished(load.run_at(started), at(0));
+    assert!(first_round.is_some());
+    assert!(refresh.error().is_none());
+
+    let shown = view::panel(&refresh.view_state(), started);
+    assert_eq!(shown.icon, "weather-clear-night-symbolic");
+    assert_eq!(shown.text, "28°F");
+    assert_eq!(shown.tooltip, ["Denver, CO", "Updated 30 min ago"]);
+    let later = view::panel(&refresh.view_state(), denver_now().plus(7200));
+    assert_eq!(later.text, "28°F \u{b7} 2h");
 }
 
 // With only the point and the hourly forecast on disk, there is no model
