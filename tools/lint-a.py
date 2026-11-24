@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Run lint A on the product, with the generated files read for private terms only.
+"""Run lint A on the product, with data and generated files read for private terms only.
 
-Cargo.lock and THIRD-PARTY.md are written by tools, not by people: the first
-lists crate names made of a short word and a digit, which have the shape of
-an internal ID, and
-the second holds the licence texts of the dependencies word for word, with
-their authors' e-mail addresses and section numbers, which no one may edit.
-Lint A would refuse every one of those lines. The private terms check still
-reads these files, so a private term can never hide in them; only the
-patterns meant for prose that people write are skipped.
+Lint A's other patterns are meant for prose that people write: comments and
+docs. Some files are neither, and the words in them are not ours to change:
+
+- The recorded answers of the weather and place services and the results
+  computed from them, under tests/data/. They hold the services' own field
+  names, such as the geocoder's four numbered "admin" fields, which have the
+  shape of an internal ID.
+- Cargo.lock, which lists crate names made of a short word and a digit.
+- THIRD-PARTY.md, which holds the licence texts of the dependencies word for
+  word, with their authors' e-mail addresses and section numbers.
+
+Lint A would refuse those lines. The private terms check still reads these
+files, so a private term can never hide in them; only the prose patterns are
+skipped.
 
 usage: lint-a.py [<root>]
 """
@@ -21,12 +27,18 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 import lint_a  # noqa: E402
 
 GENERATED = {"Cargo.lock", "THIRD-PARTY.md"}
+DATA_FOLDER = pathlib.PurePosixPath("tests/data")
 
 _doc_lines = lint_a.doc_lines
 
 
+def is_data(path):
+    path = pathlib.PurePath(path)
+    return path.as_posix() in GENERATED or DATA_FOLDER in path.parents
+
+
 def doc_lines(path, text):
-    if pathlib.PurePath(path).as_posix() in GENERATED:
+    if is_data(path):
         return []
     return _doc_lines(path, text)
 

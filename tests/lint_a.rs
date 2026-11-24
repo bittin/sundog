@@ -1,0 +1,123 @@
+//! Tests of the `lint-a` stage of `make check`, `tools/lint-a.sh`, on small
+//! made-up trees under `target/`. The stage reads comments and docs for
+//! internal IDs and other process wording, and every file for the private
+//! terms. The recorded answers and computed results under `tests/data/` are
+//! not prose, so only the private terms are looked for there.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+
+/// A made-up private term, written to the tree's own terms file.
+const TERM: &str = "quillbramble";
+
+struct Tree {
+    root: PathBuf,
+}
+
+impl Tree {
+    /// A new tree with the pattern file of the product and a terms file that
+    /// holds `TERM`, outside the tree.
+    fn new(test: &str) -> Self {
+        let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("lint-a")
+            .join(test);
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("tree");
+        fs::create_dir_all(root.join("tools")).unwrap();
+        fs::copy(
+            Path::new(ROOT).join("tools/lint-a-patterns.txt"),
+            root.join("tools/lint-a-patterns.txt"),
+        )
+        .unwrap();
+        fs::write(base.join("terms.txt"), format!("{TERM}\n")).unwrap();
+        Tree { root }
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn lint(&self) -> Output {
+        Command::new(Path::new(ROOT).join("tools/lint-a.sh"))
+            .arg(&self.root)
+            .env("LINT_TERMS", self.root.parent().unwrap().join("terms.txt"))
+            .env_remove("CI")
+            .output()
+            .expect("cannot run lint A")
+    }
+}
+
+fn report(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// A geocoder field name, which has the shape of an internal ID. It is put
+/// together at run time so that this file itself holds no such word.
+fn admin_field() -> String {
+    format!("admin{}", 1)
+}
+
+// A recorded answer under tests/data that holds the geocoder's field name
+// passes; the same answer with a private term in it fails, naming the file.
+#[test]
+fn recorded_answers_are_read_for_private_terms_only() {
+    let tree = Tree::new("data");
+    let answer = format!(
+        "{{\"name\": \"Denver\", \"{}\": \"Colorado\"}}\n",
+        admin_field()
+    );
+    tree.write("tests/data/geo/denver.json", &answer);
+    let output = tree.lint();
+    assert!(output.status.success(), "{}", report(&output));
+
+    tree.write(
+        "tests/data/geo/denver.json",
+        &answer.replace("Colorado", TERM),
+    );
+    let output = tree.lint();
+    assert!(!output.status.success());
+    let text = report(&output);
+    assert!(text.contains("tests/data/geo/denver.json"), "{text}");
+    assert!(text.contains("private term"), "{text}");
+}
+
+// The same field name outside tests/data, in a doc file, is read as prose
+// and fails, so the exception covers the recorded answers only.
+#[test]
+fn the_same_word_in_a_doc_fails() {
+    let tree = Tree::new("doc");
+    tree.write(
+        "docs/notes.md",
+        &format!("The {} field holds the state.\n", admin_field()),
+    );
+    let output = tree.lint();
+    assert!(!output.status.success(), "{}", report(&output));
+}
+
+// A comment in the code that names a unit of the process fails.
+#[test]
+fn a_comment_with_a_unit_id_fails() {
+    let tree = Tree::new("comment");
+    tree.write("src/main.rs", "fn main() {}\n");
+    let output = tree.lint();
+    assert!(output.status.success(), "{}", report(&output));
+
+    let unit = format!("p{}i{}", 1, 1);
+    tree.write(
+        "src/main.rs",
+        &format!("// Written for {unit}.\nfn main() {{}}\n"),
+    );
+    let output = tree.lint();
+    assert!(!output.status.success());
+    let text = report(&output);
+    assert!(text.contains("src/main.rs:1"), "{text}");
+}
