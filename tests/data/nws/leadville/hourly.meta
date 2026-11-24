@@ -1,0 +1,9 @@
+status: 200
+source: live
+kind: hourly
+url: https://api.weather.gov/gridpoints/PUB/40,114/forecast/hourly
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:32:56 GMT
+last-modified: Tue, 24 Nov 2026 01:12:06 GMT
+cache-control: public, max-age=3600, s-maxage=3600
+expires: Tue, 24 Nov 2026 02:32:56 GMT

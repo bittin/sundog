@@ -1,0 +1,8 @@
+status: 404
+source: live
+kind: forecast
+url: https://api.weather.gov/gridpoints/BOU/999,999/forecast
+content-type: application/problem+json
+date: Tue, 24 Nov 2026 01:33:07 GMT
+cache-control: private, no-cache
+expires: Tue, 24 Nov 2026 01:33:07 GMT

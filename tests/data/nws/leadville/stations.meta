@@ -1,0 +1,8 @@
+status: 200
+source: live
+kind: stations
+url: https://api.weather.gov/gridpoints/PUB/40,114/stations
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:32:56 GMT
+cache-control: public, max-age=38144, s-maxage=86400
+expires: Tue, 24 Nov 2026 12:08:40 GMT

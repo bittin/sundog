@@ -1,0 +1,8 @@
+status: 404
+source: live
+kind: points
+url: https://api.weather.gov/points/48.85,2.35
+content-type: application/problem+json
+date: Tue, 24 Nov 2026 01:33:07 GMT
+cache-control: private, max-age=86400
+expires: Wed, 25 Nov 2026 01:33:07 GMT

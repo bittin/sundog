@@ -1,0 +1,423 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "geo": "http://www.opengis.net/ont/geosparql#",
+            "unit": "http://codes.wmo.int/common/unit/",
+            "@vocab": "https://api.weather.gov/ontology#"
+        }
+    ],
+    "type": "Feature",
+    "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [
+                    -106.274,
+                    39.2404
+                ],
+                [
+                    -106.2763,
+                    39.2625
+                ],
+                [
+                    -106.3048,
+                    39.2606
+                ],
+                [
+                    -106.3025,
+                    39.2386
+                ],
+                [
+                    -106.274,
+                    39.2404
+                ]
+            ]
+        ]
+    },
+    "properties": {
+        "units": "us",
+        "forecastGenerator": "BaselineForecastGenerator",
+        "generatedAt": "2026-11-24T01:32:56+00:00",
+        "updateTime": "2026-11-24T01:12:06+00:00",
+        "validTimes": "2026-11-23T19:00:00+00:00/P7DT6H",
+        "elevation": {
+            "unitCode": "wmoUnit:m",
+            "value": 3143.0976
+        },
+        "periods": [
+            {
+                "number": 1,
+                "name": "Tonight",
+                "startTime": "2026-11-23T18:00:00-07:00",
+                "endTime": "2026-11-24T06:00:00-07:00",
+                "isDaytime": false,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": -10.555555555555555
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 69
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "value": 8.04672
+                },
+                "windGust": null,
+                "windDirection": "N",
+                "icon": "https://api.weather.gov/icons/land/night/snow,70/snow,20?size=medium",
+                "shortForecast": "Snow Showers Likely",
+                "detailedForecast": "Snow showers likely before 3am. Mostly cloudy, with a low around 13. North wind around 5 mph. Chance of precipitation is 70%. New snow accumulation of 1 to 3 inches possible."
+            },
+            {
+                "number": 2,
+                "name": "Tuesday",
+                "startTime": "2026-11-24T06:00:00-07:00",
+                "endTime": "2026-11-24T18:00:00-07:00",
+                "isDaytime": true,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": 1.6666666666666667
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 3
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 16.09344,
+                    "minValue": 8.04672
+                },
+                "windGust": null,
+                "windDirection": "NNW",
+                "icon": "https://api.weather.gov/icons/land/day/few?size=medium",
+                "shortForecast": "Sunny",
+                "detailedForecast": "Sunny, with a high near 35. North northwest wind 5 to 10 mph."
+            },
+            {
+                "number": 3,
+                "name": "Tuesday Night",
+                "startTime": "2026-11-24T18:00:00-07:00",
+                "endTime": "2026-11-25T06:00:00-07:00",
+                "isDaytime": false,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": -11.666666666666666
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 0
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 16.09344,
+                    "minValue": 8.04672
+                },
+                "windGust": null,
+                "windDirection": "NW",
+                "icon": "https://api.weather.gov/icons/land/night/few?size=medium",
+                "shortForecast": "Mostly Clear",
+                "detailedForecast": "Mostly clear, with a low around 11. Northwest wind 5 to 10 mph."
+            },
+            {
+                "number": 4,
+                "name": "Wednesday",
+                "startTime": "2026-11-25T06:00:00-07:00",
+                "endTime": "2026-11-25T18:00:00-07:00",
+                "isDaytime": true,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": 6.111111111111111
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 0
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 8.04672,
+                    "minValue": 0
+                },
+                "windGust": null,
+                "windDirection": "WNW",
+                "icon": "https://api.weather.gov/icons/land/day/sct?size=medium",
+                "shortForecast": "Mostly Sunny",
+                "detailedForecast": "Mostly sunny, with a high near 43. West northwest wind 0 to 5 mph."
+            },
+            {
+                "number": 5,
+                "name": "Wednesday Night",
+                "startTime": "2026-11-25T18:00:00-07:00",
+                "endTime": "2026-11-26T06:00:00-07:00",
+                "isDaytime": false,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": -8.88888888888889
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 0
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 8.04672,
+                    "minValue": 0
+                },
+                "windGust": null,
+                "windDirection": "NW",
+                "icon": "https://api.weather.gov/icons/land/night/sct?size=medium",
+                "shortForecast": "Partly Cloudy",
+                "detailedForecast": "Partly cloudy, with a low around 16. Northwest wind 0 to 5 mph."
+            },
+            {
+                "number": 6,
+                "name": "Thanksgiving Day",
+                "startTime": "2026-11-26T06:00:00-07:00",
+                "endTime": "2026-11-26T18:00:00-07:00",
+                "isDaytime": true,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": 5
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 1
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 24.14016,
+                    "minValue": 0
+                },
+                "windGust": null,
+                "windDirection": "NW",
+                "icon": "https://api.weather.gov/icons/land/day/few?size=medium",
+                "shortForecast": "Sunny",
+                "detailedForecast": "Sunny, with a high near 41. Northwest wind 0 to 15 mph."
+            },
+            {
+                "number": 7,
+                "name": "Thursday Night",
+                "startTime": "2026-11-26T18:00:00-07:00",
+                "endTime": "2026-11-27T06:00:00-07:00",
+                "isDaytime": false,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": -8.333333333333334
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 23
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "value": 24.14016
+                },
+                "windGust": null,
+                "windDirection": "WNW",
+                "icon": "https://api.weather.gov/icons/land/night/few/snow,20?size=medium",
+                "shortForecast": "Mostly Clear then Slight Chance Snow Showers",
+                "detailedForecast": "A slight chance of snow showers after 5am. Mostly clear, with a low around 17. West northwest wind around 15 mph. Chance of precipitation is 20%."
+            },
+            {
+                "number": 8,
+                "name": "Friday",
+                "startTime": "2026-11-27T06:00:00-07:00",
+                "endTime": "2026-11-27T18:00:00-07:00",
+                "isDaytime": true,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": 4.444444444444445
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 29
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 32.18688,
+                    "minValue": 24.14016
+                },
+                "windGust": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "value": 64.37376
+                },
+                "windDirection": "WNW",
+                "icon": "https://api.weather.gov/icons/land/day/snow,20/snow,30?size=medium",
+                "shortForecast": "Chance Snow Showers",
+                "detailedForecast": "A chance of snow showers. Mostly sunny, with a high near 40. West northwest wind 15 to 20 mph, with gusts as high as 40 mph. Chance of precipitation is 30%."
+            },
+            {
+                "number": 9,
+                "name": "Friday Night",
+                "startTime": "2026-11-27T18:00:00-07:00",
+                "endTime": "2026-11-28T06:00:00-07:00",
+                "isDaytime": false,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": -6.111111111111111
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 39
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 32.18688,
+                    "minValue": 24.14016
+                },
+                "windGust": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "value": 56.32704
+                },
+                "windDirection": "WNW",
+                "icon": "https://api.weather.gov/icons/land/night/snow,30/snow,40?size=medium",
+                "shortForecast": "Chance Snow Showers",
+                "detailedForecast": "A chance of snow showers. Mostly cloudy, with a low around 21. West northwest wind 15 to 20 mph, with gusts as high as 35 mph. Chance of precipitation is 40%. New snow accumulation of less than half an inch possible."
+            },
+            {
+                "number": 10,
+                "name": "Saturday",
+                "startTime": "2026-11-28T06:00:00-07:00",
+                "endTime": "2026-11-28T18:00:00-07:00",
+                "isDaytime": true,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": 5
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 41
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 32.18688,
+                    "minValue": 24.14016
+                },
+                "windGust": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "value": 64.37376
+                },
+                "windDirection": "W",
+                "icon": "https://api.weather.gov/icons/land/day/snow,40?size=medium",
+                "shortForecast": "Chance Snow Showers",
+                "detailedForecast": "A chance of snow showers. Partly sunny, with a high near 41. West wind 15 to 20 mph, with gusts as high as 40 mph. New snow accumulation of less than one inch possible."
+            },
+            {
+                "number": 11,
+                "name": "Saturday Night",
+                "startTime": "2026-11-28T18:00:00-07:00",
+                "endTime": "2026-11-29T06:00:00-07:00",
+                "isDaytime": false,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": -7.222222222222222
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 38
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 24.14016,
+                    "minValue": 16.09344
+                },
+                "windGust": null,
+                "windDirection": "W",
+                "icon": "https://api.weather.gov/icons/land/night/snow,40/snow,30?size=medium",
+                "shortForecast": "Chance Snow Showers",
+                "detailedForecast": "A chance of snow showers. Mostly cloudy, with a low around 19. West wind 10 to 15 mph. Little or no snow accumulation expected."
+            },
+            {
+                "number": 12,
+                "name": "Sunday",
+                "startTime": "2026-11-29T06:00:00-07:00",
+                "endTime": "2026-11-29T18:00:00-07:00",
+                "isDaytime": true,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": 4.444444444444445
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 20
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 16.09344,
+                    "minValue": 8.04672
+                },
+                "windGust": null,
+                "windDirection": "W",
+                "icon": "https://api.weather.gov/icons/land/day/snow,20?size=medium",
+                "shortForecast": "Slight Chance Snow Showers",
+                "detailedForecast": "A slight chance of snow showers. Mostly sunny, with a high near 40. West wind 5 to 10 mph."
+            },
+            {
+                "number": 13,
+                "name": "Sunday Night",
+                "startTime": "2026-11-29T18:00:00-07:00",
+                "endTime": "2026-11-30T06:00:00-07:00",
+                "isDaytime": false,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": -7.777777777777778
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 40
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "value": 8.04672
+                },
+                "windGust": null,
+                "windDirection": "W",
+                "icon": "https://api.weather.gov/icons/land/night/snow,30/snow,40?size=medium",
+                "shortForecast": "Chance Snow Showers",
+                "detailedForecast": "A chance of snow showers. Partly cloudy, with a low around 18. West wind around 5 mph. New snow accumulation of less than half an inch possible."
+            },
+            {
+                "number": 14,
+                "name": "Monday",
+                "startTime": "2026-11-30T06:00:00-07:00",
+                "endTime": "2026-11-30T18:00:00-07:00",
+                "isDaytime": true,
+                "temperature": {
+                    "unitCode": "wmoUnit:degC",
+                    "value": 3.3333333333333335
+                },
+                "temperatureTrend": null,
+                "probabilityOfPrecipitation": {
+                    "unitCode": "wmoUnit:percent",
+                    "value": 44
+                },
+                "windSpeed": {
+                    "unitCode": "wmoUnit:km_h-1",
+                    "maxValue": 16.09344,
+                    "minValue": 8.04672
+                },
+                "windGust": null,
+                "windDirection": "W",
+                "icon": "https://api.weather.gov/icons/land/day/snow,40?size=medium",
+                "shortForecast": "Chance Snow Showers",
+                "detailedForecast": "A chance of snow showers. Partly sunny, with a high near 38. West wind 5 to 10 mph. Little or no snow accumulation expected."
+            }
+        ]
+    }
+}

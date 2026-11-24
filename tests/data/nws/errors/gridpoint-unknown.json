@@ -1,0 +1,8 @@
+{
+    "correlationId": "6545bf62",
+    "title": "Gridpoint Does Not Exist",
+    "type": "https://api.weather.gov/problems/InvalidGridpoint",
+    "status": 404,
+    "detail": "Requested gridpoint BOU:999,999 does not exist",
+    "instance": "https://api.weather.gov/requests/6545bf62"
+}

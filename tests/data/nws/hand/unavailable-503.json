@@ -1,0 +1,8 @@
+{
+    "correlationId": "00000001",
+    "title": "Service Unavailable",
+    "type": "https://api.weather.gov/problems/ServiceUnavailable",
+    "status": 503,
+    "detail": "The service is temporarily unavailable.",
+    "instance": "https://api.weather.gov/requests/00000001"
+}

@@ -1,0 +1,8 @@
+status: 200
+source: live
+kind: icons
+url: https://api.weather.gov/icons
+content-type: application/ld+json
+date: Tue, 24 Nov 2026 01:31:08 GMT
+cache-control: public, max-age=831530, s-maxage=604800
+expires: Thu, 03 Dec 2026 16:29:58 GMT

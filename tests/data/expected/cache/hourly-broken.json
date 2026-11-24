@@ -1,0 +1,8 @@
+{
+  "format": "sundog-cache",
+  "version": 1,
+  "provider": "nws",
+  "kind": "hourly",
+  "place": "39.74,-104.99",
+  "url": "https://api.weather.gov/gridpoints/BOU/63,62/forecast/hourly",
+  "status": 

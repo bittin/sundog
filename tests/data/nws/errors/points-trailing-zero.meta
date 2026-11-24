@@ -1,0 +1,8 @@
+status: 200
+source: live
+kind: points
+url: https://api.weather.gov/points/39.70,-104.90
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:33:07 GMT
+cache-control: public, max-age=86400, s-maxage=86400
+expires: Wed, 25 Nov 2026 01:33:07 GMT

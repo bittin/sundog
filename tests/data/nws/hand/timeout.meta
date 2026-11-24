@@ -1,0 +1,4 @@
+status: timeout
+source: handwritten
+kind: griddata
+url: https://api.weather.gov/gridpoints/BOU/63,62

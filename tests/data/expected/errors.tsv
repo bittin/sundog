@@ -1,0 +1,9 @@
+file	status	error	retry_after_s	redirect_to
+nws/errors/gridpoint-unknown.json	404	service		
+nws/errors/points-five-decimals.json	301	redirect		https://api.weather.gov/points/39.7456,-104.9923
+nws/errors/points-outside-us.json	404	not_covered	86400	
+nws/errors/points-trailing-zero.json	200	none		
+nws/hand/forecast-truncated.json	200	data		
+nws/hand/server-error-500.json	500	service		
+nws/hand/timeout.json	timeout	network		
+nws/hand/unavailable-503.json	503	service	120	

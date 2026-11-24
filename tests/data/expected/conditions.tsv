@@ -1,0 +1,124 @@
+input	value	condition	is_day
+icon	http://api.weather.gov/icons/land/day/skc	none	
+icon	https://api.weather.gov/icons/land/day/bkn?size=medium	cloudy	true
+icon	https://api.weather.gov/icons/land/day/bkn?size=small	cloudy	true
+icon	https://api.weather.gov/icons/land/day/blizzard?size=medium	snow	true
+icon	https://api.weather.gov/icons/land/day/cold?size=medium	clear	true
+icon	https://api.weather.gov/icons/land/day/dust?size=medium	fog	true
+icon	https://api.weather.gov/icons/land/day/few?size=medium	partly_cloudy	true
+icon	https://api.weather.gov/icons/land/day/few?size=small	partly_cloudy	true
+icon	https://api.weather.gov/icons/land/day/fog?size=medium	fog	true
+icon	https://api.weather.gov/icons/land/day/fzra?size=medium	sleet	true
+icon	https://api.weather.gov/icons/land/day/haze?size=medium	fog	true
+icon	https://api.weather.gov/icons/land/day/hot?size=medium	clear	true
+icon	https://api.weather.gov/icons/land/day/hurricane?size=medium	severe	true
+icon	https://api.weather.gov/icons/land/day/ovc?size=medium	cloudy	true
+icon	https://api.weather.gov/icons/land/day/rain?size=medium	rain	true
+icon	https://api.weather.gov/icons/land/day/rain_fzra?size=medium	sleet	true
+icon	https://api.weather.gov/icons/land/day/rain_showers?size=medium	showers	true
+icon	https://api.weather.gov/icons/land/day/rain_showers_hi?size=medium	showers	true
+icon	https://api.weather.gov/icons/land/day/rain_sleet?size=medium	sleet	true
+icon	https://api.weather.gov/icons/land/day/rain_snow?size=medium	sleet	true
+icon	https://api.weather.gov/icons/land/day/sct?size=medium	partly_cloudy	true
+icon	https://api.weather.gov/icons/land/day/sct?size=small	partly_cloudy	true
+icon	https://api.weather.gov/icons/land/day/skc?size=medium	clear	true
+icon	https://api.weather.gov/icons/land/day/skc?size=small	clear	true
+icon	https://api.weather.gov/icons/land/day/sleet?size=medium	sleet	true
+icon	https://api.weather.gov/icons/land/day/smoke?size=medium	fog	true
+icon	https://api.weather.gov/icons/land/day/snow,20/snow,30?size=medium	snow	true
+icon	https://api.weather.gov/icons/land/day/snow,20?size=medium	snow	true
+icon	https://api.weather.gov/icons/land/day/snow,20?size=small	snow	true
+icon	https://api.weather.gov/icons/land/day/snow,30?size=small	snow	true
+icon	https://api.weather.gov/icons/land/day/snow,40?size=medium	snow	true
+icon	https://api.weather.gov/icons/land/day/snow,40?size=small	snow	true
+icon	https://api.weather.gov/icons/land/day/snow?size=medium	snow	true
+icon	https://api.weather.gov/icons/land/day/snow_fzra?size=medium	sleet	true
+icon	https://api.weather.gov/icons/land/day/snow_sleet?size=medium	sleet	true
+icon	https://api.weather.gov/icons/land/day/tornado?size=medium	severe	true
+icon	https://api.weather.gov/icons/land/day/tropical_storm?size=medium	severe	true
+icon	https://api.weather.gov/icons/land/day/tsra?size=medium	thunderstorm	true
+icon	https://api.weather.gov/icons/land/day/tsra_hi,40/rain_showers,20?size=medium	thunderstorm	true
+icon	https://api.weather.gov/icons/land/day/tsra_hi?size=medium	thunderstorm	true
+icon	https://api.weather.gov/icons/land/day/tsra_sct?size=medium	thunderstorm	true
+icon	https://api.weather.gov/icons/land/day/unheard_of?size=medium	unknown	true
+icon	https://api.weather.gov/icons/land/day/wind_bkn?size=medium	cloudy	true
+icon	https://api.weather.gov/icons/land/day/wind_few?size=medium	partly_cloudy	true
+icon	https://api.weather.gov/icons/land/day/wind_ovc?size=medium	cloudy	true
+icon	https://api.weather.gov/icons/land/day/wind_sct?size=medium	partly_cloudy	true
+icon	https://api.weather.gov/icons/land/day/wind_skc?size=medium	clear	true
+icon	https://api.weather.gov/icons/land/night/bkn?size=medium	cloudy	false
+icon	https://api.weather.gov/icons/land/night/bkn?size=small	cloudy	false
+icon	https://api.weather.gov/icons/land/night/blizzard?size=medium	snow	false
+icon	https://api.weather.gov/icons/land/night/cold?size=medium	clear	false
+icon	https://api.weather.gov/icons/land/night/dust?size=medium	fog	false
+icon	https://api.weather.gov/icons/land/night/few/snow,20?size=medium	partly_cloudy	false
+icon	https://api.weather.gov/icons/land/night/few?size=medium	partly_cloudy	false
+icon	https://api.weather.gov/icons/land/night/few?size=small	partly_cloudy	false
+icon	https://api.weather.gov/icons/land/night/fog?size=medium	fog	false
+icon	https://api.weather.gov/icons/land/night/fzra?size=medium	sleet	false
+icon	https://api.weather.gov/icons/land/night/haze?size=medium	fog	false
+icon	https://api.weather.gov/icons/land/night/hot?size=medium	clear	false
+icon	https://api.weather.gov/icons/land/night/hurricane?size=medium	severe	false
+icon	https://api.weather.gov/icons/land/night/ovc?size=medium	cloudy	false
+icon	https://api.weather.gov/icons/land/night/rain,80?size=small	rain	false
+icon	https://api.weather.gov/icons/land/night/rain?size=medium	rain	false
+icon	https://api.weather.gov/icons/land/night/rain_fzra?size=medium	sleet	false
+icon	https://api.weather.gov/icons/land/night/rain_showers?size=medium	showers	false
+icon	https://api.weather.gov/icons/land/night/rain_showers_hi?size=medium	showers	false
+icon	https://api.weather.gov/icons/land/night/rain_sleet?size=medium	sleet	false
+icon	https://api.weather.gov/icons/land/night/rain_snow?size=medium	sleet	false
+icon	https://api.weather.gov/icons/land/night/sct?size=medium	partly_cloudy	false
+icon	https://api.weather.gov/icons/land/night/sct?size=small	partly_cloudy	false
+icon	https://api.weather.gov/icons/land/night/skc?size=medium	clear	false
+icon	https://api.weather.gov/icons/land/night/skc?size=small	clear	false
+icon	https://api.weather.gov/icons/land/night/sleet?size=medium	sleet	false
+icon	https://api.weather.gov/icons/land/night/smoke?size=medium	fog	false
+icon	https://api.weather.gov/icons/land/night/snow,20?size=small	snow	false
+icon	https://api.weather.gov/icons/land/night/snow,30/snow,40?size=medium	snow	false
+icon	https://api.weather.gov/icons/land/night/snow,30?size=small	snow	false
+icon	https://api.weather.gov/icons/land/night/snow,40/snow,30?size=medium	snow	false
+icon	https://api.weather.gov/icons/land/night/snow,40?size=small	snow	false
+icon	https://api.weather.gov/icons/land/night/snow,50?size=small	snow	false
+icon	https://api.weather.gov/icons/land/night/snow,60?size=small	snow	false
+icon	https://api.weather.gov/icons/land/night/snow,70/snow,20?size=medium	snow	false
+icon	https://api.weather.gov/icons/land/night/snow,70?size=small	snow	false
+icon	https://api.weather.gov/icons/land/night/snow?size=medium	snow	false
+icon	https://api.weather.gov/icons/land/night/snow_fzra?size=medium	sleet	false
+icon	https://api.weather.gov/icons/land/night/snow_sleet?size=medium	sleet	false
+icon	https://api.weather.gov/icons/land/night/tornado?size=medium	severe	false
+icon	https://api.weather.gov/icons/land/night/tropical_storm?size=medium	severe	false
+icon	https://api.weather.gov/icons/land/night/tsra?size=medium	thunderstorm	false
+icon	https://api.weather.gov/icons/land/night/tsra_hi?size=medium	thunderstorm	false
+icon	https://api.weather.gov/icons/land/night/tsra_sct?size=medium	thunderstorm	false
+icon	https://api.weather.gov/icons/land/night/wind_bkn?size=medium	cloudy	false
+icon	https://api.weather.gov/icons/land/night/wind_few?size=medium	partly_cloudy	false
+icon	https://api.weather.gov/icons/land/night/wind_ovc?size=medium	cloudy	false
+icon	https://api.weather.gov/icons/land/night/wind_sct?size=medium	partly_cloudy	false
+icon	https://api.weather.gov/icons/land/night/wind_skc?size=medium	clear	false
+icon	https://api.weather.gov/icons/marine/day/skc?size=medium	none	
+text		unknown	
+text	Blizzard	snow	
+text	Chance Rain And Snow	sleet	
+text	Chance Snow Showers	snow	
+text	Clear	clear	
+text	Drizzle	rain	
+text	Fair	clear	
+text	Freezing Drizzle	sleet	
+text	Haze	fog	
+text	Hurricane Warning	severe	
+text	Light Rain	rain	
+text	Mostly Clear	partly_cloudy	
+text	Mostly Clear then Slight Chance Snow Showers	snow	
+text	Mostly Cloudy	cloudy	
+text	Mostly Sunny	partly_cloudy	
+text	Overcast	cloudy	
+text	Partly Cloudy	partly_cloudy	
+text	Partly Sunny	partly_cloudy	
+text	Patchy Fog	fog	
+text	Rain Showers	showers	
+text	Slight Chance Snow Showers	snow	
+text	Slight Chance Thunderstorms	thunderstorm	
+text	Snow Showers Likely	snow	
+text	Sunny	clear	
+text	Windy	unknown	
+text	Wintry Mix	sleet	

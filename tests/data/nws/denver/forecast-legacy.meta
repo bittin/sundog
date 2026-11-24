@@ -1,0 +1,9 @@
+status: 200
+source: live
+kind: forecast
+url: https://api.weather.gov/gridpoints/BOU/63,62/forecast
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:33:07 GMT
+last-modified: Mon, 23 Nov 2026 18:46:17 GMT
+cache-control: public, max-age=745, s-maxage=3600
+expires: Tue, 24 Nov 2026 01:45:32 GMT
