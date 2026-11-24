@@ -5,11 +5,13 @@
 //! `<name>.json`, the body as received, and `<name>.meta`, lines of
 //! `name: value` with the status, the URL asked and the headers.
 
+use crate::http::{KEPT_HEADERS, Response, Transport, TransportError};
 use crate::provider::Answer;
 use crate::time::{Time, parse_http_date};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 /// The eleven conditions that may reach the view, written out here rather
 /// than taken from the code, so that a twelfth value in the code fails the
@@ -175,6 +177,83 @@ pub fn assert_matches_expected(got: &Value, expected: &Value) {
         out.len(),
         out.iter().take(30).cloned().collect::<Vec<_>>().join("\n")
     );
+}
+
+/// A recorded answer as the transport gives it: the status, the headers of
+/// its `.meta` and its body, arriving at the time of its `Date` header. A
+/// recorded timeout has no answer, and gives none here.
+pub fn response(name: &str) -> Option<Response> {
+    let recorded = recorded(name);
+    let status = recorded.meta["status"].parse().ok()?;
+    let headers = KEPT_HEADERS
+        .iter()
+        .filter_map(|h| Some((h.to_string(), recorded.meta.get(*h)?.clone())))
+        .collect();
+    let received_at = parse_http_date(&recorded.meta["date"]).unwrap();
+    Some(Response {
+        status,
+        headers,
+        body: recorded.body,
+        received_at,
+    })
+}
+
+/// One request as the transport received it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+}
+
+/// A transport that serves recorded answers, so that a test can run a
+/// provider without the network. A test names its scenario: the URLs it
+/// expects, each with the recorded file that answers it. The URL of the
+/// pair is the one served, whatever URL the file was recorded at, so that a
+/// file can stand in for the answer of another URL. A request for any URL
+/// outside the scenario fails the test at once, and every request is kept
+/// so that the test can check which URLs were asked, in which order, with
+/// which headers.
+pub struct Scenario {
+    pairs: Vec<(String, String)>,
+    asked: Mutex<Vec<Asked>>,
+}
+
+impl Scenario {
+    pub fn new(pairs: &[(&str, &str)]) -> Scenario {
+        Scenario {
+            pairs: pairs
+                .iter()
+                .map(|(url, file)| (url.to_string(), file.to_string()))
+                .collect(),
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Every request so far, in order.
+    pub fn asked(&self) -> Vec<Asked> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    /// The URLs of every request so far, in order.
+    pub fn urls(&self) -> Vec<String> {
+        self.asked().into_iter().map(|a| a.url).collect()
+    }
+}
+
+impl Transport for Scenario {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        self.asked.lock().unwrap().push(Asked {
+            url: url.to_owned(),
+            headers: headers
+                .iter()
+                .map(|(n, v)| (n.to_string(), v.to_string()))
+                .collect(),
+        });
+        let Some((_, file)) = self.pairs.iter().find(|(u, _)| u == url) else {
+            panic!("the test asked {url}, which is not in its scenario");
+        };
+        response(file).ok_or_else(|| TransportError::Network(format!("{file}: timeout")))
+    }
 }
 
 #[cfg(test)]

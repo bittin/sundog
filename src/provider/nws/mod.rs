@@ -2,24 +2,47 @@
 //!
 //! NWS has no single forecast request: a round asks for the grid point of
 //! the place, then for the forecasts, grid data and observations that the
-//! point names. This folder holds how those answers are read into the
-//! forecast model.
+//! point names. This folder holds those requests and how their answers are
+//! read into the forecast model.
 
 mod condition;
 mod grid;
 mod model;
 mod quantity;
+mod request;
+mod round;
 
 pub use model::{Points, Round, STATIONS_KEPT, make_model, stations, usable_observation};
+pub use request::{Kind, lifetime};
 
-use super::Provider;
+use super::{Forecast, Place, Provider, ProviderError};
+use crate::cache::MemoryCache;
+use crate::http::Transport;
+use crate::time::Time;
 
-/// The NWS provider.
-pub struct Nws;
+/// The NWS provider, with the transport its requests go through.
+pub struct Nws {
+    transport: Box<dyn Transport>,
+}
+
+impl Nws {
+    pub fn new(transport: Box<dyn Transport>) -> Nws {
+        Nws { transport }
+    }
+}
 
 impl Provider for Nws {
     fn identity(&self) -> &'static str {
         "nws"
+    }
+
+    fn fetch(
+        &self,
+        place: &Place,
+        now: Time,
+        cache: &mut MemoryCache,
+    ) -> Result<Forecast, ProviderError> {
+        round::round(self.transport.as_ref(), cache, place, now)
     }
 }
 
@@ -358,5 +381,64 @@ mod tests {
         let ids = stations(&recorded("nws/denver/stations").body);
         assert_eq!(ids, ["KBJC", "KBKF", "KAPA"]);
         assert_eq!(ids.len(), STATIONS_KEPT);
+    }
+
+    fn meta_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                meta_files(&path, out);
+            } else if path.extension().is_some_and(|e| e == "meta") {
+                out.push(path);
+            }
+        }
+    }
+
+    // Every recorded answer is a body file beside a .meta file whose lines
+    // are, in this order, the status (a number, or timeout for an answer
+    // that never came, whose body is empty), the source, the kind, the URL
+    // asked, and then those of the kept headers that the answer had, in
+    // the order of that list, each named in lower case.
+    #[test]
+    fn every_recorded_answer_has_the_form_of_a_recorded_answer() {
+        let mut files = Vec::new();
+        meta_files(&crate::testing::data("nws"), &mut files);
+        assert!(files.len() >= 29, "only {} .meta files", files.len());
+        for file in files {
+            let name = file.display().to_string();
+            let text = std::fs::read_to_string(&file).unwrap();
+            let lines: Vec<(&str, &str)> = text
+                .lines()
+                .map(|line| {
+                    line.split_once(": ")
+                        .unwrap_or_else(|| panic!("{name}: {line}"))
+                })
+                .collect();
+            let names: Vec<&str> = lines.iter().map(|(n, _)| *n).collect();
+            assert_eq!(names[..4], ["status", "source", "kind", "url"], "{name}");
+            let headers: Vec<&str> = crate::http::KEPT_HEADERS
+                .into_iter()
+                .filter(|h| names[4..].contains(h))
+                .collect();
+            assert_eq!(names[4..], headers, "{name}");
+
+            let (status, source, kind, url) = (lines[0].1, lines[1].1, lines[2].1, lines[3].1);
+            let body = std::fs::read(file.with_extension("json")).unwrap();
+            if status == "timeout" {
+                assert!(body.is_empty(), "{name}");
+            } else {
+                assert!(status.len() == 3 && status.parse::<u16>().is_ok(), "{name}");
+            }
+            assert!(
+                source == "live"
+                    || source == "handwritten"
+                    || source
+                        .strip_prefix("derived: ")
+                        .is_some_and(|how| !how.is_empty()),
+                "{name}"
+            );
+            assert!(kind == "icons" || Kind::from_name(kind).is_some(), "{name}");
+            assert!(url.starts_with("https://api.weather.gov/"), "{name}");
+        }
     }
 }

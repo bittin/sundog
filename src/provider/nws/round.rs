@@ -1,0 +1,482 @@
+//! One round of NWS requests for a place, in order, and the model made from
+//! their answers.
+
+use super::model::{Points, Round, make_model, stations, usable_observation};
+use super::request::{Kind, ORIGIN, Requests};
+use crate::cache::MemoryCache;
+use crate::http::Transport;
+use crate::provider::{Forecast, Place, ProviderError};
+use crate::time::Time;
+
+/// Runs a round for `place` at `now`, one request at a time. The point and
+/// the two forecasts are required: when one fails, the round stops there
+/// with its error. The grid data, the station list and the observations
+/// are optional: when one fails, the model is made without it.
+pub fn round(
+    transport: &dyn Transport,
+    cache: &mut MemoryCache,
+    place: &Place,
+    now: Time,
+) -> Result<Forecast, ProviderError> {
+    let mut requests = Requests {
+        transport,
+        cache,
+        now,
+    };
+    let points_answer = requests.get(Kind::Points, &points_url(place))?;
+    let points = Points::read(&points_answer.body)?;
+    let forecast = requests.get(Kind::Forecast, &points.forecast)?;
+    let hourly = requests.get(Kind::Hourly, &points.forecast_hourly)?;
+    let griddata = requests
+        .get(Kind::Griddata, &points.forecast_grid_data)
+        .ok();
+    let station_list = requests
+        .get(Kind::Stations, &points.observation_stations)
+        .map(|answer| stations(&answer.body))
+        .unwrap_or_default();
+
+    // The stations are asked in the order of the list, nearest first, until
+    // one has a usable observation; a station that fails is passed over.
+    let mut observations = Vec::new();
+    for station in station_list {
+        let url = format!("{ORIGIN}/stations/{station}/observations/latest");
+        let Ok(answer) = requests.get(Kind::Observation, &url) else {
+            continue;
+        };
+        let usable = usable_observation(&answer.body, now);
+        observations.push((station, answer));
+        if usable {
+            break;
+        }
+    }
+
+    make_model(
+        now,
+        &Round {
+            points: &points_answer,
+            forecast: &forecast,
+            hourly: &hourly,
+            griddata: griddata.as_ref(),
+            observations: observations.iter().map(|(s, a)| (s.clone(), a)).collect(),
+        },
+    )
+}
+
+/// The URL of the grid point of a place, with the place's 2-decimal text.
+pub fn points_url(place: &Place) -> String {
+    format!("{ORIGIN}/points/{}", place.text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::Transport;
+    use crate::provider::Source;
+    use crate::testing::{
+        Scenario, assert_matches_expected, expected, read_tsv, recorded, to_json,
+    };
+    use crate::time::parse_http_date;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    const POINTS: &str = "https://api.weather.gov/points/39.74,-104.99";
+    const FORECAST: &str = "https://api.weather.gov/gridpoints/BOU/63,62/forecast";
+    const HOURLY: &str = "https://api.weather.gov/gridpoints/BOU/63,62/forecast/hourly";
+    const GRIDDATA: &str = "https://api.weather.gov/gridpoints/BOU/63,62";
+    const STATIONS: &str = "https://api.weather.gov/gridpoints/BOU/63,62/stations";
+    const KBJC: &str = "https://api.weather.gov/stations/KBJC/observations/latest";
+    const KBKF: &str = "https://api.weather.gov/stations/KBKF/observations/latest";
+    const KAPA: &str = "https://api.weather.gov/stations/KAPA/observations/latest";
+
+    /// The Denver round, each URL with its recorded answer.
+    const DENVER: [(&str, &str); 8] = [
+        (POINTS, "nws/denver/points"),
+        (FORECAST, "nws/denver/forecast"),
+        (HOURLY, "nws/denver/hourly"),
+        (GRIDDATA, "nws/denver/griddata"),
+        (STATIONS, "nws/denver/stations"),
+        (KBJC, "nws/denver/observation-kbjc"),
+        (KBKF, "nws/denver/observation-kbkf"),
+        (KAPA, "nws/denver/observation-kapa"),
+    ];
+
+    /// The Denver round with some URLs answered by other files.
+    fn denver_with(changes: &[(&'static str, &'static str)]) -> Scenario {
+        let mut pairs: Vec<(&str, &str)> = DENVER
+            .iter()
+            .filter(|(url, _)| changes.iter().all(|(changed, _)| changed != url))
+            .copied()
+            .collect();
+        pairs.extend_from_slice(changes);
+        Scenario::new(&pairs)
+    }
+
+    /// Denver as configured, with more decimals than a request carries.
+    fn denver() -> Place {
+        Place::new(39.7392, -104.9903)
+    }
+
+    /// Now in the expected Denver model: the Date of the last observation
+    /// that the round reads.
+    fn denver_now() -> Time {
+        parse_http_date(&recorded("nws/denver/observation-kapa").meta["date"]).unwrap()
+    }
+
+    fn run(scenario: &Scenario, cache: &mut MemoryCache) -> Result<Forecast, ProviderError> {
+        round(scenario, cache, &denver(), denver_now())
+    }
+
+    // A round with nothing kept asks the point with the place rounded to 2
+    // decimals, then the two forecasts, the grid, the station list and the
+    // stations in order until KAPA, the first usable one, and gives the
+    // expected Denver model. A second round at the same time asks nothing,
+    // since every answer is fresh; ten minutes later it asks only the
+    // observations, whose lifetime is shortest.
+    #[test]
+    fn a_cold_round_asks_in_order_and_a_fresh_answer_is_not_asked_again() {
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[]);
+        let model = run(&scenario, &mut cache).unwrap();
+        assert_eq!(
+            scenario.urls(),
+            [
+                POINTS, FORECAST, HOURLY, GRIDDATA, STATIONS, KBJC, KBKF, KAPA
+            ]
+        );
+        assert_matches_expected(&to_json(&model), &expected("expected/denver/model.json"));
+
+        let again = denver_with(&[]);
+        run(&again, &mut cache).unwrap();
+        assert_eq!(again.urls(), Vec::<String>::new());
+
+        let later = denver_with(&[]);
+        round(&later, &mut cache, &denver(), denver_now().plus(600)).unwrap();
+        assert_eq!(later.urls(), [KBJC, KBKF, KAPA]);
+    }
+
+    // Each request carries the User-Agent and Accept headers and no other,
+    // and only the two forecasts add Feature-Flags.
+    #[test]
+    fn each_request_carries_exactly_its_headers() {
+        let scenario = denver_with(&[]);
+        run(&scenario, &mut MemoryCache::new()).unwrap();
+        let user_agent = format!(
+            "sundog/{} (https://github.com/elalonde/sundog)",
+            env!("CARGO_PKG_VERSION")
+        );
+        let plain = vec![
+            ("User-Agent".to_owned(), user_agent.clone()),
+            ("Accept".to_owned(), "application/geo+json".to_owned()),
+        ];
+        let mut forecasts = plain.clone();
+        forecasts.push((
+            "Feature-Flags".to_owned(),
+            "forecast_temperature_qv, forecast_wind_speed_qv".to_owned(),
+        ));
+        let asked = scenario.asked();
+        assert_eq!(asked.len(), 8);
+        for request in asked {
+            let expected = if request.url == FORECAST || request.url == HOURLY {
+                &forecasts
+            } else {
+                &plain
+            };
+            assert_eq!(&request.headers, expected, "{}", request.url);
+        }
+    }
+
+    // A server error to the grid data gives the model without the feels-like
+    // temperature and the snow, which only the grid holds; to the station
+    // list, the current conditions from the hourly forecast; to a station,
+    // the next station is asked. The same error to the point or to either
+    // forecast fails the round, and nothing after it is asked.
+    #[test]
+    fn a_failed_optional_answer_is_left_out_and_a_failed_required_one_fails_the_round() {
+        let error = "nws/hand/server-error-500";
+
+        let scenario = denver_with(&[(GRIDDATA, error)]);
+        let model = run(&scenario, &mut MemoryCache::new()).unwrap();
+        assert!(
+            model
+                .hourly
+                .entries
+                .iter()
+                .all(|e| e.feels_like_c.is_none())
+        );
+        assert!(model.hourly.entries.iter().all(|e| e.snow_mm.is_none()));
+        assert!(
+            model
+                .daily
+                .entries
+                .iter()
+                .all(|e| e.feels_like_high_c.is_none())
+        );
+        assert_eq!(scenario.urls().len(), 8);
+
+        let scenario = denver_with(&[(STATIONS, error)]);
+        let model = run(&scenario, &mut MemoryCache::new()).unwrap();
+        assert_eq!(model.current.unwrap().source, Source::Forecast);
+        assert_eq!(
+            scenario.urls(),
+            [POINTS, FORECAST, HOURLY, GRIDDATA, STATIONS]
+        );
+
+        let scenario = denver_with(&[(KBJC, error)]);
+        let model = run(&scenario, &mut MemoryCache::new()).unwrap();
+        assert_eq!(model.current.unwrap().station.as_deref(), Some("KAPA"));
+
+        for (required, asked) in [(POINTS, 1), (FORECAST, 2), (HOURLY, 3)] {
+            let scenario = denver_with(&[(required, error)]);
+            let result = run(&scenario, &mut MemoryCache::new());
+            assert_eq!(
+                result.unwrap_err(),
+                ProviderError::Service {
+                    status: 500,
+                    wait_seconds: None
+                },
+                "{required}"
+            );
+            assert_eq!(scenario.urls().len(), asked, "{required}");
+        }
+    }
+
+    // A redirect to a path on the server is followed, and its target's
+    // answer is kept under the URL that was asked. A chain of three
+    // redirects, absolute and relative, is followed; a fourth, or one to
+    // another server, is a service error with the redirect's status, and
+    // its target is never asked.
+    #[test]
+    fn redirects_are_followed_three_times_and_only_on_the_server() {
+        let five_decimals = "https://api.weather.gov/points/39.7456,-104.9923";
+        let three_decimals = "https://api.weather.gov/points/39.746,-104.992";
+        let two_decimals = "https://api.weather.gov/points/39.75,-104.99";
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[
+            (POINTS, "nws/errors/points-five-decimals"),
+            (five_decimals, "nws/denver/points"),
+        ]);
+        run(&scenario, &mut cache).unwrap();
+        assert_eq!(scenario.urls()[..3], [POINTS, five_decimals, FORECAST]);
+        assert!(cache.get(POINTS).is_some());
+        assert!(cache.get(five_decimals).is_none());
+
+        let chain = [
+            (POINTS, "nws/errors/points-five-decimals"),
+            (five_decimals, "nws/derived/points-redirect-308"),
+            (three_decimals, "nws/derived/points-redirect-307"),
+        ];
+        let mut pairs = chain.to_vec();
+        pairs.push((two_decimals, "nws/denver/points"));
+        let scenario = denver_with(&pairs);
+        run(&scenario, &mut MemoryCache::new()).unwrap();
+        assert_eq!(
+            scenario.urls()[..5],
+            [
+                POINTS,
+                five_decimals,
+                three_decimals,
+                two_decimals,
+                FORECAST
+            ]
+        );
+
+        let mut pairs = chain.to_vec();
+        pairs.push((two_decimals, "nws/errors/points-five-decimals"));
+        let scenario = denver_with(&pairs);
+        let result = run(&scenario, &mut MemoryCache::new());
+        assert_eq!(
+            result.unwrap_err(),
+            ProviderError::Service {
+                status: 301,
+                wait_seconds: None
+            }
+        );
+        assert_eq!(
+            scenario.urls(),
+            [POINTS, five_decimals, three_decimals, two_decimals]
+        );
+
+        let scenario = denver_with(&[(POINTS, "nws/derived/points-redirect-other-origin")]);
+        let result = run(&scenario, &mut MemoryCache::new());
+        assert_eq!(
+            result.unwrap_err(),
+            ProviderError::Service {
+                status: 301,
+                wait_seconds: None
+            }
+        );
+        assert_eq!(scenario.urls(), [POINTS]);
+    }
+
+    // A timeout to a forecast is a network error that fails the round; to
+    // the grid data it leaves the grid out and the round succeeds.
+    #[test]
+    fn a_timeout_is_a_network_error() {
+        let scenario = denver_with(&[(FORECAST, "nws/hand/timeout")]);
+        let result = run(&scenario, &mut MemoryCache::new());
+        assert_eq!(result.unwrap_err(), ProviderError::Network);
+
+        let scenario = denver_with(&[(GRIDDATA, "nws/hand/timeout")]);
+        assert!(run(&scenario, &mut MemoryCache::new()).is_ok());
+    }
+
+    // An unknown grid point answering the forecast fails the round and
+    // drops the kept point, so the next round asks the point again first.
+    // The same answer to the grid data drops the point too, but the round
+    // succeeds without the grid.
+    #[test]
+    fn an_unknown_grid_point_drops_the_point_and_fails_only_a_forecast() {
+        let unknown = "nws/errors/gridpoint-unknown";
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(FORECAST, unknown)]);
+        let result = run(&scenario, &mut cache);
+        assert_eq!(
+            result.unwrap_err(),
+            ProviderError::Service {
+                status: 404,
+                wait_seconds: None
+            }
+        );
+        assert!(cache.get(POINTS).is_none());
+        let next = denver_with(&[]);
+        run(&next, &mut cache).unwrap();
+        assert_eq!(next.urls()[..2], [POINTS, FORECAST]);
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(GRIDDATA, unknown)]);
+        let model = run(&scenario, &mut cache).unwrap();
+        assert!(
+            model
+                .hourly
+                .entries
+                .iter()
+                .all(|e| e.feels_like_c.is_none())
+        );
+        assert!(cache.get(POINTS).is_none());
+        let next = denver_with(&[]);
+        run(&next, &mut cache).unwrap();
+        assert_eq!(next.urls(), [POINTS, GRIDDATA]);
+    }
+
+    // A place outside the area of NWS is not covered, with the wait that
+    // the answer's own lifetime gives, a day; it is not the wait of an
+    // error.
+    #[test]
+    fn a_place_that_nws_does_not_cover_waits_a_day() {
+        let paris = Place::new(48.85, 2.35);
+        let scenario = Scenario::new(&[(
+            "https://api.weather.gov/points/48.85,2.35",
+            "nws/errors/points-outside-us",
+        )]);
+        let result = round(&scenario, &mut MemoryCache::new(), &paris, denver_now());
+        assert_eq!(
+            result.unwrap_err(),
+            ProviderError::NotCovered {
+                wait_seconds: 86400
+            }
+        );
+        assert_eq!(scenario.urls().len(), 1);
+    }
+
+    // A forecast whose body was cut off is a data error, and that body is
+    // not kept, so that it cannot stand for the forecast in a later round.
+    #[test]
+    fn a_truncated_body_is_a_data_error() {
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(FORECAST, "nws/hand/forecast-truncated")]);
+        let result = run(&scenario, &mut cache);
+        assert_eq!(result.unwrap_err().kind(), "data");
+        assert_eq!(scenario.urls(), [POINTS, FORECAST]);
+        assert!(cache.get(FORECAST).is_none());
+    }
+
+    // The test transport serves a file at the URL of its pair, not at the
+    // URL in its .meta, and a request for a URL outside the scenario fails
+    // at once: the round stops at that request, with nothing asked after
+    // it.
+    #[test]
+    fn the_test_transport_serves_only_its_scenario() {
+        let unknown = recorded("nws/errors/gridpoint-unknown");
+        let scenario = Scenario::new(&[(FORECAST, "nws/errors/gridpoint-unknown")]);
+        let headers = Kind::Forecast.headers();
+        let answer = scenario.get(FORECAST, headers).unwrap();
+        assert_eq!(answer.status, 404);
+        assert_eq!(answer.body, unknown.body);
+        let outside = catch_unwind(AssertUnwindSafe(|| {
+            scenario.get(&unknown.meta["url"], headers)
+        }));
+        assert!(outside.is_err());
+
+        let without_grid = Scenario::new(
+            &DENVER
+                .iter()
+                .filter(|(url, _)| *url != GRIDDATA)
+                .copied()
+                .collect::<Vec<_>>(),
+        );
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            run(&without_grid, &mut MemoryCache::new())
+        }));
+        assert!(result.is_err());
+        assert_eq!(without_grid.urls(), [POINTS, FORECAST, HOURLY, GRIDDATA]);
+    }
+
+    // Each answer of the expected error table, asked at its own URL with
+    // the kind of its request, gives the expected error kind and wait; a
+    // redirect is followed to its expected target, where the Denver point
+    // answers, and a redirect to another server gives a service error
+    // without asking its target.
+    #[test]
+    fn each_error_answer_gives_its_expected_kind_wait_and_target() {
+        let rows = read_tsv("expected/errors.tsv");
+        assert!(rows.len() >= 13);
+        for row in rows {
+            let name = row["file"].strip_suffix(".json").unwrap();
+            let meta = recorded(name).meta;
+            let kind = Kind::from_name(&meta["kind"]).unwrap();
+            let url = meta["url"].as_str();
+            let target = row["redirect_to"].as_str();
+            let mut pairs = vec![(url, name)];
+            if row["error"] == "redirect" {
+                pairs.push((target, "nws/denver/points"));
+            }
+            let scenario = Scenario::new(&pairs);
+            let mut cache = MemoryCache::new();
+            let mut requests = Requests {
+                transport: &scenario,
+                cache: &mut cache,
+                now: denver_now(),
+            };
+            let result = requests.get(kind, url);
+
+            let (error, wait, status) = match &result {
+                Ok(_) if scenario.urls().len() > 1 => ("redirect", None, None),
+                Ok(_) => ("none", None, None),
+                Err(ProviderError::Service {
+                    status,
+                    wait_seconds,
+                }) => ("service", *wait_seconds, Some(*status)),
+                Err(ProviderError::NotCovered { wait_seconds }) => {
+                    ("not_covered", Some(*wait_seconds), None)
+                }
+                Err(e) => (e.kind(), None, None),
+            };
+            assert_eq!(error, row["error"], "{name}");
+            let wait = wait.map(|w| w.to_string()).unwrap_or_default();
+            assert_eq!(wait, row["retry_after_s"], "{name}");
+            if let Some(status) = status {
+                assert_eq!(status.to_string(), row["status"], "{name}");
+            }
+            if !target.is_empty() {
+                let location = super::super::request::location_target(&meta["location"]);
+                assert_eq!(location, target, "{name}");
+            }
+            if row["error"] == "redirect" {
+                assert_eq!(scenario.urls(), [url, target], "{name}");
+            } else {
+                assert_eq!(scenario.urls(), [url], "{name}");
+            }
+        }
+    }
+}

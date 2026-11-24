@@ -9,6 +9,7 @@
 use super::condition::condition;
 use super::grid::Grid;
 use super::quantity::{Kind, compass, period_speed, period_temperature, quantity};
+use super::request::{self, on_origin};
 use crate::provider::{
     Answer, Condition, Current, DailyEntry, Forecast, HourlyEntry, ProviderError, Series, Source,
 };
@@ -63,14 +64,19 @@ pub struct Points {
 
 impl Points {
     /// Reads the point answer. The four URLs are required, since the round
-    /// cannot go on without them.
+    /// cannot go on without them, and each has to be on the NWS server, so
+    /// that an answer cannot send the applet's requests to another one.
     pub fn read(body: &[u8]) -> Result<Points, ProviderError> {
         let p = properties(body, "points")?;
         let url = |key: &str| {
-            p.get(key)
+            let url = p
+                .get(key)
                 .and_then(Value::as_str)
-                .map(str::to_owned)
-                .ok_or_else(|| data_error(&format!("points: no {key}")))
+                .ok_or_else(|| data_error(&format!("points: no {key}")))?;
+            if !on_origin(url) {
+                return Err(data_error(&format!("points: {key} on another server")));
+            }
+            Ok(url.to_owned())
         };
         let town = &p.get("relativeLocation").unwrap_or(&Value::Null)["properties"];
         let nearby = match (town["city"].as_str(), town["state"].as_str()) {
@@ -236,6 +242,28 @@ pub struct Round<'a> {
 /// that the round can stop asking further stations.
 pub fn usable_observation(body: &[u8], now: Time) -> bool {
     Observation::read(body).is_some_and(|o| o.usable(now))
+}
+
+/// Checks that a successful answer reads as an answer of its kind, before
+/// the round uses it or keeps it. The point and the two forecasts need the
+/// fields that the model cannot do without; the others need only to be a
+/// JSON object, since every field the model takes from them may be absent.
+pub fn check(kind: request::Kind, body: &[u8]) -> Result<(), ProviderError> {
+    match kind {
+        request::Kind::Points => Points::read(body).map(drop),
+        request::Kind::Forecast | request::Kind::Hourly => {
+            Periods::read(body, kind.name()).map(drop)
+        }
+        request::Kind::Observation => Observation::read(body)
+            .map(drop)
+            .ok_or_else(|| data_error("observation: no properties")),
+        request::Kind::Griddata | request::Kind::Stations => {
+            match serde_json::from_slice::<Value>(body) {
+                Ok(Value::Object(_)) => Ok(()),
+                _ => Err(data_error(&format!("{}: not an object", kind.name()))),
+            }
+        }
+    }
 }
 
 /// Makes the model of a place at `now` from the answers of a round. A

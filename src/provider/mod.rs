@@ -13,6 +13,8 @@
 
 pub mod nws;
 
+use crate::cache::MemoryCache;
+use crate::http::RealTransport;
 use crate::time::{Date, Time};
 use serde::Serialize;
 
@@ -273,11 +275,34 @@ pub struct Answer {
 pub trait Provider {
     /// A short fixed text that names the provider in the cache file.
     fn identity(&self) -> &'static str;
+
+    /// Makes the model of a place at `now`, using the answers of the cache
+    /// that are still fresh, asking for the others, and keeping the new
+    /// answers in the cache.
+    fn fetch(
+        &self,
+        place: &Place,
+        now: Time,
+        cache: &mut MemoryCache,
+    ) -> Result<Forecast, ProviderError>;
 }
 
-/// The provider that the applet uses.
+/// The provider that the applet uses, sending its requests through the
+/// real HTTP client.
 pub fn provider() -> Box<dyn Provider> {
-    Box::new(nws::Nws)
+    Box::new(nws::Nws::new(Box::new(RealTransport::new())))
+}
+
+/// Fetches the model of a place. The cache first forgets the answers of any
+/// other place, so that a provider never reads an answer of the wrong one.
+pub fn fetch(
+    provider: &dyn Provider,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+) -> Result<Forecast, ProviderError> {
+    cache.set_place(&place.text);
+    provider.fetch(place, now, cache)
 }
 
 #[cfg(test)]
