@@ -1,0 +1,9 @@
+status: 308
+source: derived: nws/errors/points-five-decimals with status 308 and an absolute Location
+kind: points
+url: https://api.weather.gov/points/39.7456,-104.9923
+content-type: application/problem+json
+date: Tue, 24 Nov 2026 01:33:07 GMT
+cache-control: private, max-age=86400
+expires: Wed, 25 Nov 2026 01:33:07 GMT
+location: https://api.weather.gov/points/39.746,-104.992

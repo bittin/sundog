@@ -1,0 +1,9 @@
+status: 200
+source: derived: nws/denver/forecast.json with its first period made an Overnight period from 01:00 local, and the Date, Expires and Last-Modified 7 h later
+kind: forecast
+url: https://api.weather.gov/gridpoints/BOU/63,62/forecast
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 08:31:47 GMT
+last-modified: Tue, 24 Nov 2026 08:00:00 GMT
+cache-control: public, max-age=3600, s-maxage=3600
+expires: Tue, 24 Nov 2026 09:31:47 GMT

@@ -7,6 +7,7 @@
     "station": "KLXV",
     "time": "2026-11-24T01:10:00Z",
     "fetched_at": "2026-11-24T01:32:57Z",
+    "fresh_until": "2026-11-24T01:37:57Z",
     "is_day": false,
     "condition": "clear",
     "temperature_c": -7.0,
@@ -21,6 +22,7 @@
   "hourly": {
     "issued_at": "2026-11-24T01:12:06Z",
     "fetched_at": "2026-11-24T01:32:56Z",
+    "fresh_until": "2026-11-24T02:32:56Z",
     "entries": [
       {
         "start": "2026-11-24T01:00:00Z",
@@ -2211,6 +2213,7 @@
   "daily": {
     "issued_at": "2026-11-24T01:12:06Z",
     "fetched_at": "2026-11-24T01:32:56Z",
+    "fresh_until": "2026-11-24T02:32:56Z",
     "entries": [
       {
         "date": "2026-11-24",

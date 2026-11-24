@@ -108,3 +108,22 @@ snow_celsius	0.127	0.0 cm
 mm_to_in	1.27	0.05
 snow_fahrenheit	1.27	0.1 in
 snow_celsius	1.27	0.1 cm
+mm_to_cm	0.0	0.0
+mm_to_cm	0.5	0.05
+mm_to_cm	2.54	0.254
+mm_to_cm	5.08	0.508
+mm_to_cm	20.32	2.032
+mm_to_cm	45.72	4.572
+mm_to_cm	71.12	7.112
+mm_to_cm	0.127	0.0127
+mm_to_cm	1.27	0.127
+ms_to_kmh	0.0	0.0
+ms_to_kmh	1.0	3.6
+ms_to_kmh	2.6	9.360000000000001
+ms_to_kmh	5.5	19.8
+ms_to_kmh	13.4	48.24
+kn_to_kmh	0.0	0.0
+kn_to_kmh	1.0	1.852
+kn_to_kmh	7.0	12.964
+kn_to_kmh	15.0	27.78
+kn_to_kmh	33.3	61.6716

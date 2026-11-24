@@ -1,0 +1,9 @@
+status: 307
+source: derived: nws/errors/points-five-decimals with status 307 and another Location
+kind: points
+url: https://api.weather.gov/points/39.746,-104.992
+content-type: application/problem+json
+date: Tue, 24 Nov 2026 01:33:07 GMT
+cache-control: private, max-age=86400
+expires: Wed, 25 Nov 2026 01:33:07 GMT
+location: /points/39.75,-104.99

@@ -7,6 +7,7 @@
     "station": "KAPA",
     "time": "2026-11-24T01:10:00Z",
     "fetched_at": "2026-11-24T01:32:25Z",
+    "fresh_until": "2026-11-24T01:34:41Z",
     "is_day": false,
     "condition": "clear",
     "temperature_c": -2.0,
@@ -21,6 +22,7 @@
   "hourly": {
     "issued_at": "2026-11-23T18:46:17Z",
     "fetched_at": "2026-11-24T01:31:47Z",
+    "fresh_until": "2026-11-24T02:31:47Z",
     "entries": [
       {
         "start": "2026-11-24T01:00:00Z",
@@ -2211,6 +2213,7 @@
   "daily": {
     "issued_at": "2026-11-23T18:46:17Z",
     "fetched_at": "2026-11-24T01:31:47Z",
+    "fresh_until": "2026-11-24T02:31:47Z",
     "entries": [
       {
         "date": "2026-11-24",
