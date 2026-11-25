@@ -118,8 +118,14 @@ fn no_temperature(unit: Unit) -> String {
 /// The theme icon of the current weather. Conditions whose look does not
 /// change after dark share one icon for day and night.
 pub fn icon(current: &Current) -> &'static str {
-    let day = current.is_day;
-    match current.condition {
+    condition_icon(current.condition, current.is_day)
+}
+
+/// The theme icon of a condition by day (`day` true) or by night. The
+/// popup's hourly rows use it with each hour's own condition, so that they
+/// match the icon that the panel would show at that hour.
+pub fn condition_icon(condition: Condition, day: bool) -> &'static str {
+    match condition {
         Condition::Clear if day => "weather-clear-symbolic",
         Condition::Clear => "weather-clear-night-symbolic",
         Condition::PartlyCloudy if day => "weather-few-clouds-symbolic",

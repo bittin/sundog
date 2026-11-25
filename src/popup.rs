@@ -14,7 +14,7 @@ use jiff::Timestamp;
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 use serde::Serialize;
 
-use crate::provider::{Condition, Current, Forecast, ProviderError, Source};
+use crate::provider::{Condition, Current, Forecast, HourlyEntry, ProviderError, Source};
 use crate::time::Time;
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
 use crate::view;
@@ -26,6 +26,19 @@ pub const SECTIONS: [&str; 3] = ["Now", "Next 24 hours", "Next 7 days"];
 /// The text in place of the condition when the forecast has no current
 /// conditions.
 pub const NO_CURRENT: &str = "No current conditions";
+
+/// The body of the forecast page when no place is set.
+pub const CHOOSE_PLACE: &str = "Choose a place in the settings";
+
+/// The time of the hourly row for the hour that is under way.
+pub const NOW: &str = "Now";
+
+/// The note in place of the hourly rows when no hour of the forecast is
+/// still ahead, as with a forecast fetched long ago.
+pub const NO_HOURLY: &str = "No hourly forecast";
+
+/// The most hourly rows the forecast page shows: one day ahead.
+const HOURLY_ROWS: usize = 24;
 
 /// The label of the button that shows the settings page.
 pub const SETTINGS: &str = "Settings";
@@ -99,6 +112,30 @@ pub struct ForecastView {
     pub sections: Vec<&'static str>,
     /// The current conditions, with a forecast.
     pub current: Option<CurrentView>,
+    /// The hours ahead, the hour under way first.
+    pub hourly: Vec<HourView>,
+    /// With a forecast that has no hour left ahead, the note that says so.
+    pub hourly_note: Option<&'static str>,
+    /// Without a forecast, the one text of the body: why there is none.
+    pub message: Option<String>,
+    /// Whether the bottom row has the button to the settings page. Every
+    /// forecast page has it, so that a user with no place set, or whose
+    /// forecast fails, can always reach the place to fix it.
+    pub settings_button: bool,
+}
+
+/// One hour of the section `Next 24 hours`, its texts in the order shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HourView {
+    /// `Now` for the hour under way, else its start on the clock.
+    pub time: String,
+    pub icon: &'static str,
+    pub temperature: String,
+    pub feels_like: String,
+    pub wind: String,
+    pub humidity: String,
+    pub precipitation: String,
+    pub snow: String,
 }
 
 /// The top of the forecast page: which place, and how current the data is.
@@ -132,20 +169,86 @@ pub struct CurrentView {
 pub fn forecast_view(inputs: &Inputs) -> ForecastView {
     let header = header(inputs);
     match inputs.model {
-        Some(model) => ForecastView {
-            header,
-            sections: SECTIONS.to_vec(),
-            current: Some(current_view(
-                model.current.as_ref(),
-                inputs.unit,
-                inputs.zone,
-            )),
-        },
+        Some(model) => {
+            let hourly = hourly_rows(model, inputs.now, inputs.unit, inputs.zone);
+            ForecastView {
+                header,
+                sections: SECTIONS.to_vec(),
+                current: Some(current_view(
+                    model.current.as_ref(),
+                    inputs.unit,
+                    inputs.zone,
+                )),
+                hourly_note: hourly.is_empty().then_some(NO_HOURLY),
+                hourly,
+                message: None,
+                settings_button: true,
+            }
+        }
         None => ForecastView {
             header,
             sections: Vec::new(),
             current: None,
+            hourly: Vec::new(),
+            hourly_note: None,
+            message: Some(no_forecast_message(inputs)),
+            settings_button: true,
         },
+    }
+}
+
+/// Why there is no forecast to show: no place is set, the first round has
+/// not ended yet, or the last round failed.
+fn no_forecast_message(inputs: &Inputs) -> String {
+    if inputs.place.is_none() {
+        CHOOSE_PLACE.to_owned()
+    } else if let Some(error) = inputs.error {
+        view::error_message(error)
+    } else {
+        view::WAITING.to_owned()
+    }
+}
+
+/// The rows of the section `Next 24 hours`: the first hours, in time order,
+/// that have not ended at `now`. Hours that ended are left out, so that a
+/// forecast kept from long ago shows fewer rows rather than stale ones.
+fn hourly_rows(model: &Forecast, now: Time, unit: Unit, zone: &TimeZone) -> Vec<HourView> {
+    let mut ahead: Vec<&HourlyEntry> = model
+        .hourly
+        .entries
+        .iter()
+        .filter(|entry| entry.end > now)
+        .collect();
+    ahead.sort_by_key(|entry| entry.start);
+    ahead.truncate(HOURLY_ROWS);
+    ahead
+        .into_iter()
+        .map(|entry| hour_view(entry, now, unit, zone))
+        .collect()
+}
+
+/// The texts of one hourly row. The values are the hour's own, not those of
+/// the current conditions.
+fn hour_view(entry: &HourlyEntry, now: Time, unit: Unit, zone: &TimeZone) -> HourView {
+    let time = if entry.start <= now {
+        NOW.to_owned()
+    } else {
+        clock(entry.start, zone)
+    };
+    HourView {
+        time,
+        icon: view::condition_icon(entry.condition, entry.is_day),
+        temperature: temperature(entry.temperature_c, unit),
+        feels_like: feels_like(entry.feels_like_c, unit),
+        wind: wind(
+            entry.wind_speed_kmh,
+            entry.wind_direction_deg,
+            entry.wind_gust_kmh,
+            unit,
+        ),
+        humidity: labelled_percent("Humidity", entry.humidity_pct),
+        precipitation: labelled_percent("Precipitation", entry.precip_chance_pct),
+        snow: snow(entry.snow_mm, unit),
     }
 }
 
@@ -160,17 +263,25 @@ fn header(inputs: &Inputs) -> Header {
         .unwrap_or_else(|| view::NO_PLACE.to_owned());
     let mut status = Vec::with_capacity(2);
     if let Some(model) = inputs.model {
-        let age = model.age_seconds(inputs.now);
-        if view::too_old(model, inputs.now, inputs.refresh_minutes) {
-            status.push(format!("Out of date, updated {}", age_words(age)));
-        } else {
-            status.push(format!("Updated {}", age_words(age)));
-        }
+        status.push(updated_line(
+            model.age_seconds(inputs.now),
+            view::too_old(model, inputs.now, inputs.refresh_minutes),
+        ));
         if let Some(error) = inputs.error {
             status.push(view::error_message(error));
         }
     }
     Header { place, status }
+}
+
+/// The first status line: `Updated 12 min ago`, or `Out of date, updated 12
+/// min ago` when the data is too old by the panel's rule.
+pub fn updated_line(age_seconds: i64, too_old: bool) -> String {
+    if too_old {
+        format!("Out of date, updated {}", age_words(age_seconds))
+    } else {
+        format!("Updated {}", age_words(age_seconds))
+    }
 }
 
 /// The age after the word "updated": `just now` under a minute, else
@@ -458,6 +569,217 @@ mod tests {
                 assert_eq!(view.sections, ["Now", "Next 24 hours", "Next 7 days"]);
             }
         }
+    }
+
+    // For each recorded case in both units, the hourly rows and the note
+    // equal the expected file: the hour under way is `Now` and comes first,
+    // hours that ended are left out, at most 24 rows are shown, and a
+    // forecast from a week ago has no row and the note instead.
+    #[test]
+    fn hourly_rows_match_the_expected_popup() {
+        for case in CASES {
+            for unit in ["fahrenheit", "celsius"] {
+                let name = format!("{case}-{unit}");
+                let (view, expected) = view_of(&name);
+                assert_eq!(to_json(&view.hourly), expected["hourly"], "{name}");
+                assert_eq!(
+                    to_json(&view.hourly_note),
+                    expected["hourly_note"],
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    // Rows come in time order whatever the order of the forecast's entries,
+    // and an hour that ends exactly now is over: the next hour is `Now`.
+    #[test]
+    fn hourly_rows_are_in_time_order_and_drop_an_hour_that_just_ended() {
+        let mut model = sample_model();
+        let first = model.hourly.entries[0].clone();
+        let now = first.end;
+        model.hourly.entries.reverse();
+        let zone = place_zone(model.time_zone.as_deref(), None);
+        let rows = hourly_rows(&model, now, Unit::Celsius, &zone);
+        assert_eq!(rows.len(), 24);
+        assert_eq!(rows[0].time, "Now");
+        assert!(rows[1..].iter().all(|row| row.time != "Now"));
+        let mut starts: Vec<Time> = model
+            .hourly
+            .entries
+            .iter()
+            .filter(|entry| entry.end > now)
+            .map(|entry| entry.start)
+            .collect();
+        starts.sort();
+        let times: Vec<String> = starts[1..24].iter().map(|t| clock(*t, &zone)).collect();
+        let shown: Vec<String> = rows[1..].iter().map(|row| row.time.clone()).collect();
+        assert_eq!(shown, times);
+    }
+
+    /// The forecast page with no forecast, for a place (or none) and the
+    /// error of the last round (or none).
+    fn without_forecast(place: Option<&str>, error: Option<&ProviderError>) -> ForecastView {
+        let zone = TimeZone::UTC;
+        forecast_view(&Inputs {
+            model: None,
+            now: Time::from_unix(1_800_000_000),
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: None,
+            place,
+            error,
+            zone: &zone,
+        })
+    }
+
+    // With no forecast, the body is one text: no place set asks for one
+    // (even after a failed round), a place waiting for its first answer
+    // says it waits, and a place whose round failed names the error's
+    // kind. The header has its place line and no status line, no section
+    // is shown, and the button to the settings is there in every case.
+    #[test]
+    fn with_no_forecast_the_body_says_why_beside_the_settings_button() {
+        let place = Some("39.74,-104.99");
+        let cases = [
+            (None, None, "No place set", "Choose a place in the settings"),
+            (
+                None,
+                Some(ProviderError::Network),
+                "No place set",
+                "Choose a place in the settings",
+            ),
+            (place, None, "39.74,-104.99", "Waiting for the forecast"),
+            (
+                place,
+                Some(ProviderError::Network),
+                "39.74,-104.99",
+                "No connection to the weather service",
+            ),
+            (
+                place,
+                Some(ProviderError::Service {
+                    status: 503,
+                    wait_seconds: Some(30),
+                }),
+                "39.74,-104.99",
+                "The weather service did not answer (HTTP 503)",
+            ),
+            (
+                place,
+                Some(ProviderError::NotCovered { wait_seconds: 0 }),
+                "39.74,-104.99",
+                "The weather service has no forecast for this place",
+            ),
+            (
+                place,
+                Some(ProviderError::Data("unexpected end of input".to_owned())),
+                "39.74,-104.99",
+                "The weather service sent an answer that could not be read",
+            ),
+        ];
+        for (place, error, place_line, message) in cases {
+            let view = without_forecast(place, error.as_ref());
+            assert_eq!(view.message.as_deref(), Some(message), "{error:?}");
+            assert_eq!(view.header.place, place_line);
+            assert!(view.header.status.is_empty(), "{error:?}");
+            assert!(view.sections.is_empty());
+            assert_eq!(view.current, None);
+            assert!(view.hourly.is_empty());
+            assert_eq!(view.hourly_note, None);
+            assert!(view.settings_button);
+        }
+    }
+
+    // A forecast fetched hours or a week ago, with a failed round or none,
+    // keeps its header of the expected files: the age, `Out of date` once
+    // past the limit of the interval, and the error's line.
+    #[test]
+    fn the_header_of_old_data_and_of_failed_rounds_matches_the_expected_popup() {
+        for case in [
+            "denver-later",
+            "denver-later-interval-120",
+            "denver-week-later",
+        ] {
+            for unit in ["fahrenheit", "celsius"] {
+                let name = format!("{case}-{unit}");
+                let (view, expected) = view_of(&name);
+                assert_eq!(to_json(&view.header), expected["header"], "{name}");
+                assert_eq!(view.message, None, "{name}");
+                assert!(view.settings_button, "{name}");
+            }
+        }
+    }
+
+    // Data fresh for two hours after its fetch is not out of date 2.5 hours
+    // after the fetch at an interval of 15 min: the hour of grace counts
+    // from the end of the freshness, not from the fetch. Past that hour, it
+    // is.
+    #[test]
+    fn out_of_date_counts_from_the_end_of_the_freshness() {
+        let mut model = sample_model();
+        let fetched = Time::from_unix(1_800_000_000);
+        let current = model.current.as_mut().unwrap();
+        current.fetched_at = fetched;
+        current.fresh_until = fetched.plus(2 * 3600);
+        let zone = TimeZone::UTC;
+        let at = |seconds: i64| {
+            let inputs = Inputs {
+                model: Some(&model),
+                now: fetched.plus(seconds),
+                unit: Unit::Celsius,
+                refresh_minutes: 15,
+                place_name: None,
+                place: Some("39.74,-104.99"),
+                error: None,
+                zone: &zone,
+            };
+            forecast_view(&inputs).header.status
+        };
+        assert_eq!(at(150 * 60), ["Updated 2 h ago"]);
+        assert_eq!(at(181 * 60), ["Out of date, updated 3 h ago"]);
+    }
+
+    // Each age row of the expected texts is the popup's status line, and
+    // the tooltip's state line, for data of that age: under a minute both
+    // read `Updated just now`, never "just now ago". The tooltip never says
+    // `Out of date`, even for data days old.
+    #[test]
+    fn age_texts_of_the_popup_and_the_tooltip_match_the_expected_texts() {
+        let fetched = Time::from_unix(1_800_000_000);
+        let mut model = sample_model();
+        let current = model.current.as_mut().unwrap();
+        current.fetched_at = fetched;
+        current.fresh_until = fetched.plus(3600);
+        let mut rows = 0;
+        for row in read_tsv("expected/popup/texts.tsv") {
+            if row["rule"] != "age" {
+                continue;
+            }
+            let age: i64 = row["input"].parse().unwrap();
+            assert_eq!(updated_line(age, false), row["text"], "{age}");
+            let state = view::State {
+                model: Some(&model),
+                error: None,
+                no_place: false,
+                unit: Unit::Fahrenheit,
+                refresh_minutes: 15,
+            };
+            let tooltip = view::panel(&state, fetched.plus(age)).tooltip;
+            assert_eq!(tooltip.last(), Some(&row["text"]), "{age}");
+            rows += 1;
+        }
+        assert_eq!(rows, 9);
+        let state = view::State {
+            model: Some(&model),
+            error: None,
+            no_place: false,
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+        };
+        let tooltip = view::panel(&state, fetched.plus(30)).tooltip;
+        assert_eq!(tooltip, ["Denver, CO", "Updated just now"]);
+        assert_eq!(updated_line(30, true), "Out of date, updated just now");
     }
 
     // A chosen name comes before the town of the forecast, which comes

@@ -8,7 +8,7 @@ use cosmic::app::{Core, Task};
 use cosmic::iced::event::{self, PlatformSpecific, wayland};
 use cosmic::iced::keyboard::{self, key::Named};
 use cosmic::iced::runtime::platform_specific::wayland::popup::SctkPopupSettings;
-use cosmic::iced::widget::text::LineHeight;
+use cosmic::iced::widget::text::{LineHeight, Wrapping};
 use cosmic::iced::{Alignment, Event, Length, Limits, Rectangle, Size, Subscription, window};
 use cosmic::widget::wayland::tooltip::widget::Tooltip;
 use cosmic::widget::{self, autosize};
@@ -17,7 +17,7 @@ use cosmic::{Element, theme};
 use crate::config::Settings;
 use crate::disk_cache::{self, DiskCache};
 use crate::panel::{PanelInputs, TextStyle};
-use crate::popup::{self, CurrentView, ForecastView, Page};
+use crate::popup::{self, CurrentView, ForecastView, HourView, Page};
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::time::Time;
@@ -60,6 +60,12 @@ const BOTTOM_ROW: f32 = 40.0;
 
 /// The size of the icon of the current conditions, larger than the panel's.
 const CURRENT_ICON: u16 = 48;
+
+/// The size of the weather icon in an hourly row, in logical pixels.
+const HOUR_ICON: u16 = 20;
+
+/// The gap between the items of one line of an hourly row.
+const ITEM_SPACING: u16 = 8;
 
 /// What the applet learns at start, outside the toolkit.
 pub struct Start {
@@ -515,13 +521,21 @@ fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
             .push(widget::text::body(line).line_height(LineHeight::Absolute(HEADER_LINE.into())));
     }
 
-    let mut body = widget::column::with_capacity(shown.sections.len() + 1).spacing(POPUP_SPACING);
+    let mut body =
+        widget::column::with_capacity(2 * shown.sections.len() + 1).spacing(POPUP_SPACING);
+    // Without a forecast the body is the one text that says why.
+    if let Some(message) = shown.message {
+        body = body.push(widget::text::body(message));
+    }
     for heading in &shown.sections {
         body = body.push(widget::text::heading(*heading));
         if *heading == popup::SECTIONS[0]
             && let Some(current) = &shown.current
         {
             body = body.push(current_section(current));
+        }
+        if *heading == popup::SECTIONS[1] {
+            body = body.push(hourly_section(&shown.hourly, shown.hourly_note));
         }
     }
     // The room left for the body once the header, the bottom row, the
@@ -539,11 +553,15 @@ fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
     )
     .max_height(room);
 
-    let bottom = widget::row::with_capacity(2)
+    let mut bottom = widget::row::with_capacity(2)
         .push(widget::space::horizontal())
-        .push(widget::button::standard(popup::SETTINGS).on_press(Message::Show(Page::Settings)))
         .align_y(Alignment::Center)
         .height(Length::Fixed(BOTTOM_ROW));
+    if shown.settings_button {
+        bottom = bottom.push(
+            widget::button::standard(popup::SETTINGS).on_press(Message::Show(Page::Settings)),
+        );
+    }
 
     widget::column::with_capacity(3)
         .push(header)
@@ -586,6 +604,63 @@ fn current_section(current: &CurrentView) -> Element<'static, Message> {
         )
         .spacing(SPACING)
         .into()
+}
+
+/// The section `Next 24 hours`: one row for each hour ahead, or the note
+/// that there is none.
+fn hourly_section(rows: &[HourView], note: Option<&'static str>) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(rows.len() + 1).spacing(POPUP_SPACING);
+    if let Some(note) = note {
+        column = column.push(widget::text::body(note));
+    }
+    for row in rows {
+        column = column.push(hour_row(row));
+    }
+    column.into()
+}
+
+/// One hour in three lines: the time, the icon, the temperature and the
+/// feels-like text; the wind; then humidity, precipitation and snow. A line
+/// that does not fit the popup's width wraps between its items, never
+/// inside one, so that no value is split across two lines.
+fn hour_row(row: &HourView) -> Element<'static, Message> {
+    let icon = widget::icon::from_name(row.icon)
+        .symbolic(true)
+        .size(HOUR_ICON)
+        .icon()
+        .class(on_background_icon());
+    let first = item_line(vec![
+        unbroken(row.time.clone()),
+        icon.into(),
+        unbroken(row.temperature.clone()),
+        unbroken(row.feels_like.clone()),
+    ]);
+    let third = item_line(vec![
+        unbroken(row.humidity.clone()),
+        unbroken(row.precipitation.clone()),
+        unbroken(row.snow.clone()),
+    ]);
+    widget::column::with_capacity(3)
+        .push(first)
+        .push(item_line(vec![unbroken(row.wind.clone())]))
+        .push(third)
+        .spacing(SPACING)
+        .into()
+}
+
+/// A line of items 8 px apart that wraps between items when too wide.
+fn item_line(items: Vec<Element<'static, Message>>) -> Element<'static, Message> {
+    widget::flex_row(items)
+        .column_spacing(ITEM_SPACING)
+        .row_spacing(SPACING)
+        .align_items(Alignment::Center)
+        .width(Length::Fill)
+        .into()
+}
+
+/// A body text that is never broken across lines.
+fn unbroken(text: String) -> Element<'static, Message> {
+    widget::text::body(text).wrapping(Wrapping::None).into()
 }
 
 /// The settings page. For now it holds only the button back to the
