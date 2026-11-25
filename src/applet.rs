@@ -1331,6 +1331,38 @@ mod tests {
         }
     }
 
+    /// Runs `task`, as the toolkit would after an update, to its end, and
+    /// gives each message it sends with the time since the start at which
+    /// it came. The clock is paused: it jumps to the end of a sleep once
+    /// nothing else can run, so that a wait of minutes costs no time and
+    /// the times given are exact.
+    pub(super) fn run_task(task: Task<Message>) -> Vec<(Duration, Message)> {
+        use cosmic::iced::futures::StreamExt;
+
+        let Some(stream) = cosmic::iced::runtime::task::into_stream(task) else {
+            return Vec::new();
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let start = tokio::time::Instant::now();
+            stream
+                .filter_map(|action| async move {
+                    match action {
+                        cosmic::iced::runtime::Action::Output(cosmic::Action::App(message)) => {
+                            Some((start.elapsed(), message))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+                .await
+        })
+    }
+
     // A press opens the popup on the forecast page with the grab, and a
     // second press closes it. The compositor's close and Escape in the
     // popup close it; Escape elsewhere and a late close of an earlier

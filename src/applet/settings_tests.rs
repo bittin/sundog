@@ -293,10 +293,10 @@ fn only_a_new_place_text_starts_a_round() {
 
 // Keys written one by one by another writer reach the applet as one
 // reading of the watch each, within 300 ms. Nothing is applied until the
-// watch has seen no change for that time; then the last reading is
-// applied once, with one round, and the quiet times of the earlier
-// readings apply nothing. A reading equal to the applet's state is no
-// change.
+// watch has seen no change for that time: each reading's wait, run on a
+// paused clock, ends 300 ms after it. Then the last reading is applied
+// once, with one round, and the waits of the earlier readings apply
+// nothing. A reading equal to the applet's state is no change.
 #[test]
 fn keys_written_one_by_one_are_applied_once() {
     let mut applet = applet_with(denver_settings(), &[]);
@@ -318,24 +318,41 @@ fn keys_written_one_by_one_are_applied_once() {
         },
         leadville.clone(),
     ];
+    // Each reading gives a task that waits out the quiet time and then
+    // sends the message that applies it, which says which reading it ends.
+    let mut settled = Vec::new();
     for reading in readings {
-        let _ = applet.update(Message::Watched(reading));
+        let task = applet.update(Message::Watched(reading));
         assert_eq!(applet.refresh.settings(), Some(&denver_settings()));
+        settled.push(quiet_time_of(task));
     }
-    for change in 1..=2 {
-        let _ = applet.update(Message::Settled(change));
+    let last = settled.pop().unwrap();
+    for message in settled {
+        let _ = applet.update(message);
         assert_eq!(applet.refresh.settings(), Some(&denver_settings()));
         assert!(applet.refresh.idle());
     }
-    let _ = applet.update(Message::Settled(3));
+    let _ = applet.update(last);
     assert_eq!(applet.refresh.settings(), Some(&leadville));
     assert!(!applet.refresh.idle(), "the new place started no round");
     let job = applet.refresh.running_job();
 
     // The same values again, as the watch reads the applet's own write.
-    let _ = applet.update(Message::Watched(leadville.clone()));
-    let _ = applet.update(Message::Settled(4));
+    let task = applet.update(Message::Watched(leadville.clone()));
+    let _ = applet.update(quiet_time_of(task));
     assert_eq!(applet.refresh.running_job(), job);
+}
+
+/// Runs the task that a reading of the watch gave, and gives the one
+/// message it sends, after checking that it came 300 ms after the
+/// reading and not before.
+fn quiet_time_of(task: Task<Message>) -> Message {
+    let mut sent = super::tests::run_task(task);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let (after, message) = sent.remove(0);
+    assert_eq!(after, Duration::from_millis(300), "{message:?}");
+    assert!(matches!(message, Message::Settled(_)), "{message:?}");
+    message
 }
 
 // A place chosen while the settings folder cannot be written: the applet
