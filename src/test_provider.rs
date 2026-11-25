@@ -8,23 +8,32 @@
 //! kept for one place would be served for another if the cache ever mixed
 //! them up. An `outlook` answer may ask for the `hourly` answer to be
 //! dropped, which the provider passes on to the cache.
+//!
+//! Made with `with_warnings`, it also gives alerts, from answers of a third
+//! kind, `warnings`, which are kept and written to disk like the others.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use crate::cache::MemoryCache;
 use crate::http::{Response, Transport, TransportError};
+use crate::provider::alerts::{Alert, Level};
 use crate::provider::{
-    Answer, Condition, Current, Forecast, Place, Provider, ProviderError, Series, Source,
+    AlertList, AlertProvider, Answer, Condition, Current, Forecast, Place, Provider, ProviderError,
+    Series, Source,
 };
-use crate::time::Time;
+use crate::time::{Time, parse_iso};
 
 pub const HOURLY_URL: &str = "https://almanac.test/hourly";
 pub const OUTLOOK_URL: &str = "https://almanac.test/outlook";
+pub const WARNINGS_URL: &str = "https://almanac.test/warnings";
 
-/// How long each kind stays fresh, in seconds.
+/// How long each kind stays fresh, in seconds. None of them is the
+/// lifetime that the real service gives its alert answers, so that a
+/// cache that put its own lifetime on alert answers would show.
 pub const HOURLY_LIFETIME: i64 = 120;
 pub const OUTLOOK_LIFETIME: i64 = 7200;
+pub const WARNINGS_LIFETIME: i64 = 600;
 
 /// The word in an `outlook` body that asks for the `hourly` answer to be
 /// dropped.
@@ -35,11 +44,27 @@ const FORGET_HOURLY: &str = "forget-hourly";
 /// temperature, optionally followed by `forget-hourly`.
 pub struct Almanac {
     transport: Arc<dyn Transport>,
+    /// Whether the provider gives alerts.
+    warnings: bool,
 }
 
 impl Almanac {
+    /// The provider with no alerts.
     pub fn new(transport: Arc<dyn Transport>) -> Almanac {
-        Almanac { transport }
+        Almanac {
+            transport,
+            warnings: false,
+        }
+    }
+
+    /// The provider that also gives alerts. A `warnings` body has one line
+    /// per alert: its ID, its level and the end of its event, such as
+    /// `gale severe 2027-01-15T12:00:00Z`; an empty body has no alert.
+    pub fn with_warnings(transport: Arc<dyn Transport>) -> Almanac {
+        Almanac {
+            transport,
+            warnings: true,
+        }
     }
 
     /// The answer of one kind: the kept one while it is fresh, else a new
@@ -75,6 +100,40 @@ impl Almanac {
 
 const HOURLY: (&str, &str, i64) = ("hourly", HOURLY_URL, HOURLY_LIFETIME);
 const OUTLOOK: (&str, &str, i64) = ("outlook", OUTLOOK_URL, OUTLOOK_LIFETIME);
+const WARNINGS: (&str, &str, i64) = ("warnings", WARNINGS_URL, WARNINGS_LIFETIME);
+
+/// The alert list of a `warnings` answer, when every line reads.
+fn read_warnings(answer: &Answer) -> Option<AlertList> {
+    let text = std::str::from_utf8(&answer.body).ok()?;
+    let alerts = text
+        .lines()
+        .map(|line| {
+            let mut words = line.split(' ');
+            let id = words.next()?.to_owned();
+            let level = Level::from_name(words.next()?)?;
+            let end = parse_iso(words.next()?)?.time;
+            words.next().is_none().then_some(Alert {
+                title: id.clone(),
+                id,
+                level,
+                start: None,
+                end: Some(end),
+                expires: None,
+                sent: None,
+                headline: None,
+                description: Vec::new(),
+                instruction: Vec::new(),
+                area: None,
+                sender: None,
+            })
+        })
+        .collect::<Option<Vec<Alert>>>()?;
+    Some(AlertList {
+        fetched_at: answer.fetched_at,
+        fresh_until: answer.fresh_until,
+        alerts,
+    })
+}
 
 fn read_hourly(body: &[u8]) -> Option<(f64, Condition)> {
     let text = std::str::from_utf8(body).ok()?;
@@ -159,9 +218,15 @@ impl Provider for Almanac {
     }
 
     fn reads_as(&self, kind: &str, body: &[u8]) -> bool {
+        let as_answer = || Answer {
+            body: body.to_vec(),
+            fetched_at: Time::from_unix(0),
+            fresh_until: Time::from_unix(0),
+        };
         match kind {
             "hourly" => read_hourly(body).is_some(),
             "outlook" => read_outlook(body).is_some(),
+            "warnings" => self.warnings && read_warnings(&as_answer()).is_some(),
             _ => false,
         }
     }
@@ -170,6 +235,30 @@ impl Provider for Almanac {
         let hourly = cache.get(HOURLY_URL)?.answer();
         let outlook = cache.get(OUTLOOK_URL)?.answer();
         model(now, &hourly, &outlook)
+    }
+
+    fn alerts(&self) -> Option<&dyn AlertProvider> {
+        if self.warnings { Some(self) } else { None }
+    }
+}
+
+impl AlertProvider for Almanac {
+    fn alert_kind(&self) -> &'static str {
+        WARNINGS.0
+    }
+
+    fn fetch_alerts(
+        &self,
+        place: &Place,
+        now: Time,
+        cache: &mut MemoryCache,
+    ) -> Result<AlertList, ProviderError> {
+        let (answer, _) = self.answer(place, now, cache, WARNINGS)?;
+        read_warnings(&answer).ok_or_else(|| ProviderError::Data("unreadable warnings".to_owned()))
+    }
+
+    fn cached_alerts(&self, _place: &Place, cache: &MemoryCache) -> Option<AlertList> {
+        read_warnings(&cache.get(WARNINGS_URL)?.answer())
     }
 }
 
@@ -404,6 +493,126 @@ mod tests {
             names(&folder),
             ["almanac-hourly.json", "almanac-outlook.json"]
         );
+    }
+
+    fn with_warnings(transport: &Arc<Canned>, folder: &Path) -> Refresh {
+        Refresh::new(
+            Arc::new(Almanac::with_warnings(transport.clone())),
+            Some(DiskCache::new(folder.to_owned(), "almanac")),
+        )
+    }
+
+    fn alert_ids(refresh: &Refresh, second: i64) -> Vec<String> {
+        refresh
+            .active_alerts(Time::from_unix(START + second))
+            .into_iter()
+            .map(|a| a.id.clone())
+            .collect()
+    }
+
+    // A provider whose alerts are of a kind of its own, `warnings`, goes
+    // through the common code unchanged. Its first round asks for the
+    // alerts after its forecast; the alert answer is kept in memory with
+    // the provider's lifetime of 10 min and written to disk, and gives its
+    // alerts, the severe one first. A round within those 10 min asks no
+    // alerts, one after them does. After a restart the file gives the alert
+    // list before any request, and a later answer with no alert empties it.
+    // A provider with no alerts gets no alert request and no alert file.
+    #[test]
+    fn a_provider_with_alerts_of_its_own_kind_keeps_them_and_one_without_is_never_asked() {
+        let folder = scratch("second-provider-warnings");
+        let transport = Canned::new();
+        transport.answer(HOURLY_URL, HERE, "21.5 rain");
+        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        let gale_end = Time::from_unix(START + 7200);
+        let frost_end = Time::from_unix(START + 3600);
+        let warnings = format!("frost minor {frost_end}\ngale severe {gale_end}");
+        transport.answer(WARNINGS_URL, HERE, &warnings);
+        let every_five_minutes = Settings {
+            refresh_minutes: 5,
+            ..here()
+        };
+        let mut first = with_warnings(&transport, &folder);
+        let load = first.settings_changed(every_five_minutes, at(0));
+        run(&mut first, &transport, load, 0);
+        assert_eq!(
+            transport.asked(),
+            asked(&[
+                (HOURLY_URL, HERE),
+                (OUTLOOK_URL, HERE),
+                (WARNINGS_URL, HERE)
+            ])
+        );
+        let kept = first.kept(WARNINGS_URL).unwrap();
+        assert_eq!(kept.kind, "warnings");
+        let until = Time::from_unix(START + WARNINGS_LIFETIME);
+        assert_eq!(kept.fresh_until, until);
+        assert_eq!(
+            names(&folder),
+            [
+                "almanac-hourly.json",
+                "almanac-outlook.json",
+                "almanac-warnings.json"
+            ]
+        );
+        assert_eq!(
+            fresh_until(&folder, "almanac-warnings.json"),
+            until.to_string()
+        );
+        assert_eq!(alert_ids(&first, 0), ["gale", "frost"]);
+        assert_eq!(first.alerts().unwrap().fresh_until, until);
+
+        let round = first.poll(at(300));
+        run(&mut first, &transport, round, 300);
+        assert_eq!(transport.asked()[3..], asked(&[(HOURLY_URL, HERE)]));
+        let round = first.poll(at(600));
+        run(&mut first, &transport, round, 600);
+        assert_eq!(
+            transport.asked()[4..],
+            asked(&[(HOURLY_URL, HERE), (WARNINGS_URL, HERE)])
+        );
+        assert_eq!(alert_ids(&first, 3600), ["gale"]);
+
+        let restarted = Canned::new();
+        restarted.answer(HOURLY_URL, HERE, "19.0 cloudy");
+        restarted.answer(OUTLOOK_URL, HERE, "27.0");
+        restarted.answer(WARNINGS_URL, HERE, "");
+        let mut second = with_warnings(&restarted, &folder);
+        let load = second.settings_changed(here(), at(0)).unwrap();
+        let round = second.finished(load.run_at(Time::from_unix(START + 700)), at(0));
+        assert!(restarted.asked().is_empty());
+        assert_eq!(alert_ids(&second, 700), ["gale", "frost"]);
+        run(&mut second, &restarted, round, 700);
+        assert!(
+            !restarted
+                .asked()
+                .contains(&asked(&[(WARNINGS_URL, HERE)])[0])
+        );
+        let round = second.poll(at(1300));
+        run(&mut second, &restarted, round, 1300);
+        assert_eq!(
+            restarted.asked().last(),
+            asked(&[(WARNINGS_URL, HERE)]).last()
+        );
+        assert!(alert_ids(&second, 1300).is_empty());
+        assert!(second.alerts().is_some());
+
+        let plain_folder = scratch("second-provider-no-warnings");
+        let plain = Canned::new();
+        plain.answer(HOURLY_URL, HERE, "21.5 rain");
+        plain.answer(OUTLOOK_URL, HERE, "28.0");
+        plain.answer(WARNINGS_URL, HERE, &warnings);
+        let mut refresh = refresh(&plain, Some(&plain_folder));
+        let load = refresh.settings_changed(here(), at(0));
+        run(&mut refresh, &plain, load, 0);
+        let round = refresh.poll(at(900));
+        run(&mut refresh, &plain, round, 900);
+        assert!(plain.asked().iter().all(|(url, _)| url != WARNINGS_URL));
+        assert_eq!(
+            names(&plain_folder),
+            ["almanac-hourly.json", "almanac-outlook.json"]
+        );
+        assert!(refresh.alerts().is_none());
     }
 
     // With no place, no job starts for a day of ticks, no request is made
