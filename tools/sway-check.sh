@@ -30,8 +30,12 @@
 # Every proxy variable points at a closed local port, so each request of the
 # applet fails at once and none leaves the machine. The applet then has to
 # log that it shows the saved temperature at start: the only forecast it can
-# have is the one on disk. This mode runs the applet once, as it starts in
-# the panel.
+# have is the one on disk. The cache folder also holds a saved alert answer
+# with no alert, and the applet has to log that the panel shows no alert
+# mark. A second run then sets a place in Dallas, whose saved alert answer
+# holds one severe alert and for which no forecast is saved, and the applet
+# has to log that the panel shows the alert mark in the colour for danger.
+# Both runs start as the applet does in the panel.
 #
 # The standard error of each run goes to its own file in the check's folder.
 # Exit 0 when every run passes: the applet still runs after the wait and its
@@ -144,26 +148,39 @@ if [ -z "$display" ] || [ -z "$ipc" ]; then
 	fail "sway did not open its sockets within 10 s"
 fi
 
+settings="$base/config/cosmic/$app_id/v1"
+
+# Set the place of the config and write a recorded alert answer for it as a
+# saved cache file, ten minutes old, beside any cache files already there.
+# Inside the Flatpak, the config and cache folders are the app's own under
+# ~/.var/app/, not the caller's, so with a home of its own the same settings
+# and files go there too.
+seed_place() {
+	local latitude=$1 longitude=$2 place=$3 alerts=$4
+	mkdir -p "$settings"
+	printf '%s' "$latitude" >"$settings/latitude"
+	printf '%s' "$longitude" >"$settings/longitude"
+	python3 "$here/seed-cache.py" "$base/cache/$app_id" nws "$place" 600 \
+		"$here/../tests/data/alerts/live/$alerts.json" ||
+		fail "the alert cache file could not be written"
+	if [ -n "$own_home" ]; then
+		local app_home="$base/home/.var/app/$app_id"
+		mkdir -p "$app_home/config/cosmic/$app_id" "$app_home/cache"
+		cp -r "$settings" "$app_home/config/cosmic/$app_id/"
+		cp -r "$base/cache/$app_id" "$app_home/cache/"
+	fi
+}
+
 applet_env=()
 if [ -n "$from_disk" ]; then
-	settings="$base/config/cosmic/$app_id/v1"
-	mkdir -p "$settings"
-	printf '39.7392' >"$settings/latitude"
-	printf '%s' '-104.9903' >"$settings/longitude"
+	# The forecast and the alerts are written apart, since each set of
+	# recorded answers is moved in time on its own, so that the newest
+	# answer of each is ten minutes old.
 	recorded="$here/../tests/data/nws/denver"
 	python3 "$here/seed-cache.py" "$base/cache/$app_id" nws 39.74,-104.99 600 \
 		"$recorded"/{points,forecast,hourly,griddata,stations,observation-kapa}.json ||
 		fail "the cache files could not be written"
-	# Inside the Flatpak, the config and cache folders are the app's own
-	# under ~/.var/app/, not the caller's, so with a home of its own the
-	# same settings and files go there too.
-	if [ -n "$own_home" ]; then
-		app_home="$base/home/.var/app/$app_id"
-		mkdir -p "$app_home/config/cosmic/$app_id"
-		cp -r "$settings" "$app_home/config/cosmic/$app_id/"
-		mkdir -p "$app_home/cache"
-		cp -r "$base/cache/$app_id" "$app_home/cache/"
-	fi
+	seed_place 39.7392 -104.9903 39.74,-104.99 denver-none
 	applet_env=(
 		HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9
 		ALL_PROXY=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9
@@ -252,6 +269,20 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 			END { exit !found }' "$log" ||
 			fail_run "$name" "$log" "no round failed on the closed proxy port after the start"
 		echo "sway-check: the applet shows the saved temperature at start, before any request"
+		# The saved Denver alert answer holds no alert.
+		grep -q 'at start the panel shows no alert mark$' "$log" ||
+			fail_run "$name" "$log" "the applet did not show the panel without an alert mark"
+		echo "sway-check: with no saved alert the panel shows no alert mark"
+	fi
+
+	if [ "$name" = from-disk-alert ]; then
+		# The saved Dallas alert answer holds one Freeze Warning, a severe
+		# alert that is still active ten minutes after its answer. There is
+		# no saved forecast for Dallas, so the mark has to show beside the
+		# warning icon of a panel with no forecast.
+		grep -q 'at start the panel shows the alert mark: severe, destructive$' "$log" ||
+			fail_run "$name" "$log" "the applet did not show the alert mark of the saved alert"
+		echo "sway-check: with a saved severe alert the panel shows the alert mark"
 	fi
 
 	kill "$applet_pid" 2>/dev/null || true
@@ -262,6 +293,8 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 
 if [ -n "$from_disk" ]; then
 	run from-disk ""
+	seed_place 32.7767 -96.7970 32.78,-96.80 dallas-one
+	run from-disk-alert ""
 else
 	run plain ""
 	run popup popup

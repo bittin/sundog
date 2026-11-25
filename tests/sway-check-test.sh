@@ -2,9 +2,9 @@
 # Test the headless sway check itself: it passes for the real applet without
 # writing outside its own folder, and it fails for an applet that exits at
 # start, for one that stays up but never shows a window, for a window with a
-# frame, with a forecast on disk for an applet that does not show it, for an
-# applet that ignores the start option that opens the popup, and for one
-# that exits after the popup opened.
+# frame, with a forecast on disk for an applet that does not show it or that
+# does not show the saved alert, for an applet that ignores the start option
+# that opens the popup, and for one that exits after the popup opened.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -103,6 +103,17 @@ fi
 no_cache='XDG_CACHE_HOME="$XDG_CACHE_HOME/empty" exec "$0"'
 if "$check" --from-disk sh -c "$no_cache" "$applet" 2>/dev/null; then
 	fail "the check passes for an applet that does not show the saved forecast"
+fi
+
+# The real applet whose saved alert answer is removed before it starts finds
+# no alert on disk, so the run with a saved severe alert makes the check with
+# a forecast on disk fail, and names that run; the run before it, whose saved
+# answer holds no alert, still passes.
+no_alerts='rm -f -- "$XDG_CACHE_HOME/io.github.elalonde.sundog/nws-alerts.json"; exec "$0"'
+if reason=$("$check" --from-disk sh -c "$no_alerts" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet that does not show the saved alert"
+elif ! grep -q '^sway-check: run from-disk-alert: ' <<<"$reason"; then
+	fail "the check fails for an applet that does not show the saved alert, but not in the alert run"
 fi
 
 # With --own-home the applet's HOME is an empty folder beside its cache
