@@ -393,6 +393,10 @@ mod tests {
             asked(&[(HOURLY_URL, HERE), (OUTLOOK_URL, HERE)])
         );
         assert_eq!(names(&folder), ["almanac-outlook.json"]);
+        // The dropped answer is gone from memory too, not from the file
+        // alone, while the outlook that asked for the drop stays.
+        assert!(second.kept(HOURLY_URL).is_none());
+        assert!(second.kept(OUTLOOK_URL).is_some());
         let round = second.poll(at(8200));
         run(&mut second, &restarted, round, 8200);
         assert_eq!(restarted.asked()[3..], asked(&[(HOURLY_URL, HERE)]));

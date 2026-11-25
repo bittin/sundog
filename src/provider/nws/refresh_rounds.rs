@@ -187,6 +187,19 @@ fn a_resume_during_the_wait_of_an_error_waits_for_its_end() {
     assert_eq!(network.asked(), 1);
 }
 
+// A round through the refresh whose scenario lacks the URLs it asks for
+// fails the test that runs it, instead of passing as a failed round.
+#[test]
+fn a_request_outside_the_scenario_fails_a_test_that_runs_a_job() {
+    let (mut refresh, network) = refresh_over(&[], false);
+    let load = refresh.settings_changed(denver_settings(), at(0));
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        drive(&mut refresh, load, 0, wall())
+    }));
+    assert!(ran.is_err());
+    assert_eq!(network.scenario.urls(), [POINTS]);
+}
+
 // With neither XDG_CACHE_HOME nor HOME there is no cache folder, so the
 // refresh has no disk cache at all and can read or write no file. The
 // round at start still gives the Denver model from the network, and the

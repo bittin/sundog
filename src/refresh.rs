@@ -74,7 +74,10 @@ impl Job {
 
     /// Runs the job with `now` as the wall-clock time of its requests and
     /// its model. A panic inside the provider is caught and taken as a
-    /// failed round with an empty cache, so that the refresh goes on.
+    /// failed round with an empty cache, so that the refresh goes on. In
+    /// the tests the panic goes on instead: there it is a failed assertion
+    /// or a request outside the test's scenario, and taken as a failed
+    /// round it would let a test that expects a failed round pass.
     pub fn run_at(self, now: Time) -> Done {
         let Job {
             work,
@@ -103,7 +106,10 @@ impl Job {
                 cache,
                 result,
             },
-            Err(_) => {
+            Err(panic) => {
+                if cfg!(test) {
+                    std::panic::resume_unwind(panic);
+                }
                 crate::log("a round stopped on an internal error");
                 Done {
                     work,
@@ -153,6 +159,13 @@ impl Refresh {
     /// The error of the last round, when it failed.
     pub fn error(&self) -> Option<&ProviderError> {
         self.error.as_ref()
+    }
+
+    /// The answer that the memory cache holds for `url`, while no job has
+    /// the cache. Tests use it to see what a round kept or dropped.
+    #[cfg(test)]
+    pub fn kept(&self, url: &str) -> Option<&crate::cache::Cached> {
+        self.cache.as_ref()?.get(url)
     }
 
     /// The unit to show temperatures in.

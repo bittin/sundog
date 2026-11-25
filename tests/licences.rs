@@ -201,6 +201,7 @@ fn allowed_licences_and_expressions_pass() {
             package("public", "CC0-1.0"),
             package("filelevel", "MPL-2.0"),
             package("either", "MIT OR GPL-3.0-only"),
+            package("lesser", "MIT OR LGPL-3.0-or-later"),
             package("slash", "MIT/Apache-2.0"),
             package("both", "(MIT OR Apache-2.0) AND Unicode-3.0"),
             package("llvm", "Apache-2.0 WITH LLVM-exception"),
