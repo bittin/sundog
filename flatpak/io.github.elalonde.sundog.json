@@ -38,7 +38,7 @@
         {
           "type": "dir",
           "path": "..",
-          "skip": ["target", ".git"]
+          "skip": ["target", "dist", ".git"]
         }
       ]
     }

@@ -1,10 +1,17 @@
 #!/bin/bash
-# Build the Flatpak bundle of the applet, install it, and run it in a headless
-# sway through `flatpak run`. This finds a binary that does not start in the
-# runtime, or a permission the applet needs and lacks, before the bundle goes
-# to a desktop.
+# Build the Flatpak bundle of the applet, or install it and run it in a
+# headless sway through `flatpak run`. This finds a binary that does not start
+# in the runtime, or a permission the applet needs and lacks, before the
+# bundle goes to a desktop.
 #
-# usage: flatpak.sh
+# usage: flatpak.sh package | check
+#
+# package builds the bundle target/flatpak/sundog.flatpak and copies it to
+# dist/sundog-<version>.flatpak, with the version that the file VERSION holds;
+# that copy is the file a release publishes. check installs the copy in dist/,
+# makes sure that it holds the licence and the notices as they are in the
+# tree, and runs the applet from it in sway, once with no place and once with
+# a saved forecast. make flatpak runs both.
 #
 # The runtimes, the builder's state and the installed bundle all stay under
 # ~/.cache/jig/sundog/, so the account's own Flatpak installation is never
@@ -13,8 +20,7 @@
 # the crates of Cargo.lock; the bundle is for a local install and not for
 # Flathub, which builds offline.
 #
-# Exit 0 when the bundle is built, holds the two licence files, and the
-# applet runs from it in sway; 1 with the reason otherwise.
+# Exit 0 when the step passes; 1 with the reason otherwise.
 set -euo pipefail
 
 app_id=io.github.elalonde.sundog
@@ -29,6 +35,15 @@ fail() {
 	exit 1
 }
 
+step=${1:-}
+[[ $step == package || $step == check ]] || fail "usage: flatpak.sh package | check"
+
+# The release file carries the version in its name, so that the bundles of
+# two releases never share one.
+version=$(<"$root/VERSION") || fail "the tree has no file VERSION"
+[[ $version =~ ^[0-9A-Za-z.-]+$ ]] || fail "VERSION does not hold one version: $version"
+release="$root/dist/sundog-$version.flatpak"
+
 for tool in flatpak flatpak-builder bwrap; do
 	command -v "$tool" >/dev/null || fail "$tool is missing"
 done
@@ -41,17 +56,24 @@ bwrap --unshare-user --ro-bind / / true 2>/dev/null ||
 
 export FLATPAK_USER_DIR="$cache_root/flatpak-user"
 mkdir -p "$FLATPAK_USER_DIR" "$out"
-flatpak remote-add --user --if-not-exists flathub "$flathub"
 
-flatpak-builder --user --install-deps-from=flathub --force-clean \
-	--state-dir="$cache_root/flatpak-builder" --repo="$out/repo" \
-	"$out/build" "$root/flatpak/$app_id.json"
-flatpak build-bundle --runtime-repo="$flathub" "$out/repo" "$bundle" "$app_id"
-echo "flatpak: built $bundle"
+if [[ $step == package ]]; then
+	flatpak remote-add --user --if-not-exists flathub "$flathub"
+	flatpak-builder --user --install-deps-from=flathub --force-clean \
+		--state-dir="$cache_root/flatpak-builder" --repo="$out/repo" \
+		"$out/build" "$root/flatpak/$app_id.json"
+	flatpak build-bundle --runtime-repo="$flathub" "$out/repo" "$bundle" "$app_id"
+	mkdir -p "$root/dist"
+	cp -- "$bundle" "$release"
+	echo "flatpak: built $bundle and copied it to $release"
+	exit 0
+fi
+
+[[ -f $release ]] || fail "$release is missing; make package builds it"
 
 # A second install of the same app ID would refuse; --reinstall replaces the
 # copy of an earlier run.
-flatpak install --user --noninteractive --reinstall "$bundle"
+flatpak install --user --noninteractive --reinstall "$release"
 
 # The bundle is a binary distribution of the libraries it is built from, so
 # it has to carry their notices beside the applet's own licence.

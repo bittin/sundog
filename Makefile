@@ -15,7 +15,7 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 .PHONY: check deps hook fmt clippy test licences lint-a build sway-check flatpak \
-	version-bump
+	version-bump package package-check
 
 check: deps hook fmt clippy test licences lint-a
 
@@ -72,7 +72,15 @@ sway-check: build
 version-bump:
 	python3 tools/version-bump.py "$(VERSION)"
 
-# The Flatpak bundle, built, installed into the project's own Flatpak folder
-# and started in the headless sway through `flatpak run`.
-flatpak:
-	tools/flatpak.sh
+# The Flatpak bundle of a release: package builds it and copies it into dist/
+# under the name of its version; package-check installs that copy into the
+# project's own Flatpak folder, checks that it holds the licence and the
+# notices, and starts it in the headless sway through `flatpak run`.
+package:
+	tools/flatpak.sh package
+
+package-check:
+	tools/flatpak.sh check
+
+# The Flatpak check: the bundle built, installed and started.
+flatpak: package package-check

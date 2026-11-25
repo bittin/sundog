@@ -318,13 +318,18 @@ fn hook_stage_passes_in_a_tree_that_is_no_clone() {
 
 // The two slow checks have their own make targets: `sway-check` runs the
 // headless check of the binary, and `flatpak` builds the bundle and runs the
-// same check through `flatpak run`. A target that is renamed or no longer
-// runs its script would leave a check that passes without testing anything.
+// same check through `flatpak run`. A release runs the two halves of the
+// latter by the names `package` and `package-check`. A target that is
+// renamed or no longer runs its script would leave a check that passes
+// without testing anything.
 #[test]
 fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
     for (target, command) in [
         ("sway-check", "tools/sway-check.sh"),
-        ("flatpak", "tools/flatpak.sh"),
+        ("flatpak", "tools/flatpak.sh package"),
+        ("flatpak", "tools/flatpak.sh check"),
+        ("package", "tools/flatpak.sh package"),
+        ("package-check", "tools/flatpak.sh check"),
     ] {
         let output = Command::new("make")
             .args(["--dry-run", "--no-print-directory", target])

@@ -79,6 +79,11 @@ fn the_module_builds_locked_and_installs_binary_entry_and_licences() {
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0]["type"], "dir");
     assert_eq!(sources[0]["path"], "..");
+    // The build output, the bundles of earlier runs in dist/ and the git data
+    // are not copied into the build, which would otherwise grow with each run.
+    let mut skipped = strings(&sources[0]["skip"]);
+    skipped.sort_unstable();
+    assert_eq!(skipped, [".git", "dist", "target"]);
 
     assert_eq!(
         strings(&module["build-options"]["build-args"]),
