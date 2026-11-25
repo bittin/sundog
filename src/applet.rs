@@ -1352,6 +1352,27 @@ mod tests {
         }
     }
 
+    /// Presses a key in the window `id` the way the event loop does: the
+    /// keyboard event goes through the applet's event filter, and the
+    /// message it makes, if any, goes to `update`. A filter that drops the
+    /// key then shows as a popup that stays open.
+    fn key_press(applet: &mut Sundog, key: Named, id: window::Id) {
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key),
+            modified_key: keyboard::Key::Named(key),
+            physical_key: keyboard::key::Physical::Unidentified(
+                keyboard::key::NativeCode::Unidentified,
+            ),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::default(),
+            text: None,
+            repeat: false,
+        });
+        if let Some(message) = window_events(event, event::Status::Ignored, id) {
+            let _ = applet.update(message);
+        }
+    }
+
     /// A config root of its own for each test applet.
     pub(super) fn scratch_folder() -> Folder {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1401,8 +1422,9 @@ mod tests {
     }
 
     // A press opens the popup on the forecast page with the grab, and a
-    // second press closes it. The compositor's close and Escape in the
-    // popup close it; Escape elsewhere and a late close of an earlier
+    // second press closes it. The compositor's close and the Escape key in
+    // the popup, sent as a keyboard event through the event filter, close
+    // it; another key, Escape elsewhere and a late close of an earlier
     // popup do not. A popup closed on the settings page opens again on the
     // forecast page, and none of this starts a round.
     #[test]
@@ -1428,9 +1450,11 @@ mod tests {
 
         let third = press(&mut applet).unwrap();
         let main = applet.core.main_window_id().unwrap();
-        let _ = applet.update(Message::Escape(main));
+        key_press(&mut applet, Named::Tab, third.id);
         assert_eq!(applet.popup, Some(third));
-        let _ = applet.update(Message::Escape(third.id));
+        key_press(&mut applet, Named::Escape, main);
+        assert_eq!(applet.popup, Some(third));
+        key_press(&mut applet, Named::Escape, third.id);
         assert_eq!(applet.popup, None);
 
         press(&mut applet).unwrap();
