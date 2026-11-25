@@ -349,6 +349,47 @@ mod tests {
     use super::*;
     use crate::testing::read_tsv;
 
+    // The fixed texts of the settings page and of the buttons that move
+    // between the two pages are the exact words the page is meant to show.
+    // The page and most tests take them from these constants, so a typo in
+    // one would pass every other test; here each is compared with its text
+    // written out.
+    #[test]
+    fn the_fixed_texts_of_the_settings_page_are_spelled_out() {
+        let texts = [
+            (crate::popup::SETTINGS, "Settings"),
+            (crate::popup::BACK, "Back"),
+            (BACK_ICON, "go-previous-symbolic"),
+            (SEARCH_PLACEHOLDER, "Search for a town or city"),
+            (SEARCH, "Search"),
+            (crate::geocoder::SEARCHING, "Searching\u{2026}"),
+            (TOO_SHORT, "Type at least 2 letters"),
+            (COORDINATES_PLACEHOLDER, "Latitude, longitude"),
+            (USE, "Use"),
+            (
+                COORDINATES_FORM,
+                "Write the latitude and the longitude as two numbers, such as 39.74, -104.99",
+            ),
+            (LATITUDE_RANGE, "The latitude is a number from -90 to 90"),
+            (
+                LONGITUDE_RANGE,
+                "The longitude is a number from -180 to 180",
+            ),
+            (REFRESH_EVERY, "Refresh every"),
+        ];
+        for (constant, written) in texts {
+            assert_eq!(constant, written);
+        }
+        assert_eq!(SECTIONS, ["Place", "Units", "Refresh"]);
+        assert_eq!(
+            UNITS,
+            [
+                (Unit::Fahrenheit, "°F, mph, in"),
+                (Unit::Celsius, "°C, km/h, cm"),
+            ]
+        );
+    }
+
     // Each typed text of the table of typed coordinates is read as the
     // coordinates field reads it. A text that passes gives the table's
     // latitude and longitude, each as the nearest double, and the place
