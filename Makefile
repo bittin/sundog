@@ -19,8 +19,10 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 
 check: deps hook fmt clippy test licences lint-a
 
+# git is needed only in a clone: an unpacked source archive builds and checks
+# without it.
 deps:
-	@for tool in git python3 cargo rustc pkg-config; do \
+	@for tool in python3 cargo rustc pkg-config $(if $(wildcard .git),git); do \
 		command -v "$$tool" >/dev/null || { echo "make: $$tool is missing" >&2; exit 1; }; \
 	done
 	@rustc --version | grep -q '^rustc $(RUST_VERSION)\.' || \
@@ -29,9 +31,15 @@ deps:
 	@cargo clippy --version >/dev/null 2>&1 || { echo "make: clippy is missing" >&2; exit 1; }
 	@pkg-config --exists xkbcommon || { echo "make: the library xkbcommon is missing" >&2; exit 1; }
 
-# Setting the hooks path in this clone only also overrides any global one.
+# Setting the hooks path in this clone only also overrides any global one. A
+# tree that is no clone, such as an unpacked source archive, has no commits to
+# check, so the step says so and passes.
 hook:
-	git config --local core.hooksPath hooks
+	@if [ -e .git ]; then \
+		git config --local core.hooksPath hooks; \
+	else \
+		echo "make: not a git clone, so no commit hooks to install"; \
+	fi
 
 fmt:
 	cargo fmt --check

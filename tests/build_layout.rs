@@ -267,6 +267,35 @@ fn make_check_runs_its_stages_in_order_with_the_proxy_for_tests() {
     );
 }
 
+// In a tree that is no git clone, as an unpacked source archive is, the
+// hook stage says that it has nothing to install and passes, so that make
+// check goes on to the build and the tests there.
+#[test]
+fn hook_stage_passes_in_a_tree_that_is_no_clone() {
+    let tree = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-clone");
+    let _ = std::fs::remove_dir_all(&tree);
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::copy(Path::new(ROOT).join("Makefile"), tree.join("Makefile")).unwrap();
+    let output = Command::new("make")
+        .args(["--no-print-directory", "hook"])
+        .current_dir(&tree)
+        .env_remove("MAKEFLAGS")
+        .env_remove("MFLAGS")
+        .env_remove("MAKELEVEL")
+        .output()
+        .expect("cannot run make");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("not a git clone"),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
 // The two slow checks have their own make targets: `sway-check` runs the
 // headless check of the binary, and `flatpak` builds the bundle and runs the
 // same check through `flatpak run`. A target that is renamed or no longer
