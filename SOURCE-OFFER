@@ -1,0 +1,20 @@
+Source offer
+
+The sundog applet and its Flatpak bundle are built from sundog's own
+source, which is under the MIT licence, and from the libraries listed in
+THIRD-PARTY-NOTICES with their licences. Some of those libraries, among
+them libcosmic and the crates of its repository, are under the Mozilla
+Public License 2.0, which gives everyone who receives the binary the
+right to get the source of those files.
+
+Each release of sundog on https://github.com/elalonde/sundog/releases
+has a source archive beside its bundle, named
+sundog-<version>-source.tar.gz. It holds the source of the applet and,
+in its folder vendor/, the source of every library that the release is
+built from, at the exact version that the binary uses. Once the Rust
+version that rust-toolchain.toml names is installed, it builds with no
+network access: unpack it and run make in its top folder. The archive
+stays with its release, and costs nothing to download.
+
+THIRD-PARTY-NOTICES also names, for each library, the place its source
+comes from: crates.io, or a git repository and the commit used.

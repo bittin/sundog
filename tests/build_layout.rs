@@ -267,6 +267,26 @@ fn make_check_runs_its_stages_in_order_with_the_proxy_for_tests() {
     );
 }
 
+// A release publishes the readme, the licence, the notices and the source
+// offer from the tree, and adds its entry to the change log: each file is
+// there and not empty, and the source offer names the archive that the
+// source-archive target writes.
+#[test]
+fn release_files_are_in_the_tree() {
+    for name in [
+        "README.md",
+        "LICENSE",
+        "THIRD-PARTY-NOTICES",
+        "SOURCE-OFFER",
+        "CHANGELOG.md",
+        "VERSION",
+    ] {
+        assert!(!read(name).trim().is_empty(), "{name} is empty");
+    }
+    assert!(read("CHANGELOG.md").starts_with("# Changes\n"));
+    assert!(read("SOURCE-OFFER").contains("sundog-<version>-source.tar.gz"));
+}
+
 // In a tree that is no git clone, as an unpacked source archive is, the
 // hook stage says that it has nothing to install and passes, so that make
 // check goes on to the build and the tests there.
