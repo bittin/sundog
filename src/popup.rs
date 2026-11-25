@@ -967,6 +967,7 @@ mod tests {
                 no_place: false,
                 unit: Unit::Fahrenheit,
                 refresh_minutes: 15,
+                alerts: None,
             };
             let tooltip = view::panel(&state, fetched.plus(age)).tooltip;
             assert_eq!(tooltip.last(), Some(&row["text"]), "{age}");
@@ -979,6 +980,7 @@ mod tests {
             no_place: false,
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
+            alerts: None,
         };
         let tooltip = view::panel(&state, fetched.plus(30)).tooltip;
         assert_eq!(tooltip, ["Denver, CO", "Updated just now"]);

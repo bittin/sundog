@@ -290,6 +290,7 @@ fn a_change_from_no_place_reads_no_cache_file() {
         crate::view::Panel {
             icon: "weather-symbolic",
             text: "--°F".to_owned(),
+            mark: None,
             tooltip: vec!["Waiting for the forecast".to_owned()],
         }
     );

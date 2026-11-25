@@ -670,6 +670,7 @@ mod tests {
             view::Panel {
                 icon: "weather-symbolic",
                 text: "--°C".to_owned(),
+                mark: None,
                 tooltip: vec!["Waiting for the forecast".to_owned()],
             }
         );

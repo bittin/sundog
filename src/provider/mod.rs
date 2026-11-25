@@ -366,6 +366,14 @@ pub fn second_sample_model() -> Forecast {
     nws::leadville_model()
 }
 
+/// The alert list of a recorded alert answer, a path under the test data,
+/// as if it had arrived at `fetched_at`, for the tests of what the panel
+/// and the popup show of the alerts.
+#[cfg(test)]
+pub fn sample_alerts(file: &str, fetched_at: Time) -> AlertList {
+    nws::recorded_alerts(file, fetched_at)
+}
+
 /// Fetches the model of a place. The cache first forgets the answers of any
 /// other place, so that a provider never reads an answer of the wrong one.
 pub fn fetch(

@@ -239,9 +239,6 @@ impl Refresh {
 
     /// The alert list of the configured place, active alerts or not, when
     /// an alert answer has read for it.
-    // The panel and the popup do not show alerts yet; until they do, only
-    // the tests read these.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn alerts(&self) -> Option<&AlertList> {
         self.alerts.as_ref()
     }
@@ -249,6 +246,8 @@ impl Refresh {
     /// The alerts to show at `now`: the active ones, in the order in which
     /// they are shown. Computed again at each call, so that an alert that
     /// has ended goes at the next tick with no new answer.
+    // The panel works the active alerts out from `alerts` itself, with the
+    // same rule; until the popup shows them, only the tests read this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn active_alerts(&self, now: Time) -> Vec<&Alert> {
         self.alerts
@@ -257,6 +256,8 @@ impl Refresh {
     }
 
     /// The error of the last alert request, when it failed.
+    // The panel does not show it; until the popup does, only the tests read
+    // this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn alert_error(&self) -> Option<&ProviderError> {
         self.alert_error.as_ref()
@@ -324,6 +325,7 @@ impl Refresh {
                 .map_or(crate::config::DEFAULT_REFRESH_MINUTES, |s| {
                     s.refresh_minutes
                 }),
+            alerts: self.alerts(),
         }
     }
 

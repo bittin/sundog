@@ -1,12 +1,14 @@
 //! What the panel button shows: an icon of the theme, a short text beside
-//! it and a tooltip, all worked out from the forecast and the state of its
-//! refresh.
+//! it, a mark while a weather alert is active, and a tooltip, all worked
+//! out from the forecast, the alerts and the state of their refresh.
 //!
 //! This is kept apart from the drawing so that every text can be tested
 //! without a window, and so that the view reads only the provider-neutral
-//! model: the condition, day or night, the temperature and the times.
+//! model: the condition, day or night, the temperature and the times, and
+//! each alert's title and level.
 
-use crate::provider::{Condition, Current, Forecast, ProviderError};
+use crate::provider::alerts::{Alert, Level};
+use crate::provider::{AlertList, Condition, Current, Forecast, ProviderError};
 use crate::schedule;
 use crate::time::Time;
 use crate::units::{Unit, temperature_text};
@@ -18,6 +20,12 @@ pub const NO_DATA_ICON: &str = "weather-symbolic";
 /// The icon when a round has failed and there is no earlier forecast to
 /// show instead.
 pub const ERROR_ICON: &str = "dialog-warning-symbolic";
+
+/// The icon of the mark that tells of an active weather alert. It is the
+/// same warning icon as the one for a failed round with no forecast; the
+/// two stand in different places on the button, so with no forecast and
+/// an active alert the button shows it twice, each with its own meaning.
+pub const ALERT_ICON: &str = "dialog-warning-symbolic";
 
 /// The tooltip before the first forecast arrives.
 pub const WAITING: &str = "Waiting for the forecast";
@@ -41,6 +49,11 @@ pub struct State<'a> {
     pub unit: Unit,
     /// The configured refresh interval, before it is held to its bounds.
     pub refresh_minutes: u32,
+    /// The alerts of the configured place, ended or not, once an alert
+    /// answer has been read for it. Which of them are active is worked out
+    /// at each view, so that an alert leaves the panel when it ends even
+    /// though no new answer came.
+    pub alerts: Option<&'a AlertList>,
 }
 
 /// The content of the panel button.
@@ -51,18 +64,96 @@ pub struct Panel {
     /// The text beside the icon: the temperature, and the age of the data
     /// when it is too old.
     pub text: String,
+    /// The second icon, drawn between the weather icon and the text while
+    /// at least one alert is active; none otherwise.
+    pub mark: Option<Mark>,
     /// The tooltip, one line each: the name of a town near the place when
-    /// the forecast gives one, then what state the data is in.
+    /// the forecast gives one, then what state the data is in, then the
+    /// alerts while any is active.
     pub tooltip: Vec<String>,
 }
 
-/// The content of the panel button at `now`.
+/// The mark of the active alerts: an icon of the theme, coloured by the
+/// most serious of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark {
+    /// The name of a symbolic icon of the theme.
+    pub icon: &'static str,
+    /// The highest level among the active alerts.
+    pub level: Level,
+    pub color: MarkColor,
+}
+
+/// Which colour of the theme the mark is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkColor {
+    /// The theme's colour for danger, for an extreme or severe alert.
+    Destructive,
+    /// The theme's warning colour, for a moderate alert.
+    Warning,
+    /// The colour of the panel's other icons, for a minor alert or one of
+    /// no known level, so that it does not look more urgent than it is.
+    Default,
+}
+
+impl MarkColor {
+    /// The name of the colour, for the log.
+    pub fn name(self) -> &'static str {
+        match self {
+            MarkColor::Destructive => "destructive",
+            MarkColor::Warning => "warning",
+            MarkColor::Default => "default",
+        }
+    }
+}
+
+/// The content of the panel button at `now`. The alerts add to what the
+/// forecast part shows and change none of it, in every state of the panel:
+/// the weather icon and the text stay as they are.
 pub fn panel(state: &State, now: Time) -> Panel {
+    let mut shown = forecast_panel(state, now);
+    let active = state.alerts.map_or_else(Vec::new, |list| list.active(now));
+    if let Some(first) = active.first() {
+        shown.mark = Some(mark(first.level));
+        shown.tooltip.push(alert_line(first, active.len() - 1));
+    }
+    shown
+}
+
+/// The mark for alerts whose highest level is `level`. Only the levels that
+/// call for action get a colour of their own.
+pub fn mark(level: Level) -> Mark {
+    let color = match level {
+        Level::Extreme | Level::Severe => MarkColor::Destructive,
+        Level::Moderate => MarkColor::Warning,
+        Level::Minor | Level::Unknown => MarkColor::Default,
+    };
+    Mark {
+        icon: ALERT_ICON,
+        level,
+        color,
+    }
+}
+
+/// The tooltip line of the alerts: the title of the one shown first, and
+/// how many more are active, `Coastal Flood Warning and 4 more`.
+fn alert_line(first: &Alert, more: usize) -> String {
+    if more == 0 {
+        first.title.clone()
+    } else {
+        format!("{} and {more} more", first.title)
+    }
+}
+
+/// What the panel shows of the forecast and its refresh, with no mark and
+/// no alert line.
+fn forecast_panel(state: &State, now: Time) -> Panel {
     let unknown = no_temperature(state.unit);
     if state.no_place {
         return Panel {
             icon: NO_DATA_ICON,
             text: unknown,
+            mark: None,
             tooltip: vec![NO_PLACE.to_owned()],
         };
     }
@@ -71,11 +162,13 @@ pub fn panel(state: &State, now: Time) -> Panel {
             Some(error) => Panel {
                 icon: ERROR_ICON,
                 text: unknown,
+                mark: None,
                 tooltip: vec![error_message(error)],
             },
             None => Panel {
                 icon: NO_DATA_ICON,
                 text: unknown,
+                mark: None,
                 tooltip: vec![WAITING.to_owned()],
             },
         };
@@ -91,7 +184,7 @@ pub fn panel(state: &State, now: Time) -> Panel {
     if too_old(model, now, state.refresh_minutes) {
         text = format!("{text} \u{b7} {}", short_age(age));
     }
-    let mut tooltip = Vec::with_capacity(2);
+    let mut tooltip = Vec::with_capacity(3);
     if let Some(nearby) = &model.nearby {
         tooltip.push(nearby.clone());
     }
@@ -103,6 +196,7 @@ pub fn panel(state: &State, now: Time) -> Panel {
     Panel {
         icon: current.map_or(NO_DATA_ICON, icon),
         text,
+        mark: None,
         tooltip,
     }
 }
@@ -219,7 +313,10 @@ pub fn error_message(error: &ProviderError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::{Source, sample_model};
+    use crate::provider::{Source, sample_alerts, sample_model};
+    use crate::testing::{data, expected};
+    use crate::time::parse_iso;
+    use serde_json::{Value, json};
 
     /// The recorded Denver forecast: a clear night at -2 °C, 28 °F, near
     /// `Denver, CO`.
@@ -234,6 +331,7 @@ mod tests {
             no_place: false,
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
+            alerts: None,
         }
     }
 
@@ -407,6 +505,7 @@ mod tests {
             Panel {
                 icon: "weather-symbolic",
                 text: "--°F".to_owned(),
+                mark: None,
                 tooltip: lines(&["Waiting for the forecast"]),
             }
         );
@@ -424,6 +523,7 @@ mod tests {
             Panel {
                 icon: "weather-symbolic",
                 text: "--°F".to_owned(),
+                mark: None,
                 tooltip: lines(&["No place set"]),
             }
         );
@@ -459,6 +559,7 @@ mod tests {
                 Panel {
                     icon: "dialog-warning-symbolic",
                     text: "--°F".to_owned(),
+                    mark: None,
                     tooltip: lines(&[message]),
                 },
                 "{error:?}"
@@ -469,10 +570,154 @@ mod tests {
                 Panel {
                     icon: "weather-clear-night-symbolic",
                     text: "28°F".to_owned(),
+                    mark: None,
                     tooltip: lines(&["Denver, CO", message]),
                 },
                 "{error:?}"
             );
         }
+    }
+
+    /// The view cases of the alerts, each with its file name: the input of
+    /// the case and what the panel shows for it.
+    fn alert_cases() -> Vec<(String, Value)> {
+        let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/view"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), 17);
+        names
+            .into_iter()
+            .map(|name| {
+                let case = expected(&format!("expected/alerts/view/{name}"));
+                (name, case)
+            })
+            .collect()
+    }
+
+    fn time(text: &str) -> Time {
+        parse_iso(text).unwrap().time
+    }
+
+    /// The alert list of a case, read from its answer as it arrived at its
+    /// `fetched_at`; none when the case has no answer.
+    fn case_alerts(input: &Value) -> Option<AlertList> {
+        let file = input["answer"].as_str()?;
+        Some(sample_alerts(file, time(input["fetched_at"].as_str()?)))
+    }
+
+    /// The mark as a case writes it, or null for no mark.
+    fn mark_value(mark: Option<Mark>) -> Value {
+        mark.map_or(Value::Null, |mark| {
+            json!({"icon": mark.icon, "level": mark.level.name(), "color": mark.color.name()})
+        })
+    }
+
+    /// For each view case, the panel at the case's now with its alert list
+    /// and the same panel without it, in each state that the forecast part
+    /// can be in for the case's place: no place; or with no forecast yet,
+    /// with none after a failed round, with the recorded Denver forecast
+    /// (which is too old at the case's now, so its age shows), and with
+    /// that forecast after a failed round.
+    fn each_case_and_state(mut check: impl FnMut(&str, &Value, &Panel, &Panel)) {
+        let model = denver();
+        let errors = [
+            ProviderError::Network,
+            ProviderError::Data("cut".to_owned()),
+        ];
+        for (name, case) in alert_cases() {
+            let input = &case["input"];
+            let now = time(input["now"].as_str().unwrap());
+            assert!(too_old(&model, now, 15), "{name}");
+            let list = case_alerts(input);
+            let states = if input["place"].is_null() {
+                vec![State {
+                    no_place: true,
+                    ..state(None, None)
+                }]
+            } else {
+                vec![
+                    state(None, None),
+                    state(None, Some(&errors[0])),
+                    state(Some(&model), None),
+                    state(Some(&model), Some(&errors[1])),
+                ]
+            };
+            for plain in states {
+                let with = State {
+                    alerts: list.as_ref(),
+                    ..plain
+                };
+                let shown = panel(&with, now);
+                let without = panel(&plain, now);
+                check(&name, &case["panel"], &shown, &without);
+            }
+        }
+    }
+
+    // Each of the 17 view cases, in every state of the panel, has the mark
+    // of its expected file: the warning icon in the colour of the highest
+    // level among the alerts active at the case's now, which is the level
+    // of the first of them in their order, and no mark when none is active.
+    // The mark is the only change: the weather icon and the text are those
+    // of the same panel without alerts.
+    #[test]
+    fn each_view_case_has_its_mark_in_every_state_of_the_panel() {
+        let mut marked = 0;
+        each_case_and_state(|name, expected, shown, without| {
+            assert_eq!(mark_value(shown.mark), expected["mark"], "{name}");
+            assert_eq!(shown.icon, without.icon, "{name}");
+            assert_eq!(shown.text, without.text, "{name}");
+            assert_eq!(without.mark, None, "{name}");
+            marked += usize::from(shown.mark.is_some());
+        });
+        // Eight cases have an active alert, each in four states.
+        assert_eq!(marked, 8 * 4);
+    }
+
+    // Each level gives its colour to the mark: the destructive colour for
+    // the two highest levels, the warning colour for `moderate`, and the
+    // colour of the panel's other icons below that.
+    #[test]
+    fn each_level_gives_the_mark_its_colour() {
+        let table = [
+            (Level::Extreme, MarkColor::Destructive),
+            (Level::Severe, MarkColor::Destructive),
+            (Level::Moderate, MarkColor::Warning),
+            (Level::Minor, MarkColor::Default),
+            (Level::Unknown, MarkColor::Default),
+        ];
+        assert_eq!(table.len(), Level::ALL.len());
+        for (level, color) in table {
+            assert_eq!(
+                mark(level),
+                Mark {
+                    icon: "dialog-warning-symbolic",
+                    level,
+                    color
+                }
+            );
+        }
+    }
+
+    // Each of the 17 view cases, in every state of the panel, has the
+    // tooltip of the same panel without alerts and then, when an alert is
+    // active, one more line: the expected title of the first active alert,
+    // with the count of the other active ones.
+    #[test]
+    fn each_view_case_has_its_alert_line_last_in_the_tooltip() {
+        let mut lined = 0;
+        each_case_and_state(|name, expected, shown, without| {
+            let mut tooltip = without.tooltip.clone();
+            if let Some(line) = expected["tooltip_line"].as_str() {
+                tooltip.push(line.to_owned());
+                lined += 1;
+            } else {
+                assert!(expected["tooltip_line"].is_null(), "{name}");
+            }
+            assert_eq!(shown.tooltip, tooltip, "{name}");
+        });
+        assert_eq!(lined, 8 * 4);
     }
 }

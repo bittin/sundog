@@ -99,6 +99,18 @@ pub fn leadville_model() -> super::Forecast {
     tests::leadville()
 }
 
+/// The alert list of a recorded alert answer, a path under the test data,
+/// as if it had arrived at `fetched_at`.
+#[cfg(test)]
+pub fn recorded_alerts(file: &str, fetched_at: Time) -> AlertList {
+    let answer = super::Answer {
+        body: std::fs::read(crate::testing::data(file)).unwrap(),
+        fetched_at,
+        fresh_until: fetched_at.plus(60),
+    };
+    alerts::read(&answer).unwrap_or_else(|e| panic!("{file}: {e:?}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::model::{Points, Round, STATIONS_KEPT, make_model, stations, usable_observation};

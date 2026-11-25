@@ -481,9 +481,21 @@ impl Sundog {
                 // One line at start tells whether the panel could show the
                 // saved forecast before any request, which is otherwise
                 // hard to tell from a panel that shows data either way.
-                if from_disk && self.refresh.model().is_some() {
+                if from_disk {
                     let shown = view::panel(&self.refresh.view_state(), Time::now());
-                    crate::log(&format!("at start the saved forecast shows {}", shown.text));
+                    if self.refresh.model().is_some() {
+                        crate::log(&format!("at start the saved forecast shows {}", shown.text));
+                    }
+                    // The same for the saved alerts, which the panel shows
+                    // as a mark whether or not there is a forecast.
+                    crate::log(&match shown.mark {
+                        Some(mark) => format!(
+                            "at start the panel shows the alert mark: {}, {}",
+                            mark.level.name(),
+                            mark.color.name()
+                        ),
+                        None => "at start the panel shows no alert mark".to_owned(),
+                    });
                 }
                 return self.after(job);
             }
