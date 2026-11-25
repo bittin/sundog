@@ -225,3 +225,30 @@ fn make_check_runs_its_stages_in_order_with_the_proxy_for_tests() {
         "the test stage does not empty NO_PROXY"
     );
 }
+
+// The two slow checks have their own make targets: `sway-check` runs the
+// headless check of the binary, and `flatpak` builds the bundle and runs the
+// same check through `flatpak run`. A target that is renamed or no longer
+// runs its script would leave a check that passes without testing anything.
+#[test]
+fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
+    for (target, command) in [
+        ("sway-check", "tools/sway-check.sh"),
+        ("flatpak", "tools/flatpak.sh"),
+    ] {
+        let output = Command::new("make")
+            .args(["--dry-run", "--no-print-directory", target])
+            .current_dir(ROOT)
+            .env_remove("MAKEFLAGS")
+            .env_remove("MFLAGS")
+            .env_remove("MAKELEVEL")
+            .output()
+            .expect("cannot run make");
+        assert!(output.status.success(), "make has no target {target}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            text.lines().any(|line| line.trim() == command),
+            "make {target} does not run {command}"
+        );
+    }
+}

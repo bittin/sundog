@@ -3,12 +3,16 @@
 # shows its window. This finds an applet that crashes at start, or that never
 # maps a window, on a machine that has no display.
 #
-# usage: sway-check.sh [--from-disk] [<command> [<argument> ...]]
+# usage: sway-check.sh [--from-disk] [--own-home] [<command> [<argument> ...]]
 #
 # The command starts the applet; it is the binary of target/ by default. Every
 # folder that sway and the applet read or write is a new, empty folder under
 # one new folder in ~/.cache/jig/sundog/, so the run leaves nothing behind
 # and the applet sees no config: with no place set, it makes no request.
+#
+# With --own-home, HOME is also a new, empty folder of the run. A Flatpak app
+# keeps its data under ~/.var/app/ and not in the XDG folders, so without this
+# a run through `flatpak run` would write into the account's home.
 #
 # With --from-disk, the config sets the Denver place and the cache folder
 # holds the recorded Denver answers as saved cache files, ten minutes old.
@@ -26,10 +30,15 @@ wait_seconds=10
 here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 
 from_disk=
-if [ "${1:-}" = --from-disk ]; then
-	from_disk=1
+own_home=
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--from-disk) from_disk=1 ;;
+	--own-home) own_home=1 ;;
+	*) break ;;
+	esac
 	shift
-fi
+done
 if [ "$#" -eq 0 ]; then
 	set -- "$here/../target/debug/cosmic-applet-sundog"
 fi
@@ -73,14 +82,22 @@ printf 'xwayland disable\n' >"$base/sway.conf"
 
 # The display and IPC variables of the caller's own session are removed, so
 # that neither sway nor the applet can reach a compositor outside this run.
+# The caller's session bus goes too: through it `flatpak run` would ask the
+# caller's document portal for a folder under the caller's runtime folder,
+# which the sandbox of this run cannot mount, and the applet would not start.
 session=(
 	env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK
+	-u DBUS_SESSION_BUS_ADDRESS
 	XDG_RUNTIME_DIR="$base/runtime"
 	XDG_CONFIG_HOME="$base/config"
 	XDG_CACHE_HOME="$base/cache"
 	XDG_STATE_HOME="$base/state"
 	XDG_DATA_HOME="$base/data"
 )
+if [ -n "$own_home" ]; then
+	mkdir "$base/home"
+	session+=(HOME="$base/home")
+fi
 
 "${session[@]}" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
 	sway -c "$base/sway.conf" >"$base/sway.log" 2>&1 &

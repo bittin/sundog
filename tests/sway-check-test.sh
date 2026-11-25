@@ -83,6 +83,19 @@ if "$check" --from-disk sh -c "$no_cache" "$applet" 2>/dev/null; then
 	fail "the check passes for an applet that does not show the saved forecast"
 fi
 
+# With --own-home the applet's HOME is an empty folder beside its cache
+# folder, inside the check's own folder, where `flatpak run` keeps the app's
+# data. The wrapper starts the applet only in that case, so the check passes
+# with the option and fails without it.
+own_home='[ "$(dirname -- "$HOME")" = "$(dirname -- "$XDG_CACHE_HOME")" ] &&
+	[ -z "$(ls -A -- "$HOME")" ] && exec "$0"'
+if ! "$check" --own-home sh -c "$own_home" "$applet" >/dev/null; then
+	fail "the check with --own-home does not give the applet a HOME of its own"
+fi
+if "$check" sh -c "$own_home" "$applet" 2>/dev/null; then
+	fail "the check without --own-home gives the applet another HOME"
+fi
+
 if [ "$failures" -ne 0 ]; then
 	exit 1
 fi
