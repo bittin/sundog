@@ -3,17 +3,19 @@
 //! The popup opens from the panel button and has two pages: the forecast
 //! page and the settings page. The forecast page is drawn from a plain value,
 //! `ForecastView`, which this module computes from memory only: the forecast
-//! (when there is one), the clock, the user's settings, the last error and
-//! the time zone of the place. Keeping it apart from the drawing lets the
+//! (when there is one), the clock, the user's settings, the last error, the
+//! time zone of the place, and the alerts with the rows the user opened. Keeping it apart from the drawing lets the
 //! tests compare every text with the expected files, and keeps the work of
 //! drawing small enough that it never makes the panel wait.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use jiff::Timestamp;
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 use serde::Serialize;
 
+use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{
     Condition, Current, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
 };
@@ -58,6 +60,29 @@ pub const TOMORROW: &str = "Tomorrow";
 
 /// The short weekday names, Monday first, for the days after tomorrow.
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/// The short month names, January first, for the times of an alert.
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// The heading of the alert section, the first section of the body.
+pub const ALERTS: &str = "Alerts";
+
+/// The text of the alert section when the alert list holds no alert that
+/// is still active.
+pub const NO_ACTIVE_ALERTS: &str = "No active alerts";
+
+/// The end line of an alert whose event has no end. The message's expiry is
+/// not shown in its place: it says when the service stops sending the
+/// message, not when the weather ends.
+pub const UNTIL_FURTHER_NOTICE: &str = "Until further notice";
+
+/// The label of an alert row's button while its full text is hidden.
+pub const SHOW_TEXT: &str = "Show full text";
+
+/// The label of an alert row's button while its full text is shown.
+pub const HIDE_TEXT: &str = "Hide full text";
 
 /// The label of the button that shows the settings page.
 pub const SETTINGS: &str = "Settings";
@@ -120,12 +145,24 @@ pub struct Inputs<'a> {
     pub error: Option<&'a ProviderError>,
     /// The zone that times and dates are shown in, from `place_zone`.
     pub zone: &'a TimeZone,
+    /// The alert list of the place, active alerts or not, once an alert
+    /// answer has been read for it.
+    pub alerts: Option<&'a AlertList>,
+    /// The error of the last alert request, when it failed. It is apart
+    /// from `error`, since the forecast and the alerts fail on their own.
+    pub alert_error: Option<&'a ProviderError>,
+    /// The IDs of the alerts whose full text the user has opened while the
+    /// popup is open.
+    pub expanded: &'a BTreeSet<String>,
 }
 
 /// The forecast page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForecastView {
     pub header: Header,
+    /// The alert section, which comes before the rest of the body whether
+    /// there is a forecast or not.
+    pub alerts: AlertsView,
     /// The headings of the body in order. They are shown only with a
     /// forecast; without one the body says why there is none.
     pub sections: Vec<&'static str>,
@@ -205,15 +242,50 @@ pub struct CurrentView {
     pub source: Option<String>,
 }
 
+/// The alert section of the forecast page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct AlertsView {
+    /// Whether the section is shown: with a place, once an alert answer has
+    /// been read for it or an alert request has failed. Before that nothing
+    /// is known of the alerts, and the body is as it is without them.
+    pub shown: bool,
+    /// The active alerts, the most serious first.
+    pub rows: Vec<AlertRow>,
+    /// With an alert list that holds no active alert, the text that says so.
+    pub note: Option<&'static str>,
+    /// After a failed alert request, the line that says why, under the rows
+    /// of the alert list kept from before.
+    pub error: Option<String>,
+}
+
+/// One active alert, its texts from top to bottom.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AlertRow {
+    /// The service's ID of the alert, which keeps a row open or closed
+    /// across new alert lists.
+    pub id: String,
+    pub title: String,
+    pub level: &'static str,
+    /// `From <time>`, when the alert gives its start.
+    pub start: Option<String>,
+    /// `Until <time>`, or `Until further notice` when the event has no end.
+    pub end: String,
+    /// The paragraphs of the full text, shown when the row is expanded.
+    pub text: Vec<String>,
+    pub expanded: bool,
+}
+
 /// The forecast page for these inputs.
 pub fn forecast_view(inputs: &Inputs) -> ForecastView {
     let header = header(inputs);
+    let alerts = alerts_view(inputs);
     match inputs.model {
         Some(model) => {
             let hourly = hourly_rows(model, inputs.now, inputs.unit, inputs.zone);
             let daily = daily_rows(model, inputs.now, inputs.unit, inputs.zone);
             ForecastView {
                 header,
+                alerts,
                 sections: SECTIONS.to_vec(),
                 current: Some(current_view(
                     model.current.as_ref(),
@@ -230,6 +302,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
         }
         None => ForecastView {
             header,
+            alerts,
             sections: Vec::new(),
             current: None,
             hourly: Vec::new(),
@@ -252,6 +325,107 @@ fn no_forecast_message(inputs: &Inputs) -> String {
     } else {
         view::WAITING.to_owned()
     }
+}
+
+/// The alert section: the rows of the alerts active at `now`, or the note
+/// that none is, and then the line of a failed alert request. After an
+/// error with no alert list to fall back on, the section is that line
+/// alone: with nothing known of the alerts, saying there are none would be
+/// wrong.
+fn alerts_view(inputs: &Inputs) -> AlertsView {
+    if inputs.place.is_none() || (inputs.alerts.is_none() && inputs.alert_error.is_none()) {
+        return AlertsView::default();
+    }
+    let rows: Vec<AlertRow> = inputs.alerts.map_or(Vec::new(), |list| {
+        list.active(inputs.now)
+            .into_iter()
+            .map(|alert| alert_row(alert, inputs.zone, inputs.expanded))
+            .collect()
+    });
+    let note = (inputs.alerts.is_some() && rows.is_empty()).then_some(NO_ACTIVE_ALERTS);
+    AlertsView {
+        shown: true,
+        rows,
+        note,
+        error: inputs.alert_error.map(alert_error_line),
+    }
+}
+
+/// The line of a failed alert request, which names the error as the
+/// forecast's error lines do.
+pub fn alert_error_line(error: &ProviderError) -> String {
+    format!(
+        "Alerts could not be updated: {}",
+        view::error_message(error)
+    )
+}
+
+fn alert_row(alert: &Alert, zone: &TimeZone, expanded: &BTreeSet<String>) -> AlertRow {
+    AlertRow {
+        id: alert.id.clone(),
+        title: alert.title.clone(),
+        level: level_text(alert.level),
+        start: alert
+            .start
+            .map(|start| format!("From {}", alert_time(start, zone))),
+        end: alert.end.map_or_else(
+            || UNTIL_FURTHER_NOTICE.to_owned(),
+            |end| format!("Until {}", alert_time(end, zone)),
+        ),
+        text: full_text(alert),
+        expanded: expanded.contains(&alert.id),
+    }
+}
+
+/// The label of an alert row's button: what a press on it will do.
+pub fn toggle_label(row: &AlertRow) -> &'static str {
+    if row.expanded { HIDE_TEXT } else { SHOW_TEXT }
+}
+
+/// The words for a level on an alert row.
+pub fn level_text(level: Level) -> &'static str {
+    match level {
+        Level::Extreme => "Extreme",
+        Level::Severe => "Severe",
+        Level::Moderate => "Moderate",
+        Level::Minor => "Minor",
+        Level::Unknown => "Unknown severity",
+    }
+}
+
+/// A time of an alert in `zone`, always with its date, such as `Tue Nov 24,
+/// 11 PM`: an alert can span several days or have started days ago, so the
+/// clock alone would be ambiguous.
+pub fn alert_time(time: Time, zone: &TimeZone) -> String {
+    match date_in(time, zone) {
+        Some(date) => format!(
+            "{} {} {}, {}",
+            WEEKDAYS[date.weekday_from_monday()],
+            MONTHS[date.month as usize - 1],
+            date.day,
+            clock(time, zone)
+        ),
+        // A time this far from the present cannot come from an alert.
+        None => "--".to_owned(),
+    }
+}
+
+/// The paragraphs of an alert's full text, each one only when the alert has
+/// it: the headline, the description, the instructions, the area and the
+/// sender.
+pub fn full_text(alert: &Alert) -> Vec<String> {
+    let mut text = Vec::with_capacity(4 + alert.description.len() + alert.instruction.len());
+    text.extend(alert.headline.iter().cloned());
+    text.extend(alert.description.iter().cloned());
+    text.extend(alert.instruction.iter().cloned());
+    text.extend(alert.area.iter().map(|area| format!("Area: {area}")));
+    text.extend(
+        alert
+            .sender
+            .iter()
+            .map(|sender| format!("Issued by {sender}")),
+    );
+    text
 }
 
 /// The rows of the section `Next 24 hours`: the first hours, in time order,
@@ -666,6 +840,9 @@ mod tests {
             place: input["place"].as_str(),
             error: error.as_ref(),
             zone: &zone,
+            alerts: None,
+            alert_error: None,
+            expanded: &BTreeSet::new(),
         };
         (forecast_view(&inputs), file["view"].clone())
     }
@@ -833,6 +1010,9 @@ mod tests {
             place,
             error,
             zone: &zone,
+            alerts: None,
+            alert_error: None,
+            expanded: &BTreeSet::new(),
         })
     }
 
@@ -936,6 +1116,9 @@ mod tests {
                 place: Some("39.74,-104.99"),
                 error: None,
                 zone: &zone,
+                alerts: None,
+                alert_error: None,
+                expanded: &BTreeSet::new(),
             };
             forecast_view(&inputs).header.status
         };
@@ -1004,6 +1187,9 @@ mod tests {
             place: Some("39.74,-104.99"),
             error: None,
             zone: &zone,
+            alerts: None,
+            alert_error: None,
+            expanded: &BTreeSet::new(),
         };
         assert_eq!(forecast_view(&inputs).header.place, "Home");
         let unnamed = Inputs {
@@ -1149,5 +1335,140 @@ mod tests {
     /// A zone name of the expected texts, where `-` stands for none.
     fn present(name: &str) -> Option<&str> {
         (name != "-").then_some(name)
+    }
+
+    /// The expected alert view cases, by file name, in name order.
+    fn alert_cases() -> Vec<(String, Value)> {
+        let mut names: Vec<String> =
+            std::fs::read_dir(crate::testing::data("expected/alerts/view"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+        names.sort();
+        assert_eq!(names.len(), 17);
+        names
+            .into_iter()
+            .map(|name| {
+                let case = expected(&format!("expected/alerts/view/{name}"));
+                (name, case)
+            })
+            .collect()
+    }
+
+    /// The forecast page of an alert case, with the forecast `model` or
+    /// none, and the alert rows of `expanded` open.
+    fn alert_page(
+        input: &Value,
+        model: Option<&Forecast>,
+        expanded: &BTreeSet<String>,
+    ) -> ForecastView {
+        let alerts = input["answer"].as_str().map(|file| {
+            crate::provider::sample_alerts(file, time_of(input["fetched_at"].as_str().unwrap()))
+        });
+        let alert_error = error_of(&input["last_error"]);
+        let zone = place_zone(input["time_zone"].as_str(), None);
+        forecast_view(&Inputs {
+            model,
+            now: time_of(input["now"].as_str().unwrap()),
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: None,
+            place: input["place"].as_str(),
+            error: None,
+            zone: &zone,
+            alerts: alerts.as_ref(),
+            alert_error: alert_error.as_ref(),
+            expanded,
+        })
+    }
+
+    // For each alert case, with no forecast and with the Denver forecast,
+    // the alert section equals the case field by field: whether it is
+    // shown, its rows with every text in order, the note and the error
+    // line. Every row is closed, as when the popup opens. The rest of the
+    // page is the page of the same inputs without alerts, so the section
+    // changes nothing else.
+    #[test]
+    fn each_alert_case_has_its_alert_section() {
+        let denver = sample_model();
+        for (name, case) in alert_cases() {
+            let input = &case["input"];
+            for model in [None, Some(&denver)] {
+                let page = alert_page(input, model, &BTreeSet::new());
+                let got = to_json(&page.alerts);
+                let mut out = Vec::new();
+                crate::testing::differences(&got, &case["alerts"], "$", &mut out);
+                assert!(
+                    out.is_empty(),
+                    "{name}, forecast {}: {out:?}",
+                    model.is_some()
+                );
+
+                let without = forecast_view(&Inputs {
+                    model,
+                    now: time_of(input["now"].as_str().unwrap()),
+                    unit: Unit::Fahrenheit,
+                    refresh_minutes: 15,
+                    place_name: None,
+                    place: input["place"].as_str(),
+                    error: None,
+                    zone: &place_zone(input["time_zone"].as_str(), None),
+                    alerts: None,
+                    alert_error: None,
+                    expanded: &BTreeSet::new(),
+                });
+                assert_eq!(without.alerts, AlertsView::default(), "{name}");
+                assert_eq!(
+                    ForecastView {
+                        alerts: AlertsView::default(),
+                        ..page
+                    },
+                    without,
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    // A row is open exactly when its alert's ID is in the set of open
+    // rows: with the second row of the Ocean Shores case open, only that
+    // row says so, and an ID of no shown alert opens nothing.
+    #[test]
+    fn only_the_rows_in_the_open_set_are_expanded() {
+        let case = expected("expected/alerts/view/several.json");
+        let ids: Vec<String> = case["alerts"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap().to_owned())
+            .collect();
+        assert!(ids.len() >= 2);
+        let open = BTreeSet::from([ids[1].clone(), "urn:oid:no-such-alert".to_owned()]);
+        let page = alert_page(&case["input"], None, &open);
+        let expanded: Vec<bool> = page.alerts.rows.iter().map(|row| row.expanded).collect();
+        let mut want = vec![false; ids.len()];
+        want[1] = true;
+        assert_eq!(expanded, want);
+    }
+
+    // Each `when` row of the expected texts gives its text in its zone,
+    // with the weekday, the month and the day, also across midnight and
+    // the turn of a year: never the time in UTC.
+    #[test]
+    fn alert_times_match_the_expected_texts() {
+        let mut rows = 0;
+        for row in read_tsv("expected/alerts/texts.tsv") {
+            let Some(zone) = row["rule"].strip_prefix("when ") else {
+                continue;
+            };
+            let zone = place_zone(Some(zone), None);
+            assert_eq!(
+                alert_time(time_of(&row["input"]), &zone),
+                row["output"],
+                "{row:?}"
+            );
+            rows += 1;
+        }
+        assert_eq!(rows, 6);
     }
 }

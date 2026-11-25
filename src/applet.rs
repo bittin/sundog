@@ -1,5 +1,6 @@
 //! The panel button: the libcosmic application that the panel embeds.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -163,6 +164,14 @@ pub struct Sundog {
     watched: Option<Settings>,
     /// The number of the last change that the watch saw.
     last_watched: u64,
+    /// The IDs of the alerts whose full text the user opened in the popup
+    /// that is open now. Only alerts that are still shown are kept, and the
+    /// set is emptied when the popup opens, so that each opening starts with
+    /// every row closed.
+    expanded_alerts: BTreeSet<String>,
+    /// The order of the forecast page's body as last logged, while the
+    /// popup is open, so that each change is logged once.
+    logged_body: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -214,6 +223,9 @@ pub enum Message {
     Closed(window::Id),
     /// A button of the popup asks for one of its pages.
     Show(Page),
+    /// The button of the alert row with this ID was pressed: its full text
+    /// is shown when it was hidden, and hidden when it was shown.
+    ToggleText(String),
     /// A popup to open or close, passed on to libcosmic.
     Surface(cosmic::surface::Action<Message>),
 }
@@ -258,6 +270,15 @@ impl cosmic::Application for Sundog {
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
         self.forecast_page = self.popup.map(|_| self.forecast_view());
+        // An alert whose row is gone, because it ended or a new list left
+        // it out, is forgotten: should it come back, its row starts closed.
+        match &self.forecast_page {
+            Some(page) => self
+                .expanded_alerts
+                .retain(|id| page.alerts.rows.iter().any(|row| row.id == *id)),
+            None => self.expanded_alerts.clear(),
+        }
+        self.log_body();
         task
     }
 
@@ -372,6 +393,8 @@ impl Sundog {
             config_folder: tests::scratch_folder(),
             watched: None,
             last_watched: 0,
+            expanded_alerts: BTreeSet::new(),
+            logged_body: None,
         };
         (applet, task)
     }
@@ -542,6 +565,11 @@ impl Sundog {
                     }
                 }
             }
+            Message::ToggleText(id) => {
+                if !self.expanded_alerts.remove(&id) {
+                    self.expanded_alerts.insert(id);
+                }
+            }
             Message::Surface(action) => {
                 return surface_task(action);
             }
@@ -557,6 +585,7 @@ impl Sundog {
             page,
             grab,
         });
+        self.expanded_alerts.clear();
         self.fill_coordinates();
         let Some(settings) = self.popup_settings() else {
             return Task::none();
@@ -732,7 +761,24 @@ impl Sundog {
             place: self.refresh.place().map(|p| p.text.as_str()),
             error: state.error,
             zone: &zone,
+            alerts: state.alerts,
+            alert_error: self.refresh.alert_error(),
+            expanded: &self.expanded_alerts,
         })
+    }
+
+    /// Logs the order of the forecast page's body when the popup opens and
+    /// each time the order changes while it is open. The sway check reads
+    /// these lines to see that the alert section comes first, since it
+    /// cannot look into the popup.
+    fn log_body(&mut self) {
+        let body = self.forecast_page.as_ref().map(body_line);
+        if body != self.logged_body {
+            if let Some(line) = &body {
+                crate::log(&format!("popup body: {line}"));
+            }
+            self.logged_body = body;
+        }
     }
 
     /// The popup with its frame, sized to its content.
@@ -802,32 +848,45 @@ fn surface_task(action: cosmic::surface::Action<Message>) -> Task<Message> {
 fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
     let header_lines = 1 + shown.header.status.len();
     let mut header = widget::column::with_capacity(header_lines).push(
-        widget::text::heading(shown.header.place)
+        widget::text::heading(shown.header.place.clone())
             .line_height(LineHeight::Absolute(HEADER_LINE.into())),
     );
-    for line in shown.header.status {
-        header = header
-            .push(widget::text::body(line).line_height(LineHeight::Absolute(HEADER_LINE.into())));
+    for line in &shown.header.status {
+        header = header.push(
+            widget::text::body(line.clone()).line_height(LineHeight::Absolute(HEADER_LINE.into())),
+        );
     }
 
-    let mut body =
-        widget::column::with_capacity(2 * shown.sections.len() + 1).spacing(POPUP_SPACING);
-    // Without a forecast the body is the one text that says why.
-    if let Some(message) = shown.message {
-        body = body.push(widget::text::body(message));
-    }
-    for heading in &shown.sections {
-        body = body.push(widget::text::heading(*heading));
-        if *heading == popup::SECTIONS[0]
-            && let Some(current) = &shown.current
-        {
-            body = body.push(current_section(current));
-        }
-        if *heading == popup::SECTIONS[1] {
-            body = body.push(hourly_section(&shown.hourly, shown.hourly_note));
-        }
-        if *heading == popup::SECTIONS[2] {
-            body = body.push(daily_section(&shown.daily, shown.daily_note));
+    let parts = body_parts(&shown);
+    let mut body = widget::column::with_capacity(2 * parts.len()).spacing(POPUP_SPACING);
+    for part in parts {
+        match part {
+            BodyPart::Alerts => {
+                body = body
+                    .push(widget::text::heading(popup::ALERTS))
+                    .push(alert_section(&shown.alerts));
+            }
+            // Without a forecast the rest of the body is the one text that
+            // says why.
+            BodyPart::Message => {
+                if let Some(message) = &shown.message {
+                    body = body.push(widget::text::body(message.clone()));
+                }
+            }
+            BodyPart::Section(heading) => {
+                body = body.push(widget::text::heading(heading));
+                if heading == popup::SECTIONS[0]
+                    && let Some(current) = &shown.current
+                {
+                    body = body.push(current_section(current));
+                }
+                if heading == popup::SECTIONS[1] {
+                    body = body.push(hourly_section(&shown.hourly, shown.hourly_note));
+                }
+                if heading == popup::SECTIONS[2] {
+                    body = body.push(daily_section(&shown.daily, shown.daily_note));
+                }
+            }
         }
     }
 
@@ -842,6 +901,98 @@ fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
     }
 
     forecast_layout(header.into(), body.into(), bottom.into())
+}
+
+/// One part of the forecast page's body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BodyPart {
+    /// The alert section, under its heading.
+    Alerts,
+    /// The text that says why there is no forecast.
+    Message,
+    /// A section of the forecast, by its heading.
+    Section(&'static str),
+}
+
+/// The parts of the body in the order they are drawn. The alert section
+/// comes first, before the forecast or the text in its place, so that a
+/// warning is the first thing read and never needs a scroll to be found.
+fn body_parts(shown: &ForecastView) -> Vec<BodyPart> {
+    let mut parts = Vec::with_capacity(2 + shown.sections.len());
+    if shown.alerts.shown {
+        parts.push(BodyPart::Alerts);
+    }
+    if shown.message.is_some() {
+        parts.push(BodyPart::Message);
+    }
+    parts.extend(
+        shown
+            .sections
+            .iter()
+            .map(|&heading| BodyPart::Section(heading)),
+    );
+    parts
+}
+
+/// The order of the body as one log line, such as `Alerts (1 active),
+/// message`.
+fn body_line(shown: &ForecastView) -> String {
+    body_parts(shown)
+        .into_iter()
+        .map(|part| match part {
+            BodyPart::Alerts => format!("{} ({} active)", popup::ALERTS, shown.alerts.rows.len()),
+            BodyPart::Message => "message".to_owned(),
+            BodyPart::Section(heading) => heading.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The alert section under its heading: a row for each active alert, or
+/// the note that none is, then the line of a failed alert request.
+fn alert_section(alerts: &popup::AlertsView) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(alerts.rows.len() + 2).spacing(POPUP_SPACING);
+    for row in &alerts.rows {
+        column = column.push(alert_row(row));
+    }
+    if let Some(note) = alerts.note {
+        column = column.push(widget::text::body(note));
+    }
+    if let Some(error) = &alerts.error {
+        column = column.push(widget::text::body(error.clone()));
+    }
+    column.width(Length::Fill).into()
+}
+
+/// One alert: its title, level, start and end, one per line, then the
+/// button that shows or hides the full text, and the full text when it is
+/// shown. Every text takes the popup's width, so that a long title or
+/// paragraph wraps between its words instead of running out of the popup.
+fn alert_row(row: &popup::AlertRow) -> Element<'static, Message> {
+    let line = |text: String| widget::text::body(text).width(Length::Fill);
+    let mut column = widget::column::with_capacity(6)
+        .push(widget::text::heading(row.title.clone()).width(Length::Fill))
+        .push(line(row.level.to_owned()));
+    if let Some(start) = &row.start {
+        column = column.push(line(start.clone()));
+    }
+    column = column.push(line(row.end.clone()));
+    column = column.push(
+        widget::button::text(popup::toggle_label(row))
+            .on_press(Message::ToggleText(row.id.clone())),
+    );
+    if row.expanded {
+        let text = row
+            .text
+            .iter()
+            .fold(
+                widget::column::with_capacity(row.text.len()),
+                |text, paragraph| text.push(line(paragraph.clone())),
+            )
+            .spacing(POPUP_SPACING);
+        column = column.push(text);
+    }
+    column.spacing(SPACING).width(Length::Fill).into()
 }
 
 /// Puts the header, the body and the bottom row of the forecast page one
@@ -1834,6 +1985,9 @@ mod tests {
             place: Some("53.22,-4.20"),
             error: Some(&error),
             zone: &jiff::tz::TimeZone::UTC,
+            alerts: None,
+            alert_error: None,
+            expanded: &BTreeSet::new(),
         });
         assert!(shown.settings_button);
         let error_line = "The weather service sent an answer that could not be read";
@@ -1911,6 +2065,9 @@ mod tests {
             place: Some("39.74,-104.99"),
             error: None,
             zone: &zone,
+            alerts: None,
+            alert_error: None,
+            expanded: &BTreeSet::new(),
         })
     }
 
@@ -2179,5 +2336,186 @@ mod tests {
             assert_ne!(table[0].1, table[1].1);
             assert_ne!(table[0].1, table[2].1);
         }
+    }
+
+    fn at(text: &str) -> Time {
+        crate::time::parse_iso(text).unwrap().time
+    }
+
+    /// The forecast page of the Denver forecast, or of no forecast, with the
+    /// Ocean Shores alerts of the time of their answer.
+    fn page_with_alerts(model: Option<&crate::provider::Forecast>) -> ForecastView {
+        let fetched = at("2026-11-24T20:36:49Z");
+        let alerts =
+            crate::provider::sample_alerts("alerts/live/ocean-shores-several.json", fetched);
+        let zone = popup::place_zone(Some("America/Los_Angeles"), None);
+        popup::forecast_view(&popup::Inputs {
+            model,
+            now: fetched,
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: None,
+            place: Some("46.97,-124.16"),
+            error: None,
+            zone: &zone,
+            alerts: Some(&alerts),
+            alert_error: None,
+            expanded: &BTreeSet::new(),
+        })
+    }
+
+    // The alert section is drawn first in the body: before `Now` with a
+    // forecast, and before the text that says why there is none without
+    // one. With no alert section the body is as it was.
+    #[test]
+    fn the_alert_section_comes_first_in_the_body() {
+        let model = crate::provider::sample_model();
+        let sections = popup::SECTIONS.map(BodyPart::Section);
+        let with_model = body_parts(&page_with_alerts(Some(&model)));
+        assert_eq!(with_model[0], BodyPart::Alerts);
+        assert_eq!(with_model[1..], sections);
+        assert_eq!(
+            body_parts(&page_with_alerts(None)),
+            [BodyPart::Alerts, BodyPart::Message]
+        );
+        assert_eq!(body_parts(&denver_page()), sections);
+        assert_eq!(
+            body_line(&page_with_alerts(Some(&model))),
+            "Alerts (5 active), Now, Next 24 hours, Next 7 days"
+        );
+    }
+
+    // An open alert row of the longest full text, laid out at the width of
+    // the popup's content: every text and the button stay inside that
+    // width, a long paragraph wraps onto more lines than a short one, and
+    // the open row has one text more for each paragraph than the closed one.
+    #[test]
+    fn an_open_alert_row_wraps_its_full_text_to_the_popup() {
+        let page = page_with_alerts(None);
+        let row = page
+            .alerts
+            .rows
+            .iter()
+            .max_by_key(|row| row.text.iter().map(String::len).sum::<usize>())
+            .unwrap();
+        let width = applet_window::POPUP_WIDTH - 2.0 * POPUP_PADDING;
+        let open = popup::AlertRow {
+            expanded: true,
+            ..row.clone()
+        };
+        let closed = leaves(&layout_in(alert_row(row), width));
+        let opened = leaves(&layout_in(alert_row(&open), width));
+        assert_eq!(opened.len(), closed.len() + row.text.len());
+        for leaf in &opened {
+            assert!(
+                leaf.x >= 0.0 && leaf.x + leaf.width <= width + 0.5,
+                "{leaf:?}"
+            );
+        }
+        let tallest = opened.iter().map(|leaf| leaf.height).fold(0.0, f32::max);
+        let shortest = opened
+            .iter()
+            .map(|leaf| leaf.height)
+            .fold(f32::MAX, f32::min);
+        assert!(tallest >= 2.0 * shortest, "{tallest} {shortest}");
+    }
+
+    // The popup opens on a place with the five Ocean Shores alerts, every
+    // row closed. A press on the first row's button opens that row only and
+    // its button reads `Hide full text`; a press on the last row opens it
+    // too. Both stay open through a tick and through a new alert list that
+    // still holds them. The tick past the end of the first alert removes
+    // its row while the popup stays open, and the last row stays open. A
+    // list without the last alert forgets it: when it comes back, its row
+    // is closed. A second press closes a row. Closed and opened again, the
+    // popup has every row closed. No press starts a round.
+    #[test]
+    fn an_alert_row_opens_alone_and_every_row_is_closed_at_the_next_opening() {
+        let mut applet = idle_applet(Anchor::Top);
+        applet.wall = test_wall;
+        let fetched = at("2026-11-24T20:36:49Z");
+        set_wall(fetched);
+        let ocean_shores = |fetched_at: Time| {
+            crate::provider::sample_alerts("alerts/live/ocean-shores-several.json", fetched_at)
+        };
+        applet
+            .refresh
+            .hold_alerts(Some(ocean_shores(fetched)), None);
+        let _ = applet.update(Message::Pressed(button()));
+        let open = applet.popup.expect("a press opens the popup");
+
+        let rows = |applet: &Sundog| -> Vec<(String, bool)> {
+            page_of(applet)
+                .alerts
+                .rows
+                .iter()
+                .map(|row| (row.id.clone(), row.expanded))
+                .collect()
+        };
+        let first = rows(&applet);
+        assert_eq!(first.len(), 5);
+        assert!(first.iter().all(|(_, expanded)| !expanded));
+        let (warning, last) = (first[0].0.clone(), first[4].0.clone());
+        let opened = |applet: &Sundog| -> Vec<String> {
+            rows(applet)
+                .into_iter()
+                .filter_map(|(id, expanded)| expanded.then_some(id))
+                .collect()
+        };
+        let press = |applet: &mut Sundog, id: &str| {
+            let job = applet.refresh.running_job();
+            let _ = applet.update(Message::ToggleText(id.to_owned()));
+            assert_eq!(applet.refresh.running_job(), job, "a press started a round");
+        };
+
+        press(&mut applet, &warning);
+        assert_eq!(opened(&applet), std::slice::from_ref(&warning));
+        let page = page_of(&applet);
+        assert_eq!(popup::toggle_label(&page.alerts.rows[0]), popup::HIDE_TEXT);
+        assert_eq!(popup::toggle_label(&page.alerts.rows[1]), popup::SHOW_TEXT);
+        press(&mut applet, &last);
+        assert_eq!(opened(&applet), [warning.clone(), last.clone()]);
+
+        set_wall(fetched.plus(30));
+        let _ = applet.update(Message::Tick);
+        assert_eq!(opened(&applet), [warning.clone(), last.clone()]);
+        applet
+            .refresh
+            .hold_alerts(Some(ocean_shores(fetched.plus(600))), None);
+        let _ = applet.update(Message::Tick);
+        assert_eq!(opened(&applet), [warning.clone(), last.clone()]);
+
+        // The Coastal Flood Warning ends at 23:00 UTC.
+        set_wall(at("2026-11-24T23:00:30Z"));
+        let _ = applet.update(Message::Tick);
+        let ids: Vec<String> = rows(&applet).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids.len(), 4);
+        assert!(!ids.contains(&warning));
+        assert_eq!(opened(&applet), std::slice::from_ref(&last));
+        assert!(!applet.expanded_alerts.contains(&warning));
+
+        let dallas = crate::provider::sample_alerts("alerts/live/dallas-one.json", fetched);
+        applet.refresh.hold_alerts(Some(dallas), None);
+        let _ = applet.update(Message::Tick);
+        assert!(opened(&applet).is_empty());
+        applet
+            .refresh
+            .hold_alerts(Some(ocean_shores(fetched.plus(600))), None);
+        let _ = applet.update(Message::Tick);
+        assert!(rows(&applet).iter().any(|(id, _)| *id == last));
+        assert!(opened(&applet).is_empty());
+
+        press(&mut applet, &last);
+        assert_eq!(opened(&applet), std::slice::from_ref(&last));
+        press(&mut applet, &last);
+        assert!(opened(&applet).is_empty());
+        press(&mut applet, &last);
+        assert_eq!(applet.popup, Some(open), "the popup was reopened");
+
+        let _ = applet.update(Message::Pressed(button()));
+        assert_eq!(applet.forecast_page, None);
+        let _ = applet.update(Message::Pressed(button()));
+        assert!(rows(&applet).iter().all(|(_, expanded)| !expanded));
+        assert_eq!(rows(&applet).len(), 4);
     }
 }

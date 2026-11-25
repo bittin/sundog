@@ -246,8 +246,9 @@ impl Refresh {
     /// The alerts to show at `now`: the active ones, in the order in which
     /// they are shown. Computed again at each call, so that an alert that
     /// has ended goes at the next tick with no new answer.
-    // The panel works the active alerts out from `alerts` itself, with the
-    // same rule; until the popup shows them, only the tests read this.
+    // The panel and the popup work the active alerts out from `alerts`
+    // themselves, with the same rule, at the clock they are drawn at; only
+    // the tests read this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn active_alerts(&self, now: Time) -> Vec<&Alert> {
         self.alerts
@@ -255,10 +256,16 @@ impl Refresh {
             .map_or(Vec::new(), |list| list.active(now))
     }
 
+    /// Holds `alerts` and `error` as the alert list and the alert error, as
+    /// the end of a round would, so that a test of what shows them needs no
+    /// round.
+    #[cfg(test)]
+    pub fn hold_alerts(&mut self, alerts: Option<AlertList>, error: Option<ProviderError>) {
+        self.alerts = alerts;
+        self.alert_error = error;
+    }
+
     /// The error of the last alert request, when it failed.
-    // The panel does not show it; until the popup does, only the tests read
-    // this.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn alert_error(&self) -> Option<&ProviderError> {
         self.alert_error.as_ref()
     }
