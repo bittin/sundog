@@ -1,0 +1,7 @@
+status: 503
+source: derived: nws/hand/unavailable-503 with a Retry-After HTTP date and without its Date
+kind: hourly
+url: https://api.weather.gov/gridpoints/BOU/63,62/forecast/hourly
+content-type: application/problem+json
+cache-control: private, no-cache
+retry-after: Tue, 24 Nov 2026 01:42:00 GMT

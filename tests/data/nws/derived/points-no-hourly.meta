@@ -1,0 +1,8 @@
+status: 200
+source: derived: nws/denver/points.json without its forecastHourly URL
+kind: points
+url: https://api.weather.gov/points/39.74,-104.99
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:31:46 GMT
+cache-control: public, max-age=53674, s-maxage=86400
+expires: Tue, 24 Nov 2026 16:26:20 GMT

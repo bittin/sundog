@@ -1,0 +1,9 @@
+status: 200
+source: derived: nws/denver/hourly.json without the relativeHumidity of its period that starts at 08:00 local on 2026-11-24, and the Date, Expires and Last-Modified 13 h later
+kind: hourly
+url: https://api.weather.gov/gridpoints/BOU/63,62/forecast/hourly
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 14:31:47 GMT
+last-modified: Tue, 24 Nov 2026 14:00:00 GMT
+cache-control: public, max-age=3600, s-maxage=3600
+expires: Tue, 24 Nov 2026 15:31:47 GMT
