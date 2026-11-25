@@ -128,6 +128,16 @@ if [ -n "$from_disk" ]; then
 	python3 "$here/seed-cache.py" "$base/cache/$app_id" nws 39.74,-104.99 600 \
 		"$recorded"/{points,forecast,hourly,griddata,stations,observation-kapa}.json ||
 		fail "the cache files could not be written"
+	# Inside the Flatpak, the config and cache folders are the app's own
+	# under ~/.var/app/, not the caller's, so with a home of its own the
+	# same settings and files go there too.
+	if [ -n "$own_home" ]; then
+		app_home="$base/home/.var/app/$app_id"
+		mkdir -p "$app_home/config/cosmic/$app_id"
+		cp -r "$settings" "$app_home/config/cosmic/$app_id/"
+		mkdir -p "$app_home/cache"
+		cp -r "$base/cache/$app_id" "$app_home/cache/"
+	fi
 	applet_env=(
 		HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9
 		ALL_PROXY=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9

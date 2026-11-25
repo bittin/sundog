@@ -65,3 +65,16 @@ done
 echo "flatpak: the bundle holds LICENSE and THIRD-PARTY.md"
 
 "$root/tools/sway-check.sh" --own-home flatpak run --user "$app_id"
+
+# With the Denver place and its saved forecast in the app's own folders, the
+# applet inside the sandbox has to read its settings and its cache files and
+# show the saved temperature, which a run with no place never shows. The
+# proxies that close every request are also passed into the sandbox by
+# name, so that no request of the applet leaves the machine even if
+# `flatpak run` drops them from the environment.
+no_network=(--env=NO_PROXY= --env=no_proxy=)
+for name in HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; do
+	no_network+=("--env=$name=http://127.0.0.1:9")
+done
+"$root/tools/sway-check.sh" --own-home --from-disk \
+	flatpak run --user "${no_network[@]}" "$app_id"
