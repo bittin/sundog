@@ -187,6 +187,30 @@ fn a_resume_during_the_wait_of_an_error_waits_for_its_end() {
     assert_eq!(network.asked(), 1);
 }
 
+// With neither XDG_CACHE_HOME nor HOME there is no cache folder, so the
+// refresh has no disk cache at all and can read or write no file. The
+// round at start still gives the Denver model from the network, and the
+// next round comes at the 15-minute interval and gives it again.
+#[test]
+fn with_no_cache_folder_the_rounds_still_give_the_model() {
+    let folder = crate::disk_cache::cache_folder(None, None);
+    assert_eq!(folder, None);
+    let network = Arc::new(Network {
+        down: AtomicBool::new(false),
+        scenario: Scenario::new(&DENVER),
+    });
+    let provider = Arc::new(Nws::new(Box::new(Shared(network.clone()))));
+    let disk = folder.map(|f| crate::disk_cache::DiskCache::new(f, "nws"));
+    let mut refresh = Refresh::new(provider, disk);
+    let load = refresh.settings_changed(denver_settings(), at(0));
+    drive(&mut refresh, load, 0, wall());
+    assert!(refresh.model().is_some());
+    assert_eq!(network.asked(), DENVER.len());
+    assert_eq!(rounds_between(&mut refresh, 1, 900), [900]);
+    assert_eq!(refresh.error(), None);
+    assert_eq!(refresh.model().unwrap().now.unix(), wall() + 900);
+}
+
 // With the network down from the start, rounds fail with `network` at the
 // waits of the backoff, nine times and more; the first round after the
 // network comes back gives the Denver model, made at the time of that

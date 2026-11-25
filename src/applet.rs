@@ -97,7 +97,7 @@ impl cosmic::Application for Sundog {
         let provider = crate::provider::provider();
         let disk = disk_cache::account_folder().map(|f| DiskCache::new(f, provider.identity()));
         if disk.is_none() {
-            crate::log("no cache folder: neither XDG_CACHE_HOME nor HOME is set");
+            crate::log("no cache folder: neither XDG_CACHE_HOME nor HOME is an absolute path");
         }
         Self::new(core, panel, Refresh::new(provider, disk))
     }

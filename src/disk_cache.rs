@@ -9,6 +9,7 @@
 //! disk is never needed for a round: a file that cannot be written gives
 //! one log line, and the applet goes on from memory.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -36,18 +37,24 @@ const MAX_AGE_SECONDS: i64 = 7 * 86400;
 /// under a clock that was wrong, and its age cannot be known.
 const MAX_AHEAD_SECONDS: i64 = 5 * 60;
 
-/// The cache folder of the account: `$XDG_CACHE_HOME/<app ID>/`, or
-/// `~/.cache/<app ID>/` when the variable is unset. Inside the Flatpak,
-/// `XDG_CACHE_HOME` is the app's own folder. A relative path in the
-/// variable is ignored, as the base directory rules ask.
+/// The cache folder of the account, from the environment of the process.
+/// Inside the Flatpak, `XDG_CACHE_HOME` is the app's own folder.
 pub fn account_folder() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| {
-            let home = PathBuf::from(std::env::var_os("HOME")?);
-            Some(home.join(".cache"))
-        })?;
+    cache_folder(
+        std::env::var_os("XDG_CACHE_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    )
+}
+
+/// The cache folder for the values of `XDG_CACHE_HOME` and `HOME`:
+/// `$XDG_CACHE_HOME/<app ID>/`, else `$HOME/.cache/<app ID>/`, else none.
+/// A value that is not an absolute path counts as unset. For
+/// `XDG_CACHE_HOME` the base directory rules ask for that; for `HOME`, an
+/// empty or relative value would otherwise put the files under whatever
+/// folder the process was started in.
+pub fn cache_folder(xdg_cache_home: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
+    let absolute = |value: Option<&OsStr>| value.map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = absolute(xdg_cache_home).or_else(|| Some(absolute(home)?.join(".cache")))?;
     Some(base.join(crate::applet::APP_ID))
 }
 
@@ -389,6 +396,61 @@ mod tests {
         fs::write(folder.join(".sample-daily.json.1.partial"), "{").unwrap();
         assert!(disk.load(place, AT, &|_, _| true).is_empty());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    }
+
+    // A file whose freshness is missing, or written in another form than
+    // the one the files are written in (with an offset, or with fractions
+    // of a second), is not used and is removed, so that its lifetime is
+    // never guessed.
+    #[test]
+    fn a_file_without_its_freshness_in_its_one_form_is_removed() {
+        let folder = scratch("disk-fresh-until");
+        let disk = DiskCache::new(folder.clone(), "sample");
+        let place = "1.00,2.00";
+        let file = folder.join("sample-daily.json");
+        let written = AT.plus(3600).to_string();
+        assert!(written.ends_with('Z'));
+        let offset = written.replace('Z', "+00:00");
+        let fractions = written.replace('Z', ".5Z");
+        let forms = [None, Some(offset.as_str()), Some(fractions.as_str())];
+
+        for form in forms {
+            disk.apply(place, &[DiskChange::Write(sample("daily", "{}"))]);
+            let mut value: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            assert_eq!(value["fresh_until"], written.as_str());
+            let fields = value.as_object_mut().unwrap();
+            match form {
+                Some(text) => fields.insert("fresh_until".to_owned(), text.into()),
+                None => fields.remove("fresh_until"),
+            };
+            fs::write(&file, serde_json::to_vec(&value).unwrap()).unwrap();
+            assert!(disk.load(place, AT, &|_, _| true).is_empty(), "{form:?}");
+            assert!(!file.exists(), "{form:?}");
+        }
+    }
+
+    // The folder comes from the two variables alone: an absolute
+    // XDG_CACHE_HOME gives its own folder; a relative one, or none, gives
+    // the folder under HOME; a HOME that is unset, empty or relative counts
+    // as no HOME, and with neither there is no folder, never one under the
+    // working folder.
+    #[test]
+    fn the_cache_folder_comes_from_the_two_variables() {
+        let app = crate::applet::APP_ID;
+        let folder = |xdg: Option<&str>, home: Option<&str>| {
+            cache_folder(xdg.map(OsStr::new), home.map(OsStr::new))
+        };
+        let in_xdg = Some(PathBuf::from(format!("/var/cache/u/{app}")));
+        let in_home = Some(PathBuf::from(format!("/home/u/.cache/{app}")));
+        assert_eq!(folder(Some("/var/cache/u"), Some("/home/u")), in_xdg);
+        assert_eq!(folder(Some("/var/cache/u"), None), in_xdg);
+        assert_eq!(folder(Some("cache"), Some("/home/u")), in_home);
+        assert_eq!(folder(Some(""), Some("/home/u")), in_home);
+        assert_eq!(folder(None, Some("/home/u")), in_home);
+        assert_eq!(folder(None, None), None);
+        assert_eq!(folder(Some("cache"), None), None);
+        assert_eq!(folder(None, Some("")), None);
+        assert_eq!(folder(None, Some("home/u")), None);
     }
 
     // A cache folder whose path runs through a plain file cannot be made,
