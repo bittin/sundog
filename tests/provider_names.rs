@@ -41,26 +41,29 @@ fn names_in(text: &str) -> Vec<&'static str> {
 }
 
 // Every source file outside the provider layer is free of the service's
-// names, and there are such files to check.
+// names, and there are such files to check. The file of the alert model,
+// which also orders the alert levels, is among them, since the code that
+// holds and orders alerts must work the same for every service.
 #[test]
 fn no_source_file_outside_the_provider_layer_names_a_provider() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     source_files(&src, &mut files);
-    let mut checked = 0;
+    let mut checked = Vec::new();
     let mut found = Vec::new();
     for path in files {
         let relative = path.strip_prefix(&src).unwrap();
         if may_name_a_provider(relative) {
             continue;
         }
-        checked += 1;
+        checked.push(relative.to_path_buf());
         let text = std::fs::read_to_string(&path).unwrap();
         for name in names_in(&text) {
             found.push(format!("{}: {name}", relative.display()));
         }
     }
-    assert!(checked >= 4, "only {checked} files checked");
+    assert!(checked.len() >= 4, "only {} files checked", checked.len());
+    assert!(checked.contains(&Path::new("provider").join("alerts.rs")));
     assert!(found.is_empty(), "{found:?}");
 }
 

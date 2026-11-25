@@ -109,10 +109,16 @@ pub fn recorded(name: &str) -> Recorded {
 }
 
 /// The lifetime in seconds of a recorded answer, from the expected
-/// freshness table.
+/// freshness table of its folder: the alert answers have a table of their
+/// own.
 fn lifetime(name: &str) -> i64 {
     let file = format!("{name}.json");
-    read_tsv("expected/freshness.tsv")
+    let table = if name.starts_with("alerts/") {
+        "expected/alerts/freshness.tsv"
+    } else {
+        "expected/freshness.tsv"
+    };
+    read_tsv(table)
         .into_iter()
         .find(|row| row["file"] == file)
         .unwrap_or_else(|| panic!("no lifetime for {file}"))["lifetime_s"]

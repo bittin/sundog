@@ -3,8 +3,10 @@
 //! NWS has no single forecast request: a round asks for the grid point of
 //! the place, then for the forecasts, grid data and observations that the
 //! point names. This folder holds those requests and how their answers are
-//! read into the forecast model.
+//! read into the forecast model, and the request for the active alerts of
+//! the place and how its answer is read into the alert model.
 
+mod alerts;
 #[cfg(test)]
 mod cache_files;
 mod condition;
@@ -20,7 +22,7 @@ mod round;
 
 use request::Kind;
 
-use super::{Forecast, Place, Provider, ProviderError};
+use super::{AlertList, AlertProvider, Forecast, Place, Provider, ProviderError};
 use crate::cache::MemoryCache;
 use crate::http::Transport;
 use crate::time::Time;
@@ -56,6 +58,29 @@ impl Provider for Nws {
 
     fn cached_model(&self, place: &Place, now: Time, cache: &mut MemoryCache) -> Option<Forecast> {
         round::cached_round(cache, place, now).ok()
+    }
+
+    fn alerts(&self) -> Option<&dyn AlertProvider> {
+        Some(self)
+    }
+}
+
+impl AlertProvider for Nws {
+    fn alert_kind(&self) -> &'static str {
+        Kind::Alerts.name()
+    }
+
+    fn fetch_alerts(
+        &self,
+        place: &Place,
+        now: Time,
+        cache: &mut MemoryCache,
+    ) -> Result<AlertList, ProviderError> {
+        alerts::fetch(self.transport.as_ref(), cache, place, now)
+    }
+
+    fn cached_alerts(&self, place: &Place, cache: &MemoryCache) -> Option<AlertList> {
+        alerts::cached(cache, place)
     }
 }
 
@@ -445,51 +470,62 @@ mod tests {
         }
     }
 
-    // Every recorded answer is a body file beside a .meta file whose lines
-    // are, in this order, the status (a number, or timeout for an answer
-    // that never came, whose body is empty), the source, the kind, the URL
-    // asked, and then those of the kept headers that the answer had, in
-    // the order of that list, each named in lower case.
+    /// Checks that the `.meta` file at `file` has the form of a recorded
+    /// answer, and gives its status, source, kind and URL. Its lines are,
+    /// in this order, the status (a number, or timeout for an answer that
+    /// never came, whose body is empty), the source (live, handwritten, or
+    /// derived with how), the kind, the URL asked, and then those of the
+    /// kept headers that the answer had, in the order of that list, each
+    /// named in lower case.
+    pub(super) fn meta_form(file: &std::path::Path) -> (String, String, String, String) {
+        let name = file.display().to_string();
+        let text = std::fs::read_to_string(file).unwrap();
+        let lines: Vec<(&str, &str)> = text
+            .lines()
+            .map(|line| {
+                line.split_once(": ")
+                    .unwrap_or_else(|| panic!("{name}: {line}"))
+            })
+            .collect();
+        let names: Vec<&str> = lines.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names[..4], ["status", "source", "kind", "url"], "{name}");
+        let headers: Vec<&str> = crate::http::KEPT_HEADERS
+            .into_iter()
+            .filter(|h| names[4..].contains(h))
+            .collect();
+        assert_eq!(names[4..], headers, "{name}");
+
+        let (status, source, kind, url) = (lines[0].1, lines[1].1, lines[2].1, lines[3].1);
+        let body = std::fs::read(file.with_extension("json")).unwrap();
+        if status == "timeout" {
+            assert!(body.is_empty(), "{name}");
+        } else {
+            assert!(status.len() == 3 && status.parse::<u16>().is_ok(), "{name}");
+        }
+        assert!(
+            source == "live"
+                || source == "handwritten"
+                || source
+                    .strip_prefix("derived: ")
+                    .is_some_and(|how| !how.is_empty()),
+            "{name}"
+        );
+        assert!(url.starts_with("https://api.weather.gov/"), "{name}");
+        (status.into(), source.into(), kind.into(), url.into())
+    }
+
+    // Every recorded answer of the forecast has the form of a recorded
+    // answer, with the kind of a forecast request or of the icons; the
+    // alert answers are in a folder of their own.
     #[test]
     fn every_recorded_answer_has_the_form_of_a_recorded_answer() {
         let mut files = Vec::new();
         meta_files(&crate::testing::data("nws"), &mut files);
         assert!(files.len() >= 29, "only {} .meta files", files.len());
         for file in files {
-            let name = file.display().to_string();
-            let text = std::fs::read_to_string(&file).unwrap();
-            let lines: Vec<(&str, &str)> = text
-                .lines()
-                .map(|line| {
-                    line.split_once(": ")
-                        .unwrap_or_else(|| panic!("{name}: {line}"))
-                })
-                .collect();
-            let names: Vec<&str> = lines.iter().map(|(n, _)| *n).collect();
-            assert_eq!(names[..4], ["status", "source", "kind", "url"], "{name}");
-            let headers: Vec<&str> = crate::http::KEPT_HEADERS
-                .into_iter()
-                .filter(|h| names[4..].contains(h))
-                .collect();
-            assert_eq!(names[4..], headers, "{name}");
-
-            let (status, source, kind, url) = (lines[0].1, lines[1].1, lines[2].1, lines[3].1);
-            let body = std::fs::read(file.with_extension("json")).unwrap();
-            if status == "timeout" {
-                assert!(body.is_empty(), "{name}");
-            } else {
-                assert!(status.len() == 3 && status.parse::<u16>().is_ok(), "{name}");
-            }
-            assert!(
-                source == "live"
-                    || source == "handwritten"
-                    || source
-                        .strip_prefix("derived: ")
-                        .is_some_and(|how| !how.is_empty()),
-                "{name}"
-            );
-            assert!(kind == "icons" || Kind::from_name(kind).is_some(), "{name}");
-            assert!(url.starts_with("https://api.weather.gov/"), "{name}");
+            let (_, _, kind, _) = meta_form(&file);
+            let forecast_kind = Kind::from_name(&kind).is_some_and(|k| k != Kind::Alerts);
+            assert!(kind == "icons" || forecast_kind, "{}", file.display());
         }
     }
 }

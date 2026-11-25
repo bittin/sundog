@@ -1,5 +1,6 @@
-//! The provider layer: the one forecast model that the rest of the applet
-//! reads, and the interface through which a weather service fills it.
+//! The provider layer: the forecast model and the alert model that the
+//! rest of the applet reads, and the interface through which a weather
+//! service fills them.
 //!
 //! Each weather service is a provider with its own folder under
 //! `src/provider/`. This file is the only place outside those folders that
@@ -11,7 +12,10 @@
 //! sent (°C, km/h, degrees, percent, mm), and a value the service did not
 //! give is `None`, never 0. The view converts to the units the user picked.
 
+pub mod alerts;
 pub mod nws;
+
+pub use alerts::AlertList;
 
 use crate::cache::MemoryCache;
 use crate::http::RealTransport;
@@ -310,6 +314,40 @@ pub trait Provider: Send + Sync {
     /// alone, fresh or not, with no request. Gives nothing when they are
     /// not enough for a model.
     fn cached_model(&self, place: &Place, now: Time, cache: &mut MemoryCache) -> Option<Forecast>;
+
+    /// The provider's alerts, when it gives any. A provider that gives
+    /// none is never asked for alerts, and no alert file is kept for it.
+    // The refresh does not ask for alerts yet; until it does, only the
+    // tests call this.
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn alerts(&self) -> Option<&dyn AlertProvider> {
+        None
+    }
+}
+
+/// What a provider that gives alerts adds to the interface. Its alert
+/// answer goes through the same cache as its forecast answers.
+// The refresh does not ask for alerts yet; until it does, only the tests
+// call these outside the provider.
+#[cfg_attr(not(test), allow(dead_code))]
+pub trait AlertProvider: Send + Sync {
+    /// The kind of the alert answer in the cache and its file name, a text
+    /// of the provider's own like the kinds of its forecast answers.
+    fn alert_kind(&self) -> &'static str;
+
+    /// Gives the alerts of a place at `now`: the kept alert answer while it
+    /// is fresh, else a new one, which is kept when it reads.
+    fn fetch_alerts(
+        &self,
+        place: &Place,
+        now: Time,
+        cache: &mut MemoryCache,
+    ) -> Result<AlertList, ProviderError>;
+
+    /// Makes the alert list of a place from the kept alert answer alone,
+    /// fresh or not, with no request. Gives nothing when there is no kept
+    /// answer, or when its body does not read as an alert answer.
+    fn cached_alerts(&self, place: &Place, cache: &MemoryCache) -> Option<AlertList>;
 }
 
 /// The provider that the applet uses, sending its requests through the
@@ -341,6 +379,19 @@ pub fn fetch(
 ) -> Result<Forecast, ProviderError> {
     cache.set_place(&place.text);
     provider.fetch(place, now, cache)
+}
+
+/// Fetches the alerts of a place, after the cache has forgotten the answers
+/// of any other place, as `fetch` does for the forecast.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn fetch_alerts(
+    provider: &dyn AlertProvider,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+) -> Result<AlertList, ProviderError> {
+    cache.set_place(&place.text);
+    provider.fetch_alerts(place, now, cache)
 }
 
 #[cfg(test)]

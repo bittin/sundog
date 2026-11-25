@@ -52,16 +52,19 @@ pub enum Kind {
     Stations,
     /// The latest observation of one station.
     Observation,
+    /// The active alerts for the place.
+    Alerts,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 7] = [
         Kind::Points,
         Kind::Forecast,
         Kind::Hourly,
         Kind::Griddata,
         Kind::Stations,
         Kind::Observation,
+        Kind::Alerts,
     ];
 
     pub fn name(self) -> &'static str {
@@ -72,6 +75,7 @@ impl Kind {
             Kind::Griddata => "griddata",
             Kind::Stations => "stations",
             Kind::Observation => "observation",
+            Kind::Alerts => "alerts",
         }
     }
 
@@ -81,12 +85,15 @@ impl Kind {
 
     /// How long an answer of this kind stays fresh when its headers do not
     /// say: a grid point and its stations change rarely, a forecast is
-    /// issued about every hour, and an observation every few minutes.
+    /// issued about every hour, and an observation every few minutes. An
+    /// alert can be issued at any moment, so its answer is asked again
+    /// after a minute, the shortest time the cache keeps any answer.
     fn default_lifetime(self) -> i64 {
         match self {
             Kind::Points | Kind::Stations => 86400,
             Kind::Forecast | Kind::Hourly | Kind::Griddata => 3600,
             Kind::Observation => 600,
+            Kind::Alerts => 60,
         }
     }
 

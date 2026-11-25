@@ -263,6 +263,7 @@ pub fn check(kind: request::Kind, body: &[u8]) -> Result<(), ProviderError> {
                 _ => Err(data_error(&format!("{}: not an object", kind.name()))),
             }
         }
+        request::Kind::Alerts => super::alerts::check(body),
     }
 }
 
