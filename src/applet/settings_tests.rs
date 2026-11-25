@@ -285,11 +285,13 @@ fn sending_a_search_never_waits() {
 }
 
 // A new place text starts one round; the same place text with other
-// decimals, or a new name alone, starts none and changes only the place
-// line.
+// decimals, or a new name alone, starts none, keeps the forecast already
+// shown and changes only the place line.
 #[test]
 fn only_a_new_place_text_starts_a_round() {
     let mut applet = applet_with(denver_settings(), &[]);
+    let shown = applet.refresh.model().map(|model| model.now);
+    assert!(shown.is_some(), "the first rounds made a model");
     let same_text = Settings {
         latitude: Some(39.741),
         place_name: Some("Home".to_owned()),
@@ -298,6 +300,7 @@ fn only_a_new_place_text_starts_a_round() {
     let job = applet.apply_settings(same_text);
     assert!(job.is_none() && applet.refresh.idle());
     assert_eq!(applet.forecast_view().header.place, "Home");
+    assert_eq!(applet.refresh.model().map(|model| model.now), shown);
 
     let elsewhere = Settings {
         latitude: Some(39.25),

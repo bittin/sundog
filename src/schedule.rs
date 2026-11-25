@@ -558,4 +558,27 @@ mod tests {
         schedule.finished(at(7), Outcome::Discarded);
         assert!(!schedule.begin(at(10_000)));
     }
+
+    // A resume while a round runs queues one more round after it. When the
+    // place then changes, the running round is abandoned and the queued
+    // round goes with it: the new place's round starts at once, and after
+    // it succeeds the next round waits for the whole interval.
+    #[test]
+    fn abandoning_a_round_also_drops_the_round_queued_after_it() {
+        let mut schedule = Schedule::new(15);
+        schedule.start(at(0));
+        assert!(schedule.begin(at(0)));
+        schedule.resumed(at(5));
+        assert!(
+            !schedule.begin(at(5)),
+            "the queued round waits for the running one"
+        );
+
+        schedule.abandon();
+        schedule.place_changed(at(6));
+        assert!(schedule.begin(at(6)));
+        schedule.finished(at(8), Outcome::Success);
+        assert_eq!(schedule.due(), Some(Duration::from_secs(6 + 15 * 60)));
+        assert!(!schedule.begin(at(9)));
+    }
 }
