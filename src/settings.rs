@@ -285,7 +285,8 @@ pub struct SettingsView {
     /// The message of the last search, when there is one.
     pub search_message: Option<String>,
     /// The results of the last search: the label and the place text of
-    /// each, in order.
+    /// each, in order. The place text is the place as requests send it,
+    /// such as `39.74,-104.99`.
     pub results: Vec<(String, String)>,
     /// The credit line of the place search.
     pub attribution: &'static str,

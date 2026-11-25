@@ -16,9 +16,10 @@
 # sway has no pointer to press the button with. sway's window tree does not
 # list popups, so those two runs pass only when the applet logs that the
 # popup reached the screen on the page that was asked for. A command that
-# starts with `flatpak run` gets the variable as its --env option, since the
-# sandbox does not pass on the caller's environment, and --die-with-parent,
-# so that stopping one run also stops the applet inside the sandbox.
+# starts with `flatpak run` gets the variable as its --env option, which
+# sets it inside the sandbox whatever the caller's environment holds, and
+# --die-with-parent, so that stopping one run also stops the applet inside
+# the sandbox.
 #
 # With --own-home, HOME is also a new, empty folder of the run. A Flatpak app
 # keeps its data under ~/.var/app/ and not in the XDG folders, so without this

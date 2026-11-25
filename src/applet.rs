@@ -72,7 +72,8 @@ const ITEM_SPACING: u16 = 8;
 /// What the applet learns at start, outside the toolkit.
 pub struct Start {
     pub panel: PanelInputs,
-    /// The page that the start option opens once the panel window is shown.
+    /// The page that the start option, the `SUNDOG_OPEN` variable
+    /// (`popup::OPEN_VARIABLE`), opens once the panel window is shown.
     pub open: Option<Page>,
     /// The name of the system's time zone, when it is known.
     pub system_zone: Option<String>,
@@ -418,8 +419,10 @@ impl Sundog {
                 {
                     // New coordinates from another writer replace what is
                     // in the coordinates field, even within the same place
-                    // text, so that the open page shows the config. A
-                    // change of another key leaves a half-typed text alone.
+                    // text (the place as requests send it, such as
+                    // `39.74,-104.99`), so that the open page shows the
+                    // config. A change of another key leaves a half-typed
+                    // text alone.
                     let moved = self.refresh.settings().is_none_or(|s| {
                         (s.latitude, s.longitude) != (settings.latitude, settings.longitude)
                     });

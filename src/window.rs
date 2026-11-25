@@ -245,7 +245,8 @@ pub fn forecast_popup_limits() -> Limits {
 /// The settings of the forecast popup, placed against `button` like every
 /// popup of the window. A popup that a press opens takes the grab, so that
 /// it has the keyboard and closes on a click elsewhere; one that the start
-/// option opens has no input event to take a grab from, and takes none.
+/// option, the `SUNDOG_OPEN` variable (`popup::OPEN_VARIABLE`), opens has
+/// no input event to take a grab from, and takes none.
 pub fn forecast_popup_settings(
     anchor: Anchor,
     parent: window::Id,

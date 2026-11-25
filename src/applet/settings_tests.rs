@@ -58,9 +58,10 @@ fn search_for(applet: &mut Sundog, typed: &str) -> SearchJob {
 
 // The button `Settings` shows the settings page with the sections Place,
 // Units and Refresh in order, and `Back` shows the forecast page. With a
-// named place the page shows its name and its place text, and the
-// coordinates field holds the place; with no place it shows `No place set`
-// and an empty field. The credit line of the search is shown on the page.
+// named place the page shows its name and its place text (the place as
+// requests send it, such as `39.74,-104.99`), and the coordinates field
+// holds the place; with no place it shows `No place set` and an empty
+// field. The credit line of the search is shown on the page.
 // Typed texts and a search message are gone once the popup closes, by
 // Escape, by a press or by the compositor.
 #[test]
