@@ -97,6 +97,7 @@ pub fn panel(state: &State, now: Time) -> Panel {
     }
     tooltip.push(match state.error {
         Some(error) => error_message(error),
+        None if age < 60 => "Updated just now".to_owned(),
         None => format!("Updated {} ago", long_age(age)),
     });
     Panel {
@@ -379,10 +380,7 @@ mod tests {
         }
         assert_eq!(long_age(59), "just now");
         let shown = panel(&state(Some(&model), None), fetched.plus(30));
-        assert_eq!(
-            shown.tooltip,
-            lines(&["Denver, CO", "Updated just now ago"])
-        );
+        assert_eq!(shown.tooltip, lines(&["Denver, CO", "Updated just now"]));
         let mut unnamed = model.clone();
         unnamed.nearby = None;
         let shown = panel(&state(Some(&unnamed), None), fetched.plus(120));

@@ -359,7 +359,7 @@ mod tests {
         let panel = shown(&first, 0);
         assert_eq!(panel.icon, "weather-showers-symbolic");
         assert_eq!(panel.text, "71°F");
-        assert_eq!(panel.tooltip, ["Testville", "Updated just now ago"]);
+        assert_eq!(panel.tooltip, ["Testville", "Updated just now"]);
 
         let round = first.poll(at(900));
         assert!(round.is_some());
