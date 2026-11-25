@@ -1092,7 +1092,9 @@ mod tests {
         assert_eq!(snow(Some(0.0), c), "Snow 0.0 cm");
     }
 
-    // Each condition has its words.
+    // Every condition of the forecast, taken in the order of
+    // `Condition::ALL`, gives the English text that the popup shows for
+    // it, and no two conditions share a text.
     #[test]
     fn each_condition_has_its_words() {
         let words: Vec<&str> = Condition::ALL.into_iter().map(condition_text).collect();
