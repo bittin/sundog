@@ -253,7 +253,7 @@ fn follow(transport: &dyn Transport, kind: Kind, first: &str) -> Result<Response
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{read_tsv, response};
+    use crate::testing::{Scenario, read_tsv, recorded, response};
 
     // Each recorded answer, read with the kind of its request, has the
     // lifetime of the expected freshness table: no-cache gives 0, max-age
@@ -275,64 +275,33 @@ mod tests {
         }
     }
 
-    /// A transport that gives the same result to every URL and counts the
-    /// requests, for answers that no recorded file has as it stands.
-    struct Always {
-        result: Result<Response, TransportError>,
-        asked: std::sync::Mutex<usize>,
-    }
-
-    impl Transport for Always {
-        fn get(&self, _url: &str, _headers: &[(&str, &str)]) -> Result<Response, TransportError> {
-            *self.asked.lock().unwrap() += 1;
-            self.result.clone()
-        }
-    }
-
-    /// The error that `result` gives to a request of `kind`, and the number
-    /// of requests made for it.
-    fn error_of(kind: Kind, result: Result<Response, TransportError>) -> (ProviderError, usize) {
-        let transport = Always {
-            result,
-            asked: std::sync::Mutex::new(0),
-        };
+    /// The error that the recorded answer `file` gives to a request of
+    /// `kind`, asked at the URL the answer was recorded at, and the URLs
+    /// that the request asked. An error answer is never kept.
+    fn error_of(kind: Kind, file: &str) -> (ProviderError, Vec<String>) {
+        let url = recorded(file).meta["url"].clone();
+        let scenario = Scenario::new(&[(&url, file)]);
         let mut cache = MemoryCache::new();
         let mut requests = Requests {
-            transport: Some(&transport),
+            transport: Some(&scenario),
             cache: &mut cache,
             now: Time::from_unix(1_795_483_945),
         };
-        let error = requests
-            .get(kind, "https://api.weather.gov/points/39.74,-104.99")
-            .unwrap_err();
-        let asked = *transport.asked.lock().unwrap();
-        (error, asked)
-    }
-
-    /// A recorded answer with one header taken away, and one other header
-    /// given a new value when `set` names one.
-    fn without(name: &str, header: &str, set: Option<(&str, &str)>) -> Response {
-        let mut answer = response(name).unwrap();
-        answer.headers.retain(|(n, _)| n != header);
-        if let Some((header, value)) = set {
-            answer.headers.retain(|(n, _)| n != header);
-            answer.headers.push((header.to_owned(), value.to_owned()));
-        }
-        answer
+        let error = requests.get(kind, &url).unwrap_err();
+        assert!(cache.get(&url).is_none(), "{file}");
+        (error, scenario.urls())
     }
 
     // A redirect without a Location cannot be followed: it is a service
-    // error with the redirect's status, after that one request. A 503 whose
-    // Retry-After is a date, on an answer without a Date of its own, gives
-    // no wait, since the local clock is never used for it; the date is far
-    // ahead, so a wait read against the local clock would show. A body that
-    // the transport refuses as too large is a data error, not a network
-    // error.
+    // error with the redirect's status, and nothing is asked after it. A
+    // 503 whose Retry-After is a date waits from the answer's own Date, 120
+    // seconds; on an answer without a Date it gives no wait. Both answers
+    // date from before the test was written, so a wait read against the
+    // local clock would come out as 0 for each and fail the test.
     #[test]
     fn answers_that_cannot_be_used_give_their_error() {
-        let no_location = without("nws/errors/points-five-decimals", "location", None);
-        assert_eq!(no_location.status, 301);
-        let (error, asked) = error_of(Kind::Points, Ok(no_location));
+        let redirect = "nws/derived/points-redirect-no-location";
+        let (error, asked) = error_of(Kind::Points, redirect);
         assert_eq!(
             error,
             ProviderError::Service {
@@ -340,23 +309,23 @@ mod tests {
                 wait_seconds: None
             }
         );
-        assert_eq!(asked, 1);
+        assert_eq!(asked, [recorded(redirect).meta["url"].as_str()]);
 
-        let far_ahead = ("retry-after", "Wed, 01 Jan 2098 00:00:00 GMT");
-        assert!(parse_http_date(far_ahead.1).is_some());
-        let no_date = without("nws/hand/unavailable-503", "date", Some(far_ahead));
-        let (error, _) = error_of(Kind::Hourly, Ok(no_date));
-        assert_eq!(
-            error,
-            ProviderError::Service {
-                status: 503,
-                wait_seconds: None
-            }
-        );
-
-        let (error, asked) = error_of(Kind::Forecast, Err(TransportError::TooLarge));
-        assert_eq!(error.kind(), "data");
-        assert_eq!(asked, 1);
+        for (file, wait) in [
+            ("nws/derived/unavailable-503-date", Some(120)),
+            ("nws/derived/unavailable-503-date-no-date", None),
+        ] {
+            let (error, asked) = error_of(Kind::Hourly, file);
+            assert_eq!(
+                error,
+                ProviderError::Service {
+                    status: 503,
+                    wait_seconds: wait
+                },
+                "{file}"
+            );
+            assert_eq!(asked.len(), 1, "{file}");
+        }
     }
 
     // Only a URL on the NWS server as a whole host counts as on it.

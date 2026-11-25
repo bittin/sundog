@@ -123,6 +123,37 @@ fn refused_files_and_files_of_another_place_are_ignored_and_removed() {
     assert!(!folder.join("nws-hourly.json").exists());
 }
 
+// A folder in the cache folder, and a link named `nws-hourly.json` to a
+// copy of the good file outside it, are neither used nor removed: the link
+// is not followed, so no hourly answer comes from the disk, although the
+// file it points to would be used.
+#[test]
+fn a_folder_and_a_link_in_the_cache_folder_stay_and_are_not_read() {
+    let base = scratch("nws-cache-link");
+    let folder = base.join("cache");
+    fs::create_dir(&folder).unwrap();
+    let outside = base.join("hourly-good.json");
+    fs::copy(data("expected/cache/hourly-good.json"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, folder.join("nws-hourly.json")).unwrap();
+    fs::create_dir(folder.join("nws-forecast.json")).unwrap();
+
+    let disk = DiskCache::new(folder.clone(), "nws");
+    let provider = nws(Scenario::new(&[]));
+    let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
+    let now: Time = parse_iso("2026-11-24T02:00:00Z").unwrap().time;
+    assert!(disk.load(DENVER_TEXT, now, &reads_as).is_empty());
+    assert_eq!(names(&folder), ["nws-forecast.json", "nws-hourly.json"]);
+    assert!(folder.join("nws-hourly.json").is_symlink());
+    assert!(folder.join("nws-forecast.json").is_dir());
+
+    // The same file, in the folder itself, is used.
+    let plain = DiskCache::new(base.clone(), "nws");
+    fs::rename(&outside, base.join("nws-hourly.json")).unwrap();
+    let used = plain.load(DENVER_TEXT, now, &reads_as);
+    assert_eq!(used.len(), 1);
+    assert_eq!(used[0].url, HOURLY);
+}
+
 // The files that one run of the applet writes are read back at the next
 // start into a new memory cache and give a model before any request. The
 // first round of the new run asks only for what is not kept: the two

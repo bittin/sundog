@@ -197,6 +197,11 @@ pub fn assert_matches_expected(got: &Value, expected: &Value) {
 /// A recorded answer as the transport gives it: the status, the headers of
 /// its `.meta` and its body, arriving at the time of its `Date` header. A
 /// recorded timeout has no answer, and gives none here.
+///
+/// An answer recorded without a `Date` arrives at the start of the Unix
+/// epoch. Only error answers lack one, and the provider never keeps an
+/// error answer, so that time is never read; a fixed time keeps the test
+/// away from the local clock all the same.
 pub fn response(name: &str) -> Option<Response> {
     let recorded = recorded(name);
     let status = recorded.meta["status"].parse().ok()?;
@@ -204,7 +209,10 @@ pub fn response(name: &str) -> Option<Response> {
         .iter()
         .filter_map(|h| Some((h.to_string(), recorded.meta.get(*h)?.clone())))
         .collect();
-    let received_at = parse_http_date(&recorded.meta["date"]).unwrap();
+    let received_at = match recorded.meta.get("date") {
+        Some(date) => parse_http_date(date).unwrap(),
+        None => Time::from_unix(0),
+    };
     Some(Response {
         status,
         headers,
@@ -220,14 +228,20 @@ pub struct Asked {
     pub headers: Vec<(String, String)>,
 }
 
+/// Named in a scenario in place of a recorded file, this makes the
+/// transport refuse the body of that URL as too large, as the real
+/// transport refuses a body over its limit. No recorded file is large
+/// enough to be refused, and a test may not make up a body of its own.
+pub const TOO_LARGE: &str = "<a body too large to read>";
+
 /// A transport that serves recorded answers, so that a test can run a
 /// provider without the network. A test names its scenario: the URLs it
-/// expects, each with the recorded file that answers it. The URL of the
-/// pair is the one served, whatever URL the file was recorded at, so that a
-/// file can stand in for the answer of another URL. A request for any URL
-/// outside the scenario fails the test at once, and every request is kept
-/// so that the test can check which URLs were asked, in which order, with
-/// which headers.
+/// expects, each with the recorded file that answers it, or `TOO_LARGE`.
+/// The URL of the pair is the one served, whatever URL the file was
+/// recorded at, so that a file can stand in for the answer of another URL.
+/// A request for any URL outside the scenario fails the test at once, and
+/// every request is kept so that the test can check which URLs were asked,
+/// in which order, with which headers.
 pub struct Scenario {
     pairs: Vec<(String, String)>,
     asked: Mutex<Vec<Asked>>,
@@ -267,6 +281,9 @@ impl Transport for Scenario {
         let Some((_, file)) = self.pairs.iter().find(|(u, _)| u == url) else {
             panic!("the test asked {url}, which is not in its scenario");
         };
+        if file == TOO_LARGE {
+            return Err(TransportError::TooLarge);
+        }
         response(file).ok_or_else(|| TransportError::Network(format!("{file}: timeout")))
     }
 }

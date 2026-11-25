@@ -200,28 +200,98 @@ fn a_request_outside_the_scenario_fails_a_test_that_runs_a_job() {
     assert_eq!(network.scenario.urls(), [POINTS]);
 }
 
-// With neither XDG_CACHE_HOME nor HOME there is no cache folder, so the
-// refresh has no disk cache at all and can read or write no file. The
-// round at start still gives the Denver model from the network, and the
-// next round comes at the 15-minute interval and gives it again.
+// With neither XDG_CACHE_HOME nor HOME, or with only values that are not
+// absolute paths (an empty HOME, a relative HOME `home/u`, a relative
+// XDG_CACHE_HOME `cache`), there is no cache folder, so the refresh has no
+// disk cache at all. The round at start still gives the Denver model from
+// the network, and the next round comes at the 15-minute interval and
+// gives it again. No cache folder appears under the working folder, where
+// a relative value would have put one.
 #[test]
 fn with_no_cache_folder_the_rounds_still_give_the_model() {
-    let folder = crate::disk_cache::cache_folder(None, None);
-    assert_eq!(folder, None);
+    use std::ffi::OsStr;
+    use std::path::Path;
+    let app = crate::applet::APP_ID;
+    let relative = [
+        Path::new(app).to_owned(),
+        Path::new(".cache").join(app),
+        Path::new("cache").join(app),
+        Path::new("home/u").to_owned(),
+    ];
+    for (xdg, home) in [
+        (None, None),
+        (None, Some("")),
+        (None, Some("home/u")),
+        (Some("cache"), Some("home/u")),
+    ] {
+        let folder = crate::disk_cache::cache_folder(xdg.map(OsStr::new), home.map(OsStr::new));
+        assert_eq!(folder, None, "{xdg:?} {home:?}");
+        let network = Arc::new(Network {
+            down: AtomicBool::new(false),
+            scenario: Scenario::new(&DENVER),
+        });
+        let provider = Arc::new(Nws::new(Box::new(Shared(network.clone()))));
+        let disk = folder.map(|f| crate::disk_cache::DiskCache::new(f, "nws"));
+        let mut refresh = Refresh::new(provider, disk);
+        let load = refresh.settings_changed(denver_settings(), at(0));
+        drive(&mut refresh, load, 0, wall());
+        assert!(refresh.model().is_some());
+        assert_eq!(network.asked(), DENVER.len());
+        assert_eq!(rounds_between(&mut refresh, 1, 900), [900]);
+        assert_eq!(refresh.error(), None);
+        assert_eq!(refresh.model().unwrap().now.unix(), wall() + 900);
+        for path in &relative {
+            assert!(!path.exists(), "{xdg:?} {home:?}: {}", path.display());
+        }
+    }
+}
+
+// The applet starts with no place, its cache folder holding an hourly file
+// for Denver that is still fresh. Then Denver is set: the panel shows that
+// it waits for the forecast, and the round asks every kind of answer of
+// Denver, the hourly forecast too, since a change of place reads no cache
+// file; only the start does.
+#[test]
+fn a_change_from_no_place_reads_no_cache_file() {
+    let folder = crate::testing::scratch("nws-no-place-then-denver");
+    std::fs::copy(
+        crate::testing::data("expected/cache/hourly-good.json"),
+        folder.join("nws-hourly.json"),
+    )
+    .unwrap();
     let network = Arc::new(Network {
         down: AtomicBool::new(false),
         scenario: Scenario::new(&DENVER),
     });
     let provider = Arc::new(Nws::new(Box::new(Shared(network.clone()))));
-    let disk = folder.map(|f| crate::disk_cache::DiskCache::new(f, "nws"));
-    let mut refresh = Refresh::new(provider, disk);
-    let load = refresh.settings_changed(denver_settings(), at(0));
-    drive(&mut refresh, load, 0, wall());
+    let disk = crate::disk_cache::DiskCache::new(folder.clone(), "nws");
+    let mut refresh = Refresh::new(provider, Some(disk));
+
+    assert!(
+        refresh
+            .settings_changed(Settings::default(), at(0))
+            .is_none()
+    );
+    let now = crate::time::Time::from_unix(wall() + 10);
+    let good: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(folder.join("nws-hourly.json")).unwrap()).unwrap();
+    let fresh_until = crate::time::parse_iso(good["fresh_until"].as_str().unwrap()).unwrap();
+    assert!(now < fresh_until.time);
+
+    let round = refresh.settings_changed(denver_settings(), at(10));
+    assert!(round.is_some());
+    assert_eq!(
+        crate::view::panel(&refresh.view_state(), now),
+        crate::view::Panel {
+            icon: "weather-symbolic",
+            text: "--°F".to_owned(),
+            tooltip: vec!["Waiting for the forecast".to_owned()],
+        }
+    );
+    drive(&mut refresh, round, 10, wall());
+    let asked: Vec<&str> = DENVER.iter().map(|(url, _)| *url).collect();
+    assert_eq!(network.scenario.urls(), asked);
     assert!(refresh.model().is_some());
-    assert_eq!(network.asked(), DENVER.len());
-    assert_eq!(rounds_between(&mut refresh, 1, 900), [900]);
-    assert_eq!(refresh.error(), None);
-    assert_eq!(refresh.model().unwrap().now.unix(), wall() + 900);
 }
 
 // With the network down from the start, rounds fail with `network` at the

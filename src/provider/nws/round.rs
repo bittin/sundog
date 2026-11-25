@@ -102,7 +102,7 @@ pub(super) mod tests {
     use crate::http::Transport;
     use crate::provider::Source;
     use crate::testing::{
-        Scenario, assert_matches_expected, expected, read_tsv, recorded, to_json,
+        Scenario, TOO_LARGE, assert_matches_expected, expected, read_tsv, recorded, to_json,
     };
     use crate::time::parse_http_date;
     use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -472,10 +472,97 @@ pub(super) mod tests {
         assert_eq!(cache.get(FORECAST), Some(&kept));
     }
 
+    // A body that the transport refuses as too large is a data error with
+    // no wait, whatever its status would have been. At the 12-hour
+    // forecast it ends the round there, and the point stays kept, since
+    // nothing says that the grid of the place has moved. At the grid data
+    // the round goes on and succeeds without the values that only the grid
+    // holds. Neither refused body is kept.
+    #[test]
+    fn a_body_too_large_is_a_data_error_that_keeps_the_point() {
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(FORECAST, TOO_LARGE)]);
+        let error = run(&scenario, &mut cache).unwrap_err();
+        assert!(matches!(error, ProviderError::Data(_)), "{error:?}");
+        assert_eq!(scenario.urls(), [POINTS, FORECAST]);
+        assert!(cache.get(POINTS).is_some());
+        assert!(cache.get(FORECAST).is_none());
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(GRIDDATA, TOO_LARGE)]);
+        let model = run(&scenario, &mut cache).unwrap();
+        assert!(
+            model
+                .hourly
+                .entries
+                .iter()
+                .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none())
+        );
+        assert_eq!(scenario.urls().len(), DENVER.len());
+        assert!(cache.get(GRIDDATA).is_none());
+    }
+
+    // Each answer that is valid JSON but lacks what the round needs is a
+    // data error at its own URL of the Denver round, and is not kept. A
+    // point whose forecast URL is on another server, or that has no hourly
+    // URL, ends the round at the point, so the other server is never
+    // asked; a 12-hour forecast with a period that does not say whether it
+    // is day, or with an update time without its offset, ends it at the
+    // forecast. An observation without its properties is passed over, and
+    // with no other usable station the current conditions are those of the
+    // current hour. A grid answer that is a list, not an object, leaves the
+    // round to succeed without the values that only the grid holds.
+    #[test]
+    fn answers_that_do_not_read_as_their_kind_are_data_errors_and_not_kept() {
+        for (url, file, asked) in [
+            (POINTS, "nws/derived/points-url-other-origin", 1),
+            (POINTS, "nws/derived/points-no-hourly", 1),
+            (FORECAST, "nws/derived/forecast-no-daytime", 2),
+            (FORECAST, "nws/derived/forecast-update-no-offset", 2),
+        ] {
+            let mut cache = MemoryCache::new();
+            let scenario = denver_with(&[(url, file)]);
+            let error = run(&scenario, &mut cache).unwrap_err();
+            assert!(matches!(error, ProviderError::Data(_)), "{file}: {error:?}");
+            let before: Vec<&str> = DENVER[..asked].iter().map(|(u, _)| *u).collect();
+            assert_eq!(scenario.urls(), before, "{file}");
+            assert!(cache.get(url).is_none(), "{file}");
+        }
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(KAPA, "nws/derived/observation-no-properties")]);
+        let model = run(&scenario, &mut cache).unwrap();
+        let current = model.current.unwrap();
+        assert_eq!(current.source, Source::Forecast);
+        assert_eq!(current.station, None);
+        let hour = model
+            .hourly
+            .entries
+            .iter()
+            .find(|e| e.start <= denver_now() && denver_now() < e.end)
+            .unwrap();
+        assert_eq!(current.time, hour.start);
+        assert_eq!(scenario.urls().len(), DENVER.len());
+        assert!(cache.get(KAPA).is_none());
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(GRIDDATA, "nws/derived/griddata-list")]);
+        let model = run(&scenario, &mut cache).unwrap();
+        assert!(
+            model
+                .hourly
+                .entries
+                .iter()
+                .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none())
+        );
+        assert_eq!(scenario.urls().len(), DENVER.len());
+        assert!(cache.get(GRIDDATA).is_none());
+    }
+
     // The test transport serves a file at the URL of its pair, not at the
-    // URL in its .meta, and a request for a URL outside the scenario fails
-    // at once: the round stops at that request, with nothing asked after
-    // it.
+    // URL in its .meta, and refuses a body as too large where the pair says
+    // so. A request for a URL outside the scenario fails at once: the round
+    // stops at that request, with nothing asked after it.
     #[test]
     fn the_test_transport_serves_only_its_scenario() {
         let unknown = recorded("nws/errors/gridpoint-unknown");
@@ -484,6 +571,11 @@ pub(super) mod tests {
         let answer = scenario.get(FORECAST, headers).unwrap();
         assert_eq!(answer.status, 404);
         assert_eq!(answer.body, unknown.body);
+        let refusing = Scenario::new(&[(FORECAST, TOO_LARGE)]);
+        assert_eq!(
+            refusing.get(FORECAST, headers),
+            Err(crate::http::TransportError::TooLarge)
+        );
         let outside = catch_unwind(AssertUnwindSafe(|| {
             scenario.get(&unknown.meta["url"], headers)
         }));

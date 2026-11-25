@@ -138,15 +138,7 @@ impl Transport for RealTransport {
                 Some((name.to_string(), value.to_owned()))
             })
             .collect();
-        let body = answer
-            .body_mut()
-            .with_config()
-            .limit(BODY_LIMIT)
-            .read_to_vec()
-            .map_err(|e| match e {
-                ureq::Error::BodyExceedsLimit(_) => TransportError::TooLarge,
-                other => network(other),
-            })?;
+        let body = read_body(answer.body_mut())?;
         Ok(Response {
             status,
             headers: kept,
@@ -154,6 +146,18 @@ impl Transport for RealTransport {
             received_at: Time::now(),
         })
     }
+}
+
+/// Reads a whole body, up to `BODY_LIMIT` bytes. A larger body is refused
+/// as soon as the limit is passed, without reading the rest into memory.
+fn read_body(body: &mut ureq::Body) -> Result<Vec<u8>, TransportError> {
+    body.with_config()
+        .limit(BODY_LIMIT)
+        .read_to_vec()
+        .map_err(|e| match e {
+            ureq::Error::BodyExceedsLimit(_) => TransportError::TooLarge,
+            other => network(other),
+        })
 }
 
 fn network(error: ureq::Error) -> TransportError {
@@ -195,5 +199,18 @@ mod tests {
         );
 
         assert!(!config.tls_config().disable_verification());
+    }
+
+    // The body reader of the applet's transport, fed bytes made in memory
+    // with no connection, reads a body of exactly 16 MiB whole, and
+    // refuses one byte more as too large rather than as a network failure.
+    #[test]
+    fn the_real_body_reader_reads_16_mib_and_refuses_one_byte_more() {
+        let limit = 16 * 1024 * 1024;
+        let mut fits = ureq::Body::builder().data(vec![b' '; limit]);
+        assert_eq!(read_body(&mut fits).map(|b| b.len()), Ok(limit));
+
+        let mut over = ureq::Body::builder().data(vec![b' '; limit + 1]);
+        assert_eq!(read_body(&mut over), Err(TransportError::TooLarge));
     }
 }
