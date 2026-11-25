@@ -1671,7 +1671,7 @@ mod tests {
         let limits = applet_window::forecast_popup_limits();
         let node = frame.as_widget_mut().layout(&mut tree, &renderer, &limits);
         let page = &node.children()[0];
-        let bottom = page.children()[1].bounds();
+        let bottom = page.children().last().unwrap().bounds();
         let origin = page.bounds().position();
         let bottom = Rectangle {
             x: origin.x + bottom.x,
