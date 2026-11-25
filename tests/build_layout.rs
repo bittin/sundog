@@ -56,8 +56,12 @@ fn package_has_its_name_edition_licence_and_rust_version() {
     );
 }
 
-// Cargo.lock holds exactly one libcosmic, taken from the pinned commit; a
-// lock that moved to another commit fails here even when it still builds.
+// Cargo.lock holds exactly one libcosmic, taken from the pinned commit, and
+// every other crate of the libcosmic repository comes from that same commit
+// and source; a lock that moved to another commit fails here even when it
+// still builds. Two sources of one repository would lock the shared crates
+// twice, which cargo then refuses to vendor, so the manifest
+// names libcosmic by its plain URL with no rev, and the lock alone pins it.
 #[test]
 fn lock_pins_libcosmic_to_its_commit() {
     let lock = read("Cargo.lock");
@@ -68,19 +72,39 @@ fn lock_pins_libcosmic_to_its_commit() {
         "Cargo.lock has {} libcosmic",
         packages.len()
     );
+    let pinned = format!("git+https://github.com/pop-os/libcosmic#{LIBCOSMIC_COMMIT}");
     let source = toml_string(&packages[0], "source").expect("libcosmic has no source");
-    assert_eq!(
-        source,
-        format!(
-            "git+https://github.com/pop-os/libcosmic?rev={LIBCOSMIC_COMMIT}#{LIBCOSMIC_COMMIT}"
-        )
-    );
+    assert_eq!(source, pinned);
+    let mut from_repository = 0;
+    for block in lock.split("[[package]]") {
+        let Some(source) = toml_string(block, "source") else {
+            continue;
+        };
+        if source.starts_with("git+https://github.com/pop-os/libcosmic") {
+            from_repository += 1;
+            assert_eq!(
+                source,
+                pinned,
+                "{} comes from another libcosmic source",
+                toml_string(block, "name").unwrap_or_default()
+            );
+        }
+    }
+    assert!(from_repository > 1, "no other crate of libcosmic is locked");
     let manifest = read("Cargo.toml");
+    let section = manifest
+        .split("[dependencies.libcosmic]")
+        .nth(1)
+        .expect("Cargo.toml has no [dependencies.libcosmic]");
+    let section = section.split("\n[").next().unwrap();
     assert_eq!(
-        toml_string(&manifest, "rev").as_deref(),
-        Some(LIBCOSMIC_COMMIT)
+        toml_string(section, "git").as_deref(),
+        Some("https://github.com/pop-os/libcosmic")
     );
-    assert!(manifest.contains("default-features = false"));
+    for key in ["rev", "branch", "tag"] {
+        assert_eq!(toml_string(section, key), None, "libcosmic names a {key}");
+    }
+    assert!(section.contains("default-features = false"));
 }
 
 // libcosmic is built with exactly the features the applet needs. The
