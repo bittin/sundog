@@ -42,10 +42,6 @@ fn package_has_its_name_edition_licence_and_rust_version() {
     assert_eq!(toml_string(&manifest, "edition").as_deref(), Some("2024"));
     assert_eq!(toml_string(&manifest, "license").as_deref(), Some("MIT"));
     assert_eq!(
-        toml_string(&manifest, "version").as_deref(),
-        Some("0.1.0-dev")
-    );
-    assert_eq!(
         toml_string(&manifest, "rust-version").as_deref(),
         Some("1.95")
     );
@@ -54,6 +50,27 @@ fn package_has_its_name_edition_licence_and_rust_version() {
         Path::new(env!("CARGO_BIN_EXE_cosmic-applet-sundog")).exists(),
         "the binary cosmic-applet-sundog is not built"
     );
+}
+
+// The version is written in three places, and release tooling reads VERSION
+// while cargo reads the other two: Cargo.toml, the applet's own entry in
+// Cargo.lock and VERSION hold the same version, which is also the one the
+// build sees.
+#[test]
+fn version_is_the_same_in_every_place_that_holds_it() {
+    let version = read("VERSION");
+    assert!(version.ends_with('\n') && version.lines().count() == 1);
+    let version = version.trim_end();
+    let manifest = read("Cargo.toml");
+    assert_eq!(toml_string(&manifest, "version").as_deref(), Some(version));
+    let lock = read("Cargo.lock");
+    let own: Vec<String> = lock_packages(&lock, "cosmic-applet-sundog")
+        .into_iter()
+        .filter(|block| toml_string(block, "source").is_none())
+        .collect();
+    assert_eq!(own.len(), 1, "Cargo.lock has {} own entries", own.len());
+    assert_eq!(toml_string(&own[0], "version").as_deref(), Some(version));
+    assert_eq!(env!("CARGO_PKG_VERSION"), version);
 }
 
 // Cargo.lock holds exactly one libcosmic, taken from the pinned commit, and

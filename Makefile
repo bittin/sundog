@@ -14,7 +14,8 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
-.PHONY: check deps hook fmt clippy test licences lint-a build sway-check flatpak
+.PHONY: check deps hook fmt clippy test licences lint-a build sway-check flatpak \
+	version-bump
 
 check: deps hook fmt clippy test licences lint-a
 
@@ -57,6 +58,11 @@ sway-check: build
 	tools/sway-check.sh
 	tools/sway-check.sh --from-disk
 	tests/sway-check-test.sh
+
+# Set the version in Cargo.toml, Cargo.lock and VERSION at once, as in
+# `make version-bump VERSION=0.2.0`; the tool refuses a version of another form.
+version-bump:
+	python3 tools/version-bump.py "$(VERSION)"
 
 # The Flatpak bundle, built, installed into the project's own Flatpak folder
 # and started in the headless sway through `flatpak run`.
