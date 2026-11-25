@@ -1150,11 +1150,32 @@ fn window_events(event: Event, _status: event::Status, window: window::Id) -> Op
     }
 }
 
-/// What the panel button holds: the weather icon, the alert mark while an
-/// alert is active, and the text, in that order and 4 px apart. On a panel
-/// along the top or bottom they stand in a row; on a panel at the side, in
-/// a column, each under the one before. The mark has the weather icon's
-/// size and comes after it, so it never moves the weather icon.
+/// One part of the panel button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ButtonPart {
+    WeatherIcon,
+    Mark(view::Mark),
+    Text,
+}
+
+/// The parts of the panel button in the order they are drawn: the weather
+/// icon, the alert mark while an alert is active, and the text. The mark
+/// comes after the weather icon, so that it never moves that icon. The
+/// order is worked out here rather than in the layout because the two icons
+/// have the same size, and their positions alone cannot tell them apart.
+fn button_parts(shown: &view::Panel) -> Vec<ButtonPart> {
+    let mut parts = Vec::with_capacity(3);
+    parts.push(ButtonPart::WeatherIcon);
+    if let Some(mark) = shown.mark {
+        parts.push(ButtonPart::Mark(mark));
+    }
+    parts.push(ButtonPart::Text);
+    parts
+}
+
+/// What the panel button holds: its parts, 4 px apart. On a panel along the
+/// top or bottom they stand in a row; on a panel at the side, in a column,
+/// each under the one before. The mark has the weather icon's size.
 fn button_content(
     layout: Layout,
     metrics: Metrics,
@@ -1166,13 +1187,16 @@ fn button_content(
             .size(metrics.icon)
             .icon()
             .class(class)
+            .into()
     };
-    let mut items: Vec<Element<'static, Message>> = Vec::with_capacity(3);
-    items.push(icon(shown.icon, on_background_icon()).into());
-    if let Some(mark) = shown.mark {
-        items.push(icon(mark.icon, mark_icon(mark.color)).into());
-    }
-    items.push(styled_text(metrics.text, shown.text.clone()).into());
+    let items: Vec<Element<'static, Message>> = button_parts(shown)
+        .into_iter()
+        .map(|part| match part {
+            ButtonPart::WeatherIcon => icon(shown.icon, on_background_icon()),
+            ButtonPart::Mark(mark) => icon(mark.icon, mark_icon(mark.color)),
+            ButtonPart::Text => styled_text(metrics.text, shown.text.clone()).into(),
+        })
+        .collect();
     match layout {
         Layout::Row => widget::row::with_children(items)
             .spacing(SPACING)
@@ -2053,7 +2077,7 @@ mod tests {
 
     /// The bounds of the parts of the button's content, in the order they
     /// are drawn, laid out for `layout` at the panel size `size`.
-    fn button_parts(layout: Layout, size: PanelSize, shown: &view::Panel) -> Vec<Rectangle> {
+    fn laid_out_parts(layout: Layout, size: PanelSize, shown: &view::Panel) -> Vec<Rectangle> {
         leaves(&layout_in(
             button_content(layout, size.metrics(), shown),
             f32::INFINITY,
@@ -2073,17 +2097,35 @@ mod tests {
         let gap = f32::from(SPACING);
         let panels = alert_panels();
         assert_eq!(panels[1].icon, "dialog-warning-symbolic");
+        for shown in &panels {
+            let mark = shown.mark.expect("an active alert");
+            let unmarked = view::Panel {
+                mark: None,
+                ..shown.clone()
+            };
+            assert_eq!(
+                button_parts(shown),
+                [
+                    ButtonPart::WeatherIcon,
+                    ButtonPart::Mark(mark),
+                    ButtonPart::Text
+                ]
+            );
+            assert_eq!(
+                button_parts(&unmarked),
+                [ButtonPart::WeatherIcon, ButtonPart::Text]
+            );
+        }
         for size in [PanelSize::S, PanelSize::XL] {
             let side = f32::from(size.metrics().icon);
             for shown in &panels {
-                assert!(shown.mark.is_some(), "{shown:?}");
                 let unmarked = view::Panel {
                     mark: None,
                     ..shown.clone()
                 };
                 for layout in [Layout::Row, Layout::Column] {
-                    let parts = button_parts(layout, size, shown);
-                    let before = button_parts(layout, size, &unmarked);
+                    let parts = laid_out_parts(layout, size, shown);
+                    let before = laid_out_parts(layout, size, &unmarked);
                     assert_eq!(parts.len(), 3, "{layout:?} {shown:?}");
                     assert_eq!(before.len(), 2, "{layout:?} {shown:?}");
                     let (icon, mark, text) = (parts[0], parts[1], parts[2]);
