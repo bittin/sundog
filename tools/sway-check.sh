@@ -17,7 +17,8 @@
 # list popups, so those two runs pass only when the applet logs that the
 # popup reached the screen on the page that was asked for. A command that
 # starts with `flatpak run` gets the variable as its --env option, since the
-# sandbox does not pass on the caller's environment.
+# sandbox does not pass on the caller's environment, and --die-with-parent,
+# so that stopping one run also stops the applet inside the sandbox.
 #
 # With --own-home, HOME is also a new, empty folder of the run. A Flatpak app
 # keeps its data under ~/.var/app/ and not in the XDG folders, so without this
@@ -180,12 +181,15 @@ run() {
 	local log="$base/applet-$name.log"
 	local start=("${command[@]}")
 	local open_env=()
-	if [ -n "$page" ]; then
-		if [ "${start[0]}" = flatpak ] && [ "${start[1]:-}" = run ]; then
-			start=(flatpak run "--env=SUNDOG_OPEN=$page" "${start[@]:2}")
-		else
-			open_env=(SUNDOG_OPEN="$page")
-		fi
+	if [ "${start[0]}" = flatpak ] && [ "${start[1]:-}" = run ]; then
+		# Without --die-with-parent, stopping `flatpak run` leaves the applet
+		# in its sandbox running, and its window would still be in the tree
+		# when the next run looks for exactly one.
+		local options=(--die-with-parent)
+		[ -n "$page" ] && options+=("--env=SUNDOG_OPEN=$page")
+		start=(flatpak run "${options[@]}" "${start[@]:2}")
+	elif [ -n "$page" ]; then
+		open_env=(SUNDOG_OPEN="$page")
 	fi
 
 	"${session[@]}" "${applet_env[@]}" "${open_env[@]}" WAYLAND_DISPLAY="$display" \
