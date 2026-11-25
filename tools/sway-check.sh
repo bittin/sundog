@@ -38,6 +38,15 @@
 # The first run starts as the applet does in the panel; the second also opens
 # the popup, which has to log a body that starts with the alert section.
 #
+# Each run keeps the applet up for at least 10 s, and then reads the window
+# tree and the log every 0.2 s until the window is visible with no frame and
+# every line the run needs is in the log, for up to 30 s more. The window
+# shows for a moment with a border sway has not settled yet, and a loaded
+# machine or a sandbox makes the lines come late, so one reading at a fixed
+# time would fail an applet that works. SWAY_CHECK_SETTLE_SECONDS replaces
+# the 30 s; the test of the check sets it short for applets that are broken
+# on purpose, which can only fail at the deadline.
+#
 # The standard error of each run goes to its own file in the check's folder.
 # Exit 0 when every run passes: the applet still runs after the wait and its
 # window is visible. Otherwise exit 1 with the name of the run, the reason
@@ -46,6 +55,7 @@ set -euo pipefail
 
 app_id=io.github.elalonde.sundog
 wait_seconds=10
+settle_seconds=${SWAY_CHECK_SETTLE_SECONDS:-30}
 here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 
 from_disk=
@@ -82,6 +92,8 @@ fail_run() {
 for tool in sway swaymsg python3; do
 	command -v "$tool" >/dev/null || fail "$tool is missing"
 done
+[[ $settle_seconds =~ ^[0-9]+$ ]] ||
+	fail "SWAY_CHECK_SETTLE_SECONDS is not a number of seconds: $settle_seconds"
 
 cache_root="$HOME/.cache/jig/sundog"
 mkdir -p "$cache_root"
@@ -191,6 +203,109 @@ fi
 
 command=("$@")
 
+# Read the window tree and the run's log once. Set borders to the borders of
+# the applet's visible windows, and lacking to the first thing the run still
+# misses, or to nothing when the window and every line the run needs are
+# there. The arguments are those of run, and the log's path.
+borders=
+lacking=
+read_state() {
+	local name=$1 page=$2 log=$3 tree
+	borders=
+	lacking=
+	if ! tree=$(swaymsg -s "$ipc" -t get_tree -r); then
+		lacking="swaymsg could not read the window tree"
+		return 0
+	fi
+	borders=$(python3 -c '
+import json, sys
+app_id = sys.argv[1]
+def nodes(node):
+    yield node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        yield from nodes(child)
+print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
+               if n.get("app_id") == app_id and n.get("visible")))
+' "$app_id" <<<"$tree")
+
+	# The applet's window has to be visible and to have no frame: sway reports
+	# the border "csd" for a window that draws its own decorations, which for
+	# the applet means none. A window with a sway frame would not fit in the
+	# panel.
+	if [ -z "$borders" ]; then
+		lacking="no visible window with app ID $app_id"
+		return 0
+	fi
+	if [ "$borders" != csd ]; then
+		lacking="the window of $app_id has the border \"$borders\", not \"csd\": it has a frame"
+		return 0
+	fi
+
+	# The popup is not in sway's tree, so the applet's own line tells that the
+	# compositor showed it, on the page that the option asked for.
+	if [ -n "$page" ]; then
+		local shown=forecast
+		[ "$page" = settings ] && shown=settings
+		if ! grep -q "popup shown: $shown\$" "$log"; then
+			lacking="the applet did not log that the popup was shown on the $shown page"
+			return 0
+		fi
+	fi
+
+	if [ "$name" = from-disk ]; then
+		# The recorded Denver observation is -2 °C, which the panel shows as
+		# 28°F. The line comes from the start-up read of the disk, which runs
+		# before the first round, and so before any request.
+		if ! grep -q 'at start the saved forecast shows 28°F$' "$log"; then
+			lacking="the applet did not show the saved temperature at start"
+			return 0
+		fi
+		# The first round follows that line and fails on the closed port as a
+		# network error, which shows that its requests went nowhere.
+		if ! awk '/at start the saved forecast shows/ { shown = 1 }
+			shown && /round failed: network$/ { found = 1 }
+			END { exit !found }' "$log"; then
+			lacking="no round failed on the closed proxy port after the start"
+			return 0
+		fi
+		# The saved Denver alert answer holds no alert.
+		if ! grep -q 'at start the panel shows no alert mark$' "$log"; then
+			lacking="the applet did not show the panel without an alert mark"
+			return 0
+		fi
+	fi
+
+	if [ "$name" = from-disk-alert ]; then
+		# The saved Dallas alert answer holds one Freeze Warning, a severe
+		# alert that is still active ten minutes after its answer. There is
+		# no saved forecast for Dallas, so the mark has to show beside the
+		# warning icon of a panel with no forecast.
+		if ! grep -q 'at start the panel shows the alert mark: severe, destructive$' "$log"; then
+			lacking="the applet did not show the alert mark of the saved alert"
+			return 0
+		fi
+		# This run also opens the popup, whose body has to start with the
+		# alert section and its one row, before the text that says why
+		# there is no forecast.
+		if ! grep -q 'popup body: Alerts (1 active), message$' "$log"; then
+			lacking="the popup did not show the saved alert first in its body"
+			return 0
+		fi
+	fi
+	return 0
+}
+
+# Fail the run when the applet has exited, with its exit code in the reason.
+fail_if_exited() {
+	local name=$1 log=$2 when=$3 status
+	if ! kill -0 "$applet_pid" 2>/dev/null; then
+		status=0
+		wait "$applet_pid" || status=$?
+		applet_pid=
+		fail_run "$name" "$log" "the applet exited with code $status $when"
+	fi
+}
+
 # One run of the applet: start it, wait, check its window and its log, and
 # stop it, so that the next run starts in the same sway with no window of
 # this one left. The name is the run's name in messages and in the name of
@@ -217,80 +332,41 @@ run() {
 
 	# Poll during the wait, so that an applet that exits early fails at once
 	# and its exit code is in the reason.
-	local status
 	for _ in $(seq $((wait_seconds * 10))); do
-		if ! kill -0 "$applet_pid" 2>/dev/null; then
-			status=0
-			wait "$applet_pid" || status=$?
-			applet_pid=
-			fail_run "$name" "$log" "the applet exited with code $status before $wait_seconds s"
-		fi
+		fail_if_exited "$name" "$log" "before $wait_seconds s"
 		sleep 0.1
 	done
 
-	# The applet's window has to be visible and to have no frame: sway reports
-	# the border "csd" for a window that draws its own decorations, which for
-	# the applet means none. A window with a sway frame would not fit in the
-	# panel.
-	local tree borders
-	tree=$(swaymsg -s "$ipc" -t get_tree -r) || fail_run "$name" "$log" "swaymsg could not read the window tree"
-	borders=$(python3 -c '
-import json, sys
-app_id = sys.argv[1]
-def nodes(node):
-    yield node
-    for child in node.get("nodes", []) + node.get("floating_nodes", []):
-        yield from nodes(child)
-print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
-               if n.get("app_id") == app_id and n.get("visible")))
-' "$app_id" <<<"$tree")
-	[ -n "$borders" ] || fail_run "$name" "$log" "no visible window with app ID $app_id after $wait_seconds s"
-	[ "$borders" = csd ] ||
-		fail_run "$name" "$log" "the window of $app_id has the border \"$borders\", not \"csd\": it has a frame"
+	# Then wait for the window and the log lines, and fail only at the
+	# deadline, with the first thing still missing and every border seen.
+	local deadline=$((SECONDS + settle_seconds)) seen=
+	while :; do
+		fail_if_exited "$name" "$log" "before its window and its log lines were complete"
+		read_state "$name" "$page" "$log"
+		if [ -n "$borders" ] && [[ "; $seen; " != *"; $borders; "* ]]; then
+			seen="${seen:+$seen; }$borders"
+		fi
+		[ -z "$lacking" ] && break
+		if [ "$SECONDS" -ge "$deadline" ]; then
+			fail_run "$name" "$log" "$lacking after $((wait_seconds + settle_seconds)) s" \
+				"(borders seen: ${seen:-none})"
+		fi
+		sleep 0.2
+	done
+	# The applet has to be up still after its window settled, not only to
+	# have shown it.
+	fail_if_exited "$name" "$log" "after its window and its log lines were complete"
 
-	# The popup is not in sway's tree, so the applet's own line tells that the
-	# compositor showed it, on the page that the option asked for.
-	if [ -n "$page" ]; then
-		local shown=forecast
-		[ "$page" = settings ] && shown=settings
-		grep -q "popup shown: $shown\$" "$log" ||
-			fail_run "$name" "$log" "the applet did not log that the popup was shown on the $shown page"
-	fi
-
-	if [ "$name" = from-disk ]; then
-		# The recorded Denver observation is -2 °C, which the panel shows as
-		# 28°F. The line comes from the start-up read of the disk, which runs
-		# before the first round, and so before any request.
-		grep -q 'at start the saved forecast shows 28°F$' "$log" ||
-			fail_run "$name" "$log" "the applet did not show the saved temperature at start"
-		# The first round follows that line and fails on the closed port as a
-		# network error, which shows that its requests went nowhere.
-		awk '/at start the saved forecast shows/ { shown = 1 }
-			shown && /round failed: network$/ { found = 1 }
-			END { exit !found }' "$log" ||
-			fail_run "$name" "$log" "no round failed on the closed proxy port after the start"
+	case "$name" in
+	from-disk)
 		echo "sway-check: the applet shows the saved temperature at start, before any request"
-		# The saved Denver alert answer holds no alert.
-		grep -q 'at start the panel shows no alert mark$' "$log" ||
-			fail_run "$name" "$log" "the applet did not show the panel without an alert mark"
 		echo "sway-check: with no saved alert the panel shows no alert mark"
-	fi
-
-	if [ "$name" = from-disk-alert ]; then
-		# The saved Dallas alert answer holds one Freeze Warning, a severe
-		# alert that is still active ten minutes after its answer. There is
-		# no saved forecast for Dallas, so the mark has to show beside the
-		# warning icon of a panel with no forecast.
-		grep -q 'at start the panel shows the alert mark: severe, destructive$' "$log" ||
-			fail_run "$name" "$log" "the applet did not show the alert mark of the saved alert"
+		;;
+	from-disk-alert)
 		echo "sway-check: with a saved severe alert the panel shows the alert mark"
-		# This run also opens the popup, whose body has to start with the
-		# alert section and its one row, before the text that says why
-		# there is no forecast.
-		grep -q 'popup body: Alerts (1 active), message$' "$log" ||
-			fail_run "$name" "$log" "the popup did not show the saved alert first in its body"
 		echo "sway-check: with a saved severe alert the popup shows the alert section first"
-	fi
+		;;
+	esac
 
 	kill "$applet_pid" 2>/dev/null || true
 	wait "$applet_pid" 2>/dev/null || true

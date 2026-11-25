@@ -1,6 +1,7 @@
 #!/bin/bash
 # Test the headless sway check itself: it passes for the real applet without
-# writing outside its own folder, and it fails for an applet that exits at
+# writing outside its own folder, also when the window shows only after the
+# first 10 s, and it fails for an applet that exits at
 # start, for one that stays up but never shows a window, for a window with a
 # frame, with a forecast on disk for an applet that does not show it or that
 # does not show the saved alert, for an applet that ignores the start option
@@ -37,6 +38,12 @@ shallow=("$HOME" /tmp)
 # file counts only when its name points at this run. The applet's own
 # folders carry its app ID, so every file in them counts.
 written_by_run='(cosmic|sundog|sway|wayland-|fontconfig|mesa_shader)'
+
+# The check waits up to 30 s after its first 10 s for a window or a log line
+# that comes late. An applet that is broken on purpose never gets there, so
+# it fails only at that deadline; those cases run with a deadline of 2 s, so
+# that the test does not wait half a minute for each of them.
+broken_settle=(env SWAY_CHECK_SETTLE_SECONDS=2)
 
 mkdir -p "$cache_root"
 marker=$(mktemp "$cache_root/sway-check-test.XXXXXX")
@@ -81,7 +88,7 @@ if "$check" sh -c 'exit 1' 2>/dev/null; then
 fi
 
 # An applet that runs but never maps a window makes the check fail.
-if "$check" sleep 60 2>/dev/null; then
+if "${broken_settle[@]}" "$check" sleep 60 2>/dev/null; then
 	fail "the check passes for an applet that shows no window"
 fi
 
@@ -93,15 +100,24 @@ framed='"$0" & sleep 3
 swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)" \
 	"[app_id=io.github.elalonde.sundog] border normal" >/dev/null
 wait'
-if "$check" sh -c "$framed" "$applet" 2>/dev/null; then
+if "${broken_settle[@]}" "$check" sh -c "$framed" "$applet" 2>/dev/null; then
 	fail "the check passes for an applet window with a frame"
+fi
+
+# The real applet that starts only 11 s after the check started it shows its
+# window after the first 10 s are over, as a slow machine or sandbox may. A
+# single reading at 10 s would fail it; the check waits for the window and
+# passes.
+late='sleep 11; exec "$0"'
+if ! "$check" sh -c "$late" "$applet" >/dev/null; then
+	fail "the check fails for an applet whose window shows after 10 s"
 fi
 
 # The real applet started with an empty cache folder of its own, so that it
 # cannot find the saved forecast, makes the check with a forecast on disk
 # fail.
 no_cache='XDG_CACHE_HOME="$XDG_CACHE_HOME/empty" exec "$0"'
-if "$check" --from-disk sh -c "$no_cache" "$applet" 2>/dev/null; then
+if "${broken_settle[@]}" "$check" --from-disk sh -c "$no_cache" "$applet" 2>/dev/null; then
 	fail "the check passes for an applet that does not show the saved forecast"
 fi
 
@@ -110,7 +126,7 @@ fi
 # a forecast on disk fail, and names that run; the run before it, whose saved
 # answer holds no alert, still passes.
 no_alerts='rm -f -- "$XDG_CACHE_HOME/io.github.elalonde.sundog/nws-alerts.json"; exec "$0"'
-if reason=$("$check" --from-disk sh -c "$no_alerts" "$applet" 2>&1 >/dev/null); then
+if reason=$("${broken_settle[@]}" "$check" --from-disk sh -c "$no_alerts" "$applet" 2>&1 >/dev/null); then
 	fail "the check passes for an applet that does not show the saved alert"
 elif ! grep -q '^sway-check: run from-disk-alert: ' <<<"$reason"; then
 	fail "the check fails for an applet that does not show the saved alert, but not in the alert run"
@@ -132,7 +148,7 @@ fi
 # The real applet started with the start option removed shows no popup, so
 # the run with SUNDOG_OPEN=popup makes the check fail, and names that run.
 ignored='unset SUNDOG_OPEN; exec "$0"'
-if reason=$("$check" sh -c "$ignored" "$applet" 2>&1 >/dev/null); then
+if reason=$("${broken_settle[@]}" "$check" sh -c "$ignored" "$applet" 2>&1 >/dev/null); then
 	fail "the check passes for an applet that ignores the start option"
 elif ! grep -q '^sway-check: run popup: ' <<<"$reason"; then
 	fail "the check fails for an applet that ignores the start option, but not in the popup run"
