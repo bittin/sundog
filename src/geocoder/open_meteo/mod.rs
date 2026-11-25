@@ -1,0 +1,322 @@
+//! The Open-Meteo geocoding service, which searches the GeoNames data.
+//!
+//! One search is one `GET` with the typed text and fixed parameters; the
+//! answer is a JSON object whose `results` lists the places found, and that
+//! has no `results` at all when nothing matches.
+
+use serde_json::{Map, Value};
+
+use super::{GeoResult, Geocoder, MAX_RESULTS, Outcome, SearchError};
+use crate::http::{Transport, TransportError, USER_AGENT};
+
+/// The start of every search URL; the text follows it.
+const SEARCH: &str = "https://geocoding-api.open-meteo.com/v1/search?name=";
+
+/// The parameters after the text, in the order they are sent: at most 10
+/// results, names in English, a JSON answer.
+const PARAMETERS: &str = "&count=10&language=en&format=json";
+
+/// The credit line that the service's terms and the GeoNames licence ask
+/// for.
+const ATTRIBUTION: &str = "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)";
+
+/// The headers of a search, and no others: the same identity as the
+/// weather requests, and the kind of answer wanted. Nothing else that could
+/// tell who is searching is sent.
+const HEADERS: [(&str, &str); 2] = [("User-Agent", USER_AGENT), ("Accept", "application/json")];
+
+pub struct OpenMeteo {
+    transport: Box<dyn Transport>,
+}
+
+impl OpenMeteo {
+    pub fn new(transport: Box<dyn Transport>) -> OpenMeteo {
+        OpenMeteo { transport }
+    }
+}
+
+impl Geocoder for OpenMeteo {
+    fn search(&self, text: &str) -> Outcome {
+        let answer = match self.transport.get(&url(text), &HEADERS) {
+            Ok(answer) => answer,
+            Err(TransportError::Network(_)) => return Err(SearchError::Network),
+            // A body too large to read cannot be read as a list either.
+            Err(TransportError::TooLarge) => return Err(SearchError::Data),
+        };
+        if answer.status != 200 {
+            return Err(SearchError::Service(answer.status));
+        }
+        read(&answer.body)
+    }
+
+    fn attribution(&self) -> &'static str {
+        ATTRIBUTION
+    }
+}
+
+/// The URL of a search for `text`. Every byte of the text in UTF-8 is
+/// percent-encoded except letters, digits and `-._~`, so that a space, a
+/// comma or a letter outside ASCII reaches the service as typed, and no
+/// character of the text can add a parameter of its own.
+fn url(text: &str) -> String {
+    let mut url = String::from(SEARCH);
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            url.push(char::from(byte));
+        } else {
+            url.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    url.push_str(PARAMETERS);
+    url
+}
+
+/// Reads the body of a 200 answer. An object with no `results` is how the
+/// service says that nothing matched.
+fn read(body: &[u8]) -> Outcome {
+    let Ok(Value::Object(answer)) = serde_json::from_slice::<Value>(body) else {
+        return Err(SearchError::Data);
+    };
+    let results = match answer.get("results") {
+        None => return Ok(Vec::new()),
+        Some(Value::Array(results)) => results,
+        Some(_) => return Err(SearchError::Data),
+    };
+    Ok(results
+        .iter()
+        .filter_map(|r| result(r.as_object()?))
+        .take(MAX_RESULTS)
+        .collect())
+}
+
+/// One element of `results`, when it has a name and coordinates on the
+/// globe; an element without them cannot be chosen, so it is left out
+/// rather than failing the whole search.
+fn result(fields: &Map<String, Value>) -> Option<GeoResult> {
+    let name = present(fields, "name")?;
+    let latitude = fields
+        .get("latitude")?
+        .as_f64()
+        .filter(|l| l.is_finite() && l.abs() <= 90.0)?;
+    let longitude = fields
+        .get("longitude")?
+        .as_f64()
+        .filter(|l| l.is_finite() && l.abs() <= 180.0)?;
+    Some(GeoResult::new(
+        fields.get("id").and_then(Value::as_i64),
+        name,
+        (latitude, longitude),
+        present(fields, "admin1"),
+        present(fields, "country"),
+        present(fields, "country_code"),
+        present(fields, "timezone"),
+    ))
+}
+
+/// A text field that is a string with more than white space in it, kept
+/// as it came. A blank text is treated as absent, so that a label never
+/// ends in an empty part.
+fn present(fields: &Map<String, Value>, key: &str) -> Option<String> {
+    fields
+        .get(key)?
+        .as_str()
+        .filter(|t| !t.trim().is_empty())
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geocoder::message;
+    use crate::testing::{Scenario, assert_matches_expected, expected, read_tsv, to_json};
+    use serde_json::json;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::Arc;
+
+    /// The transport that the geocoder owns, sharing the test's scenario so
+    /// that the test can read what was asked.
+    struct Shared(Arc<Scenario>);
+
+    impl Transport for Shared {
+        fn get(
+            &self,
+            url: &str,
+            headers: &[(&str, &str)],
+        ) -> Result<crate::http::Response, TransportError> {
+            self.0.get(url, headers)
+        }
+    }
+
+    fn geocoder_over(pairs: &[(&str, &str)]) -> (OpenMeteo, Arc<Scenario>) {
+        let scenario = Arc::new(Scenario::new(pairs));
+        (OpenMeteo::new(Box::new(Shared(scenario.clone()))), scenario)
+    }
+
+    /// The folder under `tests/data/geo/` that holds the recorded answer of
+    /// an expected outcome.
+    fn answer_file(name: &str) -> String {
+        ["live", "hand", "derived"]
+            .iter()
+            .map(|folder| format!("geo/{folder}/{name}"))
+            .find(|file| crate::testing::data(&format!("{file}.meta")).exists())
+            .unwrap_or_else(|| panic!("no recorded answer for {name}"))
+    }
+
+    // Each typed text of the searches table is trimmed and checked as the
+    // settings page does it: a text of 2 letters or more is sent once, at
+    // exactly the URL of the table, and a shorter one sends nothing and
+    // gives the table's message.
+    #[test]
+    fn each_typed_text_is_sent_at_its_url_or_refused() {
+        let rows = read_tsv("expected/geo/searches.tsv");
+        assert!(rows.len() >= 15);
+        for row in rows {
+            let typed: String = serde_json::from_str(&row["typed"]).unwrap();
+            match crate::settings::search_text(&typed) {
+                Ok(text) => {
+                    assert_eq!(row["sent"], "yes", "{typed:?}");
+                    let (geocoder, scenario) =
+                        geocoder_over(&[(row["url"].as_str(), "geo/live/no-match")]);
+                    let _ = geocoder.search(&text);
+                    assert_eq!(scenario.urls(), [row["url"].clone()], "{typed:?}");
+                }
+                Err(refused) => {
+                    assert_eq!(row["sent"], "no", "{typed:?}");
+                    assert_eq!(refused, row["message"], "{typed:?}");
+                }
+            }
+        }
+    }
+
+    // A search carries the applet's User-Agent and asks for plain JSON,
+    // with no other header. A redirect is an answer, not followed: the 301
+    // with a Location gives a service error after one request.
+    #[test]
+    fn a_search_sends_two_headers_and_follows_no_redirect() {
+        let denver = url("Denver");
+        let (geocoder, scenario) = geocoder_over(&[(denver.as_str(), "geo/live/denver")]);
+        assert_eq!(geocoder.search("Denver").map(|r| r.len()), Ok(10));
+        let headers = &scenario.asked()[0].headers;
+        let expected_agent = format!(
+            "sundog/{} (https://github.com/elalonde/sundog)",
+            env!("CARGO_PKG_VERSION")
+        );
+        assert_eq!(
+            headers,
+            &[
+                ("User-Agent".to_owned(), expected_agent),
+                ("Accept".to_owned(), "application/json".to_owned()),
+            ]
+        );
+
+        let (geocoder, scenario) = geocoder_over(&[(denver.as_str(), "geo/derived/redirect-301")]);
+        assert_eq!(geocoder.search("Denver"), Err(SearchError::Service(301)));
+        assert_eq!(scenario.urls(), [denver]);
+    }
+
+    // Every recorded search answer, served at the URL of the text it
+    // answers, gives the expected outcome: its kind, its status, the
+    // message of the settings page and each result field by field, the
+    // coordinates within the bound of the number comparison.
+    #[test]
+    fn each_recorded_answer_gives_its_expected_outcome() {
+        let folder = crate::testing::data("expected/geo/outcomes");
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter_map(|f| f.strip_suffix(".json").map(str::to_owned))
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), 16, "{names:?}");
+        for name in names {
+            let want = expected(&format!("expected/geo/outcomes/{name}.json"));
+            let text = want["text"].as_str().unwrap();
+            let file = answer_file(&name);
+            let (geocoder, _) = geocoder_over(&[(url(text).as_str(), file.as_str())]);
+            let outcome = geocoder.search(text);
+            let (kind, status) = match &outcome {
+                Ok(_) => ("results", json!(200)),
+                Err(SearchError::Network) => ("network", json!(null)),
+                Err(SearchError::Service(status)) => ("service", json!(status)),
+                Err(SearchError::Data) => ("data", json!(200)),
+            };
+            let got = json!({
+                "text": text,
+                "outcome": kind,
+                "status": status,
+                "message": message(text, &outcome),
+                "results": to_json(&outcome.clone().unwrap_or_default()),
+            });
+            println!("{name}");
+            assert_matches_expected(&got, &want);
+        }
+    }
+
+    // A search for a URL that the scenario does not hold fails the test at
+    // once rather than reaching the network. A recorded file is served at
+    // the URL of its pair, whatever URL it was recorded at: the Kremmling
+    // answer served at the Denver URL gives the Kremmling results.
+    #[test]
+    fn the_test_transport_serves_only_its_scenario() {
+        let (geocoder, scenario) = geocoder_over(&[(url("Denver").as_str(), "geo/live/denver")]);
+        let outside = catch_unwind(AssertUnwindSafe(|| geocoder.search("Paris")));
+        assert!(outside.is_err(), "a URL outside the scenario was answered");
+        assert_eq!(scenario.urls(), [url("Paris")]);
+
+        let (geocoder, _) = geocoder_over(&[(url("Denver").as_str(), "geo/live/kremmling-co")]);
+        let results = geocoder.search("Denver").unwrap();
+        assert_eq!(results[0].label, "Kremmling, Colorado, United States");
+    }
+
+    // The attribution that the settings page shows comes from here.
+    #[test]
+    fn the_attribution_names_the_service_and_the_data() {
+        let (geocoder, _) = geocoder_over(&[]);
+        assert_eq!(
+            geocoder.attribution(),
+            "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)"
+        );
+    }
+
+    // Every recorded answer of the place search has the form of a recorded
+    // answer, in order, with the kind of a search and the URL of the search
+    // it answers; the handwritten and derived ones say so.
+    #[test]
+    fn every_recorded_search_answer_has_the_recorded_form() {
+        let mut checked = 0;
+        for folder in ["live", "hand", "derived"] {
+            let path = crate::testing::data(&format!("geo/{folder}"));
+            for entry in std::fs::read_dir(path).unwrap() {
+                let file = entry.unwrap().file_name().into_string().unwrap();
+                let Some(name) = file.strip_suffix(".meta") else {
+                    continue;
+                };
+                let meta =
+                    std::fs::read_to_string(crate::testing::data(&format!("geo/{folder}/{file}")))
+                        .unwrap();
+                let keys: Vec<&str> = meta
+                    .lines()
+                    .map(|l| l.split_once(": ").unwrap().0)
+                    .collect();
+                assert_eq!(keys[..4], ["status", "source", "kind", "url"], "{file}");
+                let order = crate::http::KEPT_HEADERS;
+                let headers: Vec<usize> = keys[4..]
+                    .iter()
+                    .map(|k| order.iter().position(|h| h == k).expect(k))
+                    .collect();
+                assert!(headers.is_sorted(), "{file}");
+                let recorded = crate::testing::recorded(&format!("geo/{folder}/{name}"));
+                assert_eq!(recorded.meta["kind"], "search", "{file}");
+                assert!(recorded.meta["url"].starts_with(SEARCH), "{file}");
+                let source = &recorded.meta["source"];
+                match folder {
+                    "live" => assert_eq!(source, "live"),
+                    "hand" => assert_eq!(source, "handwritten"),
+                    _ => assert!(source.starts_with("derived: "), "{file}"),
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 16);
+    }
+}

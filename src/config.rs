@@ -24,7 +24,13 @@ pub const VERSION: u64 = 1;
 pub const DEFAULT_REFRESH_MINUTES: u32 = 15;
 
 /// The names of the keys, which are also the names of their files.
-pub const KEYS: [&str; 4] = ["latitude", "longitude", "unit", "refresh_minutes"];
+pub const KEYS: [&str; 5] = [
+    "latitude",
+    "longitude",
+    "unit",
+    "refresh_minutes",
+    "place_name",
+];
 
 /// The settings as read. Each field holds the value of its file, or the
 /// default when the file is missing or does not read.
@@ -35,6 +41,11 @@ pub struct Settings {
     pub unit: Unit,
     /// The interval as written; the refresh holds it to its bounds.
     pub refresh_minutes: u32,
+    /// The name of the place that the place search chose; none for
+    /// coordinates typed by hand. It means something only with the place
+    /// it was chosen with, so `place_name` gives it only while a place is
+    /// set.
+    pub place_name: Option<String>,
 }
 
 impl Default for Settings {
@@ -46,6 +57,7 @@ impl Default for Settings {
             longitude: None,
             unit: Unit::Fahrenheit,
             refresh_minutes: DEFAULT_REFRESH_MINUTES,
+            place_name: None,
         }
     }
 }
@@ -60,6 +72,12 @@ impl Settings {
             .longitude
             .filter(|l| l.is_finite() && l.abs() <= 180.0)?;
         Some(Place::new(latitude, longitude))
+    }
+
+    /// The name of the place, when a place is set and has one. Without a
+    /// place a name left in the files is ignored.
+    pub fn place_name(&self) -> Option<&str> {
+        self.place().and(self.place_name.as_deref())
     }
 
     /// Reads every key from the folder of the current version. Gives the
@@ -89,6 +107,7 @@ impl Settings {
                 "refresh_minutes" => {
                     self.refresh_minutes = ron::from_str(&text).map_err(problem)?
                 }
+                "place_name" => self.place_name = ron::from_str(&text).map_err(problem)?,
                 _ => {}
             }
             Ok(())
@@ -99,6 +118,7 @@ impl Settings {
                 "longitude" => self.longitude = defaults.longitude,
                 "unit" => self.unit = defaults.unit,
                 "refresh_minutes" => self.refresh_minutes = defaults.refresh_minutes,
+                "place_name" => self.place_name = defaults.place_name,
                 _ => {}
             }
         }
@@ -179,6 +199,70 @@ fn settings_at_start(config: Result<cosmic_config::Config, cosmic_config::Error>
     }
 }
 
+/// The folder that the applet writes its settings to.
+#[derive(Clone, Debug)]
+pub enum Folder {
+    /// The account's own, where cosmic-config puts it.
+    Account,
+    /// The settings under another config root, for the tests.
+    #[cfg(test)]
+    Root(std::path::PathBuf),
+}
+
+impl Folder {
+    fn open(&self) -> Result<cosmic_config::Config, cosmic_config::Error> {
+        match self {
+            Folder::Account => cosmic_config::Config::new(crate::applet::APP_ID, VERSION),
+            #[cfg(test)]
+            Folder::Root(root) => cosmic_config::Config::with_custom_path(
+                crate::applet::APP_ID,
+                VERSION,
+                root.clone(),
+            ),
+        }
+    }
+}
+
+/// A new place, to be written to the settings. The three keys go in one
+/// transaction, so that the watcher of the settings, here or in another
+/// process, never reads the new latitude with the old longitude or the old
+/// name: those are places the user never chose.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlaceWrite {
+    pub latitude: f64,
+    pub longitude: f64,
+    /// The name of the place, or none for coordinates typed by hand. It is
+    /// written as `None` rather than left alone, since cosmic-config cannot
+    /// remove a key and an old name would stay with the new place.
+    pub place_name: Option<String>,
+}
+
+impl PlaceWrite {
+    /// Writes the place. This touches the disk, so the applet runs it off
+    /// its update. A write that fails leaves the files as they were and
+    /// gives one log line; the applet keeps the place it applied, and a
+    /// later start reads the old one from the files.
+    pub fn run(&self, folder: &Folder) {
+        let written = folder.open().and_then(|config| {
+            let transaction = config.transaction();
+            self.set_keys(&transaction)?;
+            transaction.commit()
+        });
+        if let Err(e) = written {
+            crate::log(&format!(
+                "settings: the place was not saved; the transaction of latitude, longitude and place_name failed ({e})"
+            ));
+        }
+    }
+
+    /// The three `set` calls of the place, on one transaction.
+    fn set_keys(&self, transaction: &impl ConfigSet) -> Result<(), cosmic_config::Error> {
+        transaction.set("latitude", Some(self.latitude))?;
+        transaction.set("longitude", Some(self.longitude))?;
+        transaction.set("place_name", &self.place_name)
+    }
+}
+
 /// Lets cosmic-config's watcher hand the applet new settings. The reading
 /// itself is the one above, done on the watcher's task, never in the
 /// applet's update or view.
@@ -191,6 +275,7 @@ impl CosmicConfigEntry for Settings {
         transaction.set("longitude", self.longitude)?;
         transaction.set("unit", self.unit)?;
         transaction.set("refresh_minutes", self.refresh_minutes)?;
+        transaction.set("place_name", &self.place_name)?;
         transaction.commit()
     }
 
@@ -258,7 +343,8 @@ mod tests {
         assert_eq!(settings.unit, Unit::Fahrenheit);
         assert_eq!(settings.refresh_minutes, 15);
         assert_eq!(settings.place(), None);
-        assert_eq!(problems.len(), 4);
+        assert_eq!(settings.place_name, None);
+        assert_eq!(problems.len(), 5);
         assert_eq!(Settings::get_entry(&config).unwrap(), Settings::default());
     }
 
@@ -292,6 +378,7 @@ mod tests {
             longitude: Some(-104.9903),
             unit: Unit::Celsius,
             refresh_minutes: 30,
+            place_name: Some("Denver, Colorado, United States".to_owned()),
         };
         written.write_entry(&config).unwrap();
         let (settings, problems) = Settings::read(folder(&config).unwrap());
@@ -332,6 +419,7 @@ mod tests {
         std::fs::write(folder.join("longitude"), "None").unwrap();
         std::fs::write(folder.join("unit"), "Kelvin").unwrap();
         std::fs::write(folder.join("refresh_minutes"), "-5").unwrap();
+        std::fs::write(folder.join("place_name"), "None").unwrap();
         let (settings, problems) = Settings::read(&folder);
         assert_eq!(settings.latitude, Some(39.74));
         assert_eq!(settings.longitude, None);
@@ -340,6 +428,78 @@ mod tests {
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].starts_with("setting unit:"), "{problems:?}");
         assert!(problems[1].starts_with("setting refresh_minutes:"));
+    }
+
+    // A name written with a place reads back with it; the same name with
+    // no place set is ignored, and a file of `None` reads as no name.
+    #[test]
+    fn the_place_name_counts_only_with_a_place() {
+        let root = scratch("config-place-name");
+        let folder = root.join("v1");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("place_name"), r#"Some("Leadville, Colorado")"#).unwrap();
+        let (settings, _) = Settings::read(&folder);
+        assert_eq!(settings.place_name(), None);
+        std::fs::write(folder.join("latitude"), "Some(39.25)").unwrap();
+        std::fs::write(folder.join("longitude"), "Some(-106.29)").unwrap();
+        let (settings, _) = Settings::read(&folder);
+        assert_eq!(settings.place_name(), Some("Leadville, Colorado"));
+        std::fs::write(folder.join("place_name"), "None").unwrap();
+        let (settings, problems) = Settings::read(&folder);
+        assert_eq!(settings.place_name(), None);
+        assert!(problems.iter().all(|p| !p.contains("place_name")));
+    }
+
+    /// A stand-in for a transaction that keeps each `set` call.
+    #[derive(Default)]
+    struct Recorded(std::sync::Mutex<Vec<(String, String)>>);
+
+    impl ConfigSet for Recorded {
+        fn set<T: serde::Serialize>(
+            &self,
+            key: &str,
+            value: T,
+        ) -> Result<(), cosmic_config::Error> {
+            let text = ron::to_string(&value).unwrap();
+            self.0.lock().unwrap().push((key.to_owned(), text));
+            Ok(())
+        }
+    }
+
+    // A chosen place is three `set` calls on the one transaction it is
+    // given, the coordinates with all their decimals and the name; written
+    // for real, the three files read back as that place and name.
+    #[test]
+    fn a_new_place_is_three_keys_of_one_transaction() {
+        let write = PlaceWrite {
+            latitude: 39.73915,
+            longitude: -104.9847,
+            place_name: Some("Denver, Colorado, United States".to_owned()),
+        };
+        let recorded = Recorded::default();
+        write.set_keys(&recorded).unwrap();
+        assert_eq!(
+            recorded.0.into_inner().unwrap(),
+            [
+                ("latitude".to_owned(), "Some(39.73915)".to_owned()),
+                ("longitude".to_owned(), "Some(-104.9847)".to_owned()),
+                (
+                    "place_name".to_owned(),
+                    r#"Some("Denver, Colorado, United States")"#.to_owned()
+                ),
+            ]
+        );
+
+        let root = scratch("config-place-write");
+        write.run(&Folder::Root(root.clone()));
+        let config = config_in(&root);
+        let (settings, _) = Settings::read(folder(&config).unwrap());
+        assert_eq!(settings.latitude, Some(39.73915));
+        assert_eq!(settings.longitude, Some(-104.9847));
+        assert_eq!(
+            settings.place_name(),
+            Some("Denver, Colorado, United States")
+        );
     }
 
     // A changed key file is read again on its own: a new unit is reported

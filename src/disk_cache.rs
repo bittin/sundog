@@ -14,6 +14,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -296,17 +297,22 @@ pub fn load_at_start(
 /// One round for a place: the provider's fetch, then the round's changes
 /// to the disk. The round's result does not depend on the disk: a file
 /// that cannot be written leaves the new answers in memory and the model
-/// as it is.
+/// as it is. A round abandoned while it ran, because the place changed,
+/// writes nothing, so that the files of the new place are never replaced
+/// by the late answers of the old one.
 pub fn round(
     provider: &dyn Provider,
     disk: Option<&DiskCache>,
     place: &Place,
     now: Time,
     cache: &mut MemoryCache,
+    abandoned: &AtomicBool,
 ) -> Result<Forecast, ProviderError> {
     let result = fetch(provider, place, now, cache);
     let changes = cache.take_disk_changes();
-    if let Some(disk) = disk {
+    if let Some(disk) = disk
+        && !abandoned.load(Ordering::SeqCst)
+    {
         disk.apply(&place.text, &changes);
     }
     result

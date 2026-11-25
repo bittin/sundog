@@ -10,6 +10,8 @@ mod cache_files;
 mod condition;
 mod grid;
 mod model;
+#[cfg(test)]
+mod place_change;
 mod quantity;
 #[cfg(test)]
 mod refresh_rounds;

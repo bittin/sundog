@@ -6,10 +6,13 @@
 //! that may hand back a new job. A job, the start-up read of the disk cache
 //! or one round of requests, carries the memory cache with it and gives it
 //! back when it ends, so that the applet can run it on another thread while
-//! the panel keeps answering. Only one job runs at a time.
+//! the panel keeps answering. Only one job counts at a time: a change of
+//! place abandons the job that runs, whose results are then dropped, and
+//! starts the round of the new place at once.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cache::MemoryCache;
 use crate::config::Settings;
@@ -29,6 +32,13 @@ pub struct Job {
     disk: Option<DiskCache>,
     place: Place,
     cache: MemoryCache,
+    /// The job's number, which its result carries back, so that the result
+    /// of an abandoned job is known when it arrives.
+    id: u64,
+    /// Set when the place changed while the job ran. The job then writes
+    /// none of its answers to disk; its requests may still be open, and
+    /// are left to end.
+    abandoned: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +62,7 @@ impl std::fmt::Debug for Job {
 #[derive(Clone, Debug)]
 pub struct Done {
     work: Work,
+    id: u64,
     place: Place,
     cache: MemoryCache,
     /// For a load, the model of the cached answers when they were enough;
@@ -67,6 +78,11 @@ impl Done {
 }
 
 impl Job {
+    /// The job's number, which a job that ends without a result reports.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Runs the job at the current wall-clock time.
     pub fn run(self) -> Done {
         self.run_at(Time::now())
@@ -85,6 +101,8 @@ impl Job {
             disk,
             place,
             mut cache,
+            id,
+            abandoned,
         } = self;
         let ran = catch_unwind(AssertUnwindSafe(|| match work {
             Work::Load => {
@@ -97,11 +115,13 @@ impl Job {
                 &place,
                 now,
                 &mut cache,
+                &abandoned,
             )),
         }));
         match ran {
             Ok(result) => Done {
                 work,
+                id,
                 place,
                 cache,
                 result,
@@ -113,6 +133,7 @@ impl Job {
                 crate::log("a round stopped on an internal error");
                 Done {
                     work,
+                    id,
                     place,
                     cache: MemoryCache::new(),
                     result: Some(Err(ProviderError::Data("internal error".to_owned()))),
@@ -134,6 +155,11 @@ pub struct Refresh {
     cache: Option<MemoryCache>,
     model: Option<Forecast>,
     error: Option<ProviderError>,
+    /// The number and the abandon flag of the job that runs, while one
+    /// does.
+    running: Option<(u64, Arc<AtomicBool>)>,
+    /// The number of the last job started.
+    last_job: u64,
 }
 
 impl Refresh {
@@ -148,7 +174,14 @@ impl Refresh {
             cache: Some(MemoryCache::new()),
             model: None,
             error: None,
+            running: None,
+            last_job: 0,
         }
+    }
+
+    /// The settings, once they have been read.
+    pub fn settings(&self) -> Option<&Settings> {
+        self.settings.as_ref()
     }
 
     /// The model to show, when there is one for the configured place.
@@ -171,6 +204,12 @@ impl Refresh {
     #[cfg(test)]
     pub fn idle(&self) -> bool {
         self.cache.is_some()
+    }
+
+    /// The number of the job that runs, while one does.
+    #[cfg(test)]
+    pub fn running_job(&self) -> Option<u64> {
+        self.running.as_ref().map(|(id, _)| *id)
     }
 
     /// The answer that the memory cache holds for `url`, while no job has
@@ -239,9 +278,14 @@ impl Refresh {
         if place_changed {
             self.model = None;
             self.error = None;
-            if let Some(cache) = self.cache.as_mut() {
-                *cache = MemoryCache::new();
+            // The job of the old place is abandoned rather than waited for:
+            // its requests may hang for up to the timeouts of the client,
+            // and the new place should not wait behind them.
+            if let Some((_, abandoned)) = self.running.take() {
+                abandoned.store(true, Ordering::SeqCst);
+                self.schedule.abandon();
             }
+            self.cache = Some(MemoryCache::new());
             match self.place {
                 Some(_) => self.schedule.place_changed(now),
                 None => self.schedule.no_place(),
@@ -268,19 +312,41 @@ impl Refresh {
 
     fn job(&mut self, work: Work, place: Place) -> Option<Job> {
         let cache = self.cache.take()?;
+        self.last_job += 1;
+        let abandoned = Arc::new(AtomicBool::new(false));
+        self.running = Some((self.last_job, abandoned.clone()));
         Some(Job {
             work,
             provider: self.provider.clone(),
             disk: self.disk.clone(),
             place,
             cache,
+            id: self.last_job,
+            abandoned,
         })
     }
 
-    /// A job ended without giving the cache back. The refresh goes on with
-    /// an empty cache, the lost job counting as a failed round, so that it
-    /// never stops for good.
-    pub fn lost(&mut self, now: Clocks) -> Option<Job> {
+    /// Whether `id` is the job that runs, and so the one whose end counts;
+    /// it then no longer runs. The end of an abandoned job is no round at
+    /// all: it changes neither the cache, the model nor the schedule.
+    fn ended(&mut self, id: u64) -> bool {
+        let current = self
+            .running
+            .as_ref()
+            .is_some_and(|(running, _)| *running == id);
+        if current {
+            self.running = None;
+        }
+        current
+    }
+
+    /// Job `id` ended without giving the cache back. The refresh goes on
+    /// with an empty cache, the lost job counting as a failed round, so
+    /// that it never stops for good.
+    pub fn lost(&mut self, id: u64, now: Clocks) -> Option<Job> {
+        if !self.ended(id) {
+            return self.poll(now);
+        }
         self.cache = Some(MemoryCache::new());
         if self.schedule.is_running() {
             self.schedule
@@ -295,6 +361,9 @@ impl Refresh {
     /// configured. A failed round leaves the model of an earlier round in
     /// place, so that the panel shows the last data with its age.
     pub fn finished(&mut self, done: Done, now: Clocks) -> Option<Job> {
+        if !self.ended(done.id) {
+            return self.poll(now);
+        }
         let current = self
             .place
             .as_ref()
@@ -516,14 +585,15 @@ pub mod tests {
             .unwrap();
         assert_eq!(round.place.text, "40.00,-104.99");
 
-        let back = refresh.settings_changed(celsius, at(201));
-        assert!(back.is_none());
-        let next = refresh
-            .finished(round.run_at(Time::from_unix(0)), at(202))
-            .unwrap();
+        // Back to the first place while the round of the second runs: the
+        // round of the first starts at once, and the end of the other is
+        // dropped.
+        let back = refresh.settings_changed(celsius, at(201)).unwrap();
+        assert_eq!(back.place.text, "39.74,-104.99");
+        let dropped = refresh.finished(round.run_at(Time::from_unix(0)), at(202));
+        assert!(dropped.is_none());
         assert!(refresh.model().is_none());
-        assert_eq!(next.place.text, "39.74,-104.99");
-        drive(&mut refresh, Some(next), 202, 0);
+        drive(&mut refresh, Some(back), 202, 0);
         assert!(refresh.model().is_some());
     }
 }

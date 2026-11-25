@@ -22,6 +22,15 @@ pub const KEPT_HEADERS: [&str; 7] = [
     "location",
 ];
 
+/// The User-Agent of every request of the applet, naming the application
+/// and where to reach its authors, as the weather service asks every
+/// client to do.
+pub const USER_AGENT: &str = concat!(
+    "sundog/",
+    env!("CARGO_PKG_VERSION"),
+    " (https://github.com/elalonde/sundog)"
+);
+
 /// A connection that is not made within this time fails the request.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 

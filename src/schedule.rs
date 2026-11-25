@@ -172,6 +172,14 @@ impl Schedule {
         self.start_soon(now.boot);
     }
 
+    /// The running round was abandoned for a new place: it counts neither
+    /// as a success nor as a failure, and the round queued after it goes
+    /// with it.
+    pub fn abandon(&mut self) {
+        self.running_since = None;
+        self.queued = false;
+    }
+
     /// No place is configured: no round is due until one is.
     pub fn no_place(&mut self) {
         self.failures = 0;

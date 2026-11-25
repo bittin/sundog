@@ -1,0 +1,194 @@
+//! The place search: a text such as `Leadville, CO` in, a list of named
+//! places with their coordinates out.
+//!
+//! The search goes through the `Geocoder` interface, so that the settings
+//! page never depends on the service behind it. Only this folder names that
+//! service: the rest of the applet sees the results, the errors and the
+//! attribution text that the service asks to be shown. A geocoder is not a
+//! weather provider and keeps no cache; each search is one request.
+
+use std::sync::Arc;
+
+use serde::Serialize;
+
+use crate::http::RealTransport;
+use crate::provider::Place;
+
+mod open_meteo;
+
+/// The most results that one search lists.
+pub const MAX_RESULTS: usize = 10;
+
+/// The message shown while a search runs.
+pub const SEARCHING: &str = "Searching…";
+
+/// One place that a search found.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct GeoResult {
+    /// The service's number for the place, when it gave one.
+    pub id: Option<i64>,
+    pub name: String,
+    /// The coordinates as the service sent them, with all their decimals.
+    pub latitude: f64,
+    pub longitude: f64,
+    /// The state or region.
+    pub admin1: Option<String>,
+    pub country: Option<String>,
+    pub country_code: Option<String>,
+    pub timezone: Option<String>,
+    /// The text that names the result in the list and, once chosen, in the
+    /// popup's header.
+    pub label: String,
+    /// The coordinates rounded to 2 decimals, as every request sends them.
+    pub place: String,
+}
+
+impl GeoResult {
+    /// A result from the fields of an answer, with its label and its place
+    /// text worked out from them. A field given as `None` was absent or
+    /// blank in the answer.
+    pub fn new(
+        id: Option<i64>,
+        name: String,
+        (latitude, longitude): (f64, f64),
+        admin1: Option<String>,
+        country: Option<String>,
+        country_code: Option<String>,
+        timezone: Option<String>,
+    ) -> GeoResult {
+        GeoResult {
+            label: label(&name, admin1.as_deref(), country.as_deref()),
+            place: Place::new(latitude, longitude).text,
+            id,
+            name,
+            latitude,
+            longitude,
+            admin1,
+            country,
+            country_code,
+            timezone,
+        }
+    }
+}
+
+/// Why a search gave no list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SearchError {
+    /// No answer arrived: no connection, no name resolution, a TLS failure
+    /// or a timeout.
+    Network,
+    /// The service answered with a status other than 200, a redirect
+    /// included, since redirects are not followed.
+    Service(u16),
+    /// The service answered 200 with a body that does not read.
+    Data,
+}
+
+/// What one search gave.
+pub type Outcome = Result<Vec<GeoResult>, SearchError>;
+
+/// The place search.
+pub trait Geocoder: Send + Sync {
+    /// Searches for `text`, which is already trimmed. Waits for the answer,
+    /// so the applet calls it off its update and view.
+    fn search(&self, text: &str) -> Outcome;
+
+    /// The credit line that the service's terms ask to be shown wherever
+    /// its results are.
+    fn attribution(&self) -> &'static str;
+}
+
+/// The geocoder that the applet uses, sending its requests through a real
+/// HTTP client of its own.
+pub fn geocoder() -> Arc<dyn Geocoder> {
+    Arc::new(open_meteo::OpenMeteo::new(Box::new(RealTransport::new())))
+}
+
+/// The label of a result: the name, then the state when there is one that
+/// is not the name itself, then the country, joined by commas, as in
+/// `Denver, Colorado, United States`.
+pub fn label(name: &str, admin1: Option<&str>, country: Option<&str>) -> String {
+    let mut parts = vec![name];
+    parts.extend(admin1.filter(|a| *a != name));
+    parts.extend(country);
+    parts.join(", ")
+}
+
+/// The message that the settings page shows for the outcome of a search
+/// for `text`, or none when there are results to list.
+pub fn message(text: &str, outcome: &Outcome) -> Option<String> {
+    match outcome {
+        Ok(results) if results.is_empty() => Some(format!("No place found for \"{text}\"")),
+        Ok(_) => None,
+        Err(SearchError::Network) => Some("No connection to the place search".to_owned()),
+        Err(SearchError::Service(status)) => {
+            Some(format!("The place search did not answer (HTTP {status})"))
+        }
+        Err(SearchError::Data) => {
+            Some("The place search sent an answer that could not be read".to_owned())
+        }
+    }
+}
+
+/// A geocoder for the tests whose transport serves recorded answers.
+#[cfg(test)]
+pub fn recorded(transport: Box<dyn crate::http::Transport>) -> Arc<dyn Geocoder> {
+    Arc::new(open_meteo::OpenMeteo::new(transport))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A result with a state that differs from its name and a country lists
+    // all three; a state equal to the name is left out, and with neither
+    // the name stands alone.
+    #[test]
+    fn the_label_joins_name_state_and_country() {
+        assert_eq!(
+            label("Denver", Some("Colorado"), Some("United States")),
+            "Denver, Colorado, United States"
+        );
+        assert_eq!(
+            label("New York", Some("New York"), Some("United States")),
+            "New York, United States"
+        );
+        assert_eq!(
+            label("Kremmling Reservoir", None, None),
+            "Kremmling Reservoir"
+        );
+    }
+
+    /// The words that name the service, which only this folder may hold.
+    const SERVICE_WORDS: [&str; 4] = ["open-meteo", "open_meteo", "openmeteo", "geonames"];
+
+    // Every source file outside this folder is read, in any case, for the
+    // words that name the service; none has one. The settings page takes
+    // the attribution text from the interface instead.
+    #[test]
+    fn no_source_outside_the_geocoder_names_the_service() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let geocoder = src.join("geocoder");
+        let mut files = vec![src.clone()];
+        let mut found = Vec::new();
+        let mut read = 0;
+        while let Some(path) = files.pop() {
+            if path == geocoder {
+                continue;
+            }
+            if path.is_dir() {
+                files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap().to_lowercase();
+            read += 1;
+            for word in SERVICE_WORDS {
+                if text.contains(word) {
+                    found.push(format!("{}: {word}", path.display()));
+                }
+            }
+        }
+        assert!(read > 10, "only {read} source files were read");
+        assert!(found.is_empty(), "{found:?}");
+    }
+}

@@ -371,12 +371,7 @@ pub fn date_in(time: Time, zone: &TimeZone) -> Option<Date> {
 /// The header. The place line prefers the name the user chose, then the
 /// town the forecast names, then the bare coordinates.
 fn header(inputs: &Inputs) -> Header {
-    let place = inputs
-        .place_name
-        .map(str::to_owned)
-        .or_else(|| inputs.model.and_then(|m| m.nearby.clone()))
-        .or_else(|| inputs.place.map(str::to_owned))
-        .unwrap_or_else(|| view::NO_PLACE.to_owned());
+    let place = place_line(inputs.place_name, inputs.model, inputs.place);
     let mut status = Vec::with_capacity(2);
     if let Some(model) = inputs.model {
         status.push(updated_line(
@@ -388,6 +383,21 @@ fn header(inputs: &Inputs) -> Header {
         }
     }
     Header { place, status }
+}
+
+/// The line that names the place, on the forecast page and the settings
+/// page: the name the user chose, else the town the forecast names, else
+/// the coordinates, else `No place set`.
+pub fn place_line(
+    place_name: Option<&str>,
+    model: Option<&Forecast>,
+    place: Option<&str>,
+) -> String {
+    place_name
+        .map(str::to_owned)
+        .or_else(|| model.and_then(|m| m.nearby.clone()))
+        .or_else(|| place.map(str::to_owned))
+        .unwrap_or_else(|| view::NO_PLACE.to_owned())
 }
 
 /// The first status line: `Updated 12 min ago`, or `Out of date, updated 12

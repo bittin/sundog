@@ -6,8 +6,9 @@ use super::round::tests::{
     FORECAST, HOURLY, KAPA, KBJC, KBKF, POINTS, denver, denver_now, denver_with,
 };
 use crate::cache::MemoryCache;
-use crate::disk_cache::{DiskCache, load_at_start, round};
+use crate::disk_cache::{DiskCache, load_at_start};
 use crate::provider::Provider;
+use crate::provider::{Forecast, Place, ProviderError};
 use crate::refresh::Refresh;
 use crate::refresh::tests::{at, denver_settings};
 use crate::testing::{Scenario, data, scratch};
@@ -23,6 +24,18 @@ const DENVER_TEXT: &str = "39.74,-104.99";
 
 fn nws(scenario: Scenario) -> Nws {
     Nws::new(Box::new(scenario))
+}
+
+/// A round that nothing abandons, as every round of these tests is.
+fn round(
+    provider: &dyn Provider,
+    disk: Option<&DiskCache>,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+) -> Result<Forecast, ProviderError> {
+    let kept = std::sync::atomic::AtomicBool::new(false);
+    crate::disk_cache::round(provider, disk, place, now, cache, &kept)
 }
 
 fn json(path: &Path) -> Value {

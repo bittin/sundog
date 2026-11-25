@@ -7,12 +7,14 @@ mod applet;
 mod cache;
 mod config;
 mod disk_cache;
+mod geocoder;
 mod http;
 mod panel;
 mod popup;
 mod provider;
 mod refresh;
 mod schedule;
+mod settings;
 #[cfg(test)]
 mod test_provider;
 #[cfg(test)]
@@ -26,6 +28,21 @@ mod window;
 /// collects the output of its applets.
 pub fn log(text: &str) {
     eprintln!("cosmic-applet-sundog: {text}");
+    #[cfg(test)]
+    LOGGED.with(|logged| logged.borrow_mut().push(text.to_owned()));
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The lines logged on this thread, so that a test can count the lines
+    /// that an action logs.
+    pub static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The lines logged on this thread since the last call.
+#[cfg(test)]
+pub fn take_logged() -> Vec<String> {
+    LOGGED.with(|logged| logged.take())
 }
 
 fn main() -> cosmic::iced::Result {

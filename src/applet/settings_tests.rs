@@ -1,0 +1,343 @@
+//! Tests of the settings page: its sections, the current place, the place
+//! search and the choice of a result, and how a new place is applied and
+//! written.
+
+use super::*;
+
+use crate::refresh::tests::{Counting, denver_settings};
+use crate::test_provider::Silent;
+use crate::testing::{Scenario, expected, scratch};
+use cosmic::Application;
+use std::time::Instant;
+
+/// The URL of the search that a recorded answer answers.
+fn search_url(file: &str) -> String {
+    crate::testing::recorded(file).meta["url"].clone()
+}
+
+/// The applet with the Denver place applied and no job running, whose
+/// rounds are counted, and whose geocoder serves `pairs`.
+fn applet_with(settings: Settings, pairs: &[(&str, &str)]) -> Sundog {
+    let provider = Arc::new(Counting {
+        rounds: std::sync::Mutex::new(0),
+        results: vec![Ok(())],
+        model: crate::provider::sample_model(),
+    });
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), Refresh::new(provider, None));
+    applet.geocoder = geocoder::recorded(Box::new(Scenario::new(pairs)));
+    // The applet reads the system's clocks, so the first rounds run at the
+    // boot time of now, and the next one is due a whole interval later.
+    let now = Clocks::read();
+    let load = applet.refresh.settings_changed(settings, now);
+    let model = crate::provider::sample_model();
+    let second = now.boot.as_secs();
+    let wall = model.now.unix() - second as i64;
+    crate::refresh::tests::drive(&mut applet.refresh, load, second, wall);
+    assert!(applet.refresh.idle());
+    applet
+}
+
+/// Presses the panel button and shows the settings page.
+fn open_settings(applet: &mut Sundog) {
+    let _ = applet.update(Message::Pressed(Rectangle::new(
+        cosmic::iced::Point::new(0.0, 0.0),
+        Size::new(40.0, 30.0),
+    )));
+    let _ = applet.update(Message::Show(Page::Settings));
+    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+}
+
+/// Sends a search of `typed` and gives the job that runs it.
+fn search_for(applet: &mut Sundog, typed: &str) -> SearchJob {
+    let _ = applet.update(Message::SearchInput(typed.to_owned()));
+    applet.search().expect("a search was sent")
+}
+
+// The button `Settings` shows the settings page with the sections Place,
+// Units and Refresh in order, and `Back` shows the forecast page. With a
+// named place the page shows its name and its place text, and the
+// coordinates field holds the place; with no place it shows `No place set`
+// and an empty field. The credit line of the search is shown on the page.
+// Typed texts and a search message are gone once the popup closes.
+#[test]
+fn the_settings_page_shows_its_sections_and_the_current_place() {
+    let named = Settings {
+        place_name: Some("Home".to_owned()),
+        ..denver_settings()
+    };
+    let mut applet = applet_with(named, &[]);
+    open_settings(&mut applet);
+    let shown = applet.settings_view();
+    assert_eq!(shown.sections, ["Place", "Units", "Refresh"]);
+    assert_eq!(shown.place, ["Home", "39.74,-104.99"]);
+    assert_eq!(shown.coordinates_field, "39.74, -104.99");
+    assert_eq!(shown.attribution, applet.geocoder.attribution());
+    assert!(shown.attribution.ends_with("(CC BY 4.0)"));
+    assert_eq!(shown.search_message, None);
+
+    let _ = applet.update(Message::Show(Page::Forecast));
+    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Forecast));
+
+    let mut nowhere = applet_with(Settings::default(), &[]);
+    open_settings(&mut nowhere);
+    let shown = nowhere.settings_view();
+    assert_eq!(shown.place, [view::NO_PLACE]);
+    assert_eq!(shown.coordinates_field, "");
+
+    // Typed texts and a message, then a close and a reopening.
+    let _ = applet.update(Message::Show(Page::Settings));
+    let _ = applet.update(Message::SearchInput("D".to_owned()));
+    let _ = applet.update(Message::CoordinatesInput("1, 2".to_owned()));
+    let _ = applet.update(Message::Search);
+    assert_eq!(
+        applet.settings_view().search_message.as_deref(),
+        Some(page::TOO_SHORT)
+    );
+    let _ = applet.update(Message::Escape(applet.popup.unwrap().id));
+    assert!(applet.popup.is_none());
+    open_settings(&mut applet);
+    let shown = applet.settings_view();
+    assert_eq!(shown.search_field, "");
+    assert_eq!(shown.search_message, None);
+    assert_eq!(shown.coordinates_field, "39.74, -104.99");
+}
+
+// `Denver` with the recorded Denver answer lists its 10 results in the
+// order of the answer, each with its label and place text. Choosing the
+// first applies and hands back for writing the name `Denver, Colorado,
+// United States` with the coordinates as received, in one change that
+// starts one round; the list and the search field are cleared and the
+// page shows the new place.
+#[test]
+fn a_chosen_result_becomes_the_place_with_its_name() {
+    let denver = search_url("geo/live/denver");
+    let mut applet = applet_with(denver_settings(), &[(denver.as_str(), "geo/live/denver")]);
+    open_settings(&mut applet);
+    let search = search_for(&mut applet, "Denver");
+    assert_eq!(
+        applet.settings_view().search_message.as_deref(),
+        Some(geocoder::SEARCHING)
+    );
+    let _ = applet.update(search.run());
+
+    let want = expected("expected/geo/outcomes/denver.json");
+    let want: Vec<(String, String)> = want["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let text = |k: &str| r[k].as_str().unwrap().to_owned();
+            (text("label"), text("place"))
+        })
+        .collect();
+    let shown = applet.settings_view();
+    assert_eq!(shown.results.len(), 10);
+    assert_eq!(shown.results, want);
+    assert_eq!(shown.search_message, None);
+
+    let (write, job) = applet.choose(0).expect("the first result is chosen");
+    assert_eq!(
+        write,
+        PlaceWrite {
+            latitude: 39.73915,
+            longitude: -104.9847,
+            place_name: Some("Denver, Colorado, United States".to_owned()),
+        }
+    );
+    assert!(job.is_some(), "the new place started no round");
+    assert!(!applet.refresh.idle());
+    let settings = applet.refresh.settings().unwrap();
+    assert_eq!(settings.latitude, Some(39.73915));
+    assert_eq!(settings.longitude, Some(-104.9847));
+    let shown = applet.settings_view();
+    assert_eq!(shown.results, []);
+    assert_eq!(shown.search_field, "");
+    assert_eq!(shown.search_message, None);
+    assert_eq!(
+        shown.place,
+        ["Denver, Colorado, United States", "39.74,-104.98"]
+    );
+    assert_eq!(shown.coordinates_field, "39.74, -104.98");
+    assert_eq!(
+        applet.forecast_view().header.place,
+        "Denver, Colorado, United States"
+    );
+}
+
+// Two searches sent in a row: whatever order their answers arrive in,
+// only the answer of the second is shown, and the first is dropped. An
+// answer that arrives after the popup closed is dropped too.
+#[test]
+fn only_the_last_search_is_shown() {
+    let (denver, paris) = (search_url("geo/live/denver"), search_url("geo/live/paris"));
+    let pairs = [
+        (denver.as_str(), "geo/live/denver"),
+        (paris.as_str(), "geo/live/paris"),
+    ];
+    for second_first in [false, true] {
+        let mut applet = applet_with(denver_settings(), &pairs);
+        open_settings(&mut applet);
+        let first = search_for(&mut applet, "Denver").run();
+        let second = search_for(&mut applet, "Paris").run();
+        let answers = if second_first {
+            [second, first]
+        } else {
+            [first, second]
+        };
+        for answer in answers {
+            let _ = applet.update(answer);
+        }
+        let shown = applet.settings_view();
+        assert!(
+            shown.results[0].0.starts_with("Paris"),
+            "{second_first}: {:?}",
+            shown.results[0]
+        );
+    }
+
+    let mut applet = applet_with(denver_settings(), &pairs);
+    open_settings(&mut applet);
+    let late = search_for(&mut applet, "Denver").run();
+    let _ = applet.update(Message::Pressed(Rectangle::default()));
+    open_settings(&mut applet);
+    let _ = applet.update(late);
+    let shown = applet.settings_view();
+    assert_eq!(shown.results, []);
+    assert_eq!(shown.search_message, None);
+}
+
+// With a place search that never answers, sending a search returns at
+// once: the request runs off the update, which only shows `Searching…`.
+#[test]
+fn sending_a_search_never_waits() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut applet = applet_with(denver_settings(), &[]);
+        applet.geocoder = geocoder::recorded(Box::new(Silent));
+        open_settings(&mut applet);
+        let _ = applet.update(Message::SearchInput("Denver".to_owned()));
+        let start = Instant::now();
+        let _ = applet.update(Message::Search);
+        let _ = applet.view_window(applet.popup.unwrap().id);
+        let took = start.elapsed();
+        sender
+            .send((took, applet.settings_view().search_message))
+            .unwrap();
+    });
+    let (took, message) = receiver
+        .recv_timeout(Duration::from_secs(2))
+        .expect("sending a search waited on the network");
+    assert!(took < Duration::from_millis(100), "{took:?}");
+    assert_eq!(message.as_deref(), Some(geocoder::SEARCHING));
+}
+
+// A new place text starts one round; the same place text with other
+// decimals, or a new name alone, starts none and changes only the place
+// line.
+#[test]
+fn only_a_new_place_text_starts_a_round() {
+    let mut applet = applet_with(denver_settings(), &[]);
+    let same_text = Settings {
+        latitude: Some(39.741),
+        place_name: Some("Home".to_owned()),
+        ..denver_settings()
+    };
+    let job = applet.apply_settings(same_text);
+    assert!(job.is_none() && applet.refresh.idle());
+    assert_eq!(applet.forecast_view().header.place, "Home");
+
+    let elsewhere = Settings {
+        latitude: Some(39.25),
+        longitude: Some(-106.29),
+        ..denver_settings()
+    };
+    let job = applet.apply_settings(elsewhere);
+    assert!(job.is_some());
+}
+
+// Keys written one by one by another writer reach the applet as one
+// reading of the watch each, within 300 ms. Nothing is applied until the
+// watch has seen no change for that time; then the last reading is
+// applied once, with one round, and the quiet times of the earlier
+// readings apply nothing. A reading equal to the applet's state is no
+// change.
+#[test]
+fn keys_written_one_by_one_are_applied_once() {
+    let mut applet = applet_with(denver_settings(), &[]);
+    let leadville = Settings {
+        latitude: Some(39.25),
+        longitude: Some(-106.29),
+        place_name: Some("Leadville".to_owned()),
+        ..denver_settings()
+    };
+    let readings = [
+        Settings {
+            latitude: leadville.latitude,
+            ..denver_settings()
+        },
+        Settings {
+            latitude: leadville.latitude,
+            longitude: leadville.longitude,
+            ..denver_settings()
+        },
+        leadville.clone(),
+    ];
+    for reading in readings {
+        let _ = applet.update(Message::Watched(reading));
+        assert_eq!(applet.refresh.settings(), Some(&denver_settings()));
+    }
+    for change in 1..=2 {
+        let _ = applet.update(Message::Settled(change));
+        assert_eq!(applet.refresh.settings(), Some(&denver_settings()));
+        assert!(applet.refresh.idle());
+    }
+    let _ = applet.update(Message::Settled(3));
+    assert_eq!(applet.refresh.settings(), Some(&leadville));
+    assert!(!applet.refresh.idle(), "the new place started no round");
+    let job = applet.refresh.running_job();
+
+    // The same values again, as the watch reads the applet's own write.
+    let _ = applet.update(Message::Watched(leadville.clone()));
+    let _ = applet.update(Message::Settled(4));
+    assert_eq!(applet.refresh.running_job(), job);
+}
+
+// A place chosen while the settings folder cannot be written: the applet
+// keeps the place it applied, the write gives one log line that names the
+// transaction, and neither page shows a message.
+#[test]
+fn a_write_that_fails_keeps_the_applied_place() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let denver = search_url("geo/live/denver");
+    let mut applet = applet_with(denver_settings(), &[(denver.as_str(), "geo/live/denver")]);
+    let root = scratch("settings-unwritable");
+    let folder = root.join("cosmic").join(APP_ID).join("v1");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+    open_settings(&mut applet);
+    let search = search_for(&mut applet, "Denver");
+    let _ = applet.update(search.run());
+    let (write, _) = applet.choose(0).unwrap();
+    crate::take_logged();
+    write.run(&Folder::Root(root));
+    let logged = crate::take_logged();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].contains("transaction"), "{logged:?}");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+    let settings = applet.refresh.settings().unwrap();
+    assert_eq!(
+        settings.place_name(),
+        Some("Denver, Colorado, United States")
+    );
+    assert_eq!(applet.settings_view().search_message, None);
+    assert_eq!(
+        applet.forecast_view().message.as_deref(),
+        Some(view::WAITING)
+    );
+}

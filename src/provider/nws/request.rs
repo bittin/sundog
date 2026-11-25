@@ -3,7 +3,7 @@
 
 use super::model::check;
 use crate::cache::MemoryCache;
-use crate::http::{Response, Transport, TransportError};
+use crate::http::{Response, Transport, TransportError, USER_AGENT};
 use crate::provider::{Answer, ProviderError};
 use crate::time::{Time, parse_http_date};
 
@@ -17,14 +17,6 @@ pub fn on_origin(url: &str) -> bool {
     url.strip_prefix(ORIGIN)
         .is_some_and(|rest| rest.starts_with('/'))
 }
-
-/// The User-Agent that NWS asks every client to send, naming the
-/// application and where to reach its authors.
-const USER_AGENT: &str = concat!(
-    "sundog/",
-    env!("CARGO_PKG_VERSION"),
-    " (https://github.com/elalonde/sundog)"
-);
 
 const ACCEPT: (&str, &str) = ("Accept", "application/geo+json");
 
