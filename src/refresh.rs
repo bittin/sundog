@@ -18,6 +18,7 @@ use std::time::Duration;
 use crate::cache::MemoryCache;
 use crate::config::Settings;
 use crate::disk_cache::{self, DiskCache};
+#[cfg(test)]
 use crate::provider::alerts::Alert;
 use crate::provider::{AlertList, Forecast, Place, Provider, ProviderError};
 use crate::schedule::{Clocks, MAX_ERROR_WAIT_SECONDS, Outcome, Schedule};
@@ -248,8 +249,8 @@ impl Refresh {
     /// has ended goes at the next tick with no new answer.
     // The panel and the popup work the active alerts out from `alerts`
     // themselves, with the same rule, at the clock they are drawn at; only
-    // the tests read this.
-    #[cfg_attr(not(test), allow(dead_code))]
+    // the tests read this, so it is not built into the applet.
+    #[cfg(test)]
     pub fn active_alerts(&self, now: Time) -> Vec<&Alert> {
         self.alerts
             .as_ref()
