@@ -109,9 +109,17 @@ mod tests {
     /// of the station list in order until one gives a usable observation,
     /// as a round does.
     fn model_at(now: Time, files: &Files<'_>) -> Result<Forecast, ProviderError> {
+        model_with_hourly(now, files, answer(files.hourly))
+    }
+
+    /// The same, with an hourly answer that the test has changed.
+    fn model_with_hourly(
+        now: Time,
+        files: &Files<'_>,
+        hourly: Answer,
+    ) -> Result<Forecast, ProviderError> {
         let points = answer(files.points);
         let forecast = answer(files.forecast);
-        let hourly = answer(files.hourly);
         let griddata = files.griddata.map(answer);
         let mut observations: Vec<(String, Answer)> = Vec::new();
         for station in stations(&recorded(files.stations).body) {
@@ -260,6 +268,78 @@ mod tests {
             &to_json(&model.daily),
             &expected("expected/denver/daily-overnight.json"),
         );
+    }
+
+    // In the Denver answers, one hourly period of the first day loses its
+    // humidity. The day's humidity is then the mean of the other hourly
+    // periods that start within the day period, not filled from the grid,
+    // whose value for that hour is the one removed. With now after the end
+    // of the day's first hour, that hour, which is no longer an hourly
+    // entry, still counts.
+    #[test]
+    fn daily_humidity_is_the_mean_of_the_hours_that_have_their_own() {
+        let mut body: serde_json::Value =
+            serde_json::from_slice(&recorded("nws/denver/hourly").body).unwrap();
+        let day: serde_json::Value =
+            serde_json::from_slice(&recorded("nws/denver/forecast").body).unwrap();
+        let day = day["properties"]["periods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["isDaytime"] == true)
+            .unwrap()
+            .clone();
+        let at = |period: &serde_json::Value, field: &str| {
+            crate::time::parse_iso(period[field].as_str().unwrap())
+                .unwrap()
+                .time
+        };
+        let (day_start, day_end) = (at(&day, "startTime"), at(&day, "endTime"));
+        let periods = body["properties"]["periods"].as_array_mut().unwrap();
+        let within: Vec<usize> = (0..periods.len())
+            .filter(|&i| {
+                let start = at(&periods[i], "startTime");
+                day_start <= start && start < day_end
+            })
+            .collect();
+        assert_eq!(within.len(), 12);
+        // The hour at noon, whose humidity is far from the day's mean.
+        let removed = within[6];
+        periods[removed]
+            .as_object_mut()
+            .unwrap()
+            .remove("relativeHumidity");
+        let others: Vec<f64> = within
+            .iter()
+            .filter(|&&i| i != removed)
+            .map(|&i| periods[i]["relativeHumidity"]["value"].as_f64().unwrap())
+            .collect();
+        let mean = others.iter().sum::<f64>() / others.len() as f64;
+        let first_hour_end = at(&periods[within[0]], "endTime");
+
+        let mut hourly = answer("nws/denver/hourly");
+        hourly.body = serde_json::to_vec(&body).unwrap();
+        for now in [
+            date_of("nws/denver/observation-kapa"),
+            first_hour_end.plus(1800),
+        ] {
+            let model = model_with_hourly(now, &denver_files(), hourly.clone()).unwrap();
+            let first = &model.daily.entries[0];
+            assert_eq!(first.start, day_start, "{now}");
+            assert!(
+                crate::testing::close(first.humidity_pct.unwrap(), mean),
+                "{now}"
+            );
+            if now > first_hour_end {
+                assert!(
+                    model
+                        .hourly
+                        .entries
+                        .iter()
+                        .all(|e| e.start >= first_hour_end)
+                );
+            }
+        }
     }
 
     // The 12-hour forecast in the older plain form gives the expected daily

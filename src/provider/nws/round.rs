@@ -420,6 +420,58 @@ pub(super) mod tests {
         assert!(cache.get(FORECAST).is_none());
     }
 
+    // A body cut short is a data error wherever it comes. At the grid data
+    // the round still succeeds, without the values that only the grid
+    // holds; at the station list the current conditions come from the
+    // forecast; at the first station the next station is asked. None of
+    // those bodies is kept. When a forecast kept from an earlier round is
+    // no longer fresh and its new answer is cut short, the round fails and
+    // the kept forecast stays as it was, for the panel to go on showing.
+    #[test]
+    fn a_body_that_does_not_read_is_never_kept() {
+        let cut = "nws/hand/forecast-truncated";
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(GRIDDATA, cut)]);
+        let model = run(&scenario, &mut cache).unwrap();
+        assert!(
+            model
+                .hourly
+                .entries
+                .iter()
+                .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none())
+        );
+        assert_eq!(scenario.urls().len(), 8);
+        assert!(cache.get(GRIDDATA).is_none());
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(STATIONS, cut)]);
+        let model = run(&scenario, &mut cache).unwrap();
+        assert_eq!(model.current.unwrap().source, Source::Forecast);
+        assert_eq!(
+            scenario.urls(),
+            [POINTS, FORECAST, HOURLY, GRIDDATA, STATIONS]
+        );
+        assert!(cache.get(STATIONS).is_none());
+
+        let mut cache = MemoryCache::new();
+        let scenario = denver_with(&[(KBJC, cut)]);
+        let model = run(&scenario, &mut cache).unwrap();
+        assert_eq!(scenario.urls()[5..], [KBJC, KBKF, KAPA]);
+        assert_eq!(model.current.unwrap().station.as_deref(), Some("KAPA"));
+        assert!(cache.get(KBJC).is_none());
+
+        let mut cache = MemoryCache::new();
+        run(&denver_with(&[]), &mut cache).unwrap();
+        let kept = cache.get(FORECAST).unwrap().clone();
+        let stale = kept.fresh_until.plus(1);
+        let scenario = denver_with(&[(FORECAST, cut)]);
+        let result = round(&scenario, &mut cache, &denver(), stale);
+        assert_eq!(result.unwrap_err().kind(), "data");
+        assert_eq!(scenario.urls().last().map(String::as_str), Some(FORECAST));
+        assert_eq!(cache.get(FORECAST), Some(&kept));
+    }
+
     // The test transport serves a file at the URL of its pair, not at the
     // URL in its .meta, and a request for a URL outside the scenario fails
     // at once: the round stops at that request, with nothing asked after
