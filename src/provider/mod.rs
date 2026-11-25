@@ -324,6 +324,13 @@ pub fn sample_model() -> Forecast {
     nws::denver_model()
 }
 
+/// A second complete model, of a place in the mountains with snow, for the
+/// tests that compare what the popup shows of two places.
+#[cfg(test)]
+pub fn second_sample_model() -> Forecast {
+    nws::leadville_model()
+}
+
 /// Fetches the model of a place. The cache first forgets the answers of any
 /// other place, so that a provider never reads an answer of the wrong one.
 pub fn fetch(

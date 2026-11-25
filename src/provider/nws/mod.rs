@@ -64,6 +64,12 @@ pub fn denver_model() -> super::Forecast {
     tests::denver()
 }
 
+/// The Leadville model at the time of its expected file.
+#[cfg(test)]
+pub fn leadville_model() -> super::Forecast {
+    tests::leadville()
+}
+
 #[cfg(test)]
 mod tests {
     use super::model::{Points, Round, STATIONS_KEPT, make_model, stations, usable_observation};
@@ -144,7 +150,7 @@ mod tests {
         model_at(date_of("nws/denver/observation-kapa"), &denver_files()).unwrap()
     }
 
-    fn leadville() -> Forecast {
+    pub(super) fn leadville() -> Forecast {
         model_at(
             date_of("nws/leadville/observation-klxv"),
             &leadville_files(),

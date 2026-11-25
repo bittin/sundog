@@ -22,7 +22,6 @@ impl Time {
     }
 
     /// The seconds since 1970-01-01T00:00:00Z.
-    #[cfg(test)]
     pub const fn unix(self) -> i64 {
         self.0
     }

@@ -30,11 +30,6 @@ pub fn mph_to_kmh(v: f64) -> f64 {
     v * KM_PER_MILE
 }
 
-// The panel shows only the temperature. The wind and snow texts, and the
-// conversions that only they use, are for the popup, which comes later;
-// the tests check them now so that the popup starts from texts that are
-// known to be right.
-#[allow(dead_code)]
 pub fn kmh_to_mph(v: f64) -> f64 {
     v / KM_PER_MILE
 }
@@ -49,7 +44,6 @@ pub fn kn_to_kmh(v: f64) -> f64 {
     v * 1.852
 }
 
-#[allow(dead_code)]
 pub fn mm_to_in(v: f64) -> f64 {
     v / 25.4
 }
@@ -57,21 +51,19 @@ pub fn mm_to_in(v: f64) -> f64 {
 /// Millimetres to centimetres. Dividing by 10 rather than multiplying by 0.1
 /// matters: 0.1 has no exact binary form, so the product would differ in the
 /// last bit for some values.
-#[allow(dead_code)]
 pub fn mm_to_cm(v: f64) -> f64 {
     v / 10.0
 }
 
 /// Rounds to a whole number, half away from zero, and writes it with no sign
 /// for zero, so that -0.4 shows as `0` and never as `-0`.
-fn whole(value: f64) -> String {
+pub fn whole(value: f64) -> String {
     let n = value.round() as i64;
     n.to_string()
 }
 
 /// Rounds to one decimal, half away from zero on the value times ten, and
 /// writes it with no sign for zero (`0.0`, never `-0.0`).
-#[allow(dead_code)]
 fn one_decimal(value: f64) -> String {
     let tenths = (value * 10.0).round() as i64;
     let sign = if tenths < 0 { "-" } else { "" };
@@ -90,7 +82,6 @@ pub fn temperature_text(celsius: f64, unit: Unit) -> String {
 
 /// The text of a wind speed of the model, in km/h, in the user's unit:
 /// `11 km/h` or `7 mph`.
-#[allow(dead_code)]
 pub fn wind_text(kmh: f64, unit: Unit) -> String {
     match unit {
         Unit::Celsius => format!("{} km/h", whole(kmh)),
@@ -100,7 +91,6 @@ pub fn wind_text(kmh: f64, unit: Unit) -> String {
 
 /// The text of a snow amount of the model, in mm, in the user's unit:
 /// `1.4 cm` or `0.6 in`.
-#[allow(dead_code)]
 pub fn snow_text(mm: f64, unit: Unit) -> String {
     match unit {
         Unit::Celsius => format!("{} cm", one_decimal(mm_to_cm(mm))),

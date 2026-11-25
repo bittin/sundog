@@ -178,6 +178,7 @@ written by `tools/licences.py`; `make check` fails when it is out of date.
 | itoa | 1.0.19 | MIT OR Apache-2.0 | crates.io |
 | jiff | 0.2.46 | Unlicense OR MIT | crates.io |
 | jiff-core | 0.1.8 | Unlicense OR MIT | crates.io |
+| jiff-tzdb | 0.1.10 | Unlicense OR MIT | crates.io |
 | kamadak-exif | 0.6.2 | BSD-2-Clause | crates.io |
 | keyboard-types | 0.8.3 | MIT OR Apache-2.0 | crates.io |
 | khronos-egl | 6.0.0 | MIT/Apache-2.0 | crates.io |
@@ -1838,7 +1839,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-Used by: byteorder-lite 0.1.0, jiff 0.2.46, jiff-core 0.1.8, memchr 2.8.3, walkdir 2.5.1.
+Used by: byteorder-lite 0.1.0, jiff 0.2.46, jiff-core 0.1.8, jiff-tzdb 0.1.10, memchr 2.8.3, walkdir 2.5.1.
 
 ```text
 The MIT License (MIT)
@@ -7235,7 +7236,7 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-Used by: jiff 0.2.46, jiff-core 0.1.8, memchr 2.8.3, same-file 1.0.6, walkdir 2.5.1.
+Used by: jiff 0.2.46, jiff-core 0.1.8, jiff-tzdb 0.1.10, memchr 2.8.3, same-file 1.0.6, walkdir 2.5.1.
 
 ```text
 This project is dual-licensed under the Unlicense and MIT licenses.

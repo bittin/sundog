@@ -161,6 +161,18 @@ impl Refresh {
         self.error.as_ref()
     }
 
+    /// The configured place, when the settings hold a usable one.
+    pub fn place(&self) -> Option<&Place> {
+        self.place.as_ref()
+    }
+
+    /// Whether no job is running: a job holds the memory cache while it
+    /// runs. Tests use it to see that an action started no round.
+    #[cfg(test)]
+    pub fn idle(&self) -> bool {
+        self.cache.is_some()
+    }
+
     /// The answer that the memory cache holds for `url`, while no job has
     /// the cache. Tests use it to see what a round kept or dropped.
     #[cfg(test)]

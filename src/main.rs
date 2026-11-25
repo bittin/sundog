@@ -9,6 +9,7 @@ mod config;
 mod disk_cache;
 mod http;
 mod panel;
+mod popup;
 mod provider;
 mod refresh;
 mod schedule;
@@ -29,5 +30,16 @@ pub fn log(text: &str) {
 
 fn main() -> cosmic::iced::Result {
     let panel = panel::PanelInputs::from_environment();
-    cosmic::app::run::<applet::Sundog>(window::app_settings(&panel), panel)
+    let open = popup::start_page(std::env::var_os(popup::OPEN_VARIABLE).as_deref()).unwrap_or_else(
+        |line| {
+            log(&line);
+            None
+        },
+    );
+    let start = applet::Start {
+        panel,
+        open,
+        system_zone: popup::system_zone_name(),
+    };
+    cosmic::app::run::<applet::Sundog>(window::app_settings(&start.panel), start)
 }

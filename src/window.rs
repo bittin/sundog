@@ -226,6 +226,57 @@ pub fn popup_settings(
     }
 }
 
+/// The width of the forecast popup, in logical pixels.
+pub const POPUP_WIDTH: f32 = 360.0;
+
+/// The most height the forecast popup takes; past it, its body scrolls.
+pub const POPUP_MAX_HEIGHT: f32 = 640.0;
+
+/// The size limits of the forecast popup: a fixed width, and a height that
+/// follows its content up to the most it may take.
+pub fn forecast_popup_limits() -> Limits {
+    Limits::NONE
+        .min_width(POPUP_WIDTH)
+        .max_width(POPUP_WIDTH)
+        .min_height(1.0)
+        .max_height(POPUP_MAX_HEIGHT)
+}
+
+/// The settings of the forecast popup, placed against `button` like every
+/// popup of the window. A popup that a press opens takes the grab, so that
+/// it has the keyboard and closes on a click elsewhere; one that the start
+/// option opens has no input event to take a grab from, and takes none.
+pub fn forecast_popup_settings(
+    anchor: Anchor,
+    parent: window::Id,
+    id: window::Id,
+    button: Rectangle,
+    grab: bool,
+) -> SctkPopupSettings {
+    let mut settings = popup_settings(anchor, parent, id, button, grab);
+    settings.positioner.size_limits = forecast_popup_limits();
+    settings
+}
+
+/// The look of the forecast popup's frame: the theme's background, a thin
+/// border in its divider colour, its medium corner radius, and its colour
+/// for text and icons on that background.
+pub fn popup_frame(theme: &cosmic::Theme) -> cosmic::iced::widget::container::Style {
+    let colours = theme.cosmic();
+    let on_background = colours.on_bg_color().into();
+    cosmic::iced::widget::container::Style {
+        background: Some(cosmic::iced::Background::Color(colours.bg_color().into())),
+        border: cosmic::iced::Border {
+            color: colours.bg_divider().into(),
+            width: 1.0,
+            radius: colours.corner_radii.radius_m.into(),
+        },
+        text_color: Some(on_background),
+        icon_color: Some(on_background),
+        ..Default::default()
+    }
+}
+
 /// The settings of the tooltip popup. It takes no grab and has an empty
 /// input region, so that the pointer passes through it to the panel and the
 /// tooltip never keeps itself open.

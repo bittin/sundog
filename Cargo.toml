@@ -13,6 +13,9 @@ name = "cosmic-applet-sundog"
 path = "src/main.rs"
 
 [dependencies]
+# The time zone database is built into the binary, so that finding the zone
+# of a place reads no file while the popup is drawn.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 libc = "0.2"
 ron = "0.12"
 serde = { version = "1.0", features = ["derive"] }

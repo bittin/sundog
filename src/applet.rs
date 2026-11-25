@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use cosmic::app::{Core, Task};
 use cosmic::iced::event::{self, PlatformSpecific, wayland};
-use cosmic::iced::{Alignment, Event, Limits, Rectangle, Size, Subscription, window};
+use cosmic::iced::keyboard::{self, key::Named};
+use cosmic::iced::runtime::platform_specific::wayland::popup::SctkPopupSettings;
+use cosmic::iced::widget::text::LineHeight;
+use cosmic::iced::{Alignment, Event, Length, Limits, Rectangle, Size, Subscription, window};
 use cosmic::widget::wayland::tooltip::widget::Tooltip;
 use cosmic::widget::{self, autosize};
 use cosmic::{Element, theme};
@@ -14,11 +17,12 @@ use cosmic::{Element, theme};
 use crate::config::Settings;
 use crate::disk_cache::{self, DiskCache};
 use crate::panel::{PanelInputs, TextStyle};
+use crate::popup::{self, CurrentView, ForecastView, Page};
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::time::Time;
 use crate::view;
-use crate::window::{self as applet_window, Layout, SPACING};
+use crate::window::{self as applet_window, Layout, POPUP_MAX_HEIGHT, SPACING};
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
 /// how the panel and the compositor know the window, and later as the name
@@ -34,6 +38,46 @@ static AUTOSIZE_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("sun
 
 /// The tooltip's popup window. There is at most one tooltip at a time.
 static TOOLTIP_WINDOW: LazyLock<window::Id> = LazyLock::new(window::Id::unique);
+
+/// The ID of the widget that sizes the forecast popup to its content.
+static POPUP_AUTOSIZE_ID: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("sundog-popup-autosize"));
+
+/// The space between the popup's frame and its content, in logical pixels.
+const POPUP_PADDING: f32 = 12.0;
+
+/// The space between the parts of the popup, in logical pixels.
+const POPUP_SPACING: f32 = 8.0;
+
+/// The height of each line of the popup's header. The lines get a fixed
+/// height so that the room left for the body can be worked out before the
+/// layout: the header and the bottom row must stay in view however long
+/// the body is.
+const HEADER_LINE: f32 = 24.0;
+
+/// The height of the popup's bottom row, which holds one button.
+const BOTTOM_ROW: f32 = 40.0;
+
+/// The size of the icon of the current conditions, larger than the panel's.
+const CURRENT_ICON: u16 = 48;
+
+/// What the applet learns at start, outside the toolkit.
+pub struct Start {
+    pub panel: PanelInputs,
+    /// The page that the start option opens once the panel window is shown.
+    pub open: Option<Page>,
+    /// The name of the system's time zone, when it is known.
+    pub system_zone: Option<String>,
+}
+
+/// The popup while it is open: its surface and the page it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OpenPopup {
+    id: window::Id,
+    page: Page,
+    /// Whether it took the pointer grab, which only a press can give.
+    grab: bool,
+}
 
 /// The class of the panel button: libcosmic's style for a button in the
 /// panel, which shows its hover and press states the way the panel's own
@@ -53,6 +97,16 @@ pub struct Sundog {
     /// The boot time for which a wake-up is already set, so that each due
     /// round gets one wake-up, not one per message.
     wake_at: Option<Duration>,
+    /// The popup, while it is open. There is at most one.
+    popup: Option<OpenPopup>,
+    /// The page that the start option asks for, until the panel window is
+    /// shown and the popup can open from it.
+    open_at_start: Option<Page>,
+    /// The panel button's rectangle in the window, as last seen, which the
+    /// popup is placed against.
+    button: Rectangle,
+    /// The name of the system's time zone, read once at start.
+    system_zone: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -72,16 +126,25 @@ pub enum Message {
     Tick,
     /// The time set for the next round has come.
     Wake,
-    /// The button was pressed. The popup that a press opens comes later; for
-    /// now the press only keeps the button in its enabled look.
-    Pressed,
+    /// The button was pressed, at this rectangle in the window. A press
+    /// opens the popup when it is closed and closes it when it is open.
+    Pressed(Rectangle),
+    /// The compositor showed a window or a popup for the first time, at
+    /// this size.
+    Opened(window::Id, Size),
+    /// Escape was pressed in a window or popup that has the keyboard.
+    Escape(window::Id),
+    /// A window or popup was closed, by the applet or by the compositor.
+    Closed(window::Id),
+    /// A button of the popup asks for one of its pages.
+    Show(Page),
     /// A popup to open or close, passed on to libcosmic.
     Surface(cosmic::surface::Action<Message>),
 }
 
 impl cosmic::Application for Sundog {
     type Executor = cosmic::SingleThreadExecutor;
-    type Flags = PanelInputs;
+    type Flags = Start;
     type Message = Message;
     const APP_ID: &'static str = APP_ID;
 
@@ -93,13 +156,15 @@ impl cosmic::Application for Sundog {
         &mut self.core
     }
 
-    fn init(core: Core, panel: Self::Flags) -> (Self, Task<Message>) {
+    fn init(core: Core, start: Self::Flags) -> (Self, Task<Message>) {
         let provider = crate::provider::provider();
         let disk = disk_cache::account_folder().map(|f| DiskCache::new(f, provider.identity()));
         if disk.is_none() {
             crate::log("no cache folder: neither XDG_CACHE_HOME nor HOME is an absolute path");
         }
-        let (applet, resizable) = Self::new(core, panel, Refresh::new(provider, disk));
+        let (mut applet, resizable) = Self::new(core, start.panel, Refresh::new(provider, disk));
+        applet.open_at_start = start.open;
+        applet.system_zone = start.system_zone;
         // The settings are read once here rather than taken only from the
         // watcher, which sends nothing when it cannot start. The reading
         // is on a thread of its own, like every other use of the disk.
@@ -145,17 +210,71 @@ impl cosmic::Application for Sundog {
                 return self.after(job);
             }
             Message::Bounds(bound) => self.bound = bound,
-            Message::Pressed => {}
+            // The popup's messages touch neither the refresh nor the disk:
+            // opening, closing and changing its page start no round.
+            Message::Pressed(button) => {
+                self.button = button;
+                return match self.popup {
+                    Some(_) => self.close_popup(),
+                    None => self.open_popup(Page::Forecast, true),
+                };
+            }
+            Message::Opened(id, size) => {
+                if Some(id) == self.core.main_window_id() {
+                    // The window holds only the button, so the window's
+                    // rectangle is the button's until a press tells more.
+                    if self.button.width <= 0.0 {
+                        self.button = Rectangle::with_size(size);
+                    }
+                    if let Some(page) = self.open_at_start.take() {
+                        return self.open_popup(page, false);
+                    }
+                } else if let Some(open) = self.popup.filter(|p| p.id == id) {
+                    // The sway check reads this line to see that the popup
+                    // reached the screen, since sway's tree lists no popups.
+                    crate::log(&format!("popup shown: {}", open.page.name()));
+                }
+            }
+            Message::Escape(id) => {
+                if self.popup.is_some_and(|p| p.id == id) {
+                    return self.close_popup();
+                }
+            }
+            Message::Closed(id) => {
+                // A close of an earlier popup, which can arrive after a new
+                // one opened, leaves the new one open.
+                if self.popup.is_some_and(|p| p.id == id) {
+                    self.popup = None;
+                }
+            }
+            Message::Show(page) => {
+                if let Some(open) = self.popup.as_mut() {
+                    open.page = page;
+                }
+            }
             Message::Surface(action) => {
-                return cosmic::task::message(cosmic::Action::Surface(action));
+                return surface_task(action);
             }
         }
         Task::none()
     }
 
+    // libcosmic asks this for every window it closes, the popup among them,
+    // also when the compositor ended it after a click outside it.
+    fn on_close_requested(&self, id: window::Id) -> Option<Message> {
+        Some(Message::Closed(id))
+    }
+
+    fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        match self.popup.filter(|p| p.id == id) {
+            Some(open) => self.popup_view(open.page),
+            None => widget::text::body("").into(),
+        }
+    }
+
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
-            event::listen_with(suggested_bounds),
+            event::listen_with(window_events),
             self.core
                 .watch_config::<Settings>(APP_ID)
                 .map(|update| Message::Settings(update.config)),
@@ -197,15 +316,19 @@ impl cosmic::Application for Sundog {
         )
         .padding([vertical, horizontal])
         .class(button_class())
-        .on_press(Message::Pressed);
+        // The popup toggles on the press, not on the release.
+        .on_press_down_with_rectange(|_, bounds| Message::Pressed(bounds));
 
         let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
         let lines = shown.tooltip;
+        // While the popup is open the tooltip has no settings, which keeps
+        // it from showing over the popup.
+        let tooltip_settings = self.popup.is_none().then_some(move |button: Rectangle| {
+            applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button)
+        });
         let tooltip = Tooltip::new(
             button,
-            Some(move |button: Rectangle| {
-                applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button)
-            }),
+            tooltip_settings,
             move || {
                 let column = lines.iter().fold(
                     widget::column::with_capacity(lines.len()),
@@ -249,8 +372,92 @@ impl Sundog {
             bound: None,
             refresh,
             wake_at: None,
+            popup: None,
+            open_at_start: None,
+            button: Rectangle::default(),
+            system_zone: None,
         };
         (applet, task)
+    }
+
+    /// Opens the popup on `page`, with the pointer grab when a press opened
+    /// it. The tooltip goes away first, so that it never covers the popup.
+    fn open_popup(&mut self, page: Page, grab: bool) -> Task<Message> {
+        self.popup = Some(OpenPopup {
+            id: window::Id::unique(),
+            page,
+            grab,
+        });
+        let Some(settings) = self.popup_settings() else {
+            return Task::none();
+        };
+        let open = cosmic::surface::action::app_popup::<Sundog>(
+            |_| cosmic::surface::action::LiveSettings::default(),
+            move |_| settings.clone(),
+            None,
+        );
+        cosmic::task::batch([
+            surface_task(cosmic::surface::action::destroy_popup(*TOOLTIP_WINDOW)),
+            surface_task(open),
+        ])
+    }
+
+    /// Closes the popup. It opens on the forecast page the next time,
+    /// whatever page it showed.
+    fn close_popup(&mut self) -> Task<Message> {
+        match self.popup.take() {
+            Some(open) => surface_task(cosmic::surface::action::destroy_popup(open.id)),
+            None => Task::none(),
+        }
+    }
+
+    /// The settings of the open popup's surface: placed against the button
+    /// on the side away from the panel, and as wide and as tall as the
+    /// popup may be.
+    fn popup_settings(&self) -> Option<SctkPopupSettings> {
+        let open = self.popup?;
+        let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
+        Some(applet_window::forecast_popup_settings(
+            self.panel.anchor,
+            parent,
+            open.id,
+            self.button,
+            open.grab,
+        ))
+    }
+
+    /// The forecast page as it stands now, from memory only.
+    fn forecast_view(&self) -> ForecastView {
+        let state = self.refresh.view_state();
+        let zone = popup::place_zone(
+            state.model.and_then(|m| m.time_zone.as_deref()),
+            self.system_zone.as_deref(),
+        );
+        popup::forecast_view(&popup::Inputs {
+            model: state.model,
+            now: Time::now(),
+            unit: state.unit,
+            refresh_minutes: state.refresh_minutes,
+            place_name: None,
+            place: self.refresh.place().map(|p| p.text.as_str()),
+            error: state.error,
+            zone: &zone,
+        })
+    }
+
+    /// The popup with its frame, sized to its content.
+    fn popup_view(&self, page: Page) -> Element<'_, Message> {
+        let content = match page {
+            Page::Forecast => forecast_page(self.forecast_view()),
+            Page::Settings => settings_page(),
+        };
+        let frame = widget::container(content)
+            .padding(POPUP_PADDING)
+            .width(Length::Fixed(applet_window::POPUP_WIDTH))
+            .class(theme::Container::custom(applet_window::popup_frame));
+        autosize::autosize(frame, POPUP_AUTOSIZE_ID.clone())
+            .limits(applet_window::forecast_popup_limits())
+            .into()
     }
 
     /// The limits that `view` gives the widget that sizes the window, from
@@ -290,14 +497,121 @@ impl Sundog {
     }
 }
 
-/// Pick the panel's suggested window size out of the window events. The
-/// panel sends it as the bounds of a Wayland configure, which only the main
-/// window receives.
-fn suggested_bounds(event: Event, _status: event::Status, _window: window::Id) -> Option<Message> {
+/// Hands a surface action to libcosmic, which opens or closes the surface.
+fn surface_task(action: cosmic::surface::Action<Message>) -> Task<Message> {
+    cosmic::task::message(cosmic::Action::Surface(action))
+}
+
+/// The forecast page: the header, the body, and a bottom row with the
+/// button to the settings.
+fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
+    let header_lines = 1 + shown.header.status.len();
+    let mut header = widget::column::with_capacity(header_lines).push(
+        widget::text::heading(shown.header.place)
+            .line_height(LineHeight::Absolute(HEADER_LINE.into())),
+    );
+    for line in shown.header.status {
+        header = header
+            .push(widget::text::body(line).line_height(LineHeight::Absolute(HEADER_LINE.into())));
+    }
+
+    let mut body = widget::column::with_capacity(shown.sections.len() + 1).spacing(POPUP_SPACING);
+    for heading in &shown.sections {
+        body = body.push(widget::text::heading(*heading));
+        if *heading == popup::SECTIONS[0]
+            && let Some(current) = &shown.current
+        {
+            body = body.push(current_section(current));
+        }
+    }
+    // The room left for the body once the header, the bottom row, the
+    // padding and the gaps have theirs, so that a long body scrolls inside
+    // the popup's largest height instead of pushing the button out of view.
+    let room = POPUP_MAX_HEIGHT
+        - 2.0 * POPUP_PADDING
+        - header_lines as f32 * HEADER_LINE
+        - BOTTOM_ROW
+        - 2.0 * POPUP_SPACING;
+    let body = widget::container(
+        widget::scrollable(body)
+            .height(Length::Shrink)
+            .width(Length::Fill),
+    )
+    .max_height(room);
+
+    let bottom = widget::row::with_capacity(2)
+        .push(widget::space::horizontal())
+        .push(widget::button::standard(popup::SETTINGS).on_press(Message::Show(Page::Settings)))
+        .align_y(Alignment::Center)
+        .height(Length::Fixed(BOTTOM_ROW));
+
+    widget::column::with_capacity(3)
+        .push(header)
+        .push(body)
+        .push(bottom)
+        .spacing(POPUP_SPACING)
+        .into()
+}
+
+/// The section `Now`: the icon of the weather beside the temperature and
+/// the condition, then one line for each value.
+fn current_section(current: &CurrentView) -> Element<'static, Message> {
+    let icon = widget::icon::from_name(current.icon)
+        .symbolic(true)
+        .size(CURRENT_ICON)
+        .icon()
+        .class(on_background_icon());
+    let summary = widget::column::with_capacity(2)
+        .push(widget::text::title3(current.temperature.clone()))
+        .push(widget::text::body(current.condition.clone()));
+    let top = widget::row::with_capacity(2)
+        .push(icon)
+        .push(summary)
+        .spacing(POPUP_PADDING)
+        .align_y(Alignment::Center);
+    let lines = [
+        &current.feels_like,
+        &current.wind,
+        &current.humidity,
+        &current.precipitation,
+        &current.snow,
+        &current.source,
+    ];
+    lines
+        .into_iter()
+        .flatten()
+        .fold(
+            widget::column::with_capacity(7).push(top),
+            |column, line| column.push(widget::text::body(line.clone())),
+        )
+        .spacing(SPACING)
+        .into()
+}
+
+/// The settings page. For now it holds only the button back to the
+/// forecast page.
+fn settings_page() -> Element<'static, Message> {
+    widget::row::with_capacity(1)
+        .push(widget::button::standard(popup::BACK).on_press(Message::Show(Page::Forecast)))
+        .height(Length::Fixed(BOTTOM_ROW))
+        .align_y(Alignment::Center)
+        .into()
+}
+
+/// Picks the events the applet acts on out of all window events: the
+/// panel's suggested size, which it sends as the bounds of a Wayland
+/// configure of the main window; the first showing of a window or popup;
+/// and Escape.
+fn window_events(event: Event, _status: event::Status, window: window::Id) -> Option<Message> {
     match event {
         Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Window(
             wayland::WindowEvent::SuggestedBounds(bound),
         ))) => Some(Message::Bounds(bound)),
+        Event::Window(window::Event::Opened { size, .. }) => Some(Message::Opened(window, size)),
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(Named::Escape),
+            ..
+        }) => Some(Message::Escape(window)),
         _ => None,
     }
 }
@@ -330,6 +644,9 @@ mod tests {
     use crate::test_provider::{Almanac, Silent};
     use crate::units::Unit;
     use cosmic::Application;
+    use cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner::{
+        Anchor as EdgeAnchor, Gravity,
+    };
     use std::sync::Arc;
     use std::time::Instant;
 
@@ -345,7 +662,7 @@ mod tests {
         let event = Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Window(
             wayland::WindowEvent::SuggestedBounds(bound),
         )));
-        suggested_bounds(event, event::Status::Ignored, window::Id::RESERVED)
+        window_events(event, event::Status::Ignored, window::Id::RESERVED)
     }
 
     // The panel's bound goes from the Wayland event through `update` to the
@@ -403,7 +720,7 @@ mod tests {
             assert_eq!(applet.window_limits().max(), Size::new(free, free));
         }
         let focus = Event::Window(window::Event::Focused);
-        assert!(suggested_bounds(focus, event::Status::Ignored, window::Id::RESERVED).is_none());
+        assert!(window_events(focus, event::Status::Ignored, window::Id::RESERVED).is_none());
     }
 
     // With a transport whose requests never end, a round is started and
@@ -435,7 +752,7 @@ mod tests {
                 Message::Tick,
                 Message::Wake,
                 Message::Settings(celsius),
-                Message::Pressed,
+                Message::Pressed(button()),
             ];
             let mut longest = Duration::ZERO;
             for message in messages {
@@ -450,5 +767,204 @@ mod tests {
             .recv_timeout(Duration::from_secs(2))
             .expect("update or view waited on the round");
         assert!(longest < Duration::from_millis(100), "{longest:?}");
+    }
+
+    /// The button's rectangle in the window, as a press reports it.
+    fn button() -> Rectangle {
+        Rectangle::new(cosmic::iced::Point::new(2.0, 0.0), Size::new(60.0, 36.0))
+    }
+
+    /// An applet on `anchor` with the Denver place and a transport that
+    /// never answers, whose first rounds were lost: no job runs and the
+    /// next round waits for its backoff. Any round that an action starts
+    /// then shows as a running job.
+    fn idle_applet(anchor: Anchor) -> Sundog {
+        let provider = Arc::new(Almanac::new(Arc::new(Silent)));
+        let mut core = Core::default();
+        core.set_main_window_id(Some(window::Id::unique()));
+        let panel = PanelInputs {
+            anchor,
+            ..PanelInputs::default()
+        };
+        let (mut applet, _) = Sundog::new(core, panel, Refresh::new(provider, None));
+        let place = crate::refresh::tests::denver_settings();
+        let _ = applet.update(Message::Settings(place));
+        for _ in 0..3 {
+            if applet.refresh.idle() {
+                break;
+            }
+            let _ = applet.update(Message::Lost);
+        }
+        assert!(applet.refresh.idle());
+        applet
+    }
+
+    // A press opens the popup on the forecast page with the grab, and a
+    // second press closes it. The compositor's close and Escape in the
+    // popup close it; Escape elsewhere and a late close of an earlier
+    // popup do not. A popup closed on the settings page opens again on the
+    // forecast page, and none of this starts a round.
+    #[test]
+    fn a_press_toggles_the_popup_and_each_close_leaves_it_closed() {
+        let mut applet = idle_applet(Anchor::Top);
+        let due = applet.refresh.due();
+        let press = |applet: &mut Sundog| {
+            let _ = applet.update(Message::Pressed(button()));
+            applet.popup
+        };
+
+        let first = press(&mut applet).expect("a press opens the popup");
+        assert_eq!(first.page, Page::Forecast);
+        assert!(first.grab);
+        assert_eq!(press(&mut applet), None);
+
+        let second = press(&mut applet).unwrap();
+        assert_ne!(second.id, first.id);
+        let _ = applet.update(Message::Closed(first.id));
+        assert_eq!(applet.popup, Some(second));
+        let _ = applet.update(Message::Closed(second.id));
+        assert_eq!(applet.popup, None);
+
+        let third = press(&mut applet).unwrap();
+        let main = applet.core.main_window_id().unwrap();
+        let _ = applet.update(Message::Escape(main));
+        assert_eq!(applet.popup, Some(third));
+        let _ = applet.update(Message::Escape(third.id));
+        assert_eq!(applet.popup, None);
+
+        press(&mut applet).unwrap();
+        let _ = applet.update(Message::Show(Page::Settings));
+        assert_eq!(applet.popup.unwrap().page, Page::Settings);
+        assert_eq!(press(&mut applet), None);
+        assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
+        let _ = applet.update(Message::Show(Page::Settings));
+        let fourth = applet.popup.unwrap();
+        let _ = applet.update(Message::Closed(fourth.id));
+        assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
+        let _ = applet.update(Message::Show(Page::Forecast));
+        assert_eq!(applet.popup.unwrap().page, Page::Forecast);
+
+        assert!(applet.refresh.idle(), "a popup action started a round");
+        assert_eq!(applet.refresh.due(), due);
+    }
+
+    // With a transport that never answers, opening the popup, drawing it,
+    // showing the settings page, drawing that and closing the popup each
+    // return within 100 ms and start no round. The applet runs on a thread
+    // of its own, so that a step that waits fails the test instead of
+    // hanging it.
+    #[test]
+    fn opening_the_popup_and_its_settings_never_waits() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut applet = idle_applet(Anchor::Top);
+            let mut longest = Duration::ZERO;
+            let mut step = |applet: &mut Sundog, message: Message| {
+                let start = Instant::now();
+                let _ = applet.update(message);
+                if let Some(open) = applet.popup {
+                    let _ = applet.view_window(open.id);
+                }
+                let _ = applet.view();
+                longest = longest.max(start.elapsed());
+            };
+            step(&mut applet, Message::Pressed(button()));
+            step(&mut applet, Message::Show(Page::Settings));
+            step(&mut applet, Message::Show(Page::Forecast));
+            step(&mut applet, Message::Pressed(button()));
+            sender.send((longest, applet.refresh.idle())).unwrap();
+        });
+        let (longest, idle) = receiver
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the popup waited on the network");
+        assert!(longest < Duration::from_millis(100), "{longest:?}");
+        assert!(idle, "opening the popup started a round");
+    }
+
+    // On a top panel the popup opens under the button and on a left panel
+    // to its right, 4 px off it, against the rectangle that the press gave,
+    // with the grab; opened by the start option once the panel window is
+    // shown, it takes no grab and is placed against the whole window. It is
+    // 360 px wide and at most 640 px tall, and the compositor's close of its
+    // surface leaves it closed.
+    #[test]
+    fn the_popup_opens_away_from_the_panel_with_the_right_size() {
+        let cases = [
+            (Anchor::Top, EdgeAnchor::Bottom, Gravity::Bottom, (0, 4)),
+            (Anchor::Left, EdgeAnchor::Right, Gravity::Right, (4, 0)),
+        ];
+        for (anchor, edge, gravity, offset) in cases {
+            let mut applet = idle_applet(anchor);
+            let _ = applet.update(Message::Pressed(button()));
+            let open = applet.popup.unwrap();
+            let settings = applet.popup_settings().unwrap();
+            assert_eq!(settings.id, open.id);
+            assert_eq!(settings.parent, applet.core.main_window_id().unwrap());
+            assert!(settings.grab);
+            let positioner = &settings.positioner;
+            assert_eq!(positioner.anchor, edge, "{anchor:?}");
+            assert_eq!(positioner.gravity, gravity, "{anchor:?}");
+            assert_eq!(positioner.offset, offset, "{anchor:?}");
+            assert_eq!(positioner.constraint_adjustment, 15);
+            let anchor_rect = positioner.anchor_rect;
+            assert_eq!(
+                (
+                    anchor_rect.x,
+                    anchor_rect.y,
+                    anchor_rect.width,
+                    anchor_rect.height
+                ),
+                (2, 0, 60, 36)
+            );
+            assert_eq!(positioner.size_limits.min().width, 360.0);
+            assert_eq!(positioner.size_limits.max().width, 360.0);
+            assert_eq!(positioner.size_limits.max().height, 640.0);
+            let _ = applet.update(Message::Closed(open.id));
+            assert_eq!(applet.popup, None);
+
+            let mut started = idle_applet(anchor);
+            started.open_at_start = Some(Page::Settings);
+            let main = started.core.main_window_id().unwrap();
+            let _ = started.update(Message::Opened(main, Size::new(40.0, 36.0)));
+            let open = started.popup.expect("the start option opens the popup");
+            assert_eq!(open.page, Page::Settings);
+            assert!(!open.grab);
+            let settings = started.popup_settings().unwrap();
+            assert!(!settings.grab);
+            let anchor_rect = settings.positioner.anchor_rect;
+            assert_eq!(
+                (
+                    anchor_rect.x,
+                    anchor_rect.y,
+                    anchor_rect.width,
+                    anchor_rect.height
+                ),
+                (0, 0, 40, 36)
+            );
+            // The option opens the popup once only, not at each showing.
+            let _ = started.update(Message::Closed(open.id));
+            let _ = started.update(Message::Opened(main, Size::new(40.0, 36.0)));
+            assert_eq!(started.popup, None);
+        }
+    }
+
+    // The popup's frame takes its colours and corners from the theme, dark
+    // or light: the background colour, a 1 px border in the divider colour,
+    // the medium radius, and the colour for content on the background.
+    #[test]
+    fn the_popup_frame_follows_the_theme() {
+        for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
+            let colours = theme.cosmic();
+            let style = applet_window::popup_frame(&theme);
+            assert_eq!(
+                style.background,
+                Some(cosmic::iced::Background::Color(colours.bg_color().into()))
+            );
+            assert_eq!(style.border.color, colours.bg_divider().into());
+            assert_eq!(style.border.width, 1.0);
+            assert_eq!(style.border.radius, colours.corner_radii.radius_m.into());
+            assert_eq!(style.text_color, Some(colours.on_bg_color().into()));
+            assert_eq!(style.icon_color, Some(colours.on_bg_color().into()));
+        }
     }
 }
