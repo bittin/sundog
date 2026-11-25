@@ -341,3 +341,217 @@ fn a_write_that_fails_keeps_the_applied_place() {
         Some(view::WAITING)
     );
 }
+
+/// The folder of version 1 under a scratch config root, with a named
+/// Denver written in it as the applet's earlier place.
+fn written_denver(name: &str) -> (Folder, std::path::PathBuf) {
+    let root = scratch(name);
+    let folder = root.join("cosmic").join(APP_ID).join("v1");
+    let _ = std::fs::remove_dir_all(&folder);
+    PlaceWrite {
+        latitude: 39.7392,
+        longitude: -104.9903,
+        place_name: Some("Denver, Colorado, United States".to_owned()),
+    }
+    .run(&Folder::Root(root.clone()));
+    (Folder::Root(root), folder)
+}
+
+/// Denver with the name that the search gives it.
+fn named_denver() -> Settings {
+    Settings {
+        place_name: Some("Denver, Colorado, United States".to_owned()),
+        ..denver_settings()
+    }
+}
+
+// Coordinates of another place, typed with a Unicode minus sign, are
+// applied at once with no name and start one round: the page shows the
+// new place and fills the field from it. They are handed back for writing
+// as the two coordinates as typed and a name of `None`, which replaces
+// the old name in the files.
+#[test]
+fn typed_coordinates_of_a_new_place_are_written_without_a_name() {
+    let mut applet = applet_with(named_denver(), &[]);
+    open_settings(&mut applet);
+    let _ = applet.update(Message::CoordinatesInput(
+        "39.2508, \u{2212}106.2925".to_owned(),
+    ));
+    let (write, job) = applet.use_coordinates().expect("a new place is written");
+    assert_eq!(
+        write,
+        PlaceWrite {
+            latitude: 39.2508,
+            longitude: -106.2925,
+            place_name: None,
+        }
+    );
+    assert!(job.is_some(), "the new place started no round");
+    let settings = applet.refresh.settings().unwrap();
+    assert_eq!(settings.latitude, Some(39.2508));
+    assert_eq!(settings.longitude, Some(-106.2925));
+    assert_eq!(settings.place_name, None);
+    let shown = applet.settings_view();
+    assert_eq!(shown.place[1], "39.25,-106.29");
+    assert_eq!(shown.coordinates_field, "39.25, -106.29");
+    assert_eq!(shown.coordinates_message, None);
+
+    let (folder, files) = written_denver("settings-typed-place");
+    write.run(&folder);
+    let (read, _) = Settings::read(&files);
+    assert_eq!(read.latitude, Some(39.2508));
+    assert_eq!(read.longitude, Some(-106.2925));
+    assert_eq!(read.place_name, None);
+    assert_eq!(
+        std::fs::read_to_string(files.join("place_name")).unwrap(),
+        "None"
+    );
+}
+
+// `Use` on the field as the page filled it, or on any text with the
+// current place text, changes nothing: no write, no round, and the name
+// found by the search stays. A refused text shows its message under the
+// field and changes nothing either; the next text that reads clears it.
+#[test]
+fn coordinates_of_the_current_place_write_nothing() {
+    let mut applet = applet_with(named_denver(), &[]);
+    open_settings(&mut applet);
+    assert_eq!(applet.settings_view().coordinates_field, "39.74, -104.99");
+    assert!(applet.use_coordinates().is_none());
+    let _ = applet.update(Message::UseCoordinates);
+
+    for typed in ["1e1, 2", "39.74, 181", "39.7449,-104.9851"] {
+        let _ = applet.update(Message::CoordinatesInput(typed.to_owned()));
+        assert!(applet.use_coordinates().is_none(), "{typed}");
+        assert_eq!(applet.refresh.settings(), Some(&named_denver()), "{typed}");
+        assert!(applet.refresh.idle(), "{typed}");
+    }
+    let _ = applet.update(Message::CoordinatesInput("1e1, 2".to_owned()));
+    let _ = applet.update(Message::UseCoordinates);
+    assert_eq!(
+        applet.settings_view().coordinates_message,
+        Some(page::COORDINATES_FORM)
+    );
+    let _ = applet.update(Message::CoordinatesInput("39.74,-104.99".to_owned()));
+    let _ = applet.update(Message::UseCoordinates);
+    let shown = applet.settings_view();
+    assert_eq!(shown.coordinates_message, None);
+    assert_eq!(shown.place[0], "Denver, Colorado, United States");
+    assert_eq!(applet.refresh.settings(), Some(&named_denver()));
+}
+
+// Each choice of unit is applied at once and handed back for writing as
+// the key `unit`: the panel text and the forecast page change to the new
+// unit, the page shows the choice, and no round starts.
+#[test]
+fn each_unit_choice_is_written_and_changes_the_texts_at_once() {
+    let mut applet = applet_with(denver_settings(), &[]);
+    applet.wall = || crate::provider::sample_model().now;
+    open_settings(&mut applet);
+    let now = crate::provider::sample_model().now;
+    let (folder, files) = written_denver("settings-unit");
+
+    for (unit, suffix, file) in [
+        (Unit::Celsius, "°C", "Celsius"),
+        (Unit::Fahrenheit, "°F", "Fahrenheit"),
+    ] {
+        let (write, job) = applet.set_key(KeyWrite::Unit(unit));
+        assert_eq!(write, KeyWrite::Unit(unit));
+        assert!(
+            job.is_none() && applet.refresh.idle(),
+            "{unit:?} started a round"
+        );
+        assert_eq!(applet.refresh.settings().unwrap().unit, unit);
+        assert_eq!(applet.settings_view().unit, unit);
+        let panel = view::panel(&applet.refresh.view_state(), now);
+        assert!(panel.text.ends_with(suffix), "{}", panel.text);
+        let forecast = applet.forecast_view();
+        assert!(forecast.hourly[0].temperature.ends_with(suffix));
+        write.run(&folder);
+        assert_eq!(std::fs::read_to_string(files.join("unit")).unwrap(), file);
+    }
+    let _ = applet.update(Message::Unit(Unit::Celsius));
+    assert_eq!(applet.refresh.settings().unwrap().unit, Unit::Celsius);
+    assert!(applet.refresh.idle());
+}
+
+// A choice of interval is applied at once and handed back for writing as
+// the key `refresh_minutes`; the list then shows it as chosen. A value
+// written by hand between the usual choices is listed among them.
+#[test]
+fn a_refresh_choice_is_written_and_shown() {
+    let mut applet = applet_with(denver_settings(), &[]);
+    open_settings(&mut applet);
+    let shown = applet.settings_view();
+    assert_eq!(shown.refresh_choices, page::REFRESH_CHOICES);
+    assert_eq!(shown.refresh_shown, 15);
+
+    let (write, _) = applet.set_key(KeyWrite::RefreshMinutes(60));
+    assert_eq!(write, KeyWrite::RefreshMinutes(60));
+    assert_eq!(applet.refresh.settings().unwrap().refresh_minutes, 60);
+    assert_eq!(applet.settings_view().refresh_shown, 60);
+    let (folder, files) = written_denver("settings-refresh");
+    write.run(&folder);
+    assert_eq!(
+        std::fs::read_to_string(files.join("refresh_minutes")).unwrap(),
+        "60"
+    );
+
+    let _ = applet.apply_settings(Settings {
+        refresh_minutes: 90,
+        ..denver_settings()
+    });
+    let shown = applet.settings_view();
+    assert_eq!(shown.refresh_choices, [5, 10, 15, 30, 60, 90, 120]);
+    assert_eq!(shown.refresh_shown, 90);
+    let _ = applet.update(Message::RefreshMinutes(5));
+    assert_eq!(applet.settings_view().refresh_shown, 5);
+}
+
+// While the settings page is shown with a typed search and its results,
+// another writer changes the place, its name, the unit and the interval.
+// After the watch's quiet time the page shows the new place, the field
+// holds its coordinates, and the unit and interval are the new ones; the
+// search field and the results stay. A later change of the unit alone
+// keeps a text typed in the coordinates field.
+#[test]
+fn a_change_by_another_writer_updates_the_open_page() {
+    let denver = search_url("geo/live/denver");
+    let mut applet = applet_with(named_denver(), &[(denver.as_str(), "geo/live/denver")]);
+    open_settings(&mut applet);
+    let search = search_for(&mut applet, "Denver");
+    let _ = applet.update(search.run());
+    assert_eq!(applet.settings_view().results.len(), 10);
+
+    let leadville = Settings {
+        latitude: Some(39.2508),
+        longitude: Some(-106.2925),
+        unit: Unit::Celsius,
+        refresh_minutes: 60,
+        place_name: Some("Leadville, Colorado, United States".to_owned()),
+    };
+    let _ = applet.update(Message::Watched(leadville.clone()));
+    let _ = applet.update(Message::Settled(applet.last_watched));
+    let shown = applet.settings_view();
+    assert_eq!(
+        shown.place,
+        ["Leadville, Colorado, United States", "39.25,-106.29"]
+    );
+    assert_eq!(shown.coordinates_field, "39.25, -106.29");
+    assert_eq!(shown.unit, Unit::Celsius);
+    assert_eq!(shown.refresh_shown, 60);
+    assert_eq!(shown.search_field, "Denver");
+    assert_eq!(shown.results.len(), 10);
+    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+
+    let _ = applet.update(Message::CoordinatesInput("39.5, -106".to_owned()));
+    let fahrenheit = Settings {
+        unit: Unit::Fahrenheit,
+        ..leadville
+    };
+    let _ = applet.update(Message::Watched(fahrenheit));
+    let _ = applet.update(Message::Settled(applet.last_watched));
+    let shown = applet.settings_view();
+    assert_eq!(shown.unit, Unit::Fahrenheit);
+    assert_eq!(shown.coordinates_field, "39.5, -106");
+}

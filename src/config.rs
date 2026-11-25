@@ -263,6 +263,40 @@ impl PlaceWrite {
     }
 }
 
+/// A setting other than the place, to be written to the settings. Each is
+/// one key on its own, so it needs no transaction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeyWrite {
+    Unit(Unit),
+    RefreshMinutes(u32),
+}
+
+impl KeyWrite {
+    /// The key that is written, which is also the name of its file.
+    pub fn key(self) -> &'static str {
+        match self {
+            KeyWrite::Unit(_) => "unit",
+            KeyWrite::RefreshMinutes(_) => "refresh_minutes",
+        }
+    }
+
+    /// Writes the key. As with a place, this touches the disk, so the
+    /// applet runs it off its update, and a write that fails gives one log
+    /// line and leaves the value the applet applied.
+    pub fn run(self, folder: &Folder) {
+        let written = folder.open().and_then(|config| match self {
+            KeyWrite::Unit(unit) => config.set(self.key(), unit),
+            KeyWrite::RefreshMinutes(minutes) => config.set(self.key(), minutes),
+        });
+        if let Err(e) = written {
+            crate::log(&format!(
+                "settings: {key} was not saved; writing the key {key} failed ({e})",
+                key = self.key()
+            ));
+        }
+    }
+}
+
 /// Lets cosmic-config's watcher hand the applet new settings. The reading
 /// itself is the one above, done on the watcher's task, never in the
 /// applet's update or view.
@@ -448,6 +482,51 @@ mod tests {
         let (settings, problems) = Settings::read(&folder);
         assert_eq!(settings.place_name(), None);
         assert!(problems.iter().all(|p| !p.contains("place_name")));
+    }
+
+    // The key of the place's name came after the first settings, and a key
+    // with a default keeps the layout's version: the settings still live
+    // in the folder of version 1, where a place written before the name
+    // existed still reads. With a place set, a missing name file and a
+    // file of `None` both read as no name, and a broken file takes the
+    // default with one message that names the key.
+    #[test]
+    fn the_place_name_reads_in_the_folder_of_version_1() {
+        assert_eq!(VERSION, 1);
+        let root = scratch("config-place-name-v1");
+        let config = config_in(&root);
+        let folder = folder(&config).unwrap().to_owned();
+        assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("latitude"), "Some(39.25)").unwrap();
+        std::fs::write(folder.join("longitude"), "Some(-106.29)").unwrap();
+
+        let (settings, problems) = Settings::read(&folder);
+        assert_eq!(settings.place().unwrap().text, "39.25,-106.29");
+        assert_eq!(settings.place_name(), None);
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.starts_with("setting place_name:"))
+        );
+
+        // The file's text, the name it gives, and whether it is broken.
+        for (text, name, broken) in [
+            ("None", None, false),
+            (
+                r#"Some("Leadville, Colorado")"#,
+                Some("Leadville, Colorado"),
+                false,
+            ),
+            (r#"Some("Leadville"#, None, true),
+            ("Leadville", None, true),
+        ] {
+            std::fs::write(folder.join("place_name"), text).unwrap();
+            let (settings, problems) = Settings::read(&folder);
+            assert_eq!(settings.place_name(), name, "{text}");
+            let named = problems.iter().filter(|p| p.contains("place_name")).count();
+            assert_eq!(named, usize::from(broken), "{text}: {problems:?}");
+        }
     }
 
     /// A stand-in for a transaction that keeps each `set` call.

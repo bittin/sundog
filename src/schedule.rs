@@ -72,11 +72,16 @@ fn read_clock(clock: libc::clockid_t) -> Duration {
     Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
 }
 
+/// A configured number of minutes held to the bounds: what the applet
+/// uses, and what the settings page shows as the choice made.
+pub fn bounded_minutes(refresh_minutes: u32) -> u32 {
+    refresh_minutes.clamp(MIN_REFRESH_MINUTES, MAX_REFRESH_MINUTES)
+}
+
 /// The interval between two rounds for a configured number of minutes,
 /// held to the bounds.
 pub fn interval(refresh_minutes: u32) -> Duration {
-    let minutes = refresh_minutes.clamp(MIN_REFRESH_MINUTES, MAX_REFRESH_MINUTES);
-    Duration::from_secs(u64::from(minutes) * 60)
+    Duration::from_secs(u64::from(bounded_minutes(refresh_minutes)) * 60)
 }
 
 /// The wait after `failures` failed rounds in a row: 10 s, doubled for each

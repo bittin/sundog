@@ -14,7 +14,7 @@ use cosmic::widget::wayland::tooltip::widget::Tooltip;
 use cosmic::widget::{self, autosize};
 use cosmic::{Element, theme};
 
-use crate::config::{Folder, PlaceWrite, Settings};
+use crate::config::{Folder, KeyWrite, PlaceWrite, Settings};
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
 use crate::panel::{PanelInputs, TextStyle};
@@ -23,6 +23,7 @@ use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::settings::{self as page, SettingsPage, SettingsView};
 use crate::time::Time;
+use crate::units::Unit;
 use crate::view;
 use crate::window::{self as applet_window, Layout, POPUP_MAX_HEIGHT, SPACING};
 
@@ -189,6 +190,12 @@ pub enum Message {
     Choose(usize),
     /// The text of the coordinates field changed.
     CoordinatesInput(String),
+    /// Enter in the coordinates field, or its button: use the coordinates.
+    UseCoordinates,
+    /// A unit was chosen on the settings page.
+    Unit(Unit),
+    /// A refresh interval, in minutes, was chosen on the settings page.
+    RefreshMinutes(u32),
     /// The clocks are read every 30 s, to see a resume and to update the
     /// age of the data.
     Tick,
@@ -406,7 +413,17 @@ impl Sundog {
                 if change == self.last_watched
                     && let Some(settings) = self.watched.take()
                 {
+                    // New coordinates from another writer replace what is
+                    // in the coordinates field, even within the same place
+                    // text, so that the open page shows the config. A
+                    // change of another key leaves a half-typed text alone.
+                    let moved = self.refresh.settings().is_none_or(|s| {
+                        (s.latitude, s.longitude) != (settings.latitude, settings.longitude)
+                    });
                     let job = self.apply_settings(settings);
+                    if moved {
+                        self.fill_coordinates();
+                    }
                     return self.after(job);
                 }
             }
@@ -432,13 +449,25 @@ impl Sundog {
             Message::Found(id, text, outcome) => self.settings_page.found(id, &text, outcome),
             Message::Choose(index) => {
                 if let Some((write, job)) = self.choose(index) {
-                    let folder = self.config_folder.clone();
-                    let written = cosmic::Task::future(async move {
-                        let _ = tokio::task::spawn_blocking(move || write.run(&folder)).await;
-                    })
-                    .discard();
+                    let written = self.write(move |folder| write.run(folder));
                     return cosmic::task::batch([written, self.after(job)]);
                 }
+            }
+            Message::UseCoordinates => {
+                if let Some((write, job)) = self.use_coordinates() {
+                    let written = self.write(move |folder| write.run(folder));
+                    return cosmic::task::batch([written, self.after(job)]);
+                }
+            }
+            Message::Unit(unit) => {
+                let (write, job) = self.set_key(KeyWrite::Unit(unit));
+                let written = self.write(move |folder| write.run(folder));
+                return cosmic::task::batch([written, self.after(job)]);
+            }
+            Message::RefreshMinutes(minutes) => {
+                let (write, job) = self.set_key(KeyWrite::RefreshMinutes(minutes));
+                let written = self.write(move |folder| write.run(folder));
+                return cosmic::task::batch([written, self.after(job)]);
             }
             Message::Done(done) => {
                 let from_disk = done.is_load();
@@ -581,7 +610,56 @@ impl Sundog {
 
     /// Fills the coordinates field with the configured place.
     fn fill_coordinates(&mut self) {
-        self.settings_page.coordinates_field = page::coordinates_field(self.refresh.place());
+        self.settings_page.fill_coordinates(self.refresh.place());
+    }
+
+    /// Runs a write of the settings on a blocking thread, since it touches
+    /// the disk and the update must return at once.
+    fn write(&self, write: impl FnOnce(&Folder) + Send + 'static) -> Task<Message> {
+        let folder = self.config_folder.clone();
+        cosmic::Task::future(async move {
+            let _ = tokio::task::spawn_blocking(move || write(&folder)).await;
+        })
+        .discard()
+    }
+
+    /// The settings as the applet holds them, with one change made.
+    fn changed(&self, change: impl FnOnce(&mut Settings)) -> Settings {
+        let mut settings = self.refresh.settings().cloned().unwrap_or_default();
+        change(&mut settings);
+        settings
+    }
+
+    /// Uses the text of the coordinates field. Coordinates of another
+    /// place are applied at once with no name, since a name found by the
+    /// search belongs to the old place, and handed back to be written; the
+    /// job is the round of the new place. A refused text, or one of the
+    /// current place, gives nothing to write.
+    fn use_coordinates(&mut self) -> Option<(PlaceWrite, Option<Job>)> {
+        let (latitude, longitude) = self.settings_page.use_coordinates(self.refresh.place())?;
+        let write = PlaceWrite {
+            latitude,
+            longitude,
+            place_name: None,
+        };
+        let settings = self.changed(|s| {
+            s.latitude = Some(latitude);
+            s.longitude = Some(longitude);
+            s.place_name = None;
+        });
+        let job = self.apply_settings(settings);
+        Some((write, job))
+    }
+
+    /// Applies a unit or a refresh interval chosen on the settings page at
+    /// once and hands it back to be written. A new unit only changes the
+    /// texts; a new interval moves the next round, as from the config.
+    fn set_key(&mut self, write: KeyWrite) -> (KeyWrite, Option<Job>) {
+        let settings = self.changed(|s| match write {
+            KeyWrite::Unit(unit) => s.unit = unit,
+            KeyWrite::RefreshMinutes(minutes) => s.refresh_minutes = minutes,
+        });
+        (write, self.apply_settings(settings))
     }
 
     /// Starts a search of the search field's text, unless it is too short.
@@ -607,12 +685,11 @@ impl Sundog {
             longitude: chosen.longitude,
             place_name: Some(chosen.label),
         };
-        let settings = Settings {
-            latitude: Some(write.latitude),
-            longitude: Some(write.longitude),
-            place_name: write.place_name.clone(),
-            ..self.refresh.settings().cloned().unwrap_or_default()
-        };
+        let settings = self.changed(|s| {
+            s.latitude = Some(write.latitude);
+            s.longitude = Some(write.longitude);
+            s.place_name = write.place_name.clone();
+        });
         let job = self.apply_settings(settings);
         Some((write, job))
     }
@@ -631,6 +708,9 @@ impl Sundog {
                 ),
                 place,
                 attribution: self.geocoder.attribution(),
+                unit: settings.map_or(Settings::default().unit, |s| s.unit),
+                refresh_minutes: settings
+                    .map_or(Settings::default().refresh_minutes, |s| s.refresh_minutes),
             },
         )
     }
@@ -935,11 +1015,10 @@ fn settings_page(shown: SettingsView) -> Element<'static, Message> {
         .align_y(Alignment::Center);
 
     let mut body = widget::column::with_capacity(8).spacing(POPUP_SPACING);
-    for heading in &shown.sections {
+    let contents = [place_section, units_section, refresh_section];
+    for (heading, content) in shown.sections.iter().zip(contents) {
         body = body.push(widget::text::heading(*heading));
-        if *heading == page::SECTIONS[0] {
-            body = body.push(place_section(&shown));
-        }
+        body = body.push(content(&shown));
     }
     // As on the forecast page, a long list of results scrolls inside the
     // popup's largest height, below the top row.
@@ -991,18 +1070,50 @@ fn place_section(shown: &SettingsView) -> Element<'static, Message> {
         );
     }
     section = section.push(widget::text::caption(shown.attribution));
-    // The button `Use` applies typed coordinates; until that is built it
-    // is shown without an action, so the page keeps its final layout.
     let coordinates = widget::row::with_capacity(2)
         .push(
-            widget::text_input("", shown.coordinates_field.clone())
-                .on_input(Message::CoordinatesInput)
-                .width(Length::Fill),
+            widget::text_input(
+                page::COORDINATES_PLACEHOLDER,
+                shown.coordinates_field.clone(),
+            )
+            .on_input(Message::CoordinatesInput)
+            .on_submit(|_| Message::UseCoordinates)
+            .width(Length::Fill),
         )
-        .push(widget::button::standard(page::USE))
+        .push(widget::button::standard(page::USE).on_press(Message::UseCoordinates))
         .spacing(SPACING)
         .align_y(Alignment::Center);
-    section.push(coordinates).into()
+    section = section.push(coordinates);
+    if let Some(message) = shown.coordinates_message {
+        section = section.push(widget::text::body(message));
+    }
+    section.into()
+}
+
+/// The section `Units`: one choice of the two sets of units.
+fn units_section(shown: &SettingsView) -> Element<'static, Message> {
+    let mut section = widget::column::with_capacity(2).spacing(SPACING);
+    for (unit, label) in page::UNITS {
+        section = section.push(widget::radio(
+            widget::text::body(label),
+            unit,
+            Some(shown.unit),
+            Message::Unit,
+        ));
+    }
+    section.into()
+}
+
+/// The section `Refresh`: the list of refresh intervals, with the one in
+/// use chosen.
+fn refresh_section(shown: &SettingsView) -> Element<'static, Message> {
+    let minutes = shown.refresh_choices.clone();
+    let texts: Vec<String> = minutes.iter().map(|m| page::minutes_text(*m)).collect();
+    let chosen = minutes.iter().position(|m| *m == shown.refresh_shown);
+    let list = widget::dropdown(texts, chosen, move |index| {
+        Message::RefreshMinutes(minutes[index])
+    });
+    widget::settings::item(page::REFRESH_EVERY, list).into()
 }
 
 /// Picks the events the applet acts on out of all window events: the
