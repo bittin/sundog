@@ -106,6 +106,14 @@ pub struct Sundog {
     wake_at: Option<Duration>,
     /// The popup, while it is open. There is at most one.
     popup: Option<OpenPopup>,
+    /// The forecast page of the open popup, computed when it opens and again
+    /// after each message while it stays open, so that its age, its `Now`
+    /// row and the hours that ended follow the clock, the forecast and the
+    /// settings without a reopening. It is dropped when the popup closes.
+    forecast_page: Option<ForecastView>,
+    /// The wall clock that the forecast page is computed at; the tests set
+    /// a clock of their own to move time past the end of an hour.
+    wall: fn() -> Time,
     /// The page that the start option asks for, until the panel window is
     /// shown and the popup can open from it.
     open_at_start: Option<Page>,
@@ -182,88 +190,14 @@ impl cosmic::Application for Sundog {
         (applet, cosmic::task::batch([resizable, settings]))
     }
 
-    // Every arm changes memory only and returns at once: the disk and the
-    // network are reached only by the jobs that `after` starts on other
-    // threads, so the panel answers while a request hangs.
+    // The open popup's forecast page is computed again after every message,
+    // not only after the ones known to change it today (the tick, the end
+    // of a round, a change of the settings), so that no future message can
+    // leave a stale page on the screen. It costs a few dozen short texts.
     fn update(&mut self, message: Message) -> Task<Message> {
-        match message {
-            Message::Settings(settings) => {
-                let job = self.refresh.settings_changed(settings, Clocks::read());
-                return self.after(job);
-            }
-            Message::Done(done) => {
-                let from_disk = done.is_load();
-                let job = self.refresh.finished(*done, Clocks::read());
-                // One line at start tells whether the panel could show the
-                // saved forecast before any request, which is otherwise
-                // hard to tell from a panel that shows data either way.
-                if from_disk && self.refresh.model().is_some() {
-                    let shown = view::panel(&self.refresh.view_state(), Time::now());
-                    crate::log(&format!("at start the saved forecast shows {}", shown.text));
-                }
-                return self.after(job);
-            }
-            Message::Lost => {
-                let job = self.refresh.lost(Clocks::read());
-                return self.after(job);
-            }
-            Message::Tick => {
-                let job = self.refresh.tick(Clocks::read());
-                return self.after(job);
-            }
-            Message::Wake => {
-                self.wake_at = None;
-                let job = self.refresh.poll(Clocks::read());
-                return self.after(job);
-            }
-            Message::Bounds(bound) => self.bound = bound,
-            // The popup's messages touch neither the refresh nor the disk:
-            // opening, closing and changing its page start no round.
-            Message::Pressed(button) => {
-                self.button = button;
-                return match self.popup {
-                    Some(_) => self.close_popup(),
-                    None => self.open_popup(Page::Forecast, true),
-                };
-            }
-            Message::Opened(id, size) => {
-                if Some(id) == self.core.main_window_id() {
-                    // The window holds only the button, so the window's
-                    // rectangle is the button's until a press tells more.
-                    if self.button.width <= 0.0 {
-                        self.button = Rectangle::with_size(size);
-                    }
-                    if let Some(page) = self.open_at_start.take() {
-                        return self.open_popup(page, false);
-                    }
-                } else if let Some(open) = self.popup.filter(|p| p.id == id) {
-                    // The sway check reads this line to see that the popup
-                    // reached the screen, since sway's tree lists no popups.
-                    crate::log(&format!("popup shown: {}", open.page.name()));
-                }
-            }
-            Message::Escape(id) => {
-                if self.popup.is_some_and(|p| p.id == id) {
-                    return self.close_popup();
-                }
-            }
-            Message::Closed(id) => {
-                // A close of an earlier popup, which can arrive after a new
-                // one opened, leaves the new one open.
-                if self.popup.is_some_and(|p| p.id == id) {
-                    self.popup = None;
-                }
-            }
-            Message::Show(page) => {
-                if let Some(open) = self.popup.as_mut() {
-                    open.page = page;
-                }
-            }
-            Message::Surface(action) => {
-                return surface_task(action);
-            }
-        }
-        Task::none()
+        let task = self.handle(message);
+        self.forecast_page = self.popup.map(|_| self.forecast_view());
+        task
     }
 
     // libcosmic asks this for every window it closes, the popup among them,
@@ -383,8 +317,94 @@ impl Sundog {
             open_at_start: None,
             button: Rectangle::default(),
             system_zone: None,
+            forecast_page: None,
+            wall: Time::now,
         };
         (applet, task)
+    }
+
+    // Every arm changes memory only and returns at once: the disk and the
+    // network are reached only by the jobs that `after` starts on other
+    // threads, so the panel answers while a request hangs.
+    fn handle(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Settings(settings) => {
+                let job = self.refresh.settings_changed(settings, Clocks::read());
+                return self.after(job);
+            }
+            Message::Done(done) => {
+                let from_disk = done.is_load();
+                let job = self.refresh.finished(*done, Clocks::read());
+                // One line at start tells whether the panel could show the
+                // saved forecast before any request, which is otherwise
+                // hard to tell from a panel that shows data either way.
+                if from_disk && self.refresh.model().is_some() {
+                    let shown = view::panel(&self.refresh.view_state(), Time::now());
+                    crate::log(&format!("at start the saved forecast shows {}", shown.text));
+                }
+                return self.after(job);
+            }
+            Message::Lost => {
+                let job = self.refresh.lost(Clocks::read());
+                return self.after(job);
+            }
+            Message::Tick => {
+                let job = self.refresh.tick(Clocks::read());
+                return self.after(job);
+            }
+            Message::Wake => {
+                self.wake_at = None;
+                let job = self.refresh.poll(Clocks::read());
+                return self.after(job);
+            }
+            Message::Bounds(bound) => self.bound = bound,
+            // The popup's messages touch neither the refresh nor the disk:
+            // opening, closing and changing its page start no round.
+            Message::Pressed(button) => {
+                self.button = button;
+                return match self.popup {
+                    Some(_) => self.close_popup(),
+                    None => self.open_popup(Page::Forecast, true),
+                };
+            }
+            Message::Opened(id, size) => {
+                if Some(id) == self.core.main_window_id() {
+                    // The window holds only the button, so the window's
+                    // rectangle is the button's until a press tells more.
+                    if self.button.width <= 0.0 {
+                        self.button = Rectangle::with_size(size);
+                    }
+                    if let Some(page) = self.open_at_start.take() {
+                        return self.open_popup(page, false);
+                    }
+                } else if let Some(open) = self.popup.filter(|p| p.id == id) {
+                    // The sway check reads this line to see that the popup
+                    // reached the screen, since sway's tree lists no popups.
+                    crate::log(&format!("popup shown: {}", open.page.name()));
+                }
+            }
+            Message::Escape(id) => {
+                if self.popup.is_some_and(|p| p.id == id) {
+                    return self.close_popup();
+                }
+            }
+            Message::Closed(id) => {
+                // A close of an earlier popup, which can arrive after a new
+                // one opened, leaves the new one open.
+                if self.popup.is_some_and(|p| p.id == id) {
+                    self.popup = None;
+                }
+            }
+            Message::Show(page) => {
+                if let Some(open) = self.popup.as_mut() {
+                    open.page = page;
+                }
+            }
+            Message::Surface(action) => {
+                return surface_task(action);
+            }
+        }
+        Task::none()
     }
 
     /// Opens the popup on `page`, with the pointer grab when a press opened
@@ -433,7 +453,7 @@ impl Sundog {
         ))
     }
 
-    /// The forecast page as it stands now, from memory only.
+    /// The forecast page at the time of the wall clock, from memory only.
     fn forecast_view(&self) -> ForecastView {
         let state = self.refresh.view_state();
         let zone = popup::place_zone(
@@ -442,7 +462,7 @@ impl Sundog {
         );
         popup::forecast_view(&popup::Inputs {
             model: state.model,
-            now: Time::now(),
+            now: (self.wall)(),
             unit: state.unit,
             refresh_minutes: state.refresh_minutes,
             place_name: None,
@@ -455,7 +475,11 @@ impl Sundog {
     /// The popup with its frame, sized to its content.
     fn popup_view(&self, page: Page) -> Element<'_, Message> {
         let content = match page {
-            Page::Forecast => forecast_page(self.forecast_view()),
+            Page::Forecast => forecast_page(
+                self.forecast_page
+                    .clone()
+                    .unwrap_or_else(|| self.forecast_view()),
+            ),
             Page::Settings => settings_page(),
         };
         let frame = widget::container(content)
@@ -1004,6 +1028,115 @@ mod tests {
             .expect("the popup waited on the network");
         assert!(longest < Duration::from_millis(100), "{longest:?}");
         assert!(idle, "opening the popup started a round");
+    }
+
+    thread_local! {
+        /// The wall clock of `test_wall`, in seconds since the epoch. Each
+        /// test thread has its own, so tests that move it do not meet.
+        static WALL: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    }
+
+    fn test_wall() -> Time {
+        Time::from_unix(WALL.with(std::cell::Cell::get))
+    }
+
+    fn set_wall(time: Time) {
+        WALL.with(|wall| wall.set(time.unix()));
+    }
+
+    /// The forecast page of the open popup, as it would be drawn now.
+    fn page_of(applet: &Sundog) -> ForecastView {
+        applet
+            .forecast_page
+            .clone()
+            .expect("the open popup has a forecast page")
+    }
+
+    // The popup opens while the first round of the Denver place runs, and
+    // stays open throughout. The end of that round shows its forecast with
+    // the hour under way as `Now`. The tick 30 s after the end of that hour
+    // drops its row: the next hour becomes `Now` and every later row moves
+    // up one. A change of the unit to Celsius rewrites the texts. Each
+    // change shows with the same popup, never by a reopening, and a
+    // reopening computes the page afresh.
+    #[test]
+    fn the_open_popup_follows_the_clock_the_forecast_and_the_unit() {
+        let model = crate::provider::sample_model();
+        let first = model.hourly.entries[0].clone();
+        assert!(first.start <= model.now && model.now < first.end);
+        let provider = Arc::new(crate::refresh::tests::Counting {
+            rounds: std::sync::Mutex::new(0),
+            results: vec![Ok(())],
+            model: model.clone(),
+        });
+        let mut core = Core::default();
+        core.set_main_window_id(Some(window::Id::unique()));
+        let refresh = Refresh::new(provider, None);
+        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        applet.wall = test_wall;
+        set_wall(model.now);
+
+        // The start-up read of the disk finds nothing, so the first round
+        // starts; the test holds it while the popup opens.
+        let place = crate::refresh::tests::denver_settings();
+        let load = applet
+            .refresh
+            .settings_changed(place.clone(), Clocks::read())
+            .unwrap();
+        let round = applet
+            .refresh
+            .finished(load.run_at(model.now), Clocks::read())
+            .expect("the first round follows the read of the disk");
+        let _ = applet.update(Message::Pressed(button()));
+        let open = applet.popup.expect("a press opens the popup");
+        let waiting = page_of(&applet);
+        assert_eq!(waiting.message.as_deref(), Some(view::WAITING));
+        assert!(waiting.hourly.is_empty());
+
+        // The round ends: its forecast shows in the open popup.
+        let _ = applet.update(Message::Done(Box::new(round.run_at(model.now))));
+        let before = page_of(&applet);
+        assert_eq!(before.message, None);
+        assert_eq!(before.hourly.len(), 24);
+        assert_eq!(before.hourly[0].time, popup::NOW);
+        assert_eq!(before.daily.len(), 7);
+
+        // The tick past the end of the first hour.
+        set_wall(first.end.plus(30));
+        let _ = applet.update(Message::Tick);
+        let after = page_of(&applet);
+        assert_eq!(after.hourly.len(), 24);
+        assert_eq!(after.hourly[0].time, popup::NOW);
+        let moved = |row: &HourView| HourView {
+            time: String::new(),
+            ..row.clone()
+        };
+        assert_eq!(moved(&after.hourly[0]), moved(&before.hourly[1]));
+        assert_eq!(after.hourly[1..23], before.hourly[2..24]);
+        assert_ne!(after.header.status, before.header.status);
+
+        // A change of the unit, which starts no round.
+        let celsius = Settings {
+            unit: Unit::Celsius,
+            ..place
+        };
+        let _ = applet.update(Message::Settings(celsius));
+        let in_celsius = page_of(&applet);
+        assert!(in_celsius.hourly[0].temperature.ends_with("°C"));
+        assert!(after.hourly[0].temperature.ends_with("°F"));
+        assert_eq!(in_celsius.hourly[0].time, popup::NOW);
+        assert!(in_celsius.daily[0].high.ends_with("°C"));
+        assert_eq!(applet.popup, Some(open), "the popup was reopened");
+
+        // Closed, the popup keeps no page; opened again a day later, its
+        // page is computed at that time.
+        let _ = applet.update(Message::Pressed(button()));
+        assert_eq!(applet.forecast_page, None);
+        set_wall(first.end.plus(86_400));
+        let _ = applet.update(Message::Pressed(button()));
+        let reopened = page_of(&applet);
+        assert_ne!(reopened.hourly[0], in_celsius.hourly[0]);
+        assert_eq!(reopened.hourly[0].time, popup::NOW);
     }
 
     // On a top panel the popup opens under the button and on a left panel
