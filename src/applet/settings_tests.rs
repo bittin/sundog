@@ -4,7 +4,9 @@
 
 use super::*;
 
-use super::tests::{close_surface, run_task, settings_files};
+use super::tests::{
+    CONTENT_WIDTH, close_surface, layout_in, leaves, popup_layout, run_task, settings_files,
+};
 use crate::refresh::tests::{Counting, denver_settings};
 use crate::test_provider::Silent;
 use crate::testing::{Scenario, expected};
@@ -616,4 +618,44 @@ fn a_change_by_another_writer_updates_the_open_page() {
     let shown = applet.settings_view();
     assert_eq!(shown.unit, Unit::Fahrenheit);
     assert_eq!(shown.coordinates_field, "39.5, -106");
+}
+
+// After a search for Denver the settings page is drawn with its 10
+// results. In the section Place each result is one button as wide as the
+// page, holding two lines, its label above its place text, between the
+// search row and the credit line of the search. In the popup the page
+// takes the popup's largest height: the top row with `Back` stays whole
+// at the top, and the list scrolls in the room below it, inside the
+// padding.
+#[test]
+fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
+    let denver = search_url("geo/live/denver");
+    let mut applet = applet_with(denver_settings(), &[(denver.as_str(), "geo/live/denver")]);
+    open_settings(&mut applet);
+    let answer = search_for(&mut applet, "Denver").run();
+    let _ = applet.update(answer);
+    let _ = applet.view_window(applet.popup.unwrap().id);
+    let shown = applet.settings_view();
+    assert_eq!(shown.results.len(), 10);
+
+    let section = layout_in(place_section(&shown), CONTENT_WIDTH);
+    let parts = section.children();
+    let first = shown.place.len() + 1;
+    assert_eq!(parts.len(), first + shown.results.len() + 2);
+    for result in &parts[first..first + shown.results.len()] {
+        assert_eq!(result.bounds().width, CONTENT_WIDTH);
+        let lines = leaves(result);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].y >= lines[0].y + lines[0].height, "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.x + line.width <= CONTENT_WIDTH)
+        );
+    }
+
+    let (size, list) = popup_layout(settings_page(shown));
+    assert_eq!(size.height, POPUP_MAX_HEIGHT);
+    assert_eq!(list.y, POPUP_PADDING + BOTTOM_ROW + POPUP_SPACING);
+    assert!(list.y + list.height <= POPUP_MAX_HEIGHT - POPUP_PADDING);
 }

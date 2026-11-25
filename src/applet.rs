@@ -1685,7 +1685,7 @@ mod tests {
     /// Lays out `page` in the popup's frame and size limits, with the
     /// renderer that the applet draws with, and gives the frame's layout
     /// and the bottom edge of the page's bottom row within it.
-    fn popup_layout(page: Element<'_, Message>) -> (Size, Rectangle) {
+    pub(super) fn popup_layout(page: Element<'_, Message>) -> (Size, Rectangle) {
         use cosmic::iced::core::widget::Tree;
         use cosmic::iced::core::{Font, Pixels};
 
@@ -1762,6 +1762,188 @@ mod tests {
         assert_eq!(size.height, POPUP_MAX_HEIGHT);
         assert_eq!(bottom.height, BOTTOM_ROW);
         assert_eq!(bottom.y + bottom.height, POPUP_MAX_HEIGHT - POPUP_PADDING);
+    }
+
+    /// The width inside the popup's padding, which the pages are laid out
+    /// in.
+    pub(super) const CONTENT_WIDTH: f32 = applet_window::POPUP_WIDTH - 2.0 * POPUP_PADDING;
+
+    /// Lays out `element` with the renderer that the applet draws with, at
+    /// most `width` wide and with no limit on its height.
+    pub(super) fn layout_in(
+        element: Element<'_, Message>,
+        width: f32,
+    ) -> cosmic::iced::core::layout::Node {
+        use cosmic::iced::core::widget::Tree;
+        use cosmic::iced::core::{Font, Pixels};
+
+        let mut element = element;
+        let mut tree = Tree::new(element.as_widget());
+        let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits)
+    }
+
+    /// The bounds of the innermost parts of a layout, the texts and icons,
+    /// in the order they were added and in the coordinates of `node`'s
+    /// parent.
+    pub(super) fn leaves(node: &cosmic::iced::core::layout::Node) -> Vec<Rectangle> {
+        fn collect(
+            node: &cosmic::iced::core::layout::Node,
+            x: f32,
+            y: f32,
+            out: &mut Vec<Rectangle>,
+        ) {
+            let bounds = node.bounds();
+            let (x, y) = (x + bounds.x, y + bounds.y);
+            if node.children().is_empty() {
+                out.push(Rectangle { x, y, ..bounds });
+            }
+            for child in node.children() {
+                collect(child, x, y, out);
+            }
+        }
+        let mut out = Vec::new();
+        collect(node, 0.0, 0.0, &mut out);
+        out
+    }
+
+    /// How wide a text of a forecast row is when nothing limits it.
+    fn natural_width(text: &str) -> f32 {
+        layout_in(unbroken(text.to_owned()), f32::INFINITY)
+            .bounds()
+            .width
+    }
+
+    /// The forecast page of the recorded Denver forecast, at the time of
+    /// its making, in the forecast's own time zone.
+    fn denver_page() -> ForecastView {
+        let model = crate::provider::sample_model();
+        let zone = popup::place_zone(model.time_zone.as_deref(), None);
+        popup::forecast_view(&popup::Inputs {
+            model: Some(&model),
+            now: model.now,
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: None,
+            place: Some("39.74,-104.99"),
+            error: None,
+            zone: &zone,
+        })
+    }
+
+    /// The items of an hourly row in the order they are drawn, with `None`
+    /// for the icon.
+    fn hour_items(row: &HourView) -> Vec<Option<&str>> {
+        vec![
+            Some(&row.time),
+            None,
+            Some(&row.temperature),
+            Some(&row.feels_like),
+            Some(&row.wind),
+            Some(&row.humidity),
+            Some(&row.precipitation),
+            Some(&row.snow),
+        ]
+    }
+
+    /// The items of a daily row in the order they are drawn, with `None`
+    /// for the icon.
+    fn day_items(row: &DayView) -> Vec<Option<&str>> {
+        vec![
+            Some(&row.day),
+            None,
+            Some(&row.condition),
+            Some(&row.high),
+            Some(&row.low),
+            Some(&row.feels_like),
+            Some(&row.wind),
+            Some(&row.humidity),
+            Some(&row.precipitation),
+            Some(&row.snow),
+        ]
+    }
+
+    /// Lays out a forecast row in `width` and checks that each item is
+    /// drawn whole: a text as wide as it is alone and one line tall, the
+    /// icon at its size, each item within `width` and below or beside the
+    /// one before. Gives the number of lines the row was drawn in.
+    fn whole_items(row: Element<'_, Message>, items: &[Option<&str>], width: f32) -> usize {
+        let line = layout_in(unbroken("Now".to_owned()), f32::INFINITY)
+            .bounds()
+            .height;
+        let icon = f32::from(HOUR_ICON);
+        let drawn = leaves(&layout_in(row, width));
+        assert_eq!(drawn.len(), items.len());
+        let mut lines = 1;
+        for (index, (part, item)) in drawn.iter().zip(items).enumerate() {
+            let expected = item.map_or(icon, natural_width);
+            assert!((part.width - expected).abs() < 0.01, "{item:?} {part:?}");
+            assert!(part.height <= line.max(icon), "{item:?} {part:?}");
+            assert!(part.x + part.width <= width + 0.01, "{item:?} {part:?}");
+            if index > 0 {
+                let before = drawn[index - 1];
+                assert!(part.y + line / 2.0 >= before.y, "{item:?} {part:?}");
+                if part.y > before.y + line / 2.0 {
+                    lines += 1;
+                }
+            }
+        }
+        lines
+    }
+
+    // Every hourly and daily row of the recorded Denver forecast, drawn in
+    // the popup's width, shows each of its items whole: each text as wide
+    // as it is alone and on one line, the icons at their size, and no item
+    // past the right edge.
+    #[test]
+    fn every_forecast_row_fits_the_popup_with_its_items_whole() {
+        let shown = denver_page();
+        assert_eq!(shown.hourly.len(), 24);
+        assert_eq!(shown.daily.len(), 7);
+        for row in &shown.hourly {
+            whole_items(hour_row(row), &hour_items(row), CONTENT_WIDTH);
+        }
+        for row in &shown.daily {
+            whole_items(day_row(row), &day_items(row), CONTENT_WIDTH);
+        }
+    }
+
+    // A row drawn only as wide as its widest item has lines too long for
+    // that width: they wrap between their items, so the row takes more
+    // lines than its three or four, and every item stays whole and inside
+    // the width. Narrower still than its widest item, that item is not
+    // broken: it stays one line tall.
+    #[test]
+    fn a_forecast_row_wraps_between_its_items_never_inside_one() {
+        let shown = denver_page();
+        let hour = &shown.hourly[0];
+        let day = &shown.daily[0];
+        let widest = |items: &[Option<&str>]| {
+            items
+                .iter()
+                .flatten()
+                .map(|text| natural_width(text))
+                .fold(0.0, f32::max)
+        };
+
+        let hour_width = widest(&hour_items(hour)).ceil();
+        assert!(hour_width < CONTENT_WIDTH);
+        assert!(whole_items(hour_row(hour), &hour_items(hour), hour_width) > 3);
+        let day_width = widest(&day_items(day)).ceil();
+        assert!(whole_items(day_row(day), &day_items(day), day_width) > 4);
+
+        let line = layout_in(unbroken("Now".to_owned()), f32::INFINITY)
+            .bounds()
+            .height;
+        let narrow = leaves(&layout_in(hour_row(hour), hour_width / 2.0));
+        assert!(
+            narrow
+                .iter()
+                .all(|part| part.height <= line.max(f32::from(HOUR_ICON)))
+        );
     }
 
     // The popup's frame takes its colours and corners from the theme, dark
