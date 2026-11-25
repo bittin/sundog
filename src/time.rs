@@ -112,6 +112,17 @@ impl Date {
         era * 146_097 + day_of_era - 719_468
     }
 
+    /// The day after this date.
+    pub fn next_day(self) -> Date {
+        Date::from_days(self.to_days() + 1)
+    }
+
+    /// The day of the week, from 0 for Monday to 6 for Sunday. The count
+    /// starts from 1970-01-01, which was a Thursday.
+    pub fn weekday_from_monday(self) -> usize {
+        (self.to_days() + 3).rem_euclid(7) as usize
+    }
+
     fn days_in_month(year: i64, month: u32) -> u32 {
         match month {
             1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,

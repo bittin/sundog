@@ -17,7 +17,7 @@ use cosmic::{Element, theme};
 use crate::config::Settings;
 use crate::disk_cache::{self, DiskCache};
 use crate::panel::{PanelInputs, TextStyle};
-use crate::popup::{self, CurrentView, ForecastView, HourView, Page};
+use crate::popup::{self, CurrentView, DayView, ForecastView, HourView, Page};
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::time::Time;
@@ -61,10 +61,11 @@ const BOTTOM_ROW: f32 = 40.0;
 /// The size of the icon of the current conditions, larger than the panel's.
 const CURRENT_ICON: u16 = 48;
 
-/// The size of the weather icon in an hourly row, in logical pixels.
+/// The size of the weather icon in an hourly or a daily row, in logical
+/// pixels.
 const HOUR_ICON: u16 = 20;
 
-/// The gap between the items of one line of an hourly row.
+/// The gap between the items of one line of an hourly or a daily row.
 const ITEM_SPACING: u16 = 8;
 
 /// What the applet learns at start, outside the toolkit.
@@ -537,6 +538,9 @@ fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
         if *heading == popup::SECTIONS[1] {
             body = body.push(hourly_section(&shown.hourly, shown.hourly_note));
         }
+        if *heading == popup::SECTIONS[2] {
+            body = body.push(daily_section(&shown.daily, shown.daily_note));
+        }
     }
     // The room left for the body once the header, the bottom row, the
     // padding and the gaps have theirs, so that a long body scrolls inside
@@ -644,6 +648,52 @@ fn hour_row(row: &HourView) -> Element<'static, Message> {
         .push(first)
         .push(item_line(vec![unbroken(row.wind.clone())]))
         .push(third)
+        .spacing(SPACING)
+        .into()
+}
+
+/// The section `Next 7 days`: one row for each day ahead, or the note that
+/// there is none.
+fn daily_section(rows: &[DayView], note: Option<&'static str>) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(rows.len() + 1).spacing(POPUP_SPACING);
+    if let Some(note) = note {
+        column = column.push(widget::text::body(note));
+    }
+    for row in rows {
+        column = column.push(day_row(row));
+    }
+    column.into()
+}
+
+/// One day in four lines: the day, the icon and the condition; the high,
+/// the low and the feels-like text; the wind; then humidity, precipitation
+/// and snow. Each line wraps between its items as an hourly row does.
+fn day_row(row: &DayView) -> Element<'static, Message> {
+    let icon = widget::icon::from_name(row.icon)
+        .symbolic(true)
+        .size(HOUR_ICON)
+        .icon()
+        .class(on_background_icon());
+    let first = item_line(vec![
+        unbroken(row.day.clone()),
+        icon.into(),
+        unbroken(row.condition.clone()),
+    ]);
+    let second = item_line(vec![
+        unbroken(row.high.clone()),
+        unbroken(row.low.clone()),
+        unbroken(row.feels_like.clone()),
+    ]);
+    let fourth = item_line(vec![
+        unbroken(row.humidity.clone()),
+        unbroken(row.precipitation.clone()),
+        unbroken(row.snow.clone()),
+    ]);
+    widget::column::with_capacity(4)
+        .push(first)
+        .push(second)
+        .push(item_line(vec![unbroken(row.wind.clone())]))
+        .push(fourth)
         .spacing(SPACING)
         .into()
 }

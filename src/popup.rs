@@ -14,8 +14,10 @@ use jiff::Timestamp;
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 use serde::Serialize;
 
-use crate::provider::{Condition, Current, Forecast, HourlyEntry, ProviderError, Source};
-use crate::time::Time;
+use crate::provider::{
+    Condition, Current, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
+};
+use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
 use crate::view;
 
@@ -39,6 +41,23 @@ pub const NO_HOURLY: &str = "No hourly forecast";
 
 /// The most hourly rows the forecast page shows: one day ahead.
 const HOURLY_ROWS: usize = 24;
+
+/// The note in place of the daily rows when no day of the forecast is
+/// still ahead.
+pub const NO_DAILY: &str = "No daily forecast";
+
+/// The most daily rows the forecast page shows: one week ahead.
+const DAILY_ROWS: usize = 7;
+
+/// The day of a daily row whose date is the place's date of now.
+pub const TODAY: &str = "Today";
+
+/// The day of a daily row whose date is the day after the place's date of
+/// now.
+pub const TOMORROW: &str = "Tomorrow";
+
+/// The short weekday names, Monday first, for the days after tomorrow.
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /// The label of the button that shows the settings page.
 pub const SETTINGS: &str = "Settings";
@@ -116,6 +135,10 @@ pub struct ForecastView {
     pub hourly: Vec<HourView>,
     /// With a forecast that has no hour left ahead, the note that says so.
     pub hourly_note: Option<&'static str>,
+    /// The days ahead, the earliest first.
+    pub daily: Vec<DayView>,
+    /// With a forecast that has no day left ahead, the note that says so.
+    pub daily_note: Option<&'static str>,
     /// Without a forecast, the one text of the body: why there is none.
     pub message: Option<String>,
     /// Whether the bottom row has the button to the settings page. Every
@@ -131,6 +154,23 @@ pub struct HourView {
     pub time: String,
     pub icon: &'static str,
     pub temperature: String,
+    pub feels_like: String,
+    pub wind: String,
+    pub humidity: String,
+    pub precipitation: String,
+    pub snow: String,
+}
+
+/// One day of the section `Next 7 days`, its texts in the order shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DayView {
+    /// `Today`, `Tomorrow`, or the short weekday name of a later date.
+    pub day: String,
+    pub icon: &'static str,
+    pub condition: String,
+    pub high: String,
+    pub low: String,
+    /// The feels-like high and low, as `Feels like 51°F / 23°F`.
     pub feels_like: String,
     pub wind: String,
     pub humidity: String,
@@ -171,6 +211,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
     match inputs.model {
         Some(model) => {
             let hourly = hourly_rows(model, inputs.now, inputs.unit, inputs.zone);
+            let daily = daily_rows(model, inputs.now, inputs.unit, inputs.zone);
             ForecastView {
                 header,
                 sections: SECTIONS.to_vec(),
@@ -181,6 +222,8 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 )),
                 hourly_note: hourly.is_empty().then_some(NO_HOURLY),
                 hourly,
+                daily_note: daily.is_empty().then_some(NO_DAILY),
+                daily,
                 message: None,
                 settings_button: true,
             }
@@ -191,6 +234,8 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             current: None,
             hourly: Vec::new(),
             hourly_note: None,
+            daily: Vec::new(),
+            daily_note: None,
             message: Some(no_forecast_message(inputs)),
             settings_button: true,
         },
@@ -250,6 +295,77 @@ fn hour_view(entry: &HourlyEntry, now: Time, unit: Unit, zone: &TimeZone) -> Hou
         precipitation: labelled_percent("Precipitation", entry.precip_chance_pct),
         snow: snow(entry.snow_mm, unit),
     }
+}
+
+/// The rows of the section `Next 7 days`: the first days, in date order,
+/// that have not ended at `now`. As with the hours, a day that ended is
+/// left out rather than shown as if it were still ahead.
+fn daily_rows(model: &Forecast, now: Time, unit: Unit, zone: &TimeZone) -> Vec<DayView> {
+    let mut ahead: Vec<&DailyEntry> = model
+        .daily
+        .entries
+        .iter()
+        .filter(|entry| entry.end > now)
+        .collect();
+    ahead.sort_by_key(|entry| entry.date);
+    ahead.truncate(DAILY_ROWS);
+    // The place's date of now, not the UTC date: in the evening west of
+    // Greenwich the UTC date is already tomorrow's.
+    let today = date_in(now, zone);
+    ahead
+        .into_iter()
+        .map(|entry| day_view(entry, today, unit))
+        .collect()
+}
+
+/// The texts of one daily row. `today` is the place's date of now, when
+/// the clock is within the range of dates the zone database can convert.
+fn day_view(entry: &DailyEntry, today: Option<Date>, unit: Unit) -> DayView {
+    DayView {
+        day: day_name(entry.date, today),
+        // A day's icon is always the daytime one: the row stands for the
+        // whole day, not for the hour that is under way.
+        icon: view::condition_icon(entry.condition, true),
+        condition: condition_text(entry.condition).to_owned(),
+        high: format!("High {}", temperature(entry.temp_high_c, unit)),
+        low: format!("Low {}", temperature(entry.temp_low_c, unit)),
+        feels_like: format!(
+            "Feels like {} / {}",
+            temperature(entry.feels_like_high_c, unit),
+            temperature(entry.feels_like_low_c, unit)
+        ),
+        wind: wind(
+            entry.wind_speed_kmh,
+            entry.wind_direction_deg,
+            entry.wind_gust_kmh,
+            unit,
+        ),
+        humidity: labelled_percent("Humidity", entry.humidity_pct),
+        precipitation: labelled_percent("Precipitation", entry.precip_chance_pct),
+        snow: snow(entry.snow_mm, unit),
+    }
+}
+
+/// `Today`, `Tomorrow` or the short weekday name of `date`, counted from
+/// the place's date of now.
+pub fn day_name(date: Date, today: Option<Date>) -> String {
+    match today {
+        Some(today) if date == today => TODAY.to_owned(),
+        Some(today) if date == today.next_day() => TOMORROW.to_owned(),
+        _ => WEEKDAYS[date.weekday_from_monday()].to_owned(),
+    }
+}
+
+/// The calendar date of `time` in `zone`. A time too far from the present
+/// for the zone database has none.
+pub fn date_in(time: Time, zone: &TimeZone) -> Option<Date> {
+    let instant = Timestamp::from_second(time.unix()).ok()?;
+    let date = zone.to_datetime(instant).date();
+    Some(Date {
+        year: i64::from(date.year()),
+        month: date.month().unsigned_abs().into(),
+        day: date.day().unsigned_abs().into(),
+    })
 }
 
 /// The header. The place line prefers the name the user chose, then the
@@ -615,6 +731,83 @@ mod tests {
         let times: Vec<String> = starts[1..24].iter().map(|t| clock(*t, &zone)).collect();
         let shown: Vec<String> = rows[1..].iter().map(|row| row.time.clone()).collect();
         assert_eq!(shown, times);
+    }
+
+    // For each recorded case in both units, the daily rows and the note
+    // equal the expected file: in the evening at the place the first row is
+    // `Tomorrow` although the UTC date is already that day, later rows carry
+    // the weekday, at most 7 rows are shown, and a forecast from a week ago
+    // has no row and the note instead.
+    #[test]
+    fn daily_rows_match_the_expected_popup() {
+        for case in CASES {
+            for unit in ["fahrenheit", "celsius"] {
+                let name = format!("{case}-{unit}");
+                let (view, expected) = view_of(&name);
+                assert_eq!(to_json(&view.daily), expected["daily"], "{name}");
+                assert_eq!(to_json(&view.daily_note), expected["daily_note"], "{name}");
+            }
+        }
+    }
+
+    // Rows come in date order whatever the order of the forecast's entries,
+    // and a day that ends exactly now is over: the next day becomes the
+    // first row, and it is `Today` since now is the start of its date at
+    // the place.
+    #[test]
+    fn daily_rows_are_in_date_order_and_drop_a_day_that_just_ended() {
+        let mut model = sample_model();
+        let first = model.daily.entries[0].clone();
+        let second = model.daily.entries[1].clone();
+        let now = first.end;
+        model.daily.entries.reverse();
+        let zone = place_zone(model.time_zone.as_deref(), None);
+        let rows = daily_rows(&model, now, Unit::Fahrenheit, &zone);
+        assert_eq!(date_in(now, &zone), Some(second.date));
+        let days: Vec<&str> = rows.iter().map(|row| row.day.as_str()).collect();
+        assert_eq!(days[..2], ["Today", "Tomorrow"]);
+        let mut dates: Vec<Date> = model
+            .daily
+            .entries
+            .iter()
+            .filter(|entry| entry.end > now)
+            .map(|entry| entry.date)
+            .collect();
+        dates.sort();
+        let later: Vec<String> = dates[2..rows.len()]
+            .iter()
+            .map(|date| day_name(*date, None))
+            .collect();
+        assert_eq!(days[2..], later);
+    }
+
+    // The day of a row is counted from the place's date, not from the UTC
+    // date: at 6 PM in Denver on Monday 23 November 2026 (Tuesday in UTC),
+    // the 23rd is Today and the 24th Tomorrow; the 25th is a Wednesday and
+    // each later date has its own weekday, across the end of a month and a
+    // leap day.
+    #[test]
+    fn day_names_follow_the_date_of_the_place() {
+        let zone = place_zone(Some("America/Denver"), None);
+        let evening = time_of("2026-11-24T01:00:00Z");
+        let today = date_in(evening, &zone);
+        let date = |year, month, day| Date { year, month, day };
+        assert_eq!(today, Some(date(2026, 11, 23)));
+        assert_eq!(date_in(evening, &TimeZone::UTC), Some(date(2026, 11, 24)));
+        assert_eq!(day_name(date(2026, 11, 23), today), "Today");
+        assert_eq!(day_name(date(2026, 11, 24), today), "Tomorrow");
+        let weekdays = [
+            (date(2026, 11, 25), "Wed"),
+            (date(2026, 11, 30), "Mon"),
+            (date(2026, 12, 1), "Tue"),
+            (date(2028, 2, 29), "Tue"),
+            (date(2028, 3, 5), "Sun"),
+            (date(1970, 1, 1), "Thu"),
+            (date(1969, 12, 31), "Wed"),
+        ];
+        for (day, name) in weekdays {
+            assert_eq!(day_name(day, today), name, "{day}");
+        }
     }
 
     /// The forecast page with no forecast, for a place (or none) and the
