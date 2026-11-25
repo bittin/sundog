@@ -52,10 +52,8 @@ const POPUP_PADDING: f32 = 12.0;
 /// The space between the parts of the popup, in logical pixels.
 const POPUP_SPACING: f32 = 8.0;
 
-/// The height of each line of the popup's header. The lines get a fixed
-/// height so that the room left for the body can be worked out before the
-/// layout: the header and the bottom row must stay in view however long
-/// the body is.
+/// The line height of the popup's header texts, in logical pixels: a
+/// header text that wraps takes this much for each of its lines.
 const HEADER_LINE: f32 = 24.0;
 
 /// The height of the popup's bottom row, which holds one button.
@@ -834,20 +832,6 @@ fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
             body = body.push(daily_section(&shown.daily, shown.daily_note));
         }
     }
-    // The room left for the body once the header, the bottom row, the
-    // padding and the gaps have theirs, so that a long body scrolls inside
-    // the popup's largest height instead of pushing the button out of view.
-    let room = POPUP_MAX_HEIGHT
-        - 2.0 * POPUP_PADDING
-        - header_lines as f32 * HEADER_LINE
-        - BOTTOM_ROW
-        - 2.0 * POPUP_SPACING;
-    let body = widget::container(
-        widget::scrollable(body)
-            .height(Length::Shrink)
-            .width(Length::Fill),
-    )
-    .max_height(room);
 
     let mut bottom = widget::row::with_capacity(2)
         .push(widget::space::horizontal())
@@ -859,9 +843,38 @@ fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
         );
     }
 
-    widget::column::with_capacity(3)
-        .push(header)
-        .push(body)
+    forecast_layout(header.into(), body.into(), bottom.into())
+}
+
+/// Puts the header, the body and the bottom row of the forecast page one
+/// above the other, so that the bottom row stays in view however long the
+/// body is and however many lines the header's texts wrap to.
+///
+/// The header and the body share the popup's largest height less the
+/// bottom row. Within that, the header is laid out first at its full
+/// height, and the body scrolls in the room that is left. A room worked
+/// out beforehand from the count of header texts would be too large when
+/// a long place name or error line wraps, and the body would then push
+/// the bottom row out of the popup. A short body leaves the popup as tall
+/// as its content.
+fn forecast_layout<'a>(
+    header: Element<'a, Message>,
+    body: Element<'a, Message>,
+    bottom: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let body = widget::scrollable(body)
+        .height(Length::Shrink)
+        .width(Length::Fill);
+    let above_bottom = widget::container(
+        widget::column::with_capacity(2)
+            .push(header)
+            .push(body)
+            .spacing(POPUP_SPACING),
+    )
+    .max_height(POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - BOTTOM_ROW - POPUP_SPACING);
+
+    widget::column::with_capacity(2)
+        .push(above_bottom)
         .push(bottom)
         .spacing(POPUP_SPACING)
         .into()
@@ -1640,6 +1653,88 @@ mod tests {
             let _ = started.update(Message::Opened(main, Size::new(40.0, 36.0)));
             assert_eq!(started.popup, None);
         }
+    }
+
+    /// Lays out `page` in the popup's frame and size limits, with the
+    /// renderer that the applet draws with, and gives the frame's layout
+    /// and the bottom edge of the page's bottom row within it.
+    fn popup_layout(page: Element<'_, Message>) -> (Size, Rectangle) {
+        use cosmic::iced::core::widget::Tree;
+        use cosmic::iced::core::{Font, Pixels};
+
+        let mut frame: Element<'_, Message> = widget::container(page)
+            .padding(POPUP_PADDING)
+            .width(Length::Fixed(applet_window::POPUP_WIDTH))
+            .into();
+        let mut tree = Tree::new(frame.as_widget());
+        let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let limits = applet_window::forecast_popup_limits();
+        let node = frame.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        let page = &node.children()[0];
+        let bottom = page.children()[1].bounds();
+        let origin = page.bounds().position();
+        let bottom = Rectangle {
+            x: origin.x + bottom.x,
+            y: origin.y + bottom.y,
+            ..bottom
+        };
+        (node.size(), bottom)
+    }
+
+    // A header taller than its count of texts, as when a long place name
+    // or error line wraps, stands in fixed spaces above a body far taller
+    // than the popup: the popup is 640 px tall, and the bottom row is laid
+    // out whole and ends inside the padding. With a short body the popup
+    // is as tall as its parts.
+    #[test]
+    fn a_wrapped_header_keeps_the_bottom_row_in_view() {
+        let space = |height: f32| -> Element<'static, Message> {
+            widget::Space::new()
+                .width(Length::Fill)
+                .height(Length::Fixed(height))
+                .into()
+        };
+        let header = 5.0 * HEADER_LINE;
+        for body in [2000.0, 100.0] {
+            let page = forecast_layout(space(header), space(body), space(BOTTOM_ROW));
+            let (size, bottom) = popup_layout(page);
+            assert_eq!(bottom.height, BOTTOM_ROW, "{body}");
+            assert_eq!(
+                bottom.y + bottom.height,
+                size.height - POPUP_PADDING,
+                "{body}"
+            );
+            let content = header + body + BOTTOM_ROW + 2.0 * POPUP_SPACING + 2.0 * POPUP_PADDING;
+            assert_eq!(size.height, content.min(POPUP_MAX_HEIGHT), "{body}");
+        }
+    }
+
+    // The forecast page with a model, after a round whose answer could not
+    // be read, for a place with a long name: the error line and the place
+    // line are long enough to wrap in the popup's width, and the bottom
+    // row with `Settings` is still laid out whole within the popup's
+    // largest height.
+    #[test]
+    fn the_settings_button_stays_in_view_with_the_error_line() {
+        let model = crate::provider::sample_model();
+        let error = crate::provider::ProviderError::Data("unreadable".to_owned());
+        let shown = popup::forecast_view(&popup::Inputs {
+            model: Some(&model),
+            now: model.now,
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: Some("Llanfairpwllgwyngyll, Isle of Anglesey, Wales, United Kingdom"),
+            place: Some("53.22,-4.20"),
+            error: Some(&error),
+            zone: &jiff::tz::TimeZone::UTC,
+        });
+        assert!(shown.settings_button);
+        let error_line = "The weather service sent an answer that could not be read";
+        assert!(shown.header.status.iter().any(|line| line == error_line));
+        let (size, bottom) = popup_layout(forecast_page(shown));
+        assert_eq!(size.height, POPUP_MAX_HEIGHT);
+        assert_eq!(bottom.height, BOTTOM_ROW);
+        assert_eq!(bottom.y + bottom.height, POPUP_MAX_HEIGHT - POPUP_PADDING);
     }
 
     // The popup's frame takes its colours and corners from the theme, dark
