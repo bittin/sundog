@@ -9,7 +9,9 @@ use cosmic::iced::event::{self, PlatformSpecific, wayland};
 use cosmic::iced::keyboard::{self, key::Named};
 use cosmic::iced::runtime::platform_specific::wayland::popup::SctkPopupSettings;
 use cosmic::iced::widget::text::{LineHeight, Wrapping};
-use cosmic::iced::{Alignment, Event, Length, Limits, Rectangle, Size, Subscription, window};
+use cosmic::iced::{
+    Alignment, Color, Event, Length, Limits, Rectangle, Size, Subscription, window,
+};
 use cosmic::widget::wayland::tooltip::widget::Tooltip;
 use cosmic::widget::{self, autosize};
 use cosmic::{Element, theme};
@@ -17,14 +19,14 @@ use cosmic::{Element, theme};
 use crate::config::{Folder, KeyWrite, PlaceWrite, Settings};
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
-use crate::panel::{PanelInputs, TextStyle};
+use crate::panel::{Metrics, PanelInputs, TextStyle};
 use crate::popup::{self, CurrentView, DayView, ForecastView, HourView, Page};
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::settings::{self as page, SettingsPage, SettingsView};
 use crate::time::Time;
 use crate::units::Unit;
-use crate::view;
+use crate::view::{self, MarkColor};
 use crate::window::{self as applet_window, Layout, POPUP_MAX_HEIGHT, SPACING};
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
@@ -288,26 +290,7 @@ impl cosmic::Application for Sundog {
         // The age shown is worked out again at each view; the tick every
         // 30 s makes a view even while no round ends.
         let shown = view::panel(&self.refresh.view_state(), Time::now());
-        let icon = widget::icon::from_name(shown.icon)
-            .symbolic(true)
-            .size(metrics.icon)
-            .icon()
-            .class(on_background_icon());
-        let text = styled_text(metrics.text, shown.text);
-        let content: Element<'_, Message> = match applet_window::layout(anchor) {
-            Layout::Row => widget::row::with_capacity(2)
-                .push(icon)
-                .push(text)
-                .spacing(SPACING)
-                .align_y(Alignment::Center)
-                .into(),
-            Layout::Column => widget::column::with_capacity(2)
-                .push(icon)
-                .push(text)
-                .spacing(SPACING)
-                .align_x(Alignment::Center)
-                .into(),
-        };
+        let content = button_content(applet_window::layout(anchor), metrics, &shown);
         let (horizontal, vertical) = applet_window::button_padding(anchor, metrics);
         let button = widget::button::custom(
             widget::container(content)
@@ -1167,6 +1150,41 @@ fn window_events(event: Event, _status: event::Status, window: window::Id) -> Op
     }
 }
 
+/// What the panel button holds: the weather icon, the alert mark while an
+/// alert is active, and the text, in that order and 4 px apart. On a panel
+/// along the top or bottom they stand in a row; on a panel at the side, in
+/// a column, each under the one before. The mark has the weather icon's
+/// size and comes after it, so it never moves the weather icon.
+fn button_content(
+    layout: Layout,
+    metrics: Metrics,
+    shown: &view::Panel,
+) -> Element<'static, Message> {
+    let icon = |name: &'static str, class: theme::Svg| {
+        widget::icon::from_name(name)
+            .symbolic(true)
+            .size(metrics.icon)
+            .icon()
+            .class(class)
+    };
+    let mut items: Vec<Element<'static, Message>> = Vec::with_capacity(3);
+    items.push(icon(shown.icon, on_background_icon()).into());
+    if let Some(mark) = shown.mark {
+        items.push(icon(mark.icon, mark_icon(mark.color)).into());
+    }
+    items.push(styled_text(metrics.text, shown.text.clone()).into());
+    match layout {
+        Layout::Row => widget::row::with_children(items)
+            .spacing(SPACING)
+            .align_y(Alignment::Center)
+            .into(),
+        Layout::Column => widget::column::with_children(items)
+            .spacing(SPACING)
+            .align_x(Alignment::Center)
+            .into(),
+    }
+}
+
 /// The text of the button in the style that fits the panel's size.
 fn styled_text(style: TextStyle, text: String) -> widget::Text<'static, cosmic::Theme> {
     match style {
@@ -1182,9 +1200,35 @@ fn styled_text(style: TextStyle, text: String) -> widget::Text<'static, cosmic::
 fn on_background_icon() -> theme::Svg {
     theme::Svg::Custom(Rc::new(|theme: &cosmic::Theme| {
         cosmic::iced::widget::svg::Style {
-            color: Some(theme.cosmic().background(theme.transparent).on.into()),
+            color: Some(on_background(theme)),
         }
     }))
+}
+
+/// The theme's colour for content on the background, which the button's
+/// text and icons are drawn in.
+fn on_background(theme: &cosmic::Theme) -> Color {
+    theme.cosmic().background(theme.transparent).on.into()
+}
+
+/// The alert mark takes its colour from the theme, as the other icons do,
+/// so that it fits a dark or light panel and a user's own accent colours.
+fn mark_icon(color: MarkColor) -> theme::Svg {
+    theme::Svg::Custom(Rc::new(move |theme: &cosmic::Theme| {
+        cosmic::iced::widget::svg::Style {
+            color: Some(mark_colour(theme, color)),
+        }
+    }))
+}
+
+/// The colour of the theme that the alert mark is drawn in: the colour for
+/// danger, the warning colour, or that of the button's other icons.
+fn mark_colour(theme: &cosmic::Theme, color: MarkColor) -> Color {
+    match color {
+        MarkColor::Destructive => theme.cosmic().destructive_color().into(),
+        MarkColor::Warning => theme.cosmic().warning_color().into(),
+        MarkColor::Default => on_background(theme),
+    }
 }
 
 #[cfg(test)]
@@ -1194,7 +1238,7 @@ mod settings_tests;
 mod tests {
     use super::*;
 
-    use crate::panel::Anchor;
+    use crate::panel::{Anchor, PanelSize};
     use crate::test_provider::{Almanac, Silent};
     use crate::units::Unit;
     use cosmic::Application;
@@ -1975,6 +2019,123 @@ mod tests {
             assert_eq!(style.border.radius, colours.corner_radii.radius_m.into());
             assert_eq!(style.text_color, Some(colours.on_bg_color().into()));
             assert_eq!(style.icon_color, Some(colours.on_bg_color().into()));
+        }
+    }
+
+    /// The panel of the recorded Dallas answer with its one Freeze Warning,
+    /// at the time of the answer: with the Denver forecast or with none,
+    /// and after a failed round or not.
+    fn alert_panels() -> Vec<view::Panel> {
+        let fetched = crate::time::parse_iso("2026-11-24T20:36:49Z").unwrap().time;
+        let alerts = crate::provider::sample_alerts("alerts/live/dallas-one.json", fetched);
+        let model = crate::provider::sample_model();
+        let error = crate::provider::ProviderError::Network;
+        let states = [
+            (Some(&model), None),
+            (None, Some(&error)),
+            (Some(&model), Some(&error)),
+        ];
+        states
+            .into_iter()
+            .map(|(model, error)| {
+                let state = view::State {
+                    model,
+                    error,
+                    no_place: false,
+                    unit: Unit::Fahrenheit,
+                    refresh_minutes: 15,
+                    alerts: Some(&alerts),
+                };
+                view::panel(&state, fetched)
+            })
+            .collect()
+    }
+
+    /// The bounds of the parts of the button's content, in the order they
+    /// are drawn, laid out for `layout` at the panel size `size`.
+    fn button_parts(layout: Layout, size: PanelSize, shown: &view::Panel) -> Vec<Rectangle> {
+        leaves(&layout_in(
+            button_content(layout, size.metrics(), shown),
+            f32::INFINITY,
+        ))
+    }
+
+    // On a top panel the mark stands in the row right after the weather
+    // icon and before the text, 4 px from each and as large as the icon,
+    // centred on the same line; on a left panel it stands in the column
+    // under the icon and over the text, 4 px from each and centred on the
+    // same axis. That holds with a forecast, with no forecast after a
+    // failed round, where the weather icon is the warning icon too, and
+    // with a forecast after a failed round. Adding the mark leaves the
+    // weather icon exactly where it was and the text at its size.
+    #[test]
+    fn the_mark_stands_between_the_weather_icon_and_the_text() {
+        let gap = f32::from(SPACING);
+        let panels = alert_panels();
+        assert_eq!(panels[1].icon, "dialog-warning-symbolic");
+        for size in [PanelSize::S, PanelSize::XL] {
+            let side = f32::from(size.metrics().icon);
+            for shown in &panels {
+                assert!(shown.mark.is_some(), "{shown:?}");
+                let unmarked = view::Panel {
+                    mark: None,
+                    ..shown.clone()
+                };
+                for layout in [Layout::Row, Layout::Column] {
+                    let parts = button_parts(layout, size, shown);
+                    let before = button_parts(layout, size, &unmarked);
+                    assert_eq!(parts.len(), 3, "{layout:?} {shown:?}");
+                    assert_eq!(before.len(), 2, "{layout:?} {shown:?}");
+                    let (icon, mark, text) = (parts[0], parts[1], parts[2]);
+                    assert_eq!(icon, before[0], "{layout:?} {shown:?}");
+                    assert_eq!(text.size(), before[1].size(), "{layout:?} {shown:?}");
+                    assert_eq!((icon.width, icon.height), (side, side));
+                    assert_eq!((mark.width, mark.height), (side, side));
+                    match layout {
+                        Layout::Row => {
+                            assert_eq!(mark.x, icon.x + icon.width + gap);
+                            assert_eq!(text.x, mark.x + mark.width + gap);
+                            assert_eq!(mark.center_y(), icon.center_y());
+                        }
+                        Layout::Column => {
+                            assert_eq!(mark.y, icon.y + icon.height + gap);
+                            assert_eq!(text.y, mark.y + mark.height + gap);
+                            assert_eq!(mark.center_x(), icon.center_x());
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(applet_window::layout(Anchor::Top), Layout::Row);
+        assert_eq!(applet_window::layout(Anchor::Left), Layout::Column);
+    }
+
+    // The mark is drawn in the theme's colour for danger, its warning
+    // colour, or the colour of the button's other icons, which is the
+    // theme's colour for content on the background, in a dark and a light
+    // theme alike.
+    #[test]
+    fn the_mark_takes_its_colours_from_the_theme() {
+        for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
+            let colours = theme.cosmic();
+            let drawn = |class: theme::Svg| match class {
+                theme::Svg::Custom(style) => style(&theme).color,
+                theme::Svg::Default => None,
+            };
+            let table = [
+                (MarkColor::Destructive, colours.destructive_color().into()),
+                (MarkColor::Warning, colours.warning_color().into()),
+                (MarkColor::Default, drawn(on_background_icon()).unwrap()),
+            ];
+            for (color, expected) in table {
+                assert_eq!(drawn(mark_icon(color)), Some(expected), "{color:?}");
+            }
+            assert_eq!(
+                drawn(on_background_icon()),
+                Some(theme.cosmic().background(theme.transparent).on.into())
+            );
+            assert_ne!(table[0].1, table[1].1);
+            assert_ne!(table[0].1, table[2].1);
         }
     }
 }
