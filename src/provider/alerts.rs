@@ -239,7 +239,19 @@ mod tests {
             a.title = title.to_owned();
             a
         };
+        // Two pairs of one level whose titles are in the opposite order to
+        // their starts and to their ends, so that the start and then the end
+        // decide before the title does.
+        let severe = |id: &str, title: &str, start: i64, end: i64| {
+            let mut a = alert(id, Level::Severe, Some(start), Some(end));
+            a.title = title.to_owned();
+            a
+        };
         let given = vec![
+            severe("same-start-a", "A", 300, 800),
+            severe("same-start-b", "B", 300, 700),
+            severe("later-a", "A", 200, 900),
+            severe("earlier-b", "B", 100, 900),
             titled("t3", "Évacuation"),
             titled("t2", "Zone"),
             titled("t1b", "Advisory"),
@@ -262,6 +274,10 @@ mod tests {
             ids(&list, 0),
             [
                 "extreme",
+                "earlier-b",
+                "later-a",
+                "same-start-b",
+                "same-start-a",
                 "early",
                 "early-end",
                 "late-end",
