@@ -19,14 +19,21 @@ fail() {
 
 # The places where sway, the applet or the libraries under them would write
 # when the check's folders were not set: the config, cache, state and data
-# folders of the user, and the user's runtime folder with its sockets.
+# folders of the user, the folders that Flatpak keeps for its apps, and the
+# user's runtime folder with its sockets, each with everything under it.
 watched=(
 	"$HOME/.config" "$HOME/.cache" "$HOME/.local/state" "$HOME/.local/share"
-	"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+	"$HOME/.var" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 )
+# Places where a program writes a file of its own at the top, without a
+# folder: the home folder itself, and /tmp, where sway puts its socket when
+# it has no runtime folder. Only their top level is read, since below it
+# lie the user's own files and the folders of other programs.
+shallow=("$HOME" /tmp)
 # Names that only this applet, sway or libcosmic would create there. Other
 # programs of the user may write to the same folders during the test, so a
-# file counts only when its name points at this run.
+# file counts only when its name points at this run. The applet's own
+# folders carry its app ID, so every file in them counts.
 written_by_run='(cosmic|sundog|sway|wayland-|fontconfig|mesa_shader)'
 
 mkdir -p "$cache_root"
@@ -34,15 +41,28 @@ marker=$(mktemp "$cache_root/sway-check-test.XXXXXX")
 trap 'rm -f -- "$marker"' EXIT
 before=$(find "$cache_root" -maxdepth 1 -name 'sway-check.*' | sort)
 
-# The real applet starts, stays up and shows its window.
-if ! "$check" >/dev/null; then
-	fail "the check fails for the real applet"
-fi
+# The real applet starts, stays up and shows its window, in each way that
+# the check runs it: plain, with a forecast on disk, and with a home folder
+# of its own.
+for mode in plain --from-disk --own-home; do
+	options=()
+	[ "$mode" = plain ] || options=("$mode")
+	if ! "$check" "${options[@]}" >/dev/null; then
+		fail "the check fails for the real applet ($mode)"
+	fi
+done
 
 # Nothing new under the watched folders, apart from the project's own cache
-# folder, where the check keeps its run.
-outside=$(find "${watched[@]}" -path "$cache_root" -prune -o -newer "$marker" -print 2>/dev/null |
-	grep -E "$written_by_run" || true)
+# folder, where the check keeps its run. In the shallow places only the top
+# level counts, and only by the name of the entry itself, since the path
+# of a folder above it may hold any word.
+outside=$(
+	{
+		find "${watched[@]}" -path "$cache_root" -prune -o -newer "$marker" -print 2>/dev/null
+		find "${shallow[@]}" -mindepth 1 -maxdepth 1 -newer "$marker" -printf '%h/%f\t%f\n' \
+			2>/dev/null | grep -E $'\t'".*$written_by_run" | cut -f1
+	} | grep -E "$written_by_run" || true
+)
 if [ -n "$outside" ]; then
 	fail "the check wrote outside its folder: $(head -n 3 <<<"$outside")"
 fi
