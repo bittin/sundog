@@ -157,18 +157,25 @@ pub fn layout(anchor: Anchor) -> Layout {
     }
 }
 
-/// The largest size of the window, as (width, height), from the bound that
-/// the panel suggests. Each axis is capped on its own: across the panel the
-/// bound is the panel's thickness, and along it the panel may hand the
-/// applet less room than its content would take, which it is allowed to do
-/// because the `.desktop` file marks the applet as shrinkable. A bound of 0
-/// on an axis, or no bound, leaves that axis to the content.
-pub fn size_caps(bound: Option<Size>) -> (Option<f32>, Option<f32>) {
+/// The limits that the window's `autosize` widget lays the button out in,
+/// from the bound that the panel suggests. Each axis is capped on its own:
+/// across the panel the bound is the panel's thickness, and along it the
+/// panel may hand the applet less room than its content would take, which
+/// it is allowed to do because the `.desktop` file marks the applet as
+/// shrinkable. A bound of 0 on an axis, or no bound, leaves that axis to
+/// the content.
+pub fn window_limits(bound: Option<Size>) -> Limits {
+    let mut limits = Limits::NONE;
     let Some(bound) = bound else {
-        return (None, None);
+        return limits;
     };
-    let positive = |value: f32| (value > 0.0).then_some(value);
-    (positive(bound.width), positive(bound.height))
+    if bound.width > 0.0 {
+        limits = limits.max_width(bound.width);
+    }
+    if bound.height > 0.0 {
+        limits = limits.max_height(bound.height);
+    }
+    limits
 }
 
 /// Where a popup sits against the button: the edge of the button it is
@@ -310,18 +317,14 @@ mod tests {
     // 40. A bound of (0, 0), or no bound, caps nothing.
     #[test]
     fn suggested_bound_caps_each_axis_that_it_names() {
-        assert_eq!(size_caps(Some(Size::new(0.0, 30.0))), (None, Some(30.0)));
-        assert_eq!(
-            size_caps(Some(Size::new(40.0, 30.0))),
-            (Some(40.0), Some(30.0))
-        );
-        assert_eq!(size_caps(Some(Size::new(30.0, 0.0))), (Some(30.0), None));
-        assert_eq!(
-            size_caps(Some(Size::new(30.0, 40.0))),
-            (Some(30.0), Some(40.0))
-        );
-        assert_eq!(size_caps(Some(Size::new(0.0, 0.0))), (None, None));
-        assert_eq!(size_caps(None), (None, None));
+        let max = |bound| window_limits(bound).max();
+        let free = f32::INFINITY;
+        assert_eq!(max(Some(Size::new(0.0, 30.0))), Size::new(free, 30.0));
+        assert_eq!(max(Some(Size::new(40.0, 30.0))), Size::new(40.0, 30.0));
+        assert_eq!(max(Some(Size::new(30.0, 0.0))), Size::new(30.0, free));
+        assert_eq!(max(Some(Size::new(30.0, 40.0))), Size::new(30.0, 40.0));
+        assert_eq!(max(Some(Size::new(0.0, 0.0))), Size::new(free, free));
+        assert_eq!(max(None), Size::new(free, free));
     }
 
     // A popup opens on the side of the button away from the panel edge, 4

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use cosmic::app::{Core, Task};
 use cosmic::iced::event::{self, PlatformSpecific, wayland};
-use cosmic::iced::{Alignment, Event, Rectangle, Size, Subscription, window};
+use cosmic::iced::{Alignment, Event, Limits, Rectangle, Size, Subscription, window};
 use cosmic::widget::wayland::tooltip::widget::Tooltip;
 use cosmic::widget::{self, autosize};
 use cosmic::{Element, theme};
@@ -215,15 +215,9 @@ impl cosmic::Application for Sundog {
         )
         .delay(TOOLTIP_DELAY);
 
-        let mut sized = autosize::autosize(tooltip, AUTOSIZE_ID.clone());
-        let (max_width, max_height) = applet_window::size_caps(self.bound);
-        if let Some(width) = max_width {
-            sized = sized.max_width(width);
-        }
-        if let Some(height) = max_height {
-            sized = sized.max_height(height);
-        }
-        sized.into()
+        autosize::autosize(tooltip, AUTOSIZE_ID.clone())
+            .limits(self.window_limits())
+            .into()
     }
 
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
@@ -249,6 +243,12 @@ impl Sundog {
             wake_at: None,
         };
         (applet, task)
+    }
+
+    /// The limits that `view` gives the widget that sizes the window, from
+    /// the last bound that the panel suggested.
+    fn window_limits(&self) -> Limits {
+        applet_window::window_limits(self.bound)
     }
 
     /// The tasks that follow a change of the refresh: the job it handed
@@ -318,6 +318,7 @@ fn on_background_icon() -> theme::Svg {
 mod tests {
     use super::*;
 
+    use crate::panel::Anchor;
     use crate::test_provider::{Almanac, Silent};
     use crate::units::Unit;
     use cosmic::Application;
@@ -328,6 +329,73 @@ mod tests {
     #[test]
     fn panel_button_has_the_applet_class() {
         assert!(matches!(button_class(), theme::Button::AppletIcon));
+    }
+
+    /// The message that the applet's event subscription makes of a bound
+    /// that the panel sends in a Wayland configure.
+    fn bound_message(bound: Option<Size>) -> Option<Message> {
+        let event = Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Window(
+            wayland::WindowEvent::SuggestedBounds(bound),
+        )));
+        suggested_bounds(event, event::Status::Ignored, window::Id::RESERVED)
+    }
+
+    // The panel's bound goes from the Wayland event through `update` to the
+    // limits of the window's sizing widget, on each axis on its own: on a
+    // top panel (0, 30) caps the height and (40, 30) also the width along
+    // the panel; on a left panel (30, 0) caps the width and (30, 40) also
+    // the height. A bound of (0, 0), or the panel taking its bound back,
+    // caps nothing, and other window events make no message.
+    #[test]
+    fn panel_bound_from_the_wayland_event_caps_the_window() {
+        let free = f32::INFINITY;
+        let cases = [
+            (
+                Anchor::Top,
+                Some(Size::new(0.0, 30.0)),
+                Size::new(free, 30.0),
+            ),
+            (
+                Anchor::Top,
+                Some(Size::new(40.0, 30.0)),
+                Size::new(40.0, 30.0),
+            ),
+            (
+                Anchor::Left,
+                Some(Size::new(30.0, 0.0)),
+                Size::new(30.0, free),
+            ),
+            (
+                Anchor::Left,
+                Some(Size::new(30.0, 40.0)),
+                Size::new(30.0, 40.0),
+            ),
+            (
+                Anchor::Top,
+                Some(Size::new(0.0, 0.0)),
+                Size::new(free, free),
+            ),
+        ];
+        for (anchor, bound, expected) in cases {
+            let panel = PanelInputs {
+                anchor,
+                ..PanelInputs::default()
+            };
+            let provider = Arc::new(Almanac::new(Arc::new(Silent)));
+            let (mut applet, _) = Sundog::new(Core::default(), panel, Refresh::new(provider, None));
+            assert_eq!(applet.window_limits().max(), Size::new(free, free));
+            let message = bound_message(bound).expect("the bound makes a message");
+            let _ = applet.update(message);
+            assert_eq!(
+                applet.window_limits().max(),
+                expected,
+                "{anchor:?} {bound:?}"
+            );
+            let _ = applet.update(bound_message(None).unwrap());
+            assert_eq!(applet.window_limits().max(), Size::new(free, free));
+        }
+        let focus = Event::Window(window::Event::Focused);
+        assert!(suggested_bounds(focus, event::Status::Ignored, window::Id::RESERVED).is_none());
     }
 
     // With a transport whose requests never end, a round is started and
