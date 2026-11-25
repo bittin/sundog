@@ -93,8 +93,10 @@ before any request. Every run uses new, empty folders, so the check reads no
 settings of yours and makes no request to the weather service. Last, it tests
 the check itself: the check has to fail for an applet that exits at start,
 never shows a window, has a frame around its window, does not show the saved
-forecast, ignores `SUNDOG_OPEN`, or exits after the popup opened. `make flatpak` runs the same applet runs through
-`flatpak run`, which gets `SUNDOG_OPEN` as its `--env=` option.
+forecast, ignores `SUNDOG_OPEN`, or exits after the popup opened.
+
+`make flatpak` runs the same applet runs through `flatpak run`, which gets
+`SUNDOG_OPEN` as its `--env=` option.
 
 `SUNDOG_OPEN` is a test aid. Set to `popup` or `settings` when the applet
 starts, it opens the popup on that page by itself once the panel window is
