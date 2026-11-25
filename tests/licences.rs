@@ -263,8 +263,16 @@ fn notices_copy_has_the_same_text_and_is_checked() {
     fs::write(&copy, text.replace("fine", "other")).unwrap();
     let output = graph.run(false);
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("THIRD-PARTY-NOTICES"), "{}", stderr(&output));
-    assert!(!stderr(&output).contains("THIRD-PARTY.md"), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("THIRD-PARTY-NOTICES"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        !stderr(&output).contains("THIRD-PARTY.md"),
+        "{}",
+        stderr(&output)
+    );
     fs::remove_file(&copy).unwrap();
     assert!(!graph.run(false).status.success());
     assert!(graph.run(true).status.success());

@@ -104,7 +104,10 @@ fn both_notices_files_are_read_for_private_terms_only() {
 
         tree.write(name, &format!("{text}{TERM}\n"));
         let output = tree.lint();
-        assert!(!output.status.success(), "{name} passed with a private term");
+        assert!(
+            !output.status.success(),
+            "{name} passed with a private term"
+        );
         assert!(report(&output).contains(name), "{}", report(&output));
     }
 }
