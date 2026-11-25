@@ -379,16 +379,17 @@ fn quiet_time_of(task: Task<Message>) -> Message {
 
 // A place chosen while the settings folder cannot be written: the applet
 // keeps the place it applied, the write gives one log line that names the
-// transaction, and neither page shows a message.
+// transaction, and neither page shows a message. A plain file stands where
+// the folder belongs, so the folder can be neither made nor written. A
+// folder without write permission would not do: the offline build of the
+// source archive runs as root of a user namespace, which may write there.
 #[test]
 fn a_write_that_fails_keeps_the_applied_place() {
-    use std::os::unix::fs::PermissionsExt;
-
     let denver = search_url("geo/live/denver");
     let mut applet = applet_with(denver_settings(), &[(denver.as_str(), "geo/live/denver")]);
     let folder = settings_files(&applet);
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    std::fs::write(&folder, "").unwrap();
 
     open_settings(&mut applet);
     let search = search_for(&mut applet, "Denver");
@@ -404,11 +405,10 @@ fn a_write_that_fails_keeps_the_applied_place() {
     }
     .run(&applet.config_folder);
     let logged = crate::take_logged();
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
 
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(logged[0].contains("transaction"), "{logged:?}");
-    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+    assert_eq!(std::fs::read(&folder).unwrap(), b"");
     let settings = applet.refresh.settings().unwrap();
     assert_eq!(
         settings.place_name(),
