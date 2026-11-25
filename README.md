@@ -2,7 +2,8 @@
 
 A weather applet for the COSMIC panel. It shows the current temperature and
 an icon for the current weather of one place, and a tooltip with the age of
-the data.
+the data. A click on it opens a popup with the current conditions, the next
+24 hours and the next 7 days, and a settings page.
 
 The forecast comes from the US National Weather Service (api.weather.gov), so
 the applet works for places in the United States. sundog is not made or
@@ -43,10 +44,21 @@ place is set and the first forecast is read.
 
 ## Set the place and the unit
 
-This version has no settings window yet. The settings are files in
-`~/.config/cosmic/io.github.elalonde.sundog/v1/`, one value per file, in the
-RON form that COSMIC uses. The applet reads a changed file at once, with no
-restart. For Denver, in degrees Celsius:
+The place, the unit and the refresh interval are set in the settings page of
+the popup: click the applet in the panel, then press `Settings`. Each change
+applies at once, with no button to save and no restart.
+
+- `Place`: type a place name and press `Search`, then pick one of the
+  results; or type the coordinates as latitude and longitude, such as
+  `39.74, -104.99`, and press `Use`.
+- `Units`: `°F, mph, in` or `°C, km/h, cm`.
+- `Refresh`: how often the forecast is read again, in `Refresh every`.
+
+Without the page, for example on a machine set up by a script, the same
+settings are files in `~/.config/cosmic/io.github.elalonde.sundog/v1/`, one
+value per file, in the RON form that COSMIC uses. The page writes these files
+too, and the applet reads a changed file at once, with no restart. For Denver,
+in degrees Celsius:
 
     dir=~/.config/cosmic/io.github.elalonde.sundog/v1
     mkdir -p "$dir"
@@ -60,10 +72,42 @@ restart. For Denver, in degrees Celsius:
 | `longitude` | `Some(<degrees>)`, from -180 to 180, east positive | none |
 | `unit` | `Celsius` or `Fahrenheit` | `Fahrenheit` |
 | `refresh_minutes` | minutes between two updates, such as `15` | `15` |
+| `place_name` | `Some("<name>")` or `None`: the name shown for the place | none |
 
 The place is set only when both coordinates are there and in range; with no
 place, the applet makes no request. A file that is missing or does not read
-gives that setting its default.
+gives that setting its default. The search writes the name of the place it
+found to `place_name`; typed coordinates write `None`, and the popup then
+names the place by the nearest town that the forecast gives. `place_name` is
+not read when no place is set.
+
+## Testing
+
+`make sway-check` starts a headless sway and runs the applet in it three
+times, for 10 s each: as it starts in the panel, with `SUNDOG_OPEN=popup` and
+with `SUNDOG_OPEN=settings`. Every run has to keep the applet running and show
+its window; the last two also have to log that the popup reached the screen,
+on the forecast page and on the settings page. A fourth run starts with the
+Denver place and a saved forecast, and has to show the saved temperature
+before any request. Every run uses new, empty folders, so the check reads no
+settings of yours and makes no request to the weather service. Last, it tests
+the check itself: the check has to fail for an applet that exits at start,
+never shows a window, has a frame around its window, does not show the saved
+forecast, ignores `SUNDOG_OPEN`, or exits after the popup opened. `make flatpak` runs the same applet runs through
+`flatpak run`, which gets `SUNDOG_OPEN` as its `--env=` option.
+
+`SUNDOG_OPEN` is a test aid. Set to `popup` or `settings` when the applet
+starts, it opens the popup on that page by itself once the panel window is
+shown, since a headless sway has no pointer to click the applet with. Any
+other value is ignored.
+
+## Credits
+
+The place search uses the
+[Open-Meteo geocoding API](https://open-meteo.com/), with location data from
+[GeoNames](https://www.geonames.org/), under the licence
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The settings page
+shows the same credit, as plain text, under the search field.
 
 ## Licence
 

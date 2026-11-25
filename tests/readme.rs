@@ -1,8 +1,9 @@
 //! Checks that the README keeps the parts a new user needs: what the applet
 //! is and where its data comes from, how to build it, install and remove it,
-//! add it to the panel, and set the place and the unit. Each of these is the
-//! only written help for that step, so a part that goes missing in an edit
-//! fails here.
+//! add it to the panel, set the place and the unit, and test it, and the
+//! credit for the place search. Each of these is the only written help for
+//! that step, and the credit is a condition of the search's data licence, so a
+//! part that goes missing in an edit fails here.
 
 use std::path::Path;
 
@@ -31,6 +32,12 @@ fn has_section(readme: &str, title: &str) -> String {
 
 fn assert_says(text: &str, part: &str, words: &str) {
     assert!(text.contains(words), "{part} does not say \"{words}\"");
+}
+
+/// The text with each run of spaces and line breaks made one space, so that a
+/// phrase matches however the paragraph around it is wrapped.
+fn flowed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 // The opening says what the applet does, that the data is from the National
@@ -106,4 +113,59 @@ fn readme_shows_how_to_set_the_place_and_the_unit() {
         assert_says(&settings, part, key);
     }
     assert_says(&settings, part, "`Celsius` or `Fahrenheit`");
+}
+
+// The settings section sends the reader to the settings page of the popup
+// for the place, the unit and the refresh interval, keeps the files as the
+// way without the page, and names the key that holds the place's name.
+#[test]
+fn readme_sends_the_settings_to_the_page_and_keeps_the_files() {
+    let settings = flowed(&has_section(&readme(), "Set the place and the unit"));
+    let part = "the settings section";
+    assert_says(
+        &settings,
+        part,
+        "The place, the unit and the refresh interval are set in the settings page of the popup",
+    );
+    assert_says(&settings, part, "press `Settings`");
+    assert_says(&settings, part, "Without the page");
+    assert_says(&settings, part, "| `place_name` |");
+    assert!(
+        !settings.contains("no settings window"),
+        "the settings section still says that there is no settings window"
+    );
+}
+
+// The testing section names the start option that opens the popup, with both
+// of its values, and says what `make sway-check` runs: three runs of the
+// applet, one with no option and one with each value.
+#[test]
+fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
+    let testing = flowed(&has_section(&readme(), "Testing"));
+    let part = "the testing section";
+    assert_says(&testing, part, "`make sway-check`");
+    assert_says(&testing, part, "three times");
+    assert_says(&testing, part, "`SUNDOG_OPEN=popup`");
+    assert_says(&testing, part, "`SUNDOG_OPEN=settings`");
+    assert_says(&testing, part, "`SUNDOG_OPEN` is a test aid");
+    assert_says(&testing, part, "`make flatpak`");
+}
+
+// The credits section names the geocoding service and the source of its
+// location data with the licence, and links to all three, as the service's
+// licence asks of anyone who uses its data.
+#[test]
+fn readme_credits_the_place_search_with_its_three_links() {
+    let credits = flowed(&has_section(&readme(), "Credits"));
+    let part = "the credits section";
+    assert_says(&credits, part, "Open-Meteo geocoding API");
+    assert_says(&credits, part, "GeoNames");
+    assert_says(&credits, part, "CC BY 4.0");
+    for link in [
+        "(https://open-meteo.com/)",
+        "(https://www.geonames.org/)",
+        "(https://creativecommons.org/licenses/by/4.0/)",
+    ] {
+        assert_says(&credits, part, link);
+    }
 }
