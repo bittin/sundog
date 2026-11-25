@@ -247,6 +247,30 @@ fn missing_third_party_file_fails_the_check() {
     assert!(stderr(&output).contains("THIRD-PARTY.md"));
 }
 
+// The tool writes the same text as THIRD-PARTY-NOTICES beside the first
+// file. A second copy that differs, or is missing, fails the check and is
+// named, even while THIRD-PARTY.md itself is current.
+#[test]
+fn notices_copy_has_the_same_text_and_is_checked() {
+    let graph = Graph::new("notices", &[package("fine", "MIT")], "");
+    assert!(graph.run(true).status.success());
+    let copy = graph.folder.join("THIRD-PARTY-NOTICES");
+    assert_eq!(
+        fs::read_to_string(&copy).unwrap(),
+        fs::read_to_string(graph.output()).unwrap()
+    );
+    let text = fs::read_to_string(&copy).unwrap();
+    fs::write(&copy, text.replace("fine", "other")).unwrap();
+    let output = graph.run(false);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("THIRD-PARTY-NOTICES"), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("THIRD-PARTY.md"), "{}", stderr(&output));
+    fs::remove_file(&copy).unwrap();
+    assert!(!graph.run(false).status.success());
+    assert!(graph.run(true).status.success());
+    assert!(graph.run(false).status.success());
+}
+
 // The file lists each package with its version, licence and source, and
 // writes a licence text that two packages share only once, under both
 // names.

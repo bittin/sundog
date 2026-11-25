@@ -10,7 +10,8 @@ docs. Some files are neither, and the words in them are not ours to change:
   shape of an internal ID.
 - Cargo.lock, which lists crate names made of a short word and a digit.
 - THIRD-PARTY.md, which holds the licence texts of the dependencies word for
-  word, with their authors' e-mail addresses and section numbers.
+  word, with their authors' e-mail addresses and section numbers, and its
+  copy THIRD-PARTY-NOTICES.
 
 Lint A would refuse those lines. The private terms check still reads these
 files, so a private term can never hide in them; only the prose patterns are
@@ -26,7 +27,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 
 import lint_a  # noqa: E402
 
-GENERATED = {"Cargo.lock", "THIRD-PARTY.md"}
+GENERATED = {"Cargo.lock", "THIRD-PARTY.md", "THIRD-PARTY-NOTICES"}
 DATA_FOLDER = pathlib.PurePosixPath("tests/data")
 
 _doc_lines = lint_a.doc_lines

@@ -90,6 +90,25 @@ fn recorded_answers_are_read_for_private_terms_only() {
     assert!(text.contains("private term"), "{text}");
 }
 
+// Both copies of the third-party notices hold licence texts word for word,
+// with numbered sections in them: each passes with such a text, and each
+// still fails with a private term in it.
+#[test]
+fn both_notices_files_are_read_for_private_terms_only() {
+    for name in ["THIRD-PARTY.md", "THIRD-PARTY-NOTICES"] {
+        let tree = Tree::new(name);
+        let text = "Distributed under the licence, Section 2 of which applies.\n";
+        tree.write(name, text);
+        let output = tree.lint();
+        assert!(output.status.success(), "{name}: {}", report(&output));
+
+        tree.write(name, &format!("{text}{TERM}\n"));
+        let output = tree.lint();
+        assert!(!output.status.success(), "{name} passed with a private term");
+        assert!(report(&output).contains(name), "{}", report(&output));
+    }
+}
+
 // The same field name outside tests/data, in a doc file, is read as prose
 // and fails, so the exception covers the recorded answers only.
 #[test]

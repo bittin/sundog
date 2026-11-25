@@ -13,13 +13,15 @@ it ships.
 The same walk writes THIRD-PARTY.md: every package with its version, licence
 and source, and the text of its licence files, because the bundle is a binary
 distribution of these packages and MIT, BSD and Apache-2.0 ask that their
-notices go with it.
+notices go with it. It writes the same text a second time as
+THIRD-PARTY-NOTICES, beside the first file, which is the name a release looks
+for.
 
 usage: licences.py [--write] [--metadata FILE --tree FILE] [--licence-files FILE]
                    [--output FILE]
 
 With no option the tool checks: it exits 1 when a package does not pass or when
-the committed THIRD-PARTY.md is not what it would write. With --write it writes
+the committed THIRD-PARTY.md or THIRD-PARTY-NOTICES is not what it would write. With --write it writes
 the file, and still exits 1 when a package does not pass. --metadata and --tree
 read the output of cargo metadata and of cargo tree from files instead of
 running cargo, and the other two options replace the default paths; the tests
@@ -64,6 +66,10 @@ LICENCE_FILE_PREFIXES = ("license", "licence", "copying", "notice", "copyright")
 
 TARGET = "x86_64-unknown-linux-gnu"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+# A release carries the notices under this name, which release tooling looks
+# for, while the bundle and the docs use THIRD-PARTY.md. The tool writes both
+# with the same text and checks both, so that the two can never differ.
+NOTICES_NAME = "THIRD-PARTY-NOTICES"
 TOKEN = re.compile(r"\s*(\(|\)|/|[A-Za-z0-9.+:-]+)")
 
 
@@ -425,11 +431,12 @@ def main(argv):
 
     output = pathlib.Path(args.output)
     rendered = render(packages, texts_of, licence_of)
-    if args.write:
-        output.write_text(rendered, encoding="utf-8")
-    elif not output.exists() or output.read_text(encoding="utf-8") != rendered:
-        failures.append(f"{output.name} is not the output of the tool; "
-                        "run tools/licences.py --write")
+    for path in (output, output.with_name(NOTICES_NAME)):
+        if args.write:
+            path.write_text(rendered, encoding="utf-8")
+        elif not path.exists() or path.read_text(encoding="utf-8") != rendered:
+            failures.append(f"{path.name} is not the output of the tool; "
+                            "run tools/licences.py --write")
     for failure in failures:
         print(f"licences: {failure}", file=sys.stderr)
     if failures:
