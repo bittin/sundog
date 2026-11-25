@@ -2,7 +2,9 @@
 # Test the headless sway check itself: it passes for the real applet without
 # writing outside its own folder, and it fails for an applet that exits at
 # start, for one that stays up but never shows a window, for a window with a
-# frame, and, with a forecast on disk, for an applet that does not show it.
+# frame, with a forecast on disk for an applet that does not show it, for an
+# applet that ignores the start option that opens the popup, and for one
+# that exits after the popup opened.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -114,6 +116,30 @@ if ! "$check" --own-home sh -c "$own_home" "$applet" >/dev/null; then
 fi
 if "$check" sh -c "$own_home" "$applet" 2>/dev/null; then
 	fail "the check without --own-home gives the applet another HOME"
+fi
+
+# The real applet started with the start option removed shows no popup, so
+# the run with SUNDOG_OPEN=popup makes the check fail, and names that run.
+ignored='unset SUNDOG_OPEN; exec "$0"'
+if reason=$("$check" sh -c "$ignored" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet that ignores the start option"
+elif ! grep -q '^sway-check: run popup: ' <<<"$reason"; then
+	fail "the check fails for an applet that ignores the start option, but not in the popup run"
+fi
+
+# The real applet that is stopped a few seconds after the start option has
+# opened its popup makes the check fail: the applet has to stay up with the
+# popup open, not only show it.
+exits='[ -n "${SUNDOG_OPEN:-}" ] || exec "$0"
+"$0" & pid=$!
+sleep 4
+kill "$pid"
+wait "$pid"
+exit 0'
+if reason=$("$check" sh -c "$exits" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet that exits after the popup opens"
+elif ! grep -q '^sway-check: run popup: the applet exited' <<<"$reason"; then
+	fail "the check fails for an applet that exits after the popup opens, but not for that reason"
 fi
 
 if [ "$failures" -ne 0 ]; then

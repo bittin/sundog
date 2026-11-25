@@ -10,6 +10,15 @@
 # one new folder in ~/.cache/jig/sundog/, so the run leaves nothing behind
 # and the applet sees no config: with no place set, it makes no request.
 #
+# The applet runs three times in the same sway, one after the other: as it
+# starts in the panel, then with SUNDOG_OPEN=popup and then with
+# SUNDOG_OPEN=settings, which open the popup by themselves since a headless
+# sway has no pointer to press the button with. sway's window tree does not
+# list popups, so those two runs pass only when the applet logs that the
+# popup reached the screen on the page that was asked for. A command that
+# starts with `flatpak run` gets the variable as its --env option, since the
+# sandbox does not pass on the caller's environment.
+#
 # With --own-home, HOME is also a new, empty folder of the run. A Flatpak app
 # keeps its data under ~/.var/app/ and not in the XDG folders, so without this
 # a run through `flatpak run` would write into the account's home.
@@ -19,10 +28,13 @@
 # Every proxy variable points at a closed local port, so each request of the
 # applet fails at once and none leaves the machine. The applet then has to
 # log that it shows the saved temperature at start: the only forecast it can
-# have is the one on disk.
+# have is the one on disk. This mode runs the applet once, as it starts in
+# the panel.
 #
-# Exit 0 when the applet still runs after the wait and its window is visible,
-# and 1 with the reason otherwise.
+# The standard error of each run goes to its own file in the check's folder.
+# Exit 0 when every run passes: the applet still runs after the wait and its
+# window is visible. Otherwise exit 1 with the name of the run, the reason
+# and the last 20 lines of that run's file.
 set -euo pipefail
 
 app_id=io.github.elalonde.sundog
@@ -45,6 +57,18 @@ fi
 
 fail() {
 	echo "sway-check: $*" >&2
+	exit 1
+}
+
+# A run that fails: its name, the reason, and the end of its log.
+fail_run() {
+	local name=$1 log=$2
+	shift 2
+	{
+		echo "sway-check: run $name: $*"
+		echo "sway-check: the last 20 lines of $name's standard error:"
+		tail -n 20 "$log"
+	} >&2
 	exit 1
 }
 
@@ -87,7 +111,7 @@ printf 'xwayland disable\n' >"$base/sway.conf"
 # which the sandbox of this run cannot mount, and the applet would not start.
 session=(
 	env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK
-	-u DBUS_SESSION_BUS_ADDRESS
+	-u DBUS_SESSION_BUS_ADDRESS -u SUNDOG_OPEN
 	XDG_RUNTIME_DIR="$base/runtime"
 	XDG_CONFIG_HOME="$base/config"
 	XDG_CACHE_HOME="$base/cache"
@@ -145,26 +169,49 @@ if [ -n "$from_disk" ]; then
 	)
 fi
 
-"${session[@]}" "${applet_env[@]}" WAYLAND_DISPLAY="$display" "$@" >"$base/applet.log" 2>&1 &
-applet_pid=$!
+command=("$@")
 
-# Poll during the wait, so that an applet that exits at start fails at once
-# and its exit code is in the reason.
-for _ in $(seq $((wait_seconds * 10))); do
-	if ! kill -0 "$applet_pid" 2>/dev/null; then
-		status=0
-		wait "$applet_pid" || status=$?
-		applet_pid=
-		fail "the applet exited with code $status before $wait_seconds s: $(tail -n 3 "$base/applet.log")"
+# One run of the applet: start it, wait, check its window and its log, and
+# stop it, so that the next run starts in the same sway with no window of
+# this one left. The name is the run's name in messages and in the name of
+# its log; the page is the value of SUNDOG_OPEN, or empty for none.
+run() {
+	local name=$1 page=$2
+	local log="$base/applet-$name.log"
+	local start=("${command[@]}")
+	local open_env=()
+	if [ -n "$page" ]; then
+		if [ "${start[0]}" = flatpak ] && [ "${start[1]:-}" = run ]; then
+			start=(flatpak run "--env=SUNDOG_OPEN=$page" "${start[@]:2}")
+		else
+			open_env=(SUNDOG_OPEN="$page")
+		fi
 	fi
-	sleep 0.1
-done
 
-# The applet's window has to be visible and to have no frame: sway reports the
-# border "csd" for a window that draws its own decorations, which for the
-# applet means none. A window with a sway frame would not fit in the panel.
-tree=$(swaymsg -s "$ipc" -t get_tree -r) || fail "swaymsg could not read the window tree"
-borders=$(python3 -c '
+	"${session[@]}" "${applet_env[@]}" "${open_env[@]}" WAYLAND_DISPLAY="$display" \
+		"${start[@]}" >"$log" 2>&1 &
+	applet_pid=$!
+
+	# Poll during the wait, so that an applet that exits early fails at once
+	# and its exit code is in the reason.
+	local status
+	for _ in $(seq $((wait_seconds * 10))); do
+		if ! kill -0 "$applet_pid" 2>/dev/null; then
+			status=0
+			wait "$applet_pid" || status=$?
+			applet_pid=
+			fail_run "$name" "$log" "the applet exited with code $status before $wait_seconds s"
+		fi
+		sleep 0.1
+	done
+
+	# The applet's window has to be visible and to have no frame: sway reports
+	# the border "csd" for a window that draws its own decorations, which for
+	# the applet means none. A window with a sway frame would not fit in the
+	# panel.
+	local tree borders
+	tree=$(swaymsg -s "$ipc" -t get_tree -r) || fail_run "$name" "$log" "swaymsg could not read the window tree"
+	borders=$(python3 -c '
 import json, sys
 app_id = sys.argv[1]
 def nodes(node):
@@ -174,21 +221,44 @@ def nodes(node):
 print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
                if n.get("app_id") == app_id and n.get("visible")))
 ' "$app_id" <<<"$tree")
-[ -n "$borders" ] || fail "no visible window with app ID $app_id after $wait_seconds s"
-[ "$borders" = csd ] || fail "the window of $app_id has the border \"$borders\", not \"csd\": it has a frame"
+	[ -n "$borders" ] || fail_run "$name" "$log" "no visible window with app ID $app_id after $wait_seconds s"
+	[ "$borders" = csd ] ||
+		fail_run "$name" "$log" "the window of $app_id has the border \"$borders\", not \"csd\": it has a frame"
+
+	# The popup is not in sway's tree, so the applet's own line tells that the
+	# compositor showed it, on the page that the option asked for.
+	if [ -n "$page" ]; then
+		local shown=forecast
+		[ "$page" = settings ] && shown=settings
+		grep -q "popup shown: $shown\$" "$log" ||
+			fail_run "$name" "$log" "the applet did not log that the popup was shown on the $shown page"
+	fi
+
+	if [ "$name" = from-disk ]; then
+		# The recorded Denver observation is -2 °C, which the panel shows as
+		# 28°F. The line comes from the start-up read of the disk, which runs
+		# before the first round, and so before any request.
+		grep -q 'at start the saved forecast shows 28°F$' "$log" ||
+			fail_run "$name" "$log" "the applet did not show the saved temperature at start"
+		# The first round follows that line and fails on the closed port as a
+		# network error, which shows that its requests went nowhere.
+		awk '/at start the saved forecast shows/ { shown = 1 }
+			shown && /round failed: network$/ { found = 1 }
+			END { exit !found }' "$log" ||
+			fail_run "$name" "$log" "no round failed on the closed proxy port after the start"
+		echo "sway-check: the applet shows the saved temperature at start, before any request"
+	fi
+
+	kill "$applet_pid" 2>/dev/null || true
+	wait "$applet_pid" 2>/dev/null || true
+	applet_pid=
+	echo "sway-check: run $name: the applet runs and shows its window with no frame ($app_id)"
+}
 
 if [ -n "$from_disk" ]; then
-	# The recorded Denver observation is -2 °C, which the panel shows as 28°F.
-	# The line comes from the start-up read of the disk, which runs before
-	# the first round, and so before any request.
-	grep -q 'at start the saved forecast shows 28°F$' "$base/applet.log" ||
-		fail "the applet did not show the saved temperature at start: $(tail -n 3 "$base/applet.log")"
-	# The first round follows that line and fails on the closed port as a
-	# network error, which shows that its requests went nowhere.
-	awk '/at start the saved forecast shows/ { shown = 1 }
-		shown && /round failed: network$/ { found = 1 }
-		END { exit !found }' "$base/applet.log" ||
-		fail "no round failed on the closed proxy port after the start: $(tail -n 3 "$base/applet.log")"
-	echo "sway-check: the applet shows the saved temperature at start, before any request"
+	run from-disk ""
+else
+	run plain ""
+	run popup popup
+	run settings settings
 fi
-echo "sway-check: the applet runs and shows its window with no frame ($app_id)"
