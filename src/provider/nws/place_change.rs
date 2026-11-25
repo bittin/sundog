@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The Leadville round, each URL with its recorded answer.
-const LEADVILLE: [(&str, &str); 6] = [
+pub(super) const LEADVILLE: [(&str, &str); 6] = [
     (
         "https://api.weather.gov/points/39.25,-106.29",
         "nws/leadville/points",
@@ -66,7 +66,14 @@ impl Transport for Held {
     }
 }
 
-fn leadville_settings() -> Settings {
+/// The alert request of Leadville, answered with the Denver answer that has
+/// no alert.
+pub(super) const LEADVILLE_ALERTS: (&str, &str) = (
+    "https://api.weather.gov/alerts/active?point=39.25,-106.29",
+    "alerts/live/denver-none",
+);
+
+pub(super) fn leadville_settings() -> Settings {
     Settings {
         latitude: Some(39.25),
         longitude: Some(-106.29),
@@ -75,7 +82,7 @@ fn leadville_settings() -> Settings {
 }
 
 /// Every file of the cache folder with its bytes.
-fn files_in(folder: &Path) -> BTreeMap<String, Vec<u8>> {
+pub(super) fn files_in(folder: &Path) -> BTreeMap<String, Vec<u8>> {
     std::fs::read_dir(folder)
         .unwrap()
         .map(|e| {
@@ -98,6 +105,7 @@ fn files_in(folder: &Path) -> BTreeMap<String, Vec<u8>> {
 fn a_new_place_drops_the_round_that_was_running() {
     let mut pairs = DENVER.to_vec();
     pairs.extend(LEADVILLE);
+    pairs.push(LEADVILLE_ALERTS);
     let (arrived, arrival) = channel();
     let (release, released) = channel();
     let transport = Held {
@@ -121,7 +129,10 @@ fn a_new_place_drops_the_round_that_was_running() {
     let leadville_round = refresh
         .settings_changed(leadville_settings(), at(1))
         .expect("the new place waited for the round that was running");
-    let next = refresh.finished(leadville_round.run_at(now), at(2));
+    let alerts = refresh
+        .finished(leadville_round.run_at(now), at(2))
+        .expect("the Leadville round goes on with its alert request");
+    let next = refresh.finished(alerts.run_at(now), at(2));
     assert!(next.is_none());
     let model = refresh
         .model()

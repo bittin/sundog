@@ -2,7 +2,7 @@
 //! ask for, a suspend during such a wait, and the return of the network.
 
 use super::Nws;
-use super::round::tests::{DENVER, POINTS, denver_now};
+use super::round::tests::{ALERTS, DENVER, DENVER_ALERTS, POINTS, denver_now};
 use crate::config::Settings;
 use crate::http::{Response, Transport, TransportError};
 use crate::refresh::Refresh;
@@ -46,6 +46,7 @@ impl Transport for Shared {
 fn refresh_over(pairs: &[(&str, &str)], down: bool) -> (Refresh, Arc<Network>) {
     let mut all = pairs.to_vec();
     all.push(("timeout", "nws/hand/timeout"));
+    all.push(DENVER_ALERTS);
     let network = Arc::new(Network {
         down: AtomicBool::new(down),
         scenario: Scenario::new(&all),
@@ -226,9 +227,11 @@ fn with_no_cache_folder_the_rounds_still_give_the_model() {
     ] {
         let folder = crate::disk_cache::cache_folder(xdg.map(OsStr::new), home.map(OsStr::new));
         assert_eq!(folder, None, "{xdg:?} {home:?}");
+        let mut pairs = DENVER.to_vec();
+        pairs.push(DENVER_ALERTS);
         let network = Arc::new(Network {
             down: AtomicBool::new(false),
-            scenario: Scenario::new(&DENVER),
+            scenario: Scenario::new(&pairs),
         });
         let provider = Arc::new(Nws::new(Box::new(Shared(network.clone()))));
         let disk = folder.map(|f| crate::disk_cache::DiskCache::new(f, "nws"));
@@ -236,7 +239,7 @@ fn with_no_cache_folder_the_rounds_still_give_the_model() {
         let load = refresh.settings_changed(denver_settings(), at(0));
         drive(&mut refresh, load, 0, wall());
         assert!(refresh.model().is_some());
-        assert_eq!(network.asked(), DENVER.len());
+        assert_eq!(network.asked(), pairs.len());
         assert_eq!(rounds_between(&mut refresh, 1, 900), [900]);
         assert_eq!(refresh.error(), None);
         assert_eq!(refresh.model().unwrap().now.unix(), wall() + 900);
@@ -259,9 +262,11 @@ fn a_change_from_no_place_reads_no_cache_file() {
         folder.join("nws-hourly.json"),
     )
     .unwrap();
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
     let network = Arc::new(Network {
         down: AtomicBool::new(false),
-        scenario: Scenario::new(&DENVER),
+        scenario: Scenario::new(&pairs),
     });
     let provider = Arc::new(Nws::new(Box::new(Shared(network.clone()))));
     let disk = crate::disk_cache::DiskCache::new(folder.clone(), "nws");
@@ -289,7 +294,8 @@ fn a_change_from_no_place_reads_no_cache_file() {
         }
     );
     drive(&mut refresh, round, 10, wall());
-    let asked: Vec<&str> = DENVER.iter().map(|(url, _)| *url).collect();
+    let mut asked: Vec<&str> = DENVER.iter().map(|(url, _)| *url).collect();
+    asked.push(ALERTS);
     assert_eq!(network.scenario.urls(), asked);
     assert!(refresh.model().is_some());
 }

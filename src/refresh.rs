@@ -13,12 +13,14 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use crate::cache::MemoryCache;
 use crate::config::Settings;
 use crate::disk_cache::{self, DiskCache};
-use crate::provider::{Forecast, Place, Provider, ProviderError};
-use crate::schedule::{Clocks, Outcome, Schedule};
+use crate::provider::alerts::Alert;
+use crate::provider::{AlertList, Forecast, Place, Provider, ProviderError};
+use crate::schedule::{Clocks, MAX_ERROR_WAIT_SECONDS, Outcome, Schedule};
 use crate::time::Time;
 use crate::units::Unit;
 use crate::view;
@@ -43,10 +45,14 @@ pub struct Job {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Work {
-    /// Read the usable cache files and make a model from them.
+    /// Read the usable cache files and make a model and an alert list from
+    /// them.
     Load,
-    /// Run one round of requests.
+    /// Run the forecast requests of one round.
     Round,
+    /// Run the alert request that ends a round, once its forecast is
+    /// applied, so that a slow alert answer never holds back the forecast.
+    Alerts,
 }
 
 impl std::fmt::Debug for Job {
@@ -58,22 +64,33 @@ impl std::fmt::Debug for Job {
     }
 }
 
-/// What a job gives back: the memory cache, and the model or the error.
+/// What a job gives back: the memory cache, and what the job made.
 #[derive(Clone, Debug)]
 pub struct Done {
-    work: Work,
     id: u64,
     place: Place,
     cache: MemoryCache,
-    /// For a load, the model of the cached answers when they were enough;
-    /// for a round, its model or its error.
-    result: Option<Result<Forecast, ProviderError>>,
+    given: Given,
+}
+
+#[derive(Clone, Debug)]
+enum Given {
+    /// The model of the cached answers when they were enough, and the
+    /// alert list of the cached alert answer when there was one.
+    Load {
+        model: Option<Forecast>,
+        alerts: Option<AlertList>,
+    },
+    /// The model of a round, or its error.
+    Round(Result<Forecast, ProviderError>),
+    /// The alert list of a round, or the alert error.
+    Alerts(Result<AlertList, ProviderError>),
 }
 
 impl Done {
     /// Whether the job was the start-up read of the disk cache.
     pub fn is_load(&self) -> bool {
-        self.work == Work::Load
+        matches!(self.given, Given::Load { .. })
     }
 }
 
@@ -104,39 +121,63 @@ impl Job {
             id,
             abandoned,
         } = self;
+        let provider = provider.as_ref();
         let ran = catch_unwind(AssertUnwindSafe(|| match work {
             Work::Load => {
-                disk_cache::load_at_start(provider.as_ref(), disk.as_ref(), &place, now, &mut cache)
-                    .map(Ok)
+                let model =
+                    disk_cache::load_at_start(provider, disk.as_ref(), &place, now, &mut cache);
+                Given::Load {
+                    model,
+                    alerts: disk_cache::alerts_at_start(provider, &place, &cache),
+                }
             }
-            Work::Round => Some(disk_cache::round(
-                provider.as_ref(),
+            Work::Round => Given::Round(disk_cache::round(
+                provider,
                 disk.as_ref(),
                 &place,
                 now,
                 &mut cache,
                 &abandoned,
             )),
+            // The refresh makes this job only for a provider that gives
+            // alerts; a provider that does not would get no request.
+            Work::Alerts => Given::Alerts(match provider.alerts() {
+                Some(alerts) => disk_cache::alerts_round(
+                    alerts,
+                    disk.as_ref(),
+                    &place,
+                    now,
+                    &mut cache,
+                    &abandoned,
+                ),
+                None => Err(ProviderError::Data("no alerts".to_owned())),
+            }),
         }));
         match ran {
-            Ok(result) => Done {
-                work,
+            Ok(given) => Done {
                 id,
                 place,
                 cache,
-                result,
+                given,
             },
             Err(panic) => {
                 if cfg!(test) {
                     std::panic::resume_unwind(panic);
                 }
                 crate::log("a round stopped on an internal error");
+                let internal = || ProviderError::Data("internal error".to_owned());
                 Done {
-                    work,
                     id,
                     place,
                     cache: MemoryCache::new(),
-                    result: Some(Err(ProviderError::Data("internal error".to_owned()))),
+                    given: match work {
+                        Work::Load => Given::Load {
+                            model: None,
+                            alerts: None,
+                        },
+                        Work::Round => Given::Round(Err(internal())),
+                        Work::Alerts => Given::Alerts(Err(internal())),
+                    },
                 }
             }
         }
@@ -155,6 +196,19 @@ pub struct Refresh {
     cache: Option<MemoryCache>,
     model: Option<Forecast>,
     error: Option<ProviderError>,
+    /// The alert list of the last alert answer that read, for the
+    /// configured place.
+    alerts: Option<AlertList>,
+    /// The error of the last alert request, when it failed. It fails no
+    /// round: the forecast alone decides how a round ended.
+    alert_error: Option<ProviderError>,
+    /// The boot time until which no alert request is made, because an
+    /// alert error asked for that wait. It is kept apart from the
+    /// schedule's wait, so that the rounds still ask for the forecast.
+    alert_wait_until: Option<Duration>,
+    /// How the forecast of the round ended, while the alert request that
+    /// ends the round runs; the schedule hears of it only when both ended.
+    round_outcome: Option<Outcome>,
     /// The number and the abandon flag of the job that runs, while one
     /// does.
     running: Option<(u64, Arc<AtomicBool>)>,
@@ -174,9 +228,38 @@ impl Refresh {
             cache: Some(MemoryCache::new()),
             model: None,
             error: None,
+            alerts: None,
+            alert_error: None,
+            alert_wait_until: None,
+            round_outcome: None,
             running: None,
             last_job: 0,
         }
+    }
+
+    /// The alert list of the configured place, active alerts or not, when
+    /// an alert answer has read for it.
+    // The panel and the popup do not show alerts yet; until they do, only
+    // the tests read these.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn alerts(&self) -> Option<&AlertList> {
+        self.alerts.as_ref()
+    }
+
+    /// The alerts to show at `now`: the active ones, in the order in which
+    /// they are shown. Computed again at each call, so that an alert that
+    /// has ended goes at the next tick with no new answer.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn active_alerts(&self, now: Time) -> Vec<&Alert> {
+        self.alerts
+            .as_ref()
+            .map_or(Vec::new(), |list| list.active(now))
+    }
+
+    /// The error of the last alert request, when it failed.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn alert_error(&self) -> Option<&ProviderError> {
+        self.alert_error.as_ref()
     }
 
     /// The settings, once they have been read.
@@ -278,6 +361,12 @@ impl Refresh {
         if place_changed {
             self.model = None;
             self.error = None;
+            // The alerts, their error and its wait were those of the old
+            // place, and say nothing of the new one.
+            self.alerts = None;
+            self.alert_error = None;
+            self.alert_wait_until = None;
+            self.round_outcome = None;
             // The job of the old place is abandoned rather than waited for:
             // its requests may hang for up to the timeouts of the client,
             // and the new place should not wait behind them.
@@ -348,7 +437,11 @@ impl Refresh {
             return self.poll(now);
         }
         self.cache = Some(MemoryCache::new());
-        if self.schedule.is_running() {
+        if let Some(outcome) = self.round_outcome.take() {
+            // The lost job was the alert request: the round ends as its
+            // forecast did.
+            self.schedule.finished(now, outcome);
+        } else if self.schedule.is_running() {
             self.schedule
                 .finished(now, Outcome::Failure { wait_seconds: None });
         } else if self.place.is_some() {
@@ -373,35 +466,92 @@ impl Refresh {
         } else {
             MemoryCache::new()
         });
-        match done.work {
-            Work::Load => {
+        match done.given {
+            Given::Load { model, alerts } => {
                 if current {
-                    if let Some(Ok(model)) = done.result {
-                        self.model = Some(model);
+                    if model.is_some() {
+                        self.model = model;
+                    }
+                    if alerts.is_some() {
+                        self.alerts = alerts;
                     }
                     self.schedule.start(now);
                 }
             }
-            Work::Round => {
-                let outcome = match done.result {
-                    _ if !current => Outcome::Discarded,
-                    Some(Ok(model)) => {
+            Given::Round(_) if !current => self.schedule.finished(now, Outcome::Discarded),
+            Given::Round(result) => {
+                // The forecast is applied now, before the alert request,
+                // and the view shows it while that request runs.
+                let outcome = match result {
+                    Ok(model) => {
                         self.model = Some(model);
                         self.error = None;
                         Outcome::Success
                     }
-                    Some(Err(error)) => {
+                    Err(error) => {
                         let wait_seconds = error.wait_seconds();
                         crate::log(&format!("round failed: {}", error.kind()));
                         self.error = Some(error);
                         Outcome::Failure { wait_seconds }
                     }
-                    None => Outcome::Discarded,
                 };
+                // An error that asks for a wait means that the service
+                // asked for a pause, or does not cover the place: the
+                // alerts are not asked either.
+                let paused = matches!(
+                    outcome,
+                    Outcome::Failure {
+                        wait_seconds: Some(_)
+                    }
+                );
+                if !paused && self.alerts_may_be_asked(now) {
+                    self.round_outcome = Some(outcome);
+                    return self.job(Work::Alerts, done.place);
+                }
+                self.schedule.finished(now, outcome);
+            }
+            Given::Alerts(result) => {
+                let outcome = self.round_outcome.take().unwrap_or(Outcome::Discarded);
+                if current {
+                    self.alerts_ended(result, now);
+                }
+                // Only now has the round ended, and a round queued while
+                // it ran may start.
                 self.schedule.finished(now, outcome);
             }
         }
         self.poll(now)
+    }
+
+    /// Whether the round that just asked for the forecast may also ask for
+    /// the alerts: the provider gives alerts, and no wait of an alert
+    /// error runs. A fresh alert answer needs no request; the provider
+    /// then gives its list again from the cache.
+    fn alerts_may_be_asked(&self, now: Clocks) -> bool {
+        self.provider.alerts().is_some()
+            && self.alert_wait_until.is_none_or(|until| now.boot >= until)
+    }
+
+    /// The alert request of the configured place ended. A list that reads
+    /// replaces the one before it whole and ends the alert error; an error
+    /// leaves the list as it was, and the wait it asks for holds back the
+    /// alert requests alone, at most a day.
+    fn alerts_ended(&mut self, result: Result<AlertList, ProviderError>, now: Clocks) {
+        match result {
+            Ok(list) => {
+                self.alerts = Some(list);
+                self.alert_error = None;
+                self.alert_wait_until = None;
+            }
+            Err(error) => {
+                crate::log(&format!("alerts failed: {}", error.kind()));
+                self.alert_wait_until = error.wait_seconds().map(|seconds| {
+                    let seconds = u64::try_from(seconds).unwrap_or(0);
+                    now.boot + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
+                });
+                self.alert_error = Some(error);
+            }
+        }
     }
 }
 

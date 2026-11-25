@@ -117,6 +117,63 @@ impl Level {
     }
 }
 
+/// How long an alert that gives neither an end nor an expiry stays active
+/// after its list arrived: without a time of its own it would otherwise
+/// stay on the panel for as long as no new answer came.
+const UNDATED_ACTIVE_SECONDS: i64 = 86_400;
+
+impl Alert {
+    /// Whether the alert is active at `now`, in a list received at
+    /// `fetched_at`. The end of the event counts first; with no end, the
+    /// expiry of the message; with neither, a day after the list arrived.
+    /// An alert whose end is `now` itself has ended.
+    pub fn is_active(&self, now: Time, fetched_at: Time) -> bool {
+        match self.end.or(self.expires) {
+            Some(until) => now < until,
+            None => now.seconds_since(fetched_at) < UNDATED_ACTIVE_SECONDS,
+        }
+    }
+
+    /// The order in which alerts are shown: the higher level first, then
+    /// the earlier start, then the earlier end, then the title and the ID.
+    /// An alert with no start comes after every alert with one, and the
+    /// same for the end, since an unknown time tells the reader less.
+    fn shown_order(&self, other: &Alert) -> Ordering {
+        fn known_first(a: Option<Time>, b: Option<Time>) -> Ordering {
+            match (a, b) {
+                (Some(a), Some(b)) => a.cmp(&b),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        }
+        other
+            .level
+            .cmp(&self.level)
+            .then_with(|| known_first(self.start, other.start))
+            .then_with(|| known_first(self.end, other.end))
+            // Rust compares strings by their UTF-8 bytes, which gives the
+            // same order as comparing them by code point.
+            .then_with(|| self.title.cmp(&other.title))
+            .then_with(|| self.id.cmp(&other.id))
+    }
+}
+
+impl AlertList {
+    /// The alerts of the list that are active at `now`, in the order in
+    /// which they are shown. The others stay in the list until a new list
+    /// replaces it, but are never shown.
+    pub fn active(&self, now: Time) -> Vec<&Alert> {
+        let mut active: Vec<&Alert> = self
+            .alerts
+            .iter()
+            .filter(|alert| alert.is_active(now, self.fetched_at))
+            .collect();
+        active.sort_by(|a, b| a.shown_order(b));
+        active
+    }
+}
+
 impl Ord for Level {
     fn cmp(&self, other: &Level) -> Ordering {
         self.rank().cmp(&other.rank())
@@ -145,6 +202,110 @@ mod tests {
         }
         assert_eq!(Level::ALL.into_iter().max(), Some(Level::Extreme));
         assert_eq!(Level::ALL.into_iter().min(), Some(Level::Unknown));
+    }
+
+    fn alert(id: &str, level: Level, start: Option<i64>, end: Option<i64>) -> Alert {
+        Alert {
+            id: id.to_owned(),
+            title: "Warning".to_owned(),
+            level,
+            start: start.map(Time::from_unix),
+            end: end.map(Time::from_unix),
+            expires: None,
+            sent: None,
+            headline: None,
+            description: Vec::new(),
+            instruction: Vec::new(),
+            area: None,
+            sender: None,
+        }
+    }
+
+    fn ids(list: &AlertList, now: i64) -> Vec<&str> {
+        list.active(Time::from_unix(now))
+            .into_iter()
+            .map(|a| a.id.as_str())
+            .collect()
+    }
+
+    // Alerts given in the reverse of the order in which they are shown come
+    // out level first, then by start with no start last, then by end with
+    // no end last, then by title and last by ID. Titles that differ only
+    // past the ASCII range compare by code point, so `É` comes after `Z`.
+    #[test]
+    fn active_alerts_are_ordered_by_level_start_end_title_and_id() {
+        let titled = |id: &str, title: &str| {
+            let mut a = alert(id, Level::Minor, Some(100), Some(900));
+            a.title = title.to_owned();
+            a
+        };
+        let given = vec![
+            titled("t3", "Évacuation"),
+            titled("t2", "Zone"),
+            titled("t1b", "Advisory"),
+            titled("t1a", "Advisory"),
+            alert("no-end", Level::Moderate, Some(100), None),
+            alert("late-end", Level::Moderate, Some(100), Some(800)),
+            alert("early-end", Level::Moderate, Some(100), Some(700)),
+            alert("no-start", Level::Moderate, None, Some(700)),
+            alert("late", Level::Moderate, Some(200), Some(700)),
+            alert("early", Level::Moderate, Some(100), Some(700)),
+            alert("unknown", Level::Unknown, Some(0), Some(900)),
+            alert("extreme", Level::Extreme, Some(300), Some(900)),
+        ];
+        let list = AlertList {
+            fetched_at: Time::from_unix(0),
+            fresh_until: Time::from_unix(60),
+            alerts: given,
+        };
+        assert_eq!(
+            ids(&list, 0),
+            [
+                "extreme",
+                "early",
+                "early-end",
+                "late-end",
+                "no-end",
+                "late",
+                "no-start",
+                "t1a",
+                "t1b",
+                "t2",
+                "t3",
+                "unknown"
+            ]
+        );
+    }
+
+    // An alert is active until its end, or with no end until its expiry,
+    // and is gone at that moment itself; the end counts over an earlier
+    // expiry. One with neither stays active for less than a day after its
+    // list arrived. Alerts that are not active stay in the list.
+    #[test]
+    fn an_alert_is_active_until_its_end_else_its_expiry_else_a_day() {
+        let mut expiring = alert("expiring", Level::Severe, None, None);
+        expiring.expires = Some(Time::from_unix(500));
+        let mut ends_later = alert("ends-later", Level::Severe, None, Some(800));
+        ends_later.expires = Some(Time::from_unix(400));
+        let list = AlertList {
+            fetched_at: Time::from_unix(100),
+            fresh_until: Time::from_unix(160),
+            alerts: vec![
+                alert("ending", Level::Severe, None, Some(300)),
+                expiring,
+                ends_later,
+                alert("undated", Level::Severe, None, None),
+            ],
+        };
+        let all = ["ending", "ends-later", "expiring", "undated"];
+        assert_eq!(ids(&list, 299), all);
+        assert_eq!(ids(&list, 300), ["ends-later", "expiring", "undated"]);
+        assert_eq!(ids(&list, 499), ["ends-later", "expiring", "undated"]);
+        assert_eq!(ids(&list, 500), ["ends-later", "undated"]);
+        assert_eq!(ids(&list, 800), ["undated"]);
+        assert_eq!(ids(&list, 100 + 86_399), ["undated"]);
+        assert!(ids(&list, 100 + 86_400).is_empty());
+        assert_eq!(list.alerts.len(), 4);
     }
 
     // The five names read back as their levels and are written the same way

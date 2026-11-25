@@ -6,6 +6,8 @@
 //! read into the forecast model, and the request for the active alerts of
 //! the place and how its answer is read into the alert model.
 
+#[cfg(test)]
+mod alert_rounds;
 mod alerts;
 #[cfg(test)]
 mod cache_files;

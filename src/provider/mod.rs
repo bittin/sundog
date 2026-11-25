@@ -317,9 +317,6 @@ pub trait Provider: Send + Sync {
 
     /// The provider's alerts, when it gives any. A provider that gives
     /// none is never asked for alerts, and no alert file is kept for it.
-    // The refresh does not ask for alerts yet; until it does, only the
-    // tests call this.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn alerts(&self) -> Option<&dyn AlertProvider> {
         None
     }
@@ -327,12 +324,12 @@ pub trait Provider: Send + Sync {
 
 /// What a provider that gives alerts adds to the interface. Its alert
 /// answer goes through the same cache as its forecast answers.
-// The refresh does not ask for alerts yet; until it does, only the tests
-// call these outside the provider.
-#[cfg_attr(not(test), allow(dead_code))]
 pub trait AlertProvider: Send + Sync {
     /// The kind of the alert answer in the cache and its file name, a text
     /// of the provider's own like the kinds of its forecast answers.
+    // The cache and the disk take the kind from the kept answer itself, so
+    // only the tests, which check that kind, read it here.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn alert_kind(&self) -> &'static str;
 
     /// Gives the alerts of a place at `now`: the kept alert answer while it
@@ -383,7 +380,6 @@ pub fn fetch(
 
 /// Fetches the alerts of a place, after the cache has forgotten the answers
 /// of any other place, as `fetch` does for the forecast.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn fetch_alerts(
     provider: &dyn AlertProvider,
     place: &Place,

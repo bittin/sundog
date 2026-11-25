@@ -128,6 +128,13 @@ pub(super) mod tests {
         (KAPA, "nws/denver/observation-kapa"),
     ];
 
+    /// The alert request of Denver, which ends each round of the refresh.
+    pub(crate) const ALERTS: &str = "https://api.weather.gov/alerts/active?point=39.74,-104.99";
+
+    /// The alert request of Denver with its recorded answer, which has no
+    /// alert.
+    pub(crate) const DENVER_ALERTS: (&str, &str) = (ALERTS, "alerts/live/denver-none");
+
     /// The Denver round with some URLs answered by other files.
     pub(crate) fn denver_with(changes: &[(&'static str, &'static str)]) -> Scenario {
         let mut pairs: Vec<(&str, &str)> = DENVER

@@ -26,8 +26,8 @@ const FIRST_BACKOFF_SECONDS: u64 = 10;
 const MAX_BACKOFF_SECONDS: u64 = 900;
 
 /// The longest wait that an error may ask for. A service that asks for more
-/// is taken to mean a day.
-const MAX_ERROR_WAIT_SECONDS: u64 = 86400;
+/// is taken to mean a day. The wait of an alert error has the same bound.
+pub const MAX_ERROR_WAIT_SECONDS: u64 = 86400;
 
 /// How often the applet reads the clocks to see a resume.
 pub const TICK: Duration = Duration::from_secs(30);

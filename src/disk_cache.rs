@@ -20,7 +20,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::cache::{Cached, DiskChange, MemoryCache};
-use crate::provider::{Forecast, Place, Provider, ProviderError, fetch};
+use crate::provider::{
+    AlertList, AlertProvider, Forecast, Place, Provider, ProviderError, fetch, fetch_alerts,
+};
 use crate::time::{Time, parse_iso};
 
 /// The format mark of a cache file, which tells it apart from any other
@@ -309,13 +311,50 @@ pub fn round(
     abandoned: &AtomicBool,
 ) -> Result<Forecast, ProviderError> {
     let result = fetch(provider, place, now, cache);
+    write_changes(disk, place, cache, abandoned);
+    result
+}
+
+/// The alert list that the alert file read at start gives, when the
+/// provider gives alerts and the file was usable. It is used fresh or not:
+/// the first round asks again when it is no longer fresh.
+pub fn alerts_at_start(
+    provider: &dyn Provider,
+    place: &Place,
+    cache: &MemoryCache,
+) -> Option<AlertList> {
+    provider.alerts()?.cached_alerts(place, cache)
+}
+
+/// The alert request that ends a round, then its change to the disk, with
+/// the same rules as `round`: the result does not depend on the disk, and
+/// the request of a place that is no longer the configured one writes
+/// nothing, so that a late answer never replaces the new place's file.
+pub fn alerts_round(
+    alerts: &dyn AlertProvider,
+    disk: Option<&DiskCache>,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+    abandoned: &AtomicBool,
+) -> Result<AlertList, ProviderError> {
+    let result = fetch_alerts(alerts, place, now, cache);
+    write_changes(disk, place, cache, abandoned);
+    result
+}
+
+fn write_changes(
+    disk: Option<&DiskCache>,
+    place: &Place,
+    cache: &mut MemoryCache,
+    abandoned: &AtomicBool,
+) {
     let changes = cache.take_disk_changes();
     if let Some(disk) = disk
         && !abandoned.load(Ordering::SeqCst)
     {
         disk.apply(&place.text, &changes);
     }
-    result
 }
 
 #[cfg(test)]
