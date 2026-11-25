@@ -27,6 +27,20 @@ Flathub the first time and keeps them, with the builder's files, under
 `~/.cache/jig/sundog/`, apart from your own Flatpak installation. The bundle
 is `target/flatpak/sundog.flatpak`.
 
+The last stage of `make check` also looks for a terms file that only the
+project's own setup has, and stops without it. In a clone of your own, run
+`CI=true make check`, as the CI workflow does: that stage then checks
+everything but those terms.
+
+A release uses four more targets. `make version-bump VERSION=X.Y.Z` sets the
+version in `Cargo.toml`, `Cargo.lock` and `VERSION`. `make package` builds the
+bundle and copies it to `dist/sundog-<version>.flatpak`, and `make
+package-check` installs that copy and starts it in a headless sway; `make
+flatpak` runs both. `make source-archive` writes
+`dist/sundog-<version>-source.tar.gz`, which holds the source and every crate
+it is built from, so that it builds with no network: unpack it and run `make`
+in its top folder.
+
 ## Install
 
 Install the bundle for your account; Flatpak fetches the runtime it needs
@@ -109,9 +123,12 @@ not be updated, the popup says so under the alerts it still shows.
 ## Testing
 
 `make sway-check` starts a headless sway and runs the applet in it three
-times, for 10 s each: as it starts in the panel, with `SUNDOG_OPEN=popup` and
-with `SUNDOG_OPEN=settings`. Every run has to keep the applet running and show
-its window; the last two also have to log that the popup reached the screen,
+times, for at least 10 s each: as it starts in the panel, with
+`SUNDOG_OPEN=popup` and with `SUNDOG_OPEN=settings`. Every run has to keep the
+applet running and show its window without a frame; after the first 10 s the
+check looks again every 0.2 s, for up to 30 s more, so that a slow machine
+does not fail an applet that works. The last two runs also have to log that
+the popup reached the screen,
 on the forecast page and on the settings page. A fourth run starts with the
 Denver place and a saved forecast, and has to show the saved temperature
 before any request. A fifth run starts with a place in Dallas and a saved
@@ -143,4 +160,6 @@ shows the same credit, as plain text, under the search field.
 
 MIT, in `LICENSE`. The licences of the libraries the applet is built from are
 in `THIRD-PARTY.md`; the bundle carries both files in
-`/app/share/licenses/io.github.elalonde.sundog/`.
+`/app/share/licenses/io.github.elalonde.sundog/`. `THIRD-PARTY-NOTICES` holds
+the same text under the name that a release publishes, and `SOURCE-OFFER`
+says where to get the source of those libraries.

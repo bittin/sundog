@@ -63,6 +63,18 @@ fn readme_shows_the_build_with_both_targets() {
     assert_says(&build, "the build section", "make check");
     assert_says(&build, "the build section", "make flatpak");
     assert_says(&build, "the build section", "target/flatpak/sundog.flatpak");
+    // A clone without the project's terms file fails the last stage of
+    // make check, so the readme gives the form that passes there.
+    assert_says(&build, "the build section", "`CI=true make check`");
+    let flowed_build = flowed(&build);
+    for target in [
+        "`make version-bump VERSION=X.Y.Z`",
+        "`make package`",
+        "`make package-check`",
+        "`make source-archive`",
+    ] {
+        assert_says(&flowed_build, "the build section", target);
+    }
 }
 
 // The install section shows the command that installs the bundle for the
