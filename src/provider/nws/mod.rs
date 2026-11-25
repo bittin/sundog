@@ -16,8 +16,7 @@ mod refresh_rounds;
 mod request;
 mod round;
 
-pub use model::{Points, Round, STATIONS_KEPT, make_model, stations, usable_observation};
-pub use request::{Kind, lifetime};
+use request::Kind;
 
 use super::{Forecast, Place, Provider, ProviderError};
 use crate::cache::MemoryCache;
@@ -67,6 +66,7 @@ pub fn denver_model() -> super::Forecast {
 
 #[cfg(test)]
 mod tests {
+    use super::model::{Points, Round, STATIONS_KEPT, make_model, stations, usable_observation};
     use super::*;
     use crate::provider::{Answer, Forecast, ProviderError, Source};
     use crate::testing::{answer, assert_matches_expected, expected, recorded, to_json};

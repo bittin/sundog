@@ -136,6 +136,9 @@ pub enum Condition {
     Unknown,
 }
 
+// The list and the names are for the tests, which compare conditions with
+// the expected files by name.
+#[cfg(test)]
 impl Condition {
     pub const ALL: [Condition; 11] = [
         Condition::Clear,

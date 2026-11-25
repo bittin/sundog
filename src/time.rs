@@ -13,12 +13,16 @@ use std::fmt;
 pub struct Time(i64);
 
 impl Time {
-    /// The moment that lies `seconds` after 1970-01-01T00:00:00Z.
+    /// The moment that lies `seconds` after 1970-01-01T00:00:00Z. The
+    /// applet reads its times from the clock and from text; the tests set
+    /// them by number.
+    #[cfg(test)]
     pub const fn from_unix(seconds: i64) -> Time {
         Time(seconds)
     }
 
     /// The seconds since 1970-01-01T00:00:00Z.
+    #[cfg(test)]
     pub const fn unix(self) -> i64 {
         self.0
     }

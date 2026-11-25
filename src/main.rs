@@ -9,10 +9,6 @@ mod config;
 mod disk_cache;
 mod http;
 mod panel;
-// The forecast model, its reading from the weather service and the unit
-// texts come before the view that shows them; until the panel shows a
-// model, only the tests read most of it.
-#[allow(dead_code, unused_imports)]
 mod provider;
 mod refresh;
 mod schedule;
@@ -20,9 +16,7 @@ mod schedule;
 mod test_provider;
 #[cfg(test)]
 mod testing;
-#[allow(dead_code)]
 mod time;
-#[allow(dead_code)]
 mod units;
 mod view;
 mod window;
