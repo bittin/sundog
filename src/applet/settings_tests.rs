@@ -60,7 +60,8 @@ fn search_for(applet: &mut Sundog, typed: &str) -> SearchJob {
 // named place the page shows its name and its place text, and the
 // coordinates field holds the place; with no place it shows `No place set`
 // and an empty field. The credit line of the search is shown on the page.
-// Typed texts and a search message are gone once the popup closes.
+// Typed texts and a search message are gone once the popup closes, by
+// Escape, by a press or by the compositor.
 #[test]
 fn the_settings_page_shows_its_sections_and_the_current_place() {
     let named = Settings {
@@ -86,22 +87,52 @@ fn the_settings_page_shows_its_sections_and_the_current_place() {
     assert_eq!(shown.place, [view::NO_PLACE]);
     assert_eq!(shown.coordinates_field, "");
 
-    // Typed texts and a message, then a close and a reopening.
-    let _ = applet.update(Message::Show(Page::Settings));
-    let _ = applet.update(Message::SearchInput("D".to_owned()));
-    let _ = applet.update(Message::CoordinatesInput("1, 2".to_owned()));
-    let _ = applet.update(Message::Search);
-    assert_eq!(
-        applet.settings_view().search_message.as_deref(),
-        Some(page::TOO_SHORT)
-    );
-    let _ = applet.update(Message::Escape(applet.popup.unwrap().id));
-    assert!(applet.popup.is_none());
-    open_settings(&mut applet);
-    let shown = applet.settings_view();
-    assert_eq!(shown.search_field, "");
-    assert_eq!(shown.search_message, None);
-    assert_eq!(shown.coordinates_field, "39.74, -104.99");
+    // Typed texts and a message, then a close and a reopening, for each
+    // way the popup closes: Escape, a press of the panel button, and the
+    // compositor ending the popup after a click outside it.
+    for close in Close::ALL {
+        let _ = applet.update(Message::Show(Page::Settings));
+        let _ = applet.update(Message::SearchInput("D".to_owned()));
+        let _ = applet.update(Message::CoordinatesInput("1, 2".to_owned()));
+        let _ = applet.update(Message::Search);
+        assert_eq!(
+            applet.settings_view().search_message.as_deref(),
+            Some(page::TOO_SHORT)
+        );
+        close.apply(&mut applet);
+        assert!(applet.popup.is_none(), "{close:?}");
+        open_settings(&mut applet);
+        let shown = applet.settings_view();
+        assert_eq!(shown.search_field, "", "{close:?}");
+        assert_eq!(shown.search_message, None, "{close:?}");
+        assert_eq!(shown.coordinates_field, "39.74, -104.99", "{close:?}");
+    }
+}
+
+/// The ways the open popup closes.
+#[derive(Clone, Copy, Debug)]
+enum Close {
+    Escape,
+    Press,
+    Compositor,
+}
+
+impl Close {
+    const ALL: [Close; 3] = [Close::Escape, Close::Press, Close::Compositor];
+
+    /// Closes the open popup this way.
+    fn apply(self, applet: &mut Sundog) {
+        let id = applet.popup.expect("the popup is open").id;
+        match self {
+            Close::Escape => {
+                let _ = applet.update(Message::Escape(id));
+            }
+            Close::Press => {
+                let _ = applet.update(Message::Pressed(Rectangle::default()));
+            }
+            Close::Compositor => super::tests::close_surface(applet, id),
+        }
+    }
 }
 
 // `Denver` with the recorded Denver answer lists its 10 results in the
@@ -168,7 +199,8 @@ fn a_chosen_result_becomes_the_place_with_its_name() {
 
 // Two searches sent in a row: whatever order their answers arrive in,
 // only the answer of the second is shown, and the first is dropped. An
-// answer that arrives after the popup closed is dropped too.
+// answer that arrives after the popup closed, by a press or by the
+// compositor, is dropped too.
 #[test]
 fn only_the_last_search_is_shown() {
     let (denver, paris) = (search_url("geo/live/denver"), search_url("geo/live/paris"));
@@ -197,15 +229,17 @@ fn only_the_last_search_is_shown() {
         );
     }
 
-    let mut applet = applet_with(denver_settings(), &pairs);
-    open_settings(&mut applet);
-    let late = search_for(&mut applet, "Denver").run();
-    let _ = applet.update(Message::Pressed(Rectangle::default()));
-    open_settings(&mut applet);
-    let _ = applet.update(late);
-    let shown = applet.settings_view();
-    assert_eq!(shown.results, []);
-    assert_eq!(shown.search_message, None);
+    for close in [Close::Press, Close::Compositor] {
+        let mut applet = applet_with(denver_settings(), &pairs);
+        open_settings(&mut applet);
+        let late = search_for(&mut applet, "Denver").run();
+        close.apply(&mut applet);
+        open_settings(&mut applet);
+        let _ = applet.update(late);
+        let shown = applet.settings_view();
+        assert_eq!(shown.results, [], "{close:?}");
+        assert_eq!(shown.search_message, None, "{close:?}");
+    }
 }
 
 // With a place search that never answers, sending a search returns at

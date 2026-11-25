@@ -1321,6 +1321,16 @@ mod tests {
         applet
     }
 
+    /// Ends the surface `id` as the compositor does after a click outside
+    /// the popup. The applet learns of it only when libcosmic asks it for
+    /// the message of a closing surface, so the tests go the same way
+    /// rather than sending the message themselves.
+    pub(super) fn close_surface(applet: &mut Sundog, id: window::Id) {
+        if let Some(message) = applet.on_close_requested(id) {
+            let _ = applet.update(message);
+        }
+    }
+
     // A press opens the popup on the forecast page with the grab, and a
     // second press closes it. The compositor's close and Escape in the
     // popup close it; Escape elsewhere and a late close of an earlier
@@ -1342,9 +1352,9 @@ mod tests {
 
         let second = press(&mut applet).unwrap();
         assert_ne!(second.id, first.id);
-        let _ = applet.update(Message::Closed(first.id));
+        close_surface(&mut applet, first.id);
         assert_eq!(applet.popup, Some(second));
-        let _ = applet.update(Message::Closed(second.id));
+        close_surface(&mut applet, second.id);
         assert_eq!(applet.popup, None);
 
         let third = press(&mut applet).unwrap();
@@ -1361,7 +1371,7 @@ mod tests {
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
         let _ = applet.update(Message::Show(Page::Settings));
         let fourth = applet.popup.unwrap();
-        let _ = applet.update(Message::Closed(fourth.id));
+        close_surface(&mut applet, fourth.id);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
         let _ = applet.update(Message::Show(Page::Forecast));
         assert_eq!(applet.popup.unwrap().page, Page::Forecast);
@@ -1550,7 +1560,7 @@ mod tests {
             assert_eq!(positioner.size_limits.min().width, 360.0);
             assert_eq!(positioner.size_limits.max().width, 360.0);
             assert_eq!(positioner.size_limits.max().height, 640.0);
-            let _ = applet.update(Message::Closed(open.id));
+            close_surface(&mut applet, open.id);
             assert_eq!(applet.popup, None);
 
             let mut started = idle_applet(anchor);
@@ -1573,7 +1583,7 @@ mod tests {
                 (0, 0, 40, 36)
             );
             // The option opens the popup once only, not at each showing.
-            let _ = started.update(Message::Closed(open.id));
+            close_surface(&mut started, open.id);
             let _ = started.update(Message::Opened(main, Size::new(40.0, 36.0)));
             assert_eq!(started.popup, None);
         }
