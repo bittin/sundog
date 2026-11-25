@@ -8,6 +8,7 @@
 //! something else.
 
 use std::path::Path;
+use std::sync::Mutex;
 
 use cosmic::cosmic_config::{self, ConfigSet, CosmicConfigEntry};
 
@@ -127,6 +128,57 @@ fn log_problems(problems: &[String]) {
     }
 }
 
+/// The messages of the first full reading of the settings, until a second
+/// reading has found the same ones. At start the settings are read twice,
+/// once by `read_at_start` and once when the watcher starts, in either
+/// order; the second reading of the same files logs nothing, so that each
+/// key that took its default gives one line.
+static FIRST_PROBLEMS: Mutex<Option<Vec<String>>> = Mutex::new(None);
+
+/// Logs the messages of a full reading, unless they are those of the
+/// reading just before it at start.
+fn log_full_reading(problems: Vec<String>) {
+    let mut first = FIRST_PROBLEMS.lock().unwrap_or_else(|e| e.into_inner());
+    match first.take() {
+        Some(earlier) if earlier == problems => {}
+        _ => {
+            log_problems(&problems);
+            *first = Some(problems);
+        }
+    }
+}
+
+/// The settings at start, read once without waiting for cosmic-config's
+/// watcher. The watcher hands over its first reading only once it watches
+/// the folder, and when it cannot (a config folder that cannot be made, no
+/// inotify watch left) it ends with no message at all, which would leave
+/// the panel waiting for ever. With no config folder the defaults hold,
+/// since there are then no files to read. A watcher that cannot start gives
+/// one line, since later changes of the files are then not seen.
+pub fn read_at_start() -> Settings {
+    let config = cosmic_config::Config::new(crate::applet::APP_ID, VERSION);
+    if let Ok(config) = &config
+        && config.watch(|_, _| {}).is_err()
+    {
+        crate::log("settings: the folder cannot be watched; changes show after a restart");
+    }
+    settings_at_start(config)
+}
+
+/// The settings at start from cosmic-config's handle of the folder, or the
+/// defaults with one line when there is none.
+fn settings_at_start(config: Result<cosmic_config::Config, cosmic_config::Error>) -> Settings {
+    match config {
+        Ok(config) => Settings::get_entry(&config).unwrap_or_else(|(_, settings)| settings),
+        Err(e) => {
+            crate::log(&format!(
+                "settings: no config folder ({e:?}); using the defaults"
+            ));
+            Settings::default()
+        }
+    }
+}
+
 /// Lets cosmic-config's watcher hand the applet new settings. The reading
 /// itself is the one above, done on the watcher's task, never in the
 /// applet's update or view.
@@ -150,7 +202,7 @@ impl CosmicConfigEntry for Settings {
             return Ok(Settings::default());
         };
         let (settings, problems) = Settings::read(folder);
-        log_problems(&problems);
+        log_full_reading(problems);
         Ok(settings)
     }
 
@@ -208,6 +260,25 @@ mod tests {
         assert_eq!(settings.place(), None);
         assert_eq!(problems.len(), 4);
         assert_eq!(Settings::get_entry(&config).unwrap(), Settings::default());
+    }
+
+    // The reading at start needs no watcher: from a folder that holds a
+    // place and a unit it gives them, and with no config folder at all it
+    // gives the defaults, so that the applet starts either way.
+    #[test]
+    fn the_settings_at_start_are_read_without_the_watcher() {
+        let root = scratch("config-start");
+        let config = config_in(&root);
+        let folder = folder(&config).unwrap().to_owned();
+        std::fs::write(folder.join("latitude"), "Some(39.74)").unwrap();
+        std::fs::write(folder.join("longitude"), "Some(-104.99)").unwrap();
+        std::fs::write(folder.join("unit"), "Celsius").unwrap();
+        let settings = settings_at_start(Ok(config));
+        assert_eq!(settings.place().unwrap().text, "39.74,-104.99");
+        assert_eq!(settings.unit, Unit::Celsius);
+
+        let none = settings_at_start(Err(cosmic_config::Error::NoConfigDirectory));
+        assert_eq!(none, Settings::default());
     }
 
     // Key files written as cosmic-config writes them read back to their

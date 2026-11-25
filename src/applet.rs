@@ -99,7 +99,15 @@ impl cosmic::Application for Sundog {
         if disk.is_none() {
             crate::log("no cache folder: neither XDG_CACHE_HOME nor HOME is an absolute path");
         }
-        Self::new(core, panel, Refresh::new(provider, disk))
+        let (applet, resizable) = Self::new(core, panel, Refresh::new(provider, disk));
+        // The settings are read once here rather than taken only from the
+        // watcher, which sends nothing when it cannot start. The reading
+        // is on a thread of its own, like every other use of the disk.
+        let settings = cosmic::task::future(async {
+            let settings = tokio::task::spawn_blocking(crate::config::read_at_start).await;
+            Message::Settings(settings.unwrap_or_default())
+        });
+        (applet, cosmic::task::batch([resizable, settings]))
     }
 
     // Every arm changes memory only and returns at once: the disk and the
