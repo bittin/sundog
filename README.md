@@ -2,11 +2,13 @@
 
 A weather applet for the COSMIC panel. It shows the current temperature and
 an icon for the current weather of one place, and a tooltip with the age of
-the data. A click on it opens a popup with the current conditions, the next
-24 hours and the next 7 days, and a settings page.
+the data. A click on it opens a popup with the active weather alerts, the
+current conditions, the next 24 hours and the next 7 days, and a settings
+page.
 
-The forecast comes from the US National Weather Service (api.weather.gov), so
-the applet works for places in the United States. sundog is not made or
+The forecast and the alerts come from the US National Weather Service
+(api.weather.gov), so the applet works for places in the United States.
+sundog is not made or
 endorsed by the National Weather Service.
 
 ## Build
@@ -81,6 +83,29 @@ found to `place_name`; typed coordinates write `None`, and the popup then
 names the place by the nearest town that the forecast gives. `place_name` is
 not read when no place is set.
 
+## Alerts
+
+The applet shows the active weather alerts of the National Weather Service
+for the place: warnings, watches, advisories and statements. They are
+checked at each refresh, together with the forecast.
+
+While an alert is active, the panel button shows a warning sign beside the
+weather icon. Its colour gives the level of the most serious active alert:
+the theme's colour for danger for an extreme or severe alert, its warning
+colour for a moderate one, and the colour of the other icons for a minor
+alert or one of unknown severity. The tooltip
+names the first alert and how many more there are.
+
+The popup lists each active alert first, above the forecast, with its title,
+level, start and end. Its `Show full text` button shows the full text of the
+alert: the headline, the description, the instructions, the area and the
+office that issued it.
+
+An alert is shown until its end, also when no new answer arrives, for
+example when the network is down: the applet keeps the last alerts it
+received, and drops each one once its end has passed. When the alerts could
+not be updated, the popup says so under the alerts it still shows.
+
 ## Testing
 
 `make sway-check` starts a headless sway and runs the applet in it three
@@ -89,8 +114,11 @@ with `SUNDOG_OPEN=settings`. Every run has to keep the applet running and show
 its window; the last two also have to log that the popup reached the screen,
 on the forecast page and on the settings page. A fourth run starts with the
 Denver place and a saved forecast, and has to show the saved temperature
-before any request. Every run uses new, empty folders, so the check reads no
-settings of yours and makes no request to the weather service. Last, it tests
+before any request. A fifth run starts with a place in Dallas and a saved
+severe alert, opens the popup, and has to show the alert mark on the panel
+and the alert first in the popup. Every run uses new, empty folders, so the
+check reads no settings of yours and makes no request to the weather
+service. Last, it tests
 the check itself: the check has to fail for an applet that exits at start,
 never shows a window, has a frame around its window, does not show the saved
 forecast, ignores `SUNDOG_OPEN`, or exits after the popup opened.

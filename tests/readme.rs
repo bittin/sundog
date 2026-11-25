@@ -1,7 +1,7 @@
 //! Checks that the README keeps the parts a new user needs: what the applet
 //! is and where its data comes from, how to build it, install and remove it,
-//! add it to the panel, set the place and the unit, and test it, and the
-//! credit for the place search. Each of these is the only written help for
+//! add it to the panel, set the place and the unit, read its alerts, and test
+//! it, and the credit for the place search. Each of these is the only written help for
 //! that step, and the credit is a condition of the search's data licence, so a
 //! part that goes missing in an edit fails here.
 
@@ -149,6 +149,39 @@ fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
     assert_says(&testing, part, "`SUNDOG_OPEN=settings`");
     assert_says(&testing, part, "`SUNDOG_OPEN` is a test aid");
     assert_says(&testing, part, "`make flatpak`");
+}
+
+// The alerts section says that the applet shows the service's active alerts
+// for the place, checked at each refresh; what the mark beside the weather
+// icon is and what each of its colours means; that the popup lists each
+// alert with its full text; and that an alert stays until its end, also
+// when no new answer arrives.
+#[test]
+fn readme_has_an_alerts_section_with_the_mark_the_popup_and_the_end() {
+    let alerts = flowed(&has_section(&readme(), "Alerts"));
+    let part = "the alerts section";
+    assert_says(&alerts, part, "active weather alerts");
+    assert_says(&alerts, part, "for the place");
+    assert_says(&alerts, part, "checked at each refresh");
+    assert_says(&alerts, part, "beside the weather icon");
+    assert_says(
+        &alerts,
+        part,
+        "colour for danger for an extreme or severe alert",
+    );
+    assert_says(&alerts, part, "warning colour for a moderate one");
+    assert_says(
+        &alerts,
+        part,
+        "the colour of the other icons for a minor alert or one of unknown severity",
+    );
+    assert_says(&alerts, part, "The popup lists each active alert");
+    assert_says(&alerts, part, "full text");
+    assert_says(
+        &alerts,
+        part,
+        "shown until its end, also when no new answer arrives",
+    );
 }
 
 // The credits section names the geocoding service and the source of its
