@@ -4,9 +4,10 @@
 
 use super::*;
 
+use super::tests::{close_surface, run_task, settings_files};
 use crate::refresh::tests::{Counting, denver_settings};
 use crate::test_provider::Silent;
-use crate::testing::{Scenario, expected, scratch};
+use crate::testing::{Scenario, expected};
 use cosmic::Application;
 use std::time::Instant;
 
@@ -130,17 +131,17 @@ impl Close {
             Close::Press => {
                 let _ = applet.update(Message::Pressed(Rectangle::default()));
             }
-            Close::Compositor => super::tests::close_surface(applet, id),
+            Close::Compositor => close_surface(applet, id),
         }
     }
 }
 
 // `Denver` with the recorded Denver answer lists its 10 results in the
 // order of the answer, each with its label and place text. Choosing the
-// first applies and hands back for writing the name `Denver, Colorado,
-// United States` with the coordinates as received, in one change that
-// starts one round; the list and the search field are cleared and the
-// page shows the new place.
+// first applies the name `Denver, Colorado, United States` with the
+// coordinates as received, in one change that starts one round; the list
+// and the search field are cleared and the page shows the new place. The
+// task of the choice writes that place to the files.
 #[test]
 fn a_chosen_result_becomes_the_place_with_its_name() {
     let denver = search_url("geo/live/denver");
@@ -168,17 +169,8 @@ fn a_chosen_result_becomes_the_place_with_its_name() {
     assert_eq!(shown.results, want);
     assert_eq!(shown.search_message, None);
 
-    let (write, job) = applet.choose(0).expect("the first result is chosen");
-    assert_eq!(
-        write,
-        PlaceWrite {
-            latitude: 39.73915,
-            longitude: -104.9847,
-            place_name: Some("Denver, Colorado, United States".to_owned()),
-        }
-    );
-    assert!(job.is_some(), "the new place started no round");
-    assert!(!applet.refresh.idle());
+    let task = applet.update(Message::Choose(0));
+    assert!(!applet.refresh.idle(), "the new place started no round");
     let settings = applet.refresh.settings().unwrap();
     assert_eq!(settings.latitude, Some(39.73915));
     assert_eq!(settings.longitude, Some(-104.9847));
@@ -195,6 +187,30 @@ fn a_chosen_result_becomes_the_place_with_its_name() {
         applet.forecast_view().header.place,
         "Denver, Colorado, United States"
     );
+
+    // The task that the choice returned writes the place to the files and
+    // runs the one round of the new place.
+    let sent = run_task(task);
+    assert_eq!(rounds_in(&sent), 1);
+    let written = written(&applet);
+    assert_eq!(written.latitude, Some(39.73915));
+    assert_eq!(written.longitude, Some(-104.9847));
+    assert_eq!(
+        written.place_name(),
+        Some("Denver, Colorado, United States")
+    );
+}
+
+/// The settings as the files of the applet's config folder hold them.
+fn written(applet: &Sundog) -> Settings {
+    Settings::read(&settings_files(applet)).0
+}
+
+/// How many rounds ended among the messages that a task sent.
+fn rounds_in(sent: &[(Duration, Message)]) -> usize {
+    sent.iter()
+        .filter(|(_, message)| matches!(message, Message::Done(_)))
+        .count()
 }
 
 // Two searches sent in a row: whatever order their answers arrive in,
@@ -347,7 +363,7 @@ fn keys_written_one_by_one_are_applied_once() {
 /// message it sends, after checking that it came 300 ms after the
 /// reading and not before.
 fn quiet_time_of(task: Task<Message>) -> Message {
-    let mut sent = super::tests::run_task(task);
+    let mut sent = run_task(task);
     assert_eq!(sent.len(), 1, "{sent:?}");
     let (after, message) = sent.remove(0);
     assert_eq!(after, Duration::from_millis(300), "{message:?}");
@@ -364,17 +380,23 @@ fn a_write_that_fails_keeps_the_applied_place() {
 
     let denver = search_url("geo/live/denver");
     let mut applet = applet_with(denver_settings(), &[(denver.as_str(), "geo/live/denver")]);
-    let root = scratch("settings-unwritable");
-    let folder = root.join("cosmic").join(APP_ID).join("v1");
+    let folder = settings_files(&applet);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
 
     open_settings(&mut applet);
     let search = search_for(&mut applet, "Denver");
     let _ = applet.update(search.run());
-    let (write, _) = applet.choose(0).unwrap();
+    let _ = run_task(applet.update(Message::Choose(0)));
+    // The log of a test is kept per thread, and the task wrote on a thread
+    // of its own, so the same write runs once more here to count its lines.
     crate::take_logged();
-    write.run(&Folder::Root(root));
+    PlaceWrite {
+        latitude: 39.73915,
+        longitude: -104.9847,
+        place_name: Some("Denver, Colorado, United States".to_owned()),
+    }
+    .run(&applet.config_folder);
     let logged = crate::take_logged();
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
 
@@ -393,19 +415,16 @@ fn a_write_that_fails_keeps_the_applied_place() {
     );
 }
 
-/// The folder of version 1 under a scratch config root, with a named
-/// Denver written in it as the applet's earlier place.
-fn written_denver(name: &str) -> (Folder, std::path::PathBuf) {
-    let root = scratch(name);
-    let folder = root.join("cosmic").join(APP_ID).join("v1");
-    let _ = std::fs::remove_dir_all(&folder);
+/// Writes a named Denver to the applet's config folder as its earlier
+/// place, and gives the folder of the key files.
+fn write_denver(applet: &Sundog) -> std::path::PathBuf {
     PlaceWrite {
         latitude: 39.7392,
         longitude: -104.9903,
         place_name: Some("Denver, Colorado, United States".to_owned()),
     }
-    .run(&Folder::Root(root.clone()));
-    (Folder::Root(root), folder)
+    .run(&applet.config_folder);
+    settings_files(applet)
 }
 
 /// Denver with the name that the search gives it.
@@ -418,26 +437,19 @@ fn named_denver() -> Settings {
 
 // Coordinates of another place, typed with a Unicode minus sign, are
 // applied at once with no name and start one round: the page shows the
-// new place and fills the field from it. They are handed back for writing
-// as the two coordinates as typed and a name of `None`, which replaces
-// the old name in the files.
+// new place and fills the field from it. The task of `Use` writes the two
+// coordinates as typed and a name of `None`, which replaces the old name
+// in the files.
 #[test]
 fn typed_coordinates_of_a_new_place_are_written_without_a_name() {
     let mut applet = applet_with(named_denver(), &[]);
+    let files = write_denver(&applet);
     open_settings(&mut applet);
     let _ = applet.update(Message::CoordinatesInput(
         "39.2508, \u{2212}106.2925".to_owned(),
     ));
-    let (write, job) = applet.use_coordinates().expect("a new place is written");
-    assert_eq!(
-        write,
-        PlaceWrite {
-            latitude: 39.2508,
-            longitude: -106.2925,
-            place_name: None,
-        }
-    );
-    assert!(job.is_some(), "the new place started no round");
+    let task = applet.update(Message::UseCoordinates);
+    assert!(!applet.refresh.idle(), "the new place started no round");
     let settings = applet.refresh.settings().unwrap();
     assert_eq!(settings.latitude, Some(39.2508));
     assert_eq!(settings.longitude, Some(-106.2925));
@@ -447,9 +459,9 @@ fn typed_coordinates_of_a_new_place_are_written_without_a_name() {
     assert_eq!(shown.coordinates_field, "39.25, -106.29");
     assert_eq!(shown.coordinates_message, None);
 
-    let (folder, files) = written_denver("settings-typed-place");
-    write.run(&folder);
-    let (read, _) = Settings::read(&files);
+    let sent = run_task(task);
+    assert_eq!(rounds_in(&sent), 1);
+    let read = written(&applet);
     assert_eq!(read.latitude, Some(39.2508));
     assert_eq!(read.longitude, Some(-106.2925));
     assert_eq!(read.place_name, None);
@@ -469,7 +481,9 @@ fn coordinates_of_the_current_place_write_nothing() {
     open_settings(&mut applet);
     assert_eq!(applet.settings_view().coordinates_field, "39.74, -104.99");
     assert!(applet.use_coordinates().is_none());
-    let _ = applet.update(Message::UseCoordinates);
+    let sent = run_task(applet.update(Message::UseCoordinates));
+    assert_eq!(rounds_in(&sent), 0);
+    assert!(!settings_files(&applet).exists(), "`Use` wrote the files");
 
     for typed in ["1e1, 2", "39.74, 181", "39.7449,-104.9851"] {
         let _ = applet.update(Message::CoordinatesInput(typed.to_owned()));
@@ -491,43 +505,37 @@ fn coordinates_of_the_current_place_write_nothing() {
     assert_eq!(applet.refresh.settings(), Some(&named_denver()));
 }
 
-// Each choice of unit is applied at once and handed back for writing as
-// the key `unit`: the panel text and the forecast page change to the new
-// unit, the page shows the choice, and no round starts.
+// Each choice of unit is applied at once and its task writes the key
+// `unit`: the panel text and the forecast page change to the new unit,
+// the page shows the choice, and no round starts.
 #[test]
 fn each_unit_choice_is_written_and_changes_the_texts_at_once() {
     let mut applet = applet_with(denver_settings(), &[]);
     applet.wall = || crate::provider::sample_model().now;
     open_settings(&mut applet);
     let now = crate::provider::sample_model().now;
-    let (folder, files) = written_denver("settings-unit");
+    let files = write_denver(&applet);
 
     for (unit, suffix, file) in [
         (Unit::Celsius, "°C", "Celsius"),
         (Unit::Fahrenheit, "°F", "Fahrenheit"),
     ] {
-        let (write, job) = applet.set_key(KeyWrite::Unit(unit));
-        assert_eq!(write, KeyWrite::Unit(unit));
-        assert!(
-            job.is_none() && applet.refresh.idle(),
-            "{unit:?} started a round"
-        );
+        let task = applet.update(Message::Unit(unit));
+        assert!(applet.refresh.idle(), "{unit:?} started a round");
         assert_eq!(applet.refresh.settings().unwrap().unit, unit);
         assert_eq!(applet.settings_view().unit, unit);
         let panel = view::panel(&applet.refresh.view_state(), now);
         assert!(panel.text.ends_with(suffix), "{}", panel.text);
         let forecast = applet.forecast_view();
         assert!(forecast.hourly[0].temperature.ends_with(suffix));
-        write.run(&folder);
+        let sent = run_task(task);
+        assert_eq!(rounds_in(&sent), 0, "{unit:?} started a round");
         assert_eq!(std::fs::read_to_string(files.join("unit")).unwrap(), file);
     }
-    let _ = applet.update(Message::Unit(Unit::Celsius));
-    assert_eq!(applet.refresh.settings().unwrap().unit, Unit::Celsius);
-    assert!(applet.refresh.idle());
 }
 
-// A choice of interval is applied at once and handed back for writing as
-// the key `refresh_minutes`; the list then shows it as chosen. A value
+// A choice of interval is applied at once and its task writes the key
+// `refresh_minutes`; the list then shows it as chosen. A value
 // written by hand between the usual choices is listed among them.
 #[test]
 fn a_refresh_choice_is_written_and_shown() {
@@ -537,12 +545,11 @@ fn a_refresh_choice_is_written_and_shown() {
     assert_eq!(shown.refresh_choices, page::REFRESH_CHOICES);
     assert_eq!(shown.refresh_shown, 15);
 
-    let (write, _) = applet.set_key(KeyWrite::RefreshMinutes(60));
-    assert_eq!(write, KeyWrite::RefreshMinutes(60));
+    let files = write_denver(&applet);
+    let task = applet.update(Message::RefreshMinutes(60));
     assert_eq!(applet.refresh.settings().unwrap().refresh_minutes, 60);
     assert_eq!(applet.settings_view().refresh_shown, 60);
-    let (folder, files) = written_denver("settings-refresh");
-    write.run(&folder);
+    let _ = run_task(task);
     assert_eq!(
         std::fs::read_to_string(files.join("refresh_minutes")).unwrap(),
         "60"

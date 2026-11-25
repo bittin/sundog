@@ -382,7 +382,12 @@ impl Sundog {
             geocoder: geocoder::geocoder(),
             settings_page: SettingsPage::default(),
             last_search: 0,
+            #[cfg(not(test))]
             config_folder: Folder::Account,
+            // A test that runs a write lands it in a folder of its own,
+            // never in the settings of the account that runs the tests.
+            #[cfg(test)]
+            config_folder: tests::scratch_folder(),
             watched: None,
             last_watched: 0,
         };
@@ -1329,6 +1334,22 @@ mod tests {
         if let Some(message) = applet.on_close_requested(id) {
             let _ = applet.update(message);
         }
+    }
+
+    /// A config root of its own for each test applet.
+    pub(super) fn scratch_folder() -> Folder {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Folder::Root(crate::testing::scratch(&format!("applet-config-{n}")))
+    }
+
+    /// The folder of the key files that the applet writes, under its
+    /// config root.
+    pub(super) fn settings_files(applet: &Sundog) -> std::path::PathBuf {
+        let Folder::Root(root) = &applet.config_folder else {
+            panic!("a test applet writes to the account's settings");
+        };
+        root.join("cosmic").join(APP_ID).join("v1")
     }
 
     /// Runs `task`, as the toolkit would after an update, to its end, and

@@ -202,7 +202,10 @@ fn settings_at_start(config: Result<cosmic_config::Config, cosmic_config::Error>
 /// The folder that the applet writes its settings to.
 #[derive(Clone, Debug)]
 pub enum Folder {
-    /// The account's own, where cosmic-config puts it.
+    /// The account's own, where cosmic-config puts it. The tests never
+    /// make it, so that no test writes the settings of the account that
+    /// runs it.
+    #[cfg_attr(test, allow(dead_code))]
     Account,
     /// The settings under another config root, for the tests.
     #[cfg(test)]
