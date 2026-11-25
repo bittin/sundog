@@ -35,7 +35,8 @@
 # mark. A second run then sets a place in Dallas, whose saved alert answer
 # holds one severe alert and for which no forecast is saved, and the applet
 # has to log that the panel shows the alert mark in the colour for danger.
-# Both runs start as the applet does in the panel.
+# The first run starts as the applet does in the panel; the second also opens
+# the popup, which has to log a body that starts with the alert section.
 #
 # The standard error of each run goes to its own file in the check's folder.
 # Exit 0 when every run passes: the applet still runs after the wait and its
@@ -283,6 +284,12 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 		grep -q 'at start the panel shows the alert mark: severe, destructive$' "$log" ||
 			fail_run "$name" "$log" "the applet did not show the alert mark of the saved alert"
 		echo "sway-check: with a saved severe alert the panel shows the alert mark"
+		# This run also opens the popup, whose body has to start with the
+		# alert section and its one row, before the text that says why
+		# there is no forecast.
+		grep -q 'popup body: Alerts (1 active), message$' "$log" ||
+			fail_run "$name" "$log" "the popup did not show the saved alert first in its body"
+		echo "sway-check: with a saved severe alert the popup shows the alert section first"
 	fi
 
 	kill "$applet_pid" 2>/dev/null || true
@@ -294,7 +301,7 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 if [ -n "$from_disk" ]; then
 	run from-disk ""
 	seed_place 32.7767 -96.7970 32.78,-96.80 dallas-one
-	run from-disk-alert ""
+	run from-disk-alert popup
 else
 	run plain ""
 	run popup popup
