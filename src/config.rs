@@ -243,10 +243,16 @@ impl PlaceWrite {
     /// gives one log line; the applet keeps the place it applied, and a
     /// later start reads the old one from the files.
     pub fn run(&self, folder: &Folder) {
-        let written = folder.open().and_then(|config| {
+        self.write_to(folder.open());
+    }
+
+    /// Writes the place to the settings that `opened` gives: three `set`
+    /// calls on one transaction, and one commit.
+    fn write_to(&self, opened: Result<impl Transactions, cosmic_config::Error>) {
+        let written = opened.and_then(|config| {
             let transaction = config.transaction();
             self.set_keys(&transaction)?;
-            transaction.commit()
+            config.commit(transaction)
         });
         if let Err(e) = written {
             crate::log(&format!(
@@ -260,6 +266,34 @@ impl PlaceWrite {
         transaction.set("latitude", Some(self.latitude))?;
         transaction.set("longitude", Some(self.longitude))?;
         transaction.set("place_name", &self.place_name)
+    }
+}
+
+/// Settings that take their changes in transactions: the `set` calls on
+/// a transaction are written only by its commit, all together. It stands
+/// between a write of the place and cosmic-config, so that the tests can
+/// see the transaction and its commit and not only the files.
+trait Transactions {
+    type Transaction<'a>: ConfigSet
+    where
+        Self: 'a;
+
+    /// Starts a transaction, which writes nothing until it is committed.
+    fn transaction(&self) -> Self::Transaction<'_>;
+
+    /// Writes every `set` call of the transaction.
+    fn commit(&self, transaction: Self::Transaction<'_>) -> Result<(), cosmic_config::Error>;
+}
+
+impl Transactions for cosmic_config::Config {
+    type Transaction<'a> = cosmic_config::ConfigTransaction<'a>;
+
+    fn transaction(&self) -> Self::Transaction<'_> {
+        cosmic_config::Config::transaction(self)
+    }
+
+    fn commit(&self, transaction: Self::Transaction<'_>) -> Result<(), cosmic_config::Error> {
+        transaction.commit()
     }
 }
 
@@ -353,6 +387,7 @@ impl CosmicConfigEntry for Settings {
 mod tests {
     use super::*;
     use crate::testing::scratch;
+    use std::sync::Arc;
 
     /// The settings folder that cosmic-config gives for this applet under a
     /// made-up config root.
@@ -529,10 +564,35 @@ mod tests {
         }
     }
 
-    /// A stand-in for a transaction that keeps each `set` call.
-    #[derive(Default)]
-    struct Recorded(std::sync::Mutex<Vec<(String, String)>>);
+    /// A stand-in for the settings that keeps, in order, each transaction
+    /// it starts, each `set` call with what it was made on, and each
+    /// commit.
+    #[derive(Clone, Default)]
+    struct Recorded(Arc<Mutex<Vec<String>>>);
 
+    impl Recorded {
+        fn note(&self, event: String) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+
+    /// A transaction of the stand-in.
+    struct RecordedTransaction<'a>(&'a Recorded);
+
+    impl ConfigSet for RecordedTransaction<'_> {
+        fn set<T: serde::Serialize>(
+            &self,
+            key: &str,
+            value: T,
+        ) -> Result<(), cosmic_config::Error> {
+            let text = ron::to_string(&value).unwrap();
+            self.0.note(format!("set {key} {text}"));
+            Ok(())
+        }
+    }
+
+    // A `set` on the settings themselves, as cosmic-config's `Config`
+    // allows, is written at once on its own, outside any transaction.
     impl ConfigSet for Recorded {
         fn set<T: serde::Serialize>(
             &self,
@@ -540,14 +600,29 @@ mod tests {
             value: T,
         ) -> Result<(), cosmic_config::Error> {
             let text = ron::to_string(&value).unwrap();
-            self.0.lock().unwrap().push((key.to_owned(), text));
+            self.note(format!("set alone {key} {text}"));
             Ok(())
         }
     }
 
-    // A chosen place is three `set` calls on the one transaction it is
-    // given, the coordinates with all their decimals and the name; written
-    // for real, the three files read back as that place and name.
+    impl Transactions for Recorded {
+        type Transaction<'a> = RecordedTransaction<'a>;
+
+        fn transaction(&self) -> RecordedTransaction<'_> {
+            self.note("transaction".to_owned());
+            RecordedTransaction(self)
+        }
+
+        fn commit(&self, _: RecordedTransaction<'_>) -> Result<(), cosmic_config::Error> {
+            self.note("commit".to_owned());
+            Ok(())
+        }
+    }
+
+    // A chosen place is written as one transaction with three `set` calls,
+    // the coordinates with all their decimals and the name, and one
+    // commit, with no key written on its own; written for real, the three
+    // files read back as that place and name.
     #[test]
     fn a_new_place_is_three_keys_of_one_transaction() {
         let write = PlaceWrite {
@@ -556,16 +631,15 @@ mod tests {
             place_name: Some("Denver, Colorado, United States".to_owned()),
         };
         let recorded = Recorded::default();
-        write.set_keys(&recorded).unwrap();
+        write.write_to(Ok(recorded.clone()));
         assert_eq!(
-            recorded.0.into_inner().unwrap(),
+            *recorded.0.lock().unwrap(),
             [
-                ("latitude".to_owned(), "Some(39.73915)".to_owned()),
-                ("longitude".to_owned(), "Some(-104.9847)".to_owned()),
-                (
-                    "place_name".to_owned(),
-                    r#"Some("Denver, Colorado, United States")"#.to_owned()
-                ),
+                "transaction",
+                "set latitude Some(39.73915)",
+                "set longitude Some(-104.9847)",
+                r#"set place_name Some("Denver, Colorado, United States")"#,
+                "commit",
             ]
         );
 
