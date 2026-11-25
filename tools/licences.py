@@ -305,12 +305,28 @@ def checkout_root(folder):
     return None
 
 
+def is_vendored(folder):
+    """True when a package's folder is a copy that cargo vendor made.
+
+    cargo vendor writes .cargo-checksum.json into the folder of each crate it
+    copies, as the folder source of cargo needs; a registry or git checkout
+    has no such file.
+    """
+    return (folder / ".cargo-checksum.json").is_file()
+
+
 def licence_texts(package, row_file):
-    """Return (file name, text) for each licence file of a package.
+    """Return (file name, text) for each licence file of a package, or None.
 
     Many crates of a git workspace keep their licence only at the top of the
     repository. A git package with no licence file of its own, and no row,
     takes the licence files of its checkout's top folder.
+
+    cargo vendor copies only the package's own folder, so in the source
+    archive the top of the repository is gone. For a vendored package whose
+    licence file is outside its folder the result is None, and the caller
+    takes the texts from the committed notices, which were written in a clone
+    where the whole checkout was at hand.
     """
     root = package_root(package)
     paths = licence_files_in(root)
@@ -318,8 +334,12 @@ def licence_texts(package, row_file):
         top = checkout_root(root)
         if top is not None:
             paths = licence_files_in(top)
+        elif is_vendored(root):
+            return None
     if row_file is not None:
         named = (root / row_file).resolve()
+        if is_vendored(root) and root.resolve() not in named.parents:
+            return None
         if named not in [path.resolve() for path in paths]:
             paths.append(named)
     texts = []
@@ -328,6 +348,45 @@ def licence_texts(package, row_file):
         text = "\n".join(line.rstrip() for line in text.split("\n")).strip("\n")
         texts.append((path.name, text))
     return texts
+
+
+USED_BY = "Used by: "
+NO_FILE = "These packages ship no licence file: "
+
+
+def committed_texts(path):
+    """Read back a notices file that render wrote.
+
+    Return ({package label: [licence text, ...]}, {labels with no licence
+    file}), the label being the package's name and version. A missing file
+    gives two empty results.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8").split("\n")
+    except FileNotFoundError:
+        return {}, set()
+    texts, bare = {}, set()
+    try:
+        index = lines.index("## Licence texts")
+    except ValueError:
+        return texts, bare
+    while index < len(lines):
+        line = lines[index]
+        if line.startswith(NO_FILE) and line.endswith("."):
+            bare.update(line[len(NO_FILE):-1].split(", "))
+        elif (line.startswith(USED_BY) and line.endswith(".") and index + 2 < len(lines)
+              and lines[index + 2].endswith("text")):
+            marks = lines[index + 2][:-len("text")]
+            try:
+                end = lines.index(marks, index + 3)
+            except ValueError:
+                break
+            text = "\n".join(lines[index + 3:end])
+            for label in line[len(USED_BY):-1].split(", "):
+                texts.setdefault(label, []).append(text)
+            index = end
+        index += 1
+    return texts, bare
 
 
 def describe_source(source):
@@ -430,6 +489,19 @@ def main(argv):
             texts_of[package["id"]] = []
 
     output = pathlib.Path(args.output)
+    unread = [package for package in packages if texts_of[package["id"]] is None]
+    if unread:
+        committed, bare = committed_texts(output)
+        for package in unread:
+            label = f"{package['name']} {package['version']}"
+            if label in committed:
+                texts_of[package["id"]] = [(None, text) for text in committed[label]]
+            elif label in bare:
+                texts_of[package["id"]] = []
+            else:
+                failures.append(f"{label}: its licence file is outside its vendored "
+                                f"folder, and {output.name} has no text for it")
+                texts_of[package["id"]] = []
     rendered = render(packages, texts_of, licence_of)
     for path in (output, output.with_name(NOTICES_NAME)):
         if args.write:

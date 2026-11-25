@@ -330,6 +330,7 @@ fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
         ("flatpak", "tools/flatpak.sh check"),
         ("package", "tools/flatpak.sh package"),
         ("package-check", "tools/flatpak.sh check"),
+        ("source-archive", "python3 tools/source-archive.py"),
     ] {
         let output = Command::new("make")
             .args(["--dry-run", "--no-print-directory", target])

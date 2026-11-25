@@ -1,3 +1,7 @@
 __pycache__/
 /target/
 /dist/
+# The crates and the cargo config that the source archive adds; they are
+# made for each archive and are never committed.
+/vendor/
+/.cargo/

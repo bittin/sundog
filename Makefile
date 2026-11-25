@@ -15,7 +15,7 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 .PHONY: check deps hook fmt clippy test licences lint-a build sway-check flatpak \
-	version-bump package package-check
+	version-bump package package-check source-archive
 
 check: deps hook fmt clippy test licences lint-a
 
@@ -84,3 +84,8 @@ package-check:
 
 # The Flatpak check: the bundle built, installed and started.
 flatpak: package package-check
+
+# The source archive of a release, dist/sundog-<version>-source.tar.gz, with
+# every crate in it, so that it builds with no network.
+source-archive:
+	python3 tools/source-archive.py

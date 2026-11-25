@@ -391,6 +391,61 @@ fn git_package_gets_the_licence_of_its_checkout() {
     assert!(!text.contains("Packages with no licence file"), "{text}");
 }
 
+// In the source archive the crates are vendored, and a crate's licence file
+// at the top of its repository is gone. The notices are written in a clone,
+// where that file is there; then the package's folder is made into a vendored
+// copy, with the checksum file of cargo vendor and without the repository's
+// licence. The check still passes, with the text taken from the committed
+// notices, and the file it would write is unchanged. When the committed file
+// gives that text to another package only, the check fails and names the
+// package.
+#[test]
+fn vendored_package_takes_its_outside_licence_from_the_committed_notices() {
+    let graph = Graph::new(
+        "vendored",
+        &[
+            Package {
+                licence: None,
+                files: &[],
+                source: LIBCOSMIC_GIT,
+                tree_source: Some(LIBCOSMIC_TREE),
+                folder: Some("repo/inner"),
+                ..package("inner", "MPL-2.0")
+            },
+            package("plain", "MIT"),
+        ],
+        "inner\tMPL-2.0\t../LICENSE\n",
+    );
+    let repository = graph.folder.join("repo");
+    fs::write(repository.join("LICENSE"), "Repository licence.").unwrap();
+    let output = graph.run(true);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let written = fs::read_to_string(graph.output()).unwrap();
+    assert!(written.contains("Repository licence."), "{written}");
+
+    fs::remove_file(repository.join("LICENSE")).unwrap();
+    fs::write(repository.join("inner/.cargo-checksum.json"), "{}").unwrap();
+    let output = graph.run(false);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(fs::read_to_string(graph.output()).unwrap(), written);
+
+    for name in ["THIRD-PARTY.md", "THIRD-PARTY-NOTICES"] {
+        let path = graph.folder.join(name);
+        fs::write(
+            &path,
+            written.replace("Used by: inner 1.0.0.", "Used by: another 1.0.0."),
+        )
+        .unwrap();
+    }
+    let output = graph.run(false);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("inner 1.0.0: its licence file is outside"),
+        "{}",
+        stderr(&output)
+    );
+}
+
 // The panel's configuration crates, which libcosmic's applet feature brings
 // in from the panel's own repository, have no licence field, and the licence
 // file at the top of that repository is the GPL: the check fails and names
