@@ -36,4 +36,4 @@ Migration: none; this is the first release.
 
 Requested by: the maintainer, as the first version of the applet.
 
-Units: 17 minor, 5 patch, 26 none
+Units: 17 minor, 5 patch, 27 none
