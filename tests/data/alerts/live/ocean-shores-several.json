@@ -37,7 +37,7 @@
                     {
                         "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.825eb8a707485f060747708367305bfe4408b52c.001.4",
                         "identifier": "urn:oid:2.49.0.1.840.0.825eb8a707485f060747708367305bfe4408b52c.001.4",
-                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sender": "w-nws.webmaster@example.com",
                         "sent": "2026-11-24T04:25:00-08:00"
                     }
                 ],
@@ -53,7 +53,7 @@
                 "certainty": "Possible",
                 "urgency": "Future",
                 "event": "Coastal Flood Watch",
-                "sender": "w-nws.webmaster@noaa.gov",
+                "sender": "w-nws.webmaster@example.com",
                 "senderName": "NWS Seattle WA",
                 "headline": "Coastal Flood Watch issued November 24 at 7:42AM PST until November 26 at 5:00PM PST by NWS Seattle WA",
                 "description": "* WHAT...For the Coastal Flood Warning, significant coastal\nflooding expected. Inundation of 3 to 4 feet above ground level\nis possible Tuesday along shorelines and low- lying coastal\nareas. For the High Surf Advisory, large breaking waves along\nthe coast. For the first Coastal Flood Watch, significant\ncoastal flooding possible Wednesday with inundation up to 2.5 to\n3.5 feet. For the second Coastal Flood Watch, significant\ncoastal flooding possible Thursday with inundation up to 2.5 to\n3.5 feet.\n\n* WHERE...Northern Washington Coast zone.\n\n* WHEN...For the Coastal Flood Warning, from 8 AM to 3 PM PST\nTuesday. For the High Surf Advisory, from 10 AM Tuesday to 4\nPM PST Wednesday. For the first Coastal Flood Watch, from late\nTuesday night through Wednesday afternoon. For the second\nCoastal Flood Watch, from late Wednesday night through\nThursday afternoon.\n\n* IMPACTS...Significant coastal flooding due to high tides and\nstorm surge is expected. This is expected to lead to numerous\nroad closures. Low lying property including homes, businesses,\nand some critical infrastructure may be inundated. Shoreline\nerosion or damage may occur. Large breaking waves can knock\npeople off their feet, move driftwood and debris, and crash over\nrocks and jetties. People can be injured or drown while\nobserving the ocean. Localized beach and coastal erosion is\nexpected.",
@@ -85,7 +85,7 @@
                         "2026-11-26T17:00:00-08:00"
                     ],
                     "expiredReferences": [
-                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.002.5,2026-11-23T13:42:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.001.5,2026-11-23T13:42:00-08:00"
+                        "w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.002.5,2026-11-23T13:42:00-08:00 w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.001.5,2026-11-23T13:42:00-08:00"
                     ]
                 },
                 "scope": "Public",
@@ -130,7 +130,7 @@
                     {
                         "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.825eb8a707485f060747708367305bfe4408b52c.001.2",
                         "identifier": "urn:oid:2.49.0.1.840.0.825eb8a707485f060747708367305bfe4408b52c.001.2",
-                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sender": "w-nws.webmaster@example.com",
                         "sent": "2026-11-24T04:25:00-08:00"
                     }
                 ],
@@ -146,7 +146,7 @@
                 "certainty": "Likely",
                 "urgency": "Expected",
                 "event": "High Surf Advisory",
-                "sender": "w-nws.webmaster@noaa.gov",
+                "sender": "w-nws.webmaster@example.com",
                 "senderName": "NWS Seattle WA",
                 "headline": "High Surf Advisory issued November 24 at 7:42AM PST until November 25 at 4:00PM PST by NWS Seattle WA",
                 "description": "* WHAT...For the Coastal Flood Warning, significant coastal\nflooding expected. Inundation of 3 to 4 feet above ground level\nis possible Tuesday along shorelines and low- lying coastal\nareas. For the High Surf Advisory, large breaking waves along\nthe coast. For the first Coastal Flood Watch, significant\ncoastal flooding possible Wednesday with inundation up to 2.5 to\n3.5 feet. For the second Coastal Flood Watch, significant\ncoastal flooding possible Thursday with inundation up to 2.5 to\n3.5 feet.\n\n* WHERE...Northern Washington Coast zone.\n\n* WHEN...For the Coastal Flood Warning, from 8 AM to 3 PM PST\nTuesday. For the High Surf Advisory, from 10 AM Tuesday to 4\nPM PST Wednesday. For the first Coastal Flood Watch, from late\nTuesday night through Wednesday afternoon. For the second\nCoastal Flood Watch, from late Wednesday night through\nThursday afternoon.\n\n* IMPACTS...Significant coastal flooding due to high tides and\nstorm surge is expected. This is expected to lead to numerous\nroad closures. Low lying property including homes, businesses,\nand some critical infrastructure may be inundated. Shoreline\nerosion or damage may occur. Large breaking waves can knock\npeople off their feet, move driftwood and debris, and crash over\nrocks and jetties. People can be injured or drown while\nobserving the ocean. Localized beach and coastal erosion is\nexpected.",
@@ -175,7 +175,7 @@
                         "2026-11-25T16:00:00-08:00"
                     ],
                     "expiredReferences": [
-                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.002.3,2026-11-23T13:42:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.001.3,2026-11-23T13:42:00-08:00"
+                        "w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.002.3,2026-11-23T13:42:00-08:00 w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.001.3,2026-11-23T13:42:00-08:00"
                     ]
                 },
                 "scope": "Public",
@@ -220,7 +220,7 @@
                     {
                         "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.825eb8a707485f060747708367305bfe4408b52c.001.1",
                         "identifier": "urn:oid:2.49.0.1.840.0.825eb8a707485f060747708367305bfe4408b52c.001.1",
-                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sender": "w-nws.webmaster@example.com",
                         "sent": "2026-11-24T04:25:00-08:00"
                     }
                 ],
@@ -236,7 +236,7 @@
                 "certainty": "Likely",
                 "urgency": "Expected",
                 "event": "Coastal Flood Warning",
-                "sender": "w-nws.webmaster@noaa.gov",
+                "sender": "w-nws.webmaster@example.com",
                 "senderName": "NWS Seattle WA",
                 "headline": "Coastal Flood Warning issued November 24 at 7:42AM PST until November 24 at 3:00PM PST by NWS Seattle WA",
                 "description": "* WHAT...For the Coastal Flood Warning, significant coastal\nflooding expected. Inundation of 3 to 4 feet above ground level\nis possible Tuesday along shorelines and low- lying coastal\nareas. For the High Surf Advisory, large breaking waves along\nthe coast. For the first Coastal Flood Watch, significant\ncoastal flooding possible Wednesday with inundation up to 2.5 to\n3.5 feet. For the second Coastal Flood Watch, significant\ncoastal flooding possible Thursday with inundation up to 2.5 to\n3.5 feet.\n\n* WHERE...Northern Washington Coast zone.\n\n* WHEN...For the Coastal Flood Warning, from 8 AM to 3 PM PST\nTuesday. For the High Surf Advisory, from 10 AM Tuesday to 4\nPM PST Wednesday. For the first Coastal Flood Watch, from late\nTuesday night through Wednesday afternoon. For the second\nCoastal Flood Watch, from late Wednesday night through\nThursday afternoon.\n\n* IMPACTS...Significant coastal flooding due to high tides and\nstorm surge is expected. This is expected to lead to numerous\nroad closures. Low lying property including homes, businesses,\nand some critical infrastructure may be inundated. Shoreline\nerosion or damage may occur. Large breaking waves can knock\npeople off their feet, move driftwood and debris, and crash over\nrocks and jetties. People can be injured or drown while\nobserving the ocean. Localized beach and coastal erosion is\nexpected.",
@@ -268,7 +268,7 @@
                         "2026-11-24T15:00:00-08:00"
                     ],
                     "expiredReferences": [
-                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.002.2,2026-11-23T13:42:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.001.2,2026-11-23T13:42:00-08:00"
+                        "w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.002.2,2026-11-23T13:42:00-08:00 w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.001.2,2026-11-23T13:42:00-08:00"
                     ]
                 },
                 "scope": "Public",
@@ -313,7 +313,7 @@
                     {
                         "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.825eb8a707485f060747708367305bfe4408b52c.001.3",
                         "identifier": "urn:oid:2.49.0.1.840.0.825eb8a707485f060747708367305bfe4408b52c.001.3",
-                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sender": "w-nws.webmaster@example.com",
                         "sent": "2026-11-24T04:25:00-08:00"
                     }
                 ],
@@ -329,7 +329,7 @@
                 "certainty": "Possible",
                 "urgency": "Future",
                 "event": "Coastal Flood Watch",
-                "sender": "w-nws.webmaster@noaa.gov",
+                "sender": "w-nws.webmaster@example.com",
                 "senderName": "NWS Seattle WA",
                 "headline": "Coastal Flood Watch issued November 24 at 7:42AM PST until November 25 at 5:00PM PST by NWS Seattle WA",
                 "description": "* WHAT...For the Coastal Flood Warning, significant coastal\nflooding expected. Inundation of 3 to 4 feet above ground level\nis possible Tuesday along shorelines and low- lying coastal\nareas. For the High Surf Advisory, large breaking waves along\nthe coast. For the first Coastal Flood Watch, significant\ncoastal flooding possible Wednesday with inundation up to 2.5 to\n3.5 feet. For the second Coastal Flood Watch, significant\ncoastal flooding possible Thursday with inundation up to 2.5 to\n3.5 feet.\n\n* WHERE...Northern Washington Coast zone.\n\n* WHEN...For the Coastal Flood Warning, from 8 AM to 3 PM PST\nTuesday. For the High Surf Advisory, from 10 AM Tuesday to 4\nPM PST Wednesday. For the first Coastal Flood Watch, from late\nTuesday night through Wednesday afternoon. For the second\nCoastal Flood Watch, from late Wednesday night through\nThursday afternoon.\n\n* IMPACTS...Significant coastal flooding due to high tides and\nstorm surge is expected. This is expected to lead to numerous\nroad closures. Low lying property including homes, businesses,\nand some critical infrastructure may be inundated. Shoreline\nerosion or damage may occur. Large breaking waves can knock\npeople off their feet, move driftwood and debris, and crash over\nrocks and jetties. People can be injured or drown while\nobserving the ocean. Localized beach and coastal erosion is\nexpected.",
@@ -361,7 +361,7 @@
                         "2026-11-25T17:00:00-08:00"
                     ],
                     "expiredReferences": [
-                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.002.4,2026-11-23T13:42:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.001.4,2026-11-23T13:42:00-08:00"
+                        "w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.002.4,2026-11-23T13:42:00-08:00 w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.657c617cc13a94cc315cdbfdd86c82d464bb8596.001.4,2026-11-23T13:42:00-08:00"
                     ]
                 },
                 "scope": "Public",
@@ -409,7 +409,7 @@
                     {
                         "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c8fcd5aa12b3f5ec51728a86c00257c66fc4089e.001.1",
                         "identifier": "urn:oid:2.49.0.1.840.0.c8fcd5aa12b3f5ec51728a86c00257c66fc4089e.001.1",
-                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sender": "w-nws.webmaster@example.com",
                         "sent": "2026-11-23T21:21:00-08:00"
                     }
                 ],
@@ -425,7 +425,7 @@
                 "certainty": "Likely",
                 "urgency": "Expected",
                 "event": "Wind Advisory",
-                "sender": "w-nws.webmaster@noaa.gov",
+                "sender": "w-nws.webmaster@example.com",
                 "senderName": "NWS Seattle WA",
                 "headline": "Wind Advisory issued November 24 at 1:38AM PST until November 24 at 10:00PM PST by NWS Seattle WA",
                 "description": "* WHAT...Southeast winds 20 to 30 mph with gusts up to 50 mph\nexpected.\n\n* WHERE...Foothills of the Western and Southern Olympic Peninsula,\nGrays Harbor County Coast, and Northern Washington Coast.\n\n* WHEN...Until 10 PM PST this evening.\n\n* IMPACTS...Gusty winds will blow around unsecured objects. Tree\nlimbs could be blown down and a few power outages may result.",
@@ -454,7 +454,7 @@
                         "2026-11-24T22:00:00-08:00"
                     ],
                     "expiredReferences": [
-                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9d97e3c8b092dfbd83dc4d756728d63092e1fd17.001.1,2026-11-23T13:45:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.f53a82a2f7e2e7af178e6e92120f9b336cab689d.001.1,2026-11-22T23:52:00-08:00"
+                        "w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.9d97e3c8b092dfbd83dc4d756728d63092e1fd17.001.1,2026-11-23T13:45:00-08:00 w-nws.webmaster@example.com,urn:oid:2.49.0.1.840.0.f53a82a2f7e2e7af178e6e92120f9b336cab689d.001.1,2026-11-22T23:52:00-08:00"
                     ]
                 },
                 "scope": "Public",

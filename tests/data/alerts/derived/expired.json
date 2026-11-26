@@ -78,7 +78,7 @@
                 "certainty": "Likely",
                 "urgency": "Expected",
                 "event": "Freeze Warning",
-                "sender": "w-nws.webmaster@noaa.gov",
+                "sender": "w-nws.webmaster@example.com",
                 "senderName": "NWS Fort Worth TX",
                 "headline": "Freeze Warning issued November 24 at 11:03AM CST until November 25 at 9:00AM CST by NWS Fort Worth TX",
                 "description": "* WHAT...Sub-freezing temperatures as low as 31 degrees expected.\n\n* WHERE...Portions of north central and northeast Texas.\n\n* WHEN...From 11 PM this evening to 9 AM CST Wednesday.\n\n* IMPACTS...Frost and freeze conditions could kill crops, other\nsensitive vegetation and possibly damage unprotected outdoor\nplumbing.",
