@@ -2,7 +2,10 @@
 # once. Add here the other gates that the project gives to CI.
 name: ci
 
-on: push
+on:
+  push:
+  # Lets the owner start a run by hand, for example to check a commit again.
+  workflow_dispatch:
 
 permissions:
   contents: read
