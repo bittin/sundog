@@ -17,11 +17,16 @@ jobs:
     steps:
       # git goes in first, so that the checkout makes a real clone, which make
       # check needs to install the commit-msg hook.
+      # The popup layout tests measure real text, and the bare image has no
+      # font at all, so its text comes out too wide and they fail. The DejaVu
+      # fonts, with the fontconfig files that make DejaVu Sans the sans-serif
+      # font, give the same text widths as a usual Debian desktop.
       - name: Install dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git make python3 \
-            curl gcc libc6-dev pkg-config libxkbcommon-dev
+            curl gcc libc6-dev pkg-config libxkbcommon-dev \
+            fonts-dejavu-core fontconfig-config
       # rustup installs no toolchain here; the first cargo call in the tree
       # installs the one that rust-toolchain.toml names, with its components.
       - name: Install rustup
