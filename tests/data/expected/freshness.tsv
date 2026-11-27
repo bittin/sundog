@@ -9,6 +9,7 @@ nws/denver/observation-kbkf.json	observation	200	132
 nws/denver/points.json	points	200	53674
 nws/denver/stations.json	stations	200	77304
 nws/derived/forecast-no-daytime.json	forecast	200	3600
+nws/derived/forecast-no-text.json	forecast	200	3600
 nws/derived/forecast-overnight.json	forecast	200	3600
 nws/derived/forecast-update-no-offset.json	forecast	200	3600
 nws/derived/griddata-list.json	griddata	200	788

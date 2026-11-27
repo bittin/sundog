@@ -1,5 +1,6 @@
 file	status	error	retry_after_s	redirect_to
 nws/derived/forecast-no-daytime.json	200	data		
+nws/derived/forecast-no-text.json	200	none		
 nws/derived/forecast-overnight.json	200	none		
 nws/derived/forecast-update-no-offset.json	200	data		
 nws/derived/griddata-list.json	200	data		
