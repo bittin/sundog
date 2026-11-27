@@ -1,0 +1,126 @@
+{
+  "start": {
+    "places_file": null,
+    "latitude": null,
+    "longitude": null,
+    "place_name": null
+  },
+  "read": null,
+  "initial": {
+    "places": [],
+    "latitude": null,
+    "longitude": null,
+    "place_name": null,
+    "rows": []
+  },
+  "steps": [
+    {
+      "action": "add_typed",
+      "arg": "48.26°N 113.91°W",
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": null,
+            "latitude": 48.26,
+            "longitude": -113.91
+          }
+        ],
+        "latitude": 48.26,
+        "longitude": -113.91,
+        "place_name": null,
+        "rows": [
+          {
+            "title": "48.26, -113.91",
+            "subtitle": "Typed coordinates · current place",
+            "current": true
+          }
+        ]
+      }
+    },
+    {
+      "action": "nearby",
+      "arg": "West Glacier, MT",
+      "written": [
+        "places"
+      ],
+      "place_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "West Glacier, MT",
+            "latitude": 48.26,
+            "longitude": -113.91
+          }
+        ],
+        "latitude": 48.26,
+        "longitude": -113.91,
+        "place_name": null,
+        "rows": [
+          {
+            "title": "West Glacier, MT",
+            "subtitle": "48.26, -113.91 · current place",
+            "current": true
+          }
+        ]
+      }
+    },
+    {
+      "action": "add_typed",
+      "arg": "48.26, -113.91",
+      "written": [
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "West Glacier, MT",
+            "latitude": 48.26,
+            "longitude": -113.91
+          }
+        ],
+        "latitude": 48.26,
+        "longitude": -113.91,
+        "place_name": "West Glacier, MT",
+        "rows": [
+          {
+            "title": "West Glacier, MT",
+            "subtitle": "48.26, -113.91 · current place",
+            "current": true
+          }
+        ]
+      }
+    },
+    {
+      "action": "remove",
+      "arg": 0,
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [],
+        "latitude": null,
+        "longitude": null,
+        "place_name": null,
+        "rows": []
+      }
+    }
+  ]
+}

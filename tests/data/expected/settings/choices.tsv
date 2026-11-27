@@ -1,0 +1,19 @@
+setting	config	system	entries	shown	applied
+unit	System	fahrenheit	System settings · °F, mph, in | °F, mph, in | °C, km/h, cm	0	fahrenheit
+unit	System	celsius	System settings · °C, km/h, cm | °F, mph, in | °C, km/h, cm	0	celsius
+unit	Fahrenheit	fahrenheit	System settings · °F, mph, in | °F, mph, in | °C, km/h, cm	1	fahrenheit
+unit	Fahrenheit	celsius	System settings · °C, km/h, cm | °F, mph, in | °C, km/h, cm	1	fahrenheit
+unit	Celsius	fahrenheit	System settings · °F, mph, in | °F, mph, in | °C, km/h, cm	2	celsius
+unit	Celsius	celsius	System settings · °C, km/h, cm | °F, mph, in | °C, km/h, cm	2	celsius
+clock	System	12	System settings · 12-hour | 12-hour (6:10 PM) | 24-hour (18:10)	0	12
+clock	System	24	System settings · 24-hour | 12-hour (6:10 PM) | 24-hour (18:10)	0	24
+clock	TwelveHour	12	System settings · 12-hour | 12-hour (6:10 PM) | 24-hour (18:10)	1	12
+clock	TwelveHour	24	System settings · 24-hour | 12-hour (6:10 PM) | 24-hour (18:10)	1	12
+clock	TwentyFourHour	12	System settings · 12-hour | 12-hour (6:10 PM) | 24-hour (18:10)	2	24
+clock	TwentyFourHour	24	System settings · 24-hour | 12-hour (6:10 PM) | 24-hour (18:10)	2	24
+decimal_mark	System	point	System settings · 0.6 | 0.6 | 0,6	0	point
+decimal_mark	System	comma	System settings · 0,6 | 0.6 | 0,6	0	comma
+decimal_mark	Point	point	System settings · 0.6 | 0.6 | 0,6	1	point
+decimal_mark	Point	comma	System settings · 0,6 | 0.6 | 0,6	1	point
+decimal_mark	Comma	point	System settings · 0.6 | 0.6 | 0,6	2	comma
+decimal_mark	Comma	comma	System settings · 0,6 | 0.6 | 0,6	2	comma

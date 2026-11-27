@@ -1,0 +1,68 @@
+{
+  "text": "Kremmling, CO",
+  "outcome": "results",
+  "status": 200,
+  "message": null,
+  "results": [
+    {
+      "id": 5578775,
+      "name": "Kremmling",
+      "latitude": 40.05887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kremmling, Colorado, United States",
+      "place": "40.06,-106.39"
+    },
+    {
+      "id": 9000100,
+      "name": "North Pole",
+      "latitude": 90.0,
+      "longitude": 0.0,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "North Pole, Colorado, United States",
+      "place": "90.00,0.00"
+    },
+    {
+      "id": 9000101,
+      "name": "South Pole",
+      "latitude": -90.0,
+      "longitude": 0.0,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "South Pole, Colorado, United States",
+      "place": "-90.00,0.00"
+    },
+    {
+      "id": 9000102,
+      "name": "Date Line East",
+      "latitude": 0.0,
+      "longitude": 180.0,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Date Line East, Colorado, United States",
+      "place": "0.00,180.00"
+    },
+    {
+      "id": 9000103,
+      "name": "Date Line West",
+      "latitude": 0.0,
+      "longitude": -180.0,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Date Line West, Colorado, United States",
+      "place": "0.00,-180.00"
+    }
+  ]
+}

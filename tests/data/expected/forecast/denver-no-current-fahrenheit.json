@@ -1,0 +1,284 @@
+{
+  "input": {
+    "model": "denver/model.json with current null",
+    "now": "2026-11-24T01:32:25Z",
+    "unit": "fahrenheit",
+    "clock": "12",
+    "decimal_mark": "point",
+    "refresh_minutes": 15,
+    "place_name": null,
+    "place": "39.74,-104.99",
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "last_error": null
+  },
+  "view": {
+    "header": {
+      "place": "Denver, CO",
+      "warning": null
+    },
+    "current": {
+      "icon": "unknown.svg",
+      "temperature": "--°F",
+      "condition": "No current conditions",
+      "high": null,
+      "low": null,
+      "tiles": [
+        {
+          "glyph": "clock",
+          "label": "Updated",
+          "value": "just now",
+          "sub": null
+        }
+      ],
+      "source": null
+    },
+    "hourly": [
+      {
+        "time": "Now",
+        "icon": "cloudy.svg",
+        "temperature": "37°",
+        "precipitation": "7%"
+      },
+      {
+        "time": "7 PM",
+        "icon": "cloudy.svg",
+        "temperature": "35°",
+        "precipitation": "10%"
+      },
+      {
+        "time": "8 PM",
+        "icon": "cloudy.svg",
+        "temperature": "33°",
+        "precipitation": "10%"
+      },
+      {
+        "time": "9 PM",
+        "icon": "cloudy.svg",
+        "temperature": "32°",
+        "precipitation": "10%"
+      },
+      {
+        "time": "10 PM",
+        "icon": "cloudy.svg",
+        "temperature": "31°",
+        "precipitation": "10%"
+      },
+      {
+        "time": "11 PM",
+        "icon": "cloudy.svg",
+        "temperature": "30°",
+        "precipitation": "6%"
+      },
+      {
+        "time": "12 AM",
+        "icon": "cloudy.svg",
+        "temperature": "30°",
+        "precipitation": "2%"
+      },
+      {
+        "time": "1 AM",
+        "icon": "cloudy.svg",
+        "temperature": "30°",
+        "precipitation": "2%"
+      },
+      {
+        "time": "2 AM",
+        "icon": "cloudy.svg",
+        "temperature": "30°",
+        "precipitation": "2%"
+      },
+      {
+        "time": "3 AM",
+        "icon": "cloudy.svg",
+        "temperature": "29°",
+        "precipitation": "2%"
+      },
+      {
+        "time": "4 AM",
+        "icon": "partly_cloudy-night.svg",
+        "temperature": "29°",
+        "precipitation": "2%"
+      },
+      {
+        "time": "5 AM",
+        "icon": "partly_cloudy-night.svg",
+        "temperature": "28°",
+        "precipitation": null
+      },
+      {
+        "time": "6 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "28°",
+        "precipitation": null
+      },
+      {
+        "time": "7 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "26°",
+        "precipitation": null
+      },
+      {
+        "time": "8 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "30°",
+        "precipitation": null
+      },
+      {
+        "time": "9 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "35°",
+        "precipitation": null
+      },
+      {
+        "time": "10 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "39°",
+        "precipitation": null
+      },
+      {
+        "time": "11 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "43°",
+        "precipitation": null
+      },
+      {
+        "time": "12 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "47°",
+        "precipitation": null
+      },
+      {
+        "time": "1 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "49°",
+        "precipitation": null
+      },
+      {
+        "time": "2 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "50°",
+        "precipitation": null
+      },
+      {
+        "time": "3 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "51°",
+        "precipitation": null
+      },
+      {
+        "time": "4 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "49°",
+        "precipitation": null
+      },
+      {
+        "time": "5 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "47°",
+        "precipitation": null
+      }
+    ],
+    "hourly_note": null,
+    "daily": [
+      {
+        "day": "Tue",
+        "icon": "partly_cloudy-day.svg",
+        "high": "52°",
+        "low": "26°",
+        "precipitation": null,
+        "bar": {
+          "left": 0.0,
+          "right": 0.27777777777777785
+        }
+      },
+      {
+        "day": "Wed",
+        "icon": "partly_cloudy-day.svg",
+        "high": "53°",
+        "low": "27°",
+        "precipitation": null,
+        "bar": {
+          "left": 0.02777777777777779,
+          "right": 0.2500000000000001
+        }
+      },
+      {
+        "day": "Thu",
+        "icon": "partly_cloudy-day.svg",
+        "high": "57°",
+        "low": "34°",
+        "precipitation": null,
+        "bar": {
+          "left": 0.22222222222222224,
+          "right": 0.13888888888888892
+        }
+      },
+      {
+        "day": "Fri",
+        "icon": "partly_cloudy-day.svg",
+        "high": "62°",
+        "low": "36°",
+        "precipitation": "11%",
+        "bar": {
+          "left": 0.2777777777777778,
+          "right": 0.0
+        }
+      },
+      {
+        "day": "Sat",
+        "icon": "partly_cloudy-day.svg",
+        "high": "61°",
+        "low": "33°",
+        "precipitation": "11%",
+        "bar": {
+          "left": 0.19444444444444448,
+          "right": 0.027777777777777856
+        }
+      }
+    ],
+    "daily_texts": [
+      {
+        "day": "Tuesday",
+        "icon": "partly_cloudy-day.svg",
+        "high_low": "52° / 26°",
+        "day_text": "Sunny. High near 52, with temperatures falling to around 47 in the afternoon. South wind around 5 mph.",
+        "night": "Tuesday Night: Mostly clear, with a low around 26. South southwest wind around 5 mph.",
+        "note": null
+      },
+      {
+        "day": "Wednesday",
+        "icon": "partly_cloudy-day.svg",
+        "high_low": "53° / 27°",
+        "day_text": "Sunny, with a high near 53. Southeast wind around 5 mph.",
+        "night": "Wednesday Night: Partly cloudy, with a low around 27. South southwest wind around 3 mph.",
+        "note": null
+      },
+      {
+        "day": "Thursday",
+        "icon": "partly_cloudy-day.svg",
+        "high_low": "57° / 34°",
+        "day_text": "Mostly sunny, with a high near 57.",
+        "night": "Thursday Night: Partly cloudy, with a low around 34.",
+        "note": null
+      },
+      {
+        "day": "Friday",
+        "icon": "partly_cloudy-day.svg",
+        "high_low": "62° / 36°",
+        "day_text": "Mostly sunny, with a high near 62.",
+        "night": "Friday Night: Partly cloudy, with a low around 36.",
+        "note": null
+      },
+      {
+        "day": "Saturday",
+        "icon": "partly_cloudy-day.svg",
+        "high_low": "61° / 33°",
+        "day_text": "Mostly sunny, with a high near 61.",
+        "night": "Saturday Night: Partly cloudy, with a low around 33.",
+        "note": null
+      }
+    ],
+    "daily_note": null
+  }
+}

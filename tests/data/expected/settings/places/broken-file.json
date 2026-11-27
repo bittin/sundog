@@ -1,0 +1,29 @@
+{
+  "start": {
+    "places_file": "[(name: Some(\"Denver, CO\"), latitude: 39.74",
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": null
+  },
+  "read": null,
+  "initial": {
+    "places": [
+      {
+        "name": null,
+        "latitude": 39.74,
+        "longitude": -104.99
+      }
+    ],
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": null,
+    "rows": [
+      {
+        "title": "39.74, -104.99",
+        "subtitle": "Typed coordinates · current place",
+        "current": true
+      }
+    ]
+  },
+  "steps": []
+}

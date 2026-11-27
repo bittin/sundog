@@ -1,0 +1,49 @@
+rule	input	text
+clock24 America/Denver	2026-11-24T07:00:00Z	00:00
+clock24 America/Denver	2026-11-24T08:00:00Z	01:00
+clock24 America/Denver	2026-11-24T19:00:00Z	12:00
+clock24 America/Denver	2026-11-25T01:10:00Z	18:10
+clock24 America/Denver	2026-11-24T06:59:00Z	23:59
+clock24 America/Denver	2026-11-24T13:05:00Z	06:05
+degrees fahrenheit	null	--°
+degrees celsius	null	--°
+degrees fahrenheit	-40.0	-40°
+degrees celsius	-40.0	-40°
+degrees fahrenheit	-17.5	1°
+degrees celsius	-17.5	-18°
+degrees fahrenheit	-0.2	32°
+degrees celsius	-0.2	0°
+degrees fahrenheit	0.0	32°
+degrees celsius	0.0	0°
+degrees fahrenheit	9.7	49°
+degrees celsius	9.7	10°
+degrees fahrenheit	22.5	73°
+degrees celsius	22.5	23°
+chance	null	null
+chance	0.0	null
+chance	0.4	null
+chance	0.5	1%
+chance	7.0	7%
+chance	99.6	100%
+snow fahrenheit point	null	--
+snow fahrenheit comma	null	--
+snow celsius point	null	--
+snow celsius comma	null	--
+snow fahrenheit point	0.0	0.0 in
+snow fahrenheit comma	0.0	0,0 in
+snow celsius point	0.0	0.0 cm
+snow celsius comma	0.0	0,0 cm
+snow fahrenheit point	15.24	0.6 in
+snow fahrenheit comma	15.24	0,6 in
+snow celsius point	15.24	1.5 cm
+snow celsius comma	15.24	1,5 cm
+snow fahrenheit point	2.0	0.1 in
+snow fahrenheit comma	2.0	0,1 in
+snow celsius point	2.0	0.2 cm
+snow celsius comma	2.0	0,2 cm
+updated	0	just now
+updated	59	just now
+updated	60	1 min ago
+updated	360	6 min ago
+updated	3600	1 h ago
+updated	172800	2 d ago

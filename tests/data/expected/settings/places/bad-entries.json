@@ -1,0 +1,92 @@
+{
+  "start": {
+    "places_file": "[(name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99), (name: None, latitude: 95.0, longitude: 0.0), (name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99), (name: Some(\"Leadville, Colorado, United States\"), latitude: 39.25, longitude: -106.29)]",
+    "latitude": 39.25,
+    "longitude": -106.29,
+    "place_name": "Leadville, Colorado, United States"
+  },
+  "read": [
+    {
+      "name": "Denver, CO",
+      "latitude": 39.74,
+      "longitude": -104.99
+    },
+    {
+      "name": null,
+      "latitude": 95.0,
+      "longitude": 0.0
+    },
+    {
+      "name": "Denver, CO",
+      "latitude": 39.74,
+      "longitude": -104.99
+    },
+    {
+      "name": "Leadville, Colorado, United States",
+      "latitude": 39.25,
+      "longitude": -106.29
+    }
+  ],
+  "initial": {
+    "places": [
+      {
+        "name": "Denver, CO",
+        "latitude": 39.74,
+        "longitude": -104.99
+      },
+      {
+        "name": "Leadville, Colorado, United States",
+        "latitude": 39.25,
+        "longitude": -106.29
+      }
+    ],
+    "latitude": 39.25,
+    "longitude": -106.29,
+    "place_name": "Leadville, Colorado, United States",
+    "rows": [
+      {
+        "title": "Denver, CO",
+        "subtitle": "39.74, -104.99",
+        "current": false
+      },
+      {
+        "title": "Leadville, Colorado, United States",
+        "subtitle": "39.25, -106.29 · current place",
+        "current": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "action": "remove",
+      "arg": 1,
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true
+          }
+        ]
+      }
+    }
+  ]
+}

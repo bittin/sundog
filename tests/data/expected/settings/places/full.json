@@ -1,0 +1,760 @@
+{
+  "start": {
+    "places_file": "[(name: Some(\"Place 0\"), latitude: 30.0, longitude: -100.0), (name: Some(\"Place 1\"), latitude: 31.0, longitude: -100.0), (name: Some(\"Place 2\"), latitude: 32.0, longitude: -100.0), (name: Some(\"Place 3\"), latitude: 33.0, longitude: -100.0), (name: Some(\"Place 4\"), latitude: 34.0, longitude: -100.0), (name: Some(\"Place 5\"), latitude: 35.0, longitude: -100.0), (name: Some(\"Place 6\"), latitude: 36.0, longitude: -100.0), (name: Some(\"Place 7\"), latitude: 37.0, longitude: -100.0), (name: Some(\"Place 8\"), latitude: 38.0, longitude: -100.0), (name: Some(\"Place 9\"), latitude: 39.0, longitude: -100.0)]",
+    "latitude": 30.0,
+    "longitude": -100.0,
+    "place_name": "Place 0"
+  },
+  "read": [
+    {
+      "name": "Place 0",
+      "latitude": 30.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 1",
+      "latitude": 31.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 2",
+      "latitude": 32.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 3",
+      "latitude": 33.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 4",
+      "latitude": 34.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 5",
+      "latitude": 35.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 6",
+      "latitude": 36.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 7",
+      "latitude": 37.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 8",
+      "latitude": 38.0,
+      "longitude": -100.0
+    },
+    {
+      "name": "Place 9",
+      "latitude": 39.0,
+      "longitude": -100.0
+    }
+  ],
+  "initial": {
+    "places": [
+      {
+        "name": "Place 0",
+        "latitude": 30.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 1",
+        "latitude": 31.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 2",
+        "latitude": 32.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 3",
+        "latitude": 33.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 4",
+        "latitude": 34.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 5",
+        "latitude": 35.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 6",
+        "latitude": 36.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 7",
+        "latitude": 37.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 8",
+        "latitude": 38.0,
+        "longitude": -100.0
+      },
+      {
+        "name": "Place 9",
+        "latitude": 39.0,
+        "longitude": -100.0
+      }
+    ],
+    "latitude": 30.0,
+    "longitude": -100.0,
+    "place_name": "Place 0",
+    "rows": [
+      {
+        "title": "Place 0",
+        "subtitle": "30.00, -100.00 · current place",
+        "current": true
+      },
+      {
+        "title": "Place 1",
+        "subtitle": "31.00, -100.00",
+        "current": false
+      },
+      {
+        "title": "Place 2",
+        "subtitle": "32.00, -100.00",
+        "current": false
+      },
+      {
+        "title": "Place 3",
+        "subtitle": "33.00, -100.00",
+        "current": false
+      },
+      {
+        "title": "Place 4",
+        "subtitle": "34.00, -100.00",
+        "current": false
+      },
+      {
+        "title": "Place 5",
+        "subtitle": "35.00, -100.00",
+        "current": false
+      },
+      {
+        "title": "Place 6",
+        "subtitle": "36.00, -100.00",
+        "current": false
+      },
+      {
+        "title": "Place 7",
+        "subtitle": "37.00, -100.00",
+        "current": false
+      },
+      {
+        "title": "Place 8",
+        "subtitle": "38.00, -100.00",
+        "current": false
+      },
+      {
+        "title": "Place 9",
+        "subtitle": "39.00, -100.00",
+        "current": false
+      }
+    ]
+  },
+  "steps": [
+    {
+      "action": "add_result",
+      "arg": {
+        "label": "Boulder, Colorado, United States",
+        "latitude": 40.01499,
+        "longitude": -105.27055
+      },
+      "written": [],
+      "place_changed": false,
+      "message": "My places holds 10 places: remove one to add another",
+      "after": {
+        "places": [
+          {
+            "name": "Place 0",
+            "latitude": 30.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 1",
+            "latitude": 31.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 2",
+            "latitude": 32.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 3",
+            "latitude": 33.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 4",
+            "latitude": 34.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 5",
+            "latitude": 35.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 6",
+            "latitude": 36.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 7",
+            "latitude": 37.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 8",
+            "latitude": 38.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 9",
+            "latitude": 39.0,
+            "longitude": -100.0
+          }
+        ],
+        "latitude": 30.0,
+        "longitude": -100.0,
+        "place_name": "Place 0",
+        "rows": [
+          {
+            "title": "Place 0",
+            "subtitle": "30.00, -100.00 · current place",
+            "current": true
+          },
+          {
+            "title": "Place 1",
+            "subtitle": "31.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 2",
+            "subtitle": "32.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 3",
+            "subtitle": "33.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 4",
+            "subtitle": "34.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 5",
+            "subtitle": "35.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 6",
+            "subtitle": "36.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 7",
+            "subtitle": "37.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 8",
+            "subtitle": "38.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 9",
+            "subtitle": "39.00, -100.00",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "add_typed",
+      "arg": "35.0, -100.0",
+      "written": [
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Place 0",
+            "latitude": 30.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 1",
+            "latitude": 31.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 2",
+            "latitude": 32.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 3",
+            "latitude": 33.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 4",
+            "latitude": 34.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 5",
+            "latitude": 35.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 6",
+            "latitude": 36.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 7",
+            "latitude": 37.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 8",
+            "latitude": 38.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 9",
+            "latitude": 39.0,
+            "longitude": -100.0
+          }
+        ],
+        "latitude": 35.0,
+        "longitude": -100.0,
+        "place_name": "Place 5",
+        "rows": [
+          {
+            "title": "Place 0",
+            "subtitle": "30.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 1",
+            "subtitle": "31.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 2",
+            "subtitle": "32.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 3",
+            "subtitle": "33.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 4",
+            "subtitle": "34.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 5",
+            "subtitle": "35.00, -100.00 · current place",
+            "current": true
+          },
+          {
+            "title": "Place 6",
+            "subtitle": "36.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 7",
+            "subtitle": "37.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 8",
+            "subtitle": "38.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 9",
+            "subtitle": "39.00, -100.00",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "add_typed",
+      "arg": "91, 0",
+      "written": [],
+      "place_changed": false,
+      "message": "The latitude is a number from -90 to 90",
+      "after": {
+        "places": [
+          {
+            "name": "Place 0",
+            "latitude": 30.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 1",
+            "latitude": 31.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 2",
+            "latitude": 32.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 3",
+            "latitude": 33.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 4",
+            "latitude": 34.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 5",
+            "latitude": 35.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 6",
+            "latitude": 36.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 7",
+            "latitude": 37.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 8",
+            "latitude": 38.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 9",
+            "latitude": 39.0,
+            "longitude": -100.0
+          }
+        ],
+        "latitude": 35.0,
+        "longitude": -100.0,
+        "place_name": "Place 5",
+        "rows": [
+          {
+            "title": "Place 0",
+            "subtitle": "30.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 1",
+            "subtitle": "31.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 2",
+            "subtitle": "32.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 3",
+            "subtitle": "33.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 4",
+            "subtitle": "34.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 5",
+            "subtitle": "35.00, -100.00 · current place",
+            "current": true
+          },
+          {
+            "title": "Place 6",
+            "subtitle": "36.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 7",
+            "subtitle": "37.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 8",
+            "subtitle": "38.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 9",
+            "subtitle": "39.00, -100.00",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "remove",
+      "arg": 9,
+      "written": [
+        "places"
+      ],
+      "place_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Place 0",
+            "latitude": 30.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 1",
+            "latitude": 31.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 2",
+            "latitude": 32.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 3",
+            "latitude": 33.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 4",
+            "latitude": 34.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 5",
+            "latitude": 35.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 6",
+            "latitude": 36.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 7",
+            "latitude": 37.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 8",
+            "latitude": 38.0,
+            "longitude": -100.0
+          }
+        ],
+        "latitude": 35.0,
+        "longitude": -100.0,
+        "place_name": "Place 5",
+        "rows": [
+          {
+            "title": "Place 0",
+            "subtitle": "30.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 1",
+            "subtitle": "31.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 2",
+            "subtitle": "32.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 3",
+            "subtitle": "33.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 4",
+            "subtitle": "34.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 5",
+            "subtitle": "35.00, -100.00 · current place",
+            "current": true
+          },
+          {
+            "title": "Place 6",
+            "subtitle": "36.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 7",
+            "subtitle": "37.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 8",
+            "subtitle": "38.00, -100.00",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "add_result",
+      "arg": {
+        "label": "Boulder, Colorado, United States",
+        "latitude": 40.01499,
+        "longitude": -105.27055
+      },
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Place 0",
+            "latitude": 30.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 1",
+            "latitude": 31.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 2",
+            "latitude": 32.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 3",
+            "latitude": 33.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 4",
+            "latitude": 34.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 5",
+            "latitude": 35.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 6",
+            "latitude": 36.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 7",
+            "latitude": 37.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Place 8",
+            "latitude": 38.0,
+            "longitude": -100.0
+          },
+          {
+            "name": "Boulder, Colorado, United States",
+            "latitude": 40.01499,
+            "longitude": -105.27055
+          }
+        ],
+        "latitude": 40.01499,
+        "longitude": -105.27055,
+        "place_name": "Boulder, Colorado, United States",
+        "rows": [
+          {
+            "title": "Place 0",
+            "subtitle": "30.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 1",
+            "subtitle": "31.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 2",
+            "subtitle": "32.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 3",
+            "subtitle": "33.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 4",
+            "subtitle": "34.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 5",
+            "subtitle": "35.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 6",
+            "subtitle": "36.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 7",
+            "subtitle": "37.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Place 8",
+            "subtitle": "38.00, -100.00",
+            "current": false
+          },
+          {
+            "title": "Boulder, Colorado, United States",
+            "subtitle": "40.01, -105.27 · current place",
+            "current": true
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "start": {
+    "places_file": null,
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO"
+  },
+  "read": null,
+  "initial": {
+    "places": [
+      {
+        "name": "Denver, CO",
+        "latitude": 39.74,
+        "longitude": -104.99
+      }
+    ],
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO",
+    "rows": [
+      {
+        "title": "Denver, CO",
+        "subtitle": "39.74, -104.99 · current place",
+        "current": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "action": "add_result",
+      "arg": {
+        "label": "Boulder, Colorado, United States",
+        "latitude": 40.01499,
+        "longitude": -105.27055
+      },
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Boulder, Colorado, United States",
+            "latitude": 40.01499,
+            "longitude": -105.27055
+          }
+        ],
+        "latitude": 40.01499,
+        "longitude": -105.27055,
+        "place_name": "Boulder, Colorado, United States",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false
+          },
+          {
+            "title": "Boulder, Colorado, United States",
+            "subtitle": "40.01, -105.27 · current place",
+            "current": true
+          }
+        ]
+      }
+    },
+    {
+      "action": "choose",
+      "arg": 0,
+      "written": [
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Boulder, Colorado, United States",
+            "latitude": 40.01499,
+            "longitude": -105.27055
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true
+          },
+          {
+            "title": "Boulder, Colorado, United States",
+            "subtitle": "40.01, -105.27",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "remove",
+      "arg": 0,
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Boulder, Colorado, United States",
+            "latitude": 40.01499,
+            "longitude": -105.27055
+          }
+        ],
+        "latitude": 40.01499,
+        "longitude": -105.27055,
+        "place_name": "Boulder, Colorado, United States",
+        "rows": [
+          {
+            "title": "Boulder, Colorado, United States",
+            "subtitle": "40.01, -105.27 · current place",
+            "current": true
+          }
+        ]
+      }
+    }
+  ]
+}

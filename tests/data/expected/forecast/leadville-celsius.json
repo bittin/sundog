@@ -1,0 +1,314 @@
+{
+  "input": {
+    "model": "leadville/model.json",
+    "now": "2026-11-24T01:32:57Z",
+    "unit": "celsius",
+    "clock": "12",
+    "decimal_mark": "point",
+    "refresh_minutes": 15,
+    "place_name": null,
+    "place": "39.25,-106.29",
+    "latitude": 39.25,
+    "longitude": -106.29,
+    "last_error": null
+  },
+  "view": {
+    "header": {
+      "place": "Leadville, CO",
+      "warning": null
+    },
+    "current": {
+      "icon": "clear-night-full.svg",
+      "temperature": "-7°C",
+      "condition": "Clear",
+      "high": null,
+      "low": null,
+      "tiles": [
+        {
+          "glyph": "thermometer",
+          "label": "Feels like",
+          "value": "-11°C",
+          "sub": null
+        },
+        {
+          "glyph": "wind",
+          "label": "Wind",
+          "value": "E 7 km/h",
+          "sub": null
+        },
+        {
+          "glyph": "drop",
+          "label": "Humidity",
+          "value": "93%",
+          "sub": null
+        },
+        {
+          "glyph": "umbrella",
+          "label": "Precipitation",
+          "value": "69%",
+          "sub": null
+        },
+        {
+          "glyph": "snowflake",
+          "label": "Snow",
+          "value": "0.8 cm",
+          "sub": null
+        },
+        {
+          "glyph": "clock",
+          "label": "Updated",
+          "value": "just now",
+          "sub": null
+        }
+      ],
+      "source": "Measured at KLXV at 6:10 PM"
+    },
+    "hourly": [
+      {
+        "time": "Now",
+        "icon": "snow.svg",
+        "temperature": "-4°",
+        "precipitation": "69%"
+      },
+      {
+        "time": "7 PM",
+        "icon": "snow.svg",
+        "temperature": "-4°",
+        "precipitation": "65%"
+      },
+      {
+        "time": "8 PM",
+        "icon": "snow.svg",
+        "temperature": "-5°",
+        "precipitation": "62%"
+      },
+      {
+        "time": "9 PM",
+        "icon": "snow.svg",
+        "temperature": "-5°",
+        "precipitation": "49%"
+      },
+      {
+        "time": "10 PM",
+        "icon": "snow.svg",
+        "temperature": "-5°",
+        "precipitation": "37%"
+      },
+      {
+        "time": "11 PM",
+        "icon": "snow.svg",
+        "temperature": "-6°",
+        "precipitation": "25%"
+      },
+      {
+        "time": "12 AM",
+        "icon": "snow.svg",
+        "temperature": "-6°",
+        "precipitation": "23%"
+      },
+      {
+        "time": "1 AM",
+        "icon": "snow.svg",
+        "temperature": "-6°",
+        "precipitation": "21%"
+      },
+      {
+        "time": "2 AM",
+        "icon": "snow.svg",
+        "temperature": "-7°",
+        "precipitation": "19%"
+      },
+      {
+        "time": "3 AM",
+        "icon": "cloudy.svg",
+        "temperature": "-8°",
+        "precipitation": "14%"
+      },
+      {
+        "time": "4 AM",
+        "icon": "partly_cloudy-night.svg",
+        "temperature": "-8°",
+        "precipitation": "10%"
+      },
+      {
+        "time": "5 AM",
+        "icon": "partly_cloudy-night.svg",
+        "temperature": "-8°",
+        "precipitation": "5%"
+      },
+      {
+        "time": "6 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "-9°",
+        "precipitation": "3%"
+      },
+      {
+        "time": "7 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "-11°",
+        "precipitation": "2%"
+      },
+      {
+        "time": "8 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "-9°",
+        "precipitation": null
+      },
+      {
+        "time": "9 AM",
+        "icon": "clear-day.svg",
+        "temperature": "-6°",
+        "precipitation": null
+      },
+      {
+        "time": "10 AM",
+        "icon": "clear-day.svg",
+        "temperature": "-3°",
+        "precipitation": null
+      },
+      {
+        "time": "11 AM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "-2°",
+        "precipitation": null
+      },
+      {
+        "time": "12 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "-1°",
+        "precipitation": null
+      },
+      {
+        "time": "1 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "2°",
+        "precipitation": null
+      },
+      {
+        "time": "2 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "2°",
+        "precipitation": null
+      },
+      {
+        "time": "3 PM",
+        "icon": "clear-day.svg",
+        "temperature": "1°",
+        "precipitation": null
+      },
+      {
+        "time": "4 PM",
+        "icon": "clear-day.svg",
+        "temperature": "-1°",
+        "precipitation": null
+      },
+      {
+        "time": "5 PM",
+        "icon": "partly_cloudy-day.svg",
+        "temperature": "-2°",
+        "precipitation": null
+      }
+    ],
+    "hourly_note": null,
+    "daily": [
+      {
+        "day": "Tue",
+        "icon": "partly_cloudy-day.svg",
+        "high": "2°",
+        "low": "-12°",
+        "precipitation": "3%",
+        "bar": {
+          "left": 0.0,
+          "right": 0.24999999999999994
+        }
+      },
+      {
+        "day": "Wed",
+        "icon": "partly_cloudy-day.svg",
+        "high": "6°",
+        "low": "-9°",
+        "precipitation": null,
+        "bar": {
+          "left": 0.15624999999999994,
+          "right": 0.0
+        }
+      },
+      {
+        "day": "Thu",
+        "icon": "partly_cloudy-day.svg",
+        "high": "5°",
+        "low": "-8°",
+        "precipitation": "23%",
+        "bar": {
+          "left": 0.18749999999999992,
+          "right": 0.06249999999999997
+        }
+      },
+      {
+        "day": "Fri",
+        "icon": "snow.svg",
+        "high": "4°",
+        "low": "-6°",
+        "precipitation": "39%",
+        "bar": {
+          "left": 0.3125,
+          "right": 0.09374999999999996
+        }
+      },
+      {
+        "day": "Sat",
+        "icon": "snow.svg",
+        "high": "5°",
+        "low": "-7°",
+        "precipitation": "41%",
+        "bar": {
+          "left": 0.24999999999999994,
+          "right": 0.06249999999999997
+        }
+      }
+    ],
+    "daily_texts": [
+      {
+        "day": "Tuesday",
+        "icon": "partly_cloudy-day.svg",
+        "high_low": "2° / -12°",
+        "day_text": "Sunny, with a high near 35. North northwest wind 5 to 10 mph.",
+        "night": "Tuesday Night: Mostly clear, with a low around 11. Northwest wind 5 to 10 mph.",
+        "note": null
+      },
+      {
+        "day": "Wednesday",
+        "icon": "partly_cloudy-day.svg",
+        "high_low": "6° / -9°",
+        "day_text": "Mostly sunny, with a high near 43. West northwest wind 0 to 5 mph.",
+        "night": "Wednesday Night: Partly cloudy, with a low around 16. Northwest wind 0 to 5 mph.",
+        "note": null
+      },
+      {
+        "day": "Thursday",
+        "icon": "partly_cloudy-day.svg",
+        "high_low": "5° / -8°",
+        "day_text": "Sunny, with a high near 41. Northwest wind 0 to 15 mph.",
+        "night": "Thursday Night: A slight chance of snow showers after 5am. Mostly clear, with a low around 17. West northwest wind around 15 mph. Chance of precipitation is 20%.",
+        "note": null
+      },
+      {
+        "day": "Friday",
+        "icon": "snow.svg",
+        "high_low": "4° / -6°",
+        "day_text": "A chance of snow showers. Mostly sunny, with a high near 40. West northwest wind 15 to 20 mph, with gusts as high as 40 mph. Chance of precipitation is 30%.",
+        "night": "Friday Night: A chance of snow showers. Mostly cloudy, with a low around 21. West northwest wind 15 to 20 mph, with gusts as high as 35 mph. Chance of precipitation is 40%. New snow accumulation of less than half an inch possible.",
+        "note": null
+      },
+      {
+        "day": "Saturday",
+        "icon": "snow.svg",
+        "high_low": "5° / -7°",
+        "day_text": "A chance of snow showers. Partly sunny, with a high near 41. West wind 15 to 20 mph, with gusts as high as 40 mph. New snow accumulation of less than one inch possible.",
+        "night": "Saturday Night: A chance of snow showers. Mostly cloudy, with a low around 19. West wind 10 to 15 mph. Little or no snow accumulation expected.",
+        "note": null
+      }
+    ],
+    "daily_note": null
+  }
+}

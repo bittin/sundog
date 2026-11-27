@@ -1,0 +1,465 @@
+{
+  "start": {
+    "places_file": "[(name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99), (name: Some(\"Leadville, Colorado, United States\"), latitude: 39.25, longitude: -106.29), (name: None, latitude: 32.78, longitude: -96.8)]",
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO"
+  },
+  "read": [
+    {
+      "name": "Denver, CO",
+      "latitude": 39.74,
+      "longitude": -104.99
+    },
+    {
+      "name": "Leadville, Colorado, United States",
+      "latitude": 39.25,
+      "longitude": -106.29
+    },
+    {
+      "name": "Dallas, TX",
+      "latitude": 32.78,
+      "longitude": -96.8
+    }
+  ],
+  "initial": {
+    "places": [
+      {
+        "name": "Denver, CO",
+        "latitude": 39.74,
+        "longitude": -104.99
+      },
+      {
+        "name": "Leadville, Colorado, United States",
+        "latitude": 39.25,
+        "longitude": -106.29
+      },
+      {
+        "name": null,
+        "latitude": 32.78,
+        "longitude": -96.8
+      }
+    ],
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO",
+    "rows": [
+      {
+        "title": "Denver, CO",
+        "subtitle": "39.74, -104.99 · current place",
+        "current": true
+      },
+      {
+        "title": "Leadville, Colorado, United States",
+        "subtitle": "39.25, -106.29",
+        "current": false
+      },
+      {
+        "title": "32.78, -96.80",
+        "subtitle": "Typed coordinates",
+        "current": false
+      }
+    ]
+  },
+  "steps": [
+    {
+      "action": "choose",
+      "arg": 1,
+      "written": [
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29
+          },
+          {
+            "name": null,
+            "latitude": 32.78,
+            "longitude": -96.8
+          }
+        ],
+        "latitude": 39.25,
+        "longitude": -106.29,
+        "place_name": "Leadville, Colorado, United States",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29 · current place",
+            "current": true
+          },
+          {
+            "title": "32.78, -96.80",
+            "subtitle": "Typed coordinates",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "choose",
+      "arg": 1,
+      "written": [],
+      "place_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29
+          },
+          {
+            "name": null,
+            "latitude": 32.78,
+            "longitude": -96.8
+          }
+        ],
+        "latitude": 39.25,
+        "longitude": -106.29,
+        "place_name": "Leadville, Colorado, United States",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29 · current place",
+            "current": true
+          },
+          {
+            "title": "32.78, -96.80",
+            "subtitle": "Typed coordinates",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "add_result",
+      "arg": {
+        "label": "Denver, Colorado, United States",
+        "latitude": 39.73915,
+        "longitude": -104.9847
+      },
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29
+          },
+          {
+            "name": null,
+            "latitude": 32.78,
+            "longitude": -96.8
+          },
+          {
+            "name": "Denver, Colorado, United States",
+            "latitude": 39.73915,
+            "longitude": -104.9847
+          }
+        ],
+        "latitude": 39.73915,
+        "longitude": -104.9847,
+        "place_name": "Denver, Colorado, United States",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false
+          },
+          {
+            "title": "32.78, -96.80",
+            "subtitle": "Typed coordinates",
+            "current": false
+          },
+          {
+            "title": "Denver, Colorado, United States",
+            "subtitle": "39.74, -104.98 · current place",
+            "current": true
+          }
+        ]
+      }
+    },
+    {
+      "action": "choose",
+      "arg": 2,
+      "written": [
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29
+          },
+          {
+            "name": null,
+            "latitude": 32.78,
+            "longitude": -96.8
+          },
+          {
+            "name": "Denver, Colorado, United States",
+            "latitude": 39.73915,
+            "longitude": -104.9847
+          }
+        ],
+        "latitude": 32.78,
+        "longitude": -96.8,
+        "place_name": null,
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false
+          },
+          {
+            "title": "32.78, -96.80",
+            "subtitle": "Typed coordinates · current place",
+            "current": true
+          },
+          {
+            "title": "Denver, Colorado, United States",
+            "subtitle": "39.74, -104.98",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "nearby",
+      "arg": "Dallas, TX",
+      "written": [
+        "places"
+      ],
+      "place_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29
+          },
+          {
+            "name": "Dallas, TX",
+            "latitude": 32.78,
+            "longitude": -96.8
+          },
+          {
+            "name": "Denver, Colorado, United States",
+            "latitude": 39.73915,
+            "longitude": -104.9847
+          }
+        ],
+        "latitude": 32.78,
+        "longitude": -96.8,
+        "place_name": null,
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false
+          },
+          {
+            "title": "Dallas, TX",
+            "subtitle": "32.78, -96.80 · current place",
+            "current": true
+          },
+          {
+            "title": "Denver, Colorado, United States",
+            "subtitle": "39.74, -104.98",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "remove",
+      "arg": 2,
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29
+          },
+          {
+            "name": "Denver, Colorado, United States",
+            "latitude": 39.73915,
+            "longitude": -104.9847
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false
+          },
+          {
+            "title": "Denver, Colorado, United States",
+            "subtitle": "39.74, -104.98",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "remove",
+      "arg": 1,
+      "written": [
+        "places"
+      ],
+      "place_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "Denver, Colorado, United States",
+            "latitude": 39.73915,
+            "longitude": -104.9847
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true
+          },
+          {
+            "title": "Denver, Colorado, United States",
+            "subtitle": "39.74, -104.98",
+            "current": false
+          }
+        ]
+      }
+    },
+    {
+      "action": "remove",
+      "arg": 0,
+      "written": [
+        "places",
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, Colorado, United States",
+            "latitude": 39.73915,
+            "longitude": -104.9847
+          }
+        ],
+        "latitude": 39.73915,
+        "longitude": -104.9847,
+        "place_name": "Denver, Colorado, United States",
+        "rows": [
+          {
+            "title": "Denver, Colorado, United States",
+            "subtitle": "39.74, -104.98 · current place",
+            "current": true
+          }
+        ]
+      }
+    }
+  ]
+}

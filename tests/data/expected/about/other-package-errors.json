@@ -1,0 +1,73 @@
+{
+  "input": {
+    "version": "0.2.1",
+    "package": "snap",
+    "forecast": {
+      "place": true,
+      "age_s": 9000,
+      "error": {
+        "kind": "network",
+        "status": null
+      }
+    },
+    "search": {
+      "age_s": 50,
+      "error": {
+        "kind": "service",
+        "status": 503
+      }
+    }
+  },
+  "view": {
+    "title": "sundog",
+    "version": "Version 0.2.1",
+    "summary": "Weather and alerts in the panel",
+    "facts": [
+      [
+        "Package",
+        "Built from source"
+      ],
+      [
+        "License",
+        "MIT License"
+      ],
+      [
+        "Copyright",
+        "Copyright (c) 2026 the sundog authors"
+      ]
+    ],
+    "sources": [
+      {
+        "title": "Forecast and alerts",
+        "name": "National Weather Service (api.weather.gov)",
+        "state": "No connection to the weather service",
+        "attribution": "Data from the U.S. National Weather Service."
+      },
+      {
+        "title": "Place search",
+        "name": "Open-Meteo geocoder",
+        "state": "The place search did not answer (HTTP 503)",
+        "attribution": "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)"
+      }
+    ],
+    "links": [
+      [
+        "Homepage",
+        "https://github.com/elalonde/sundog"
+      ],
+      [
+        "Source code",
+        "https://github.com/elalonde/sundog"
+      ],
+      [
+        "Report a problem",
+        "https://github.com/elalonde/sundog/issues"
+      ],
+      [
+        "Third-party notices",
+        "https://github.com/elalonde/sundog/blob/v0.2.1/THIRD-PARTY-NOTICES"
+      ]
+    ],
+    "copy": "sundog 0.2.1\nPackage: Built from source\nApp ID: io.github.elalonde.sundog\nForecast and alerts (National Weather Service): No connection to the weather service\nPlace search (Open-Meteo geocoder): The place search did not answer (HTTP 503)\n"
+  }
+}

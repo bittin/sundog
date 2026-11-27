@@ -1,0 +1,33 @@
+typed	result	latitude	longitude	place	message
+"39.74, -104.99"	ok	39.74	-104.99	39.74,-104.99	
+"39.74 -104.99"	ok	39.74	-104.99	39.74,-104.99	
+"48.26°N 113.91°W"	ok	48.26	-113.91	48.26,-113.91	
+"48.26N 113.91W"	ok	48.26	-113.91	48.26,-113.91	
+"48.26, -113.91"	ok	48.26	-113.91	48.26,-113.91	
+"48.26n 113.91w"	ok	48.26	-113.91	48.26,-113.91	
+"48.26° N, 113.91° W"	ok	48.26	-113.91	48.26,-113.91	
+"48.26°N, 113.91°W"	ok	48.26	-113.91	48.26,-113.91	
+"33.87S 151.21E"	ok	-33.87	151.21	-33.87,151.21	
+"14.28°S 170.70°W"	ok	-14.28	-170.7	-14.28,-170.70	
+"0N 0E"	ok	0.0	0.0	0.00,0.00	
+"90N 180W"	ok	90.0	-180.0	90.00,-180.00	
+"48.26°, -113.91°"	ok	48.26	-113.91	48.26,-113.91	
+"\t48.26N\t113.91W "	ok	48.26	-113.91	48.26,-113.91	
+"48.26N113.91W"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"113.91W 48.26N"	refused				Write the latitude first, with N or S, then the longitude, with E or W
+"48.26N 113.91N"	refused				Write the latitude first, with N or S, then the longitude, with E or W
+"48.26E 113.91W"	refused				Write the latitude first, with N or S, then the longitude, with E or W
+"-48.26N 113.91W"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"48.26N -113.91"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"91N 0E"	refused				The latitude is a number from -90 to 90
+"0N 180.5E"	refused				The longitude is a number from -180 to 180
+"48.26 °N 113.91 °W"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"48.26°°N 113.91W"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"N48.26 W113.91"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"48,26N 113,91W"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"48.26"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"abc"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+""	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"1e1, 2"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+"+39.74, −104.99"	ok	39.74	-104.99	39.74,-104.99	
+"48.26°N 113.91°W 5"	refused				Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
