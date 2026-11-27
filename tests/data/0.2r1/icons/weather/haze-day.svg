@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Haze (day)</title>
+  <defs>
+    <radialGradient id="hzd-sun" cx="0.38" cy="0.36" r="0.72">
+      <stop offset="0" stop-color="#FFF0C4"/>
+      <stop offset="0.45" stop-color="#FBCB6A"/>
+      <stop offset="1" stop-color="#EFA24A"/>
+    </radialGradient>
+    <linearGradient id="hzd-band" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#B89F78" stop-opacity="0.6"/>
+      <stop offset="0.5" stop-color="#A88F68"/>
+      <stop offset="1" stop-color="#B89F78" stop-opacity="0.6"/>
+    </linearGradient>
+  </defs>
+  <path d="M48.5 28L52 28M43.67 16.33L46.14 13.86M32 11.5L32 8M20.33 16.33L17.86 13.86M15.5 28L12 28" stroke="#F5B350" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+  <circle cx="32" cy="28" r="12" fill="url(#hzd-sun)"/>
+  <circle cx="32" cy="28" r="12" fill="none" stroke="#D98A2F" stroke-opacity="0.4" stroke-width="1.1"/>
+  <path d="M6 36h30M42 36h16M10 44.5h44M6 53h16M28 53h30" stroke="url(#hzd-band)" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+</svg>

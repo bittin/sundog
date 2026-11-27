@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Rain and snow</title>
+  <defs>
+    <linearGradient id="rsn-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EEF2F7"/>
+      <stop offset="1" stop-color="#A9B6C8"/>
+    </linearGradient>
+    <linearGradient id="rsn-drop" x1="0" y1="43" x2="0" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7CC7FF"/>
+      <stop offset="1" stop-color="#2F78EE"/>
+    </linearGradient>
+  </defs>
+  <path transform="translate(2 -5) scale(0.94)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#rsn-cloud)" stroke="#66768F" stroke-opacity="0.55" stroke-width="1.7" stroke-linejoin="round"/>
+  <path d="M14.6 43.5l-3.2 8M40.6 43.5l-3.2 8" stroke="url(#rsn-drop)" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M26 51v9M22.1 53.25l7.8 4.5M22.1 57.75l7.8-4.5M52 51v9M48.1 53.25l7.8 4.5M48.1 57.75l7.8-4.5" stroke="#4FA8EE" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+</svg>

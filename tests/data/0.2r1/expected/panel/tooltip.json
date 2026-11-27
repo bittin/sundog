@@ -1,0 +1,1045 @@
+[
+  {
+    "case": "denver-model-now",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "leadville-model-now",
+    "input": {
+      "model": "expected/leadville/model.json",
+      "overrides": {},
+      "now": "2026-11-24T01:32:57Z",
+      "latitude": 39.25,
+      "longitude": -106.29,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Leadville, CO",
+      "Clear, full moon",
+      "19°F, feels like 13°F",
+      "Tuesday: Sunny, high 35°F, 3% chance",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-celsius-24-hour",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "celsius",
+      "clock": "24",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "-2°C, feels like -6°C",
+      "Tuesday: Sunny, high 11°C",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-graupel",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "graupel"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Graupel",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "graupel.svg"
+  },
+  {
+    "case": "denver-snow-sleet",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "snow_sleet"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Snow and sleet",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "snow_sleet.svg"
+  },
+  {
+    "case": "denver-sleet",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "sleet"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Sleet",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "ice_pellets.svg"
+  },
+  {
+    "case": "denver-rain-sleet",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "rain_sleet"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Rain and sleet",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "rain_sleet.svg"
+  },
+  {
+    "case": "denver-freezing-rain",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "freezing_rain"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Freezing rain",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "freezing_rain.svg"
+  },
+  {
+    "case": "denver-windy-mostly-clear",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "windy_mostly_clear"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Mostly clear and windy, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "windy_mostly_clear-night-full.svg"
+  },
+  {
+    "case": "denver-clear",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "clear"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-haze",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "haze"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Haze, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "haze-night-full.svg"
+  },
+  {
+    "case": "denver-tornado",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "tornado"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Tornado",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "tornado.svg"
+  },
+  {
+    "case": "denver-clear-moon-down",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "clear"
+        }
+      },
+      "now": "2026-11-26T00:26:00Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear",
+      "28°F, feels like 21°F",
+      "Wednesday Night: Partly Cloudy, low 27°F",
+      "Updated 46 h ago"
+    ],
+    "icon": "clear-night-moondown.svg"
+  },
+  {
+    "case": "denver-clear-moonrise",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "clear"
+        }
+      },
+      "now": "2026-11-26T00:28:00Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Wednesday Night: Partly Cloudy, low 27°F",
+      "Updated 46 h ago"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-mostly-cloudy-moon-down",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "mostly_cloudy"
+        }
+      },
+      "now": "2026-11-26T00:26:00Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Mostly cloudy",
+      "28°F, feels like 21°F",
+      "Wednesday Night: Partly Cloudy, low 27°F",
+      "Updated 46 h ago"
+    ],
+    "icon": "mostly_cloudy-night-moondown.svg"
+  },
+  {
+    "case": "denver-mostly-cloudy-moonrise",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "mostly_cloudy"
+        }
+      },
+      "now": "2026-11-26T00:28:00Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Mostly cloudy, full moon",
+      "28°F, feels like 21°F",
+      "Wednesday Night: Partly Cloudy, low 27°F",
+      "Updated 46 h ago"
+    ],
+    "icon": "mostly_cloudy-night-full.svg"
+  },
+  {
+    "case": "denver-clear-sunrise",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "clear"
+        }
+      },
+      "now": "2026-11-24T14:04:30Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, sunrise 6:54 AM",
+      "28°F, feels like 21°F",
+      "Tuesday Night: Mostly Clear, low 26°F",
+      "Updated 12 h ago"
+    ],
+    "icon": "clear-sunrise.svg"
+  },
+  {
+    "case": "denver-clear-sunrise-24-hour",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "clear"
+        }
+      },
+      "now": "2026-11-24T14:04:30Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "24",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, sunrise 06:54",
+      "28°F, feels like 21°F",
+      "Tuesday Night: Mostly Clear, low 26°F",
+      "Updated 12 h ago"
+    ],
+    "icon": "clear-sunrise.svg"
+  },
+  {
+    "case": "denver-partly-cloudy-sunset",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "partly_cloudy"
+        }
+      },
+      "now": "2026-11-24T23:29:35Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Partly cloudy, sunset 4:39 PM",
+      "28°F, feels like 21°F",
+      "Tuesday Night: Mostly Clear, low 26°F",
+      "Updated 21 h ago"
+    ],
+    "icon": "partly_cloudy-sunset.svg"
+  },
+  {
+    "case": "denver-showers-after-sunset",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "showers"
+        }
+      },
+      "now": "2026-11-24T23:49:35Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Showers, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday Night: Mostly Clear, low 26°F",
+      "Updated 22 h ago"
+    ],
+    "icon": "showers-night-full.svg"
+  },
+  {
+    "case": "denver-showers-before-sunset",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "showers"
+        }
+      },
+      "now": "2026-11-24T23:29:35Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Showers",
+      "28°F, feels like 21°F",
+      "Tuesday Night: Mostly Clear, low 26°F",
+      "Updated 21 h ago"
+    ],
+    "icon": "showers-day.svg"
+  },
+  {
+    "case": "denver-snow-at-sunrise",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "snow"
+        }
+      },
+      "now": "2026-11-24T13:54:30Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Snow",
+      "28°F, feels like 21°F",
+      "Tuesday Night: Mostly Clear, low 26°F",
+      "Updated 12 h ago"
+    ],
+    "icon": "snow.svg"
+  },
+  {
+    "case": "denver-feels-like-same",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "feels_like_c": -2.0
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-no-feels-like",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "feels_like_c": null
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-no-temperature",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "temperature_c": null
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-no-current",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": null
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "No current conditions",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "unknown.svg"
+  },
+  {
+    "case": "denver-long-period-text",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "next_period": {
+          "short_text": "Chance Rain And Snow Showers then Patchy Freezing Fog And Drizzle Likely"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Mostly clear, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-period-no-name-no-chance",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "next_period": {
+          "name": null,
+          "precip_chance_pct": 0.4
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Sunny, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-period-no-text",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "next_period": {
+          "short_text": null,
+          "temperature_c": null
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Mostly clear",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-old-model",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {},
+      "now": "2026-11-24T19:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear",
+      "28°F, feels like 21°F",
+      "Tuesday Night: Mostly Clear, low 26°F",
+      "Updated 18 h ago"
+    ],
+    "icon": "clear-day.svg"
+  },
+  {
+    "case": "denver-after-last-period",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {},
+      "now": "2026-12-01T02:00:00Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear",
+      "28°F, feels like 21°F",
+      "Updated 7 d ago"
+    ],
+    "icon": "clear-night-moondown.svg"
+  },
+  {
+    "case": "denver-error-with-model",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "error",
+        "error": "service",
+        "status": 503
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "The weather service did not answer (HTTP 503)"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-alert",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": "Winter Storm Warning and 1 more"
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "Updated just now",
+      "Winter Storm Warning and 1 more"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-error-and-alert",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "error",
+        "error": "network"
+      },
+      "alert_line": "Wind Advisory"
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Sunny, high 52°F",
+      "No connection to the weather service",
+      "Wind Advisory"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "waiting",
+    "input": {
+      "model": null,
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "waiting"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Waiting for the forecast"
+    ],
+    "icon": null
+  },
+  {
+    "case": "no-place",
+    "input": {
+      "model": null,
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "no_place"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "No place set"
+    ],
+    "icon": null
+  },
+  {
+    "case": "no-model-after-error",
+    "input": {
+      "model": null,
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "error",
+        "error": "not_covered"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "The weather service has no forecast for this place"
+    ],
+    "icon": null
+  },
+  {
+    "case": "no-model-alert",
+    "input": {
+      "model": null,
+      "overrides": {},
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "error",
+        "error": "network"
+      },
+      "alert_line": "Blizzard Warning"
+    },
+    "lines": [
+      "No connection to the weather service",
+      "Blizzard Warning"
+    ],
+    "icon": null
+  }
+]

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Clear (night, moon down)</title>
+  <path d="M30 28l1.66 4.34 4.34 1.66-4.34 1.66L30 40l-1.66 -4.34-4.34 -1.66 4.34 -1.66z" fill="#FFD966"/>
+  <path d="M46 12l1.8 4.7 4.7 1.8-4.7 1.8L46 25l-1.8-4.7-4.7-1.8 4.7-1.8z" fill="#FFD966"/>
+  <path d="M55 29l1.1 2.4 2.4 1.1-2.4 1.1L55 36l-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FFD966"/>
+</svg>

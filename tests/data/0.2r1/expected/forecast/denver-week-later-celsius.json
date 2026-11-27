@@ -1,0 +1,72 @@
+{
+  "input": {
+    "model": "denver/model.json",
+    "now": "2026-12-02T01:32:25Z",
+    "unit": "celsius",
+    "clock": "12",
+    "decimal_mark": "point",
+    "refresh_minutes": 15,
+    "place_name": null,
+    "place": "39.74,-104.99",
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "last_error": null
+  },
+  "view": {
+    "header": {
+      "place": "Denver, CO",
+      "warning": "Out of date, updated 8 d ago"
+    },
+    "current": {
+      "icon": "clear-night-moondown.svg",
+      "temperature": "-2°C",
+      "condition": "Clear",
+      "high": null,
+      "low": null,
+      "tiles": [
+        {
+          "glyph": "thermometer",
+          "label": "Feels like",
+          "value": "-6°C",
+          "sub": null
+        },
+        {
+          "glyph": "wind",
+          "label": "Wind",
+          "value": "NE 11 km/h",
+          "sub": null
+        },
+        {
+          "glyph": "drop",
+          "label": "Humidity",
+          "value": "86%",
+          "sub": null
+        },
+        {
+          "glyph": "umbrella",
+          "label": "Precipitation",
+          "value": "7%",
+          "sub": null
+        },
+        {
+          "glyph": "snowflake",
+          "label": "Snow",
+          "value": "0.0 cm",
+          "sub": null
+        },
+        {
+          "glyph": "clock",
+          "label": "Updated",
+          "value": "8 d ago",
+          "sub": null
+        }
+      ],
+      "source": "Measured at KAPA at 6:10 PM"
+    },
+    "hourly": [],
+    "hourly_note": "No hourly forecast",
+    "daily": [],
+    "daily_texts": [],
+    "daily_note": "No daily forecast"
+  }
+}

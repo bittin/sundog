@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Hot (sunrise)</title>
+  <defs>
+    <radialGradient id="hotsunr-sun" cx="0.5" cy="0.62" r="0.62">
+      <stop offset="0" stop-color="#FFF4AE"/>
+      <stop offset="0.5" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#FF9A1F"/>
+    </radialGradient>
+    <clipPath id="hotsunr-up"><rect x="0" y="0" width="64" height="40"/></clipPath>
+    <linearGradient id="hotsunr-red" x1="0" y1="20" x2="0" y2="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF7A55"/>
+      <stop offset="1" stop-color="#D42E26"/>
+    </linearGradient>
+  </defs>
+  <path d="M24.84 31.25L19.65 28.25M31.25 24.84L28.25 19.65M40 22.5L40 16.5M48.75 24.84L51.75 19.65M55.16 31.25L60.35 28.25" stroke="#FFB12E" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <g clip-path="url(#hotsunr-up)">
+    <circle cx="40" cy="40" r="13" fill="url(#hotsunr-sun)"/>
+    <circle cx="40" cy="40" r="13" fill="none" stroke="#E8850F" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <path d="M20 40H60" stroke="#7D8DA6" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M40 57V46.5M35 51.5l5-5 5 5" stroke="#F08A1C" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M6 18.5a4.5 4.5 0 0 1 9 0v26.9a6.5 6.5 0 1 1-9 0Z" fill="#F8FAFD" stroke="#7D8DA6" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M8.7 22a1.8 1.8 0 0 1 3.6 0v26h-3.6Z" fill="url(#hotsunr-red)"/>
+  <circle cx="10.5" cy="50.1" r="4.3" fill="url(#hotsunr-red)"/>
+</svg>

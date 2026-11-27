@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Sleet</title>
+  <defs>
+    <linearGradient id="ip-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EEF2F7"/>
+      <stop offset="1" stop-color="#AAB7C9"/>
+    </linearGradient>
+    <radialGradient id="ip-bead" cx="0.38" cy="0.34" r="0.75">
+      <stop offset="0" stop-color="#DDF0FF"/>
+      <stop offset="0.5" stop-color="#63B3FF"/>
+      <stop offset="1" stop-color="#2C73DA"/>
+    </radialGradient>
+  </defs>
+  <path transform="translate(2 -5) scale(0.94)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#ip-cloud)" stroke="#6A7A93" stroke-opacity="0.55" stroke-width="1.7" stroke-linejoin="round"/>
+  <g fill="url(#ip-bead)" stroke="#1D5FBF" stroke-width="1.5">
+    <circle cx="13" cy="47.5" r="3.5"/>
+    <circle cx="39" cy="47.5" r="3.5"/>
+    <circle cx="26" cy="55.5" r="3.5"/>
+    <circle cx="52" cy="55.5" r="3.5"/>
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="11.8" cy="46.3" r="1"/>
+    <circle cx="37.8" cy="46.3" r="1"/>
+    <circle cx="24.8" cy="54.3" r="1"/>
+    <circle cx="50.8" cy="54.3" r="1"/>
+  </g>
+</svg>

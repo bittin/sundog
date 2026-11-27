@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Smoke</title>
+  <defs>
+    <linearGradient id="smk-puff" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C4BFB8"/>
+      <stop offset="1" stop-color="#7C766F"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#smk-puff)" stroke="#5A544E" stroke-opacity="0.55" stroke-width="1.6">
+    <circle cx="45" cy="19" r="11"/>
+    <circle cx="33" cy="30" r="9.5"/>
+    <circle cx="23" cy="41" r="7.8"/>
+    <circle cx="16" cy="51" r="6"/>
+  </g>
+  <path d="M12 62c2.5-2 2.5-4.5 0-6.5M19 63c2-1.6 2-3.6 0-5.2" stroke="#8A847C" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+</svg>

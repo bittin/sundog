@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Mostly cloudy and windy (day)</title>
+  <defs>
+    <radialGradient id="wmcyd-sun" cx="0.38" cy="0.36" r="0.72">
+      <stop offset="0" stop-color="#FFF4AE"/>
+      <stop offset="0.45" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#FF9A1F"/>
+    </radialGradient>
+    <linearGradient id="wmcyd-back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E2E8F1"/>
+      <stop offset="1" stop-color="#A9B5C7"/>
+    </linearGradient>
+    <linearGradient id="wmcyd-front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F8FAFD"/>
+      <stop offset="1" stop-color="#C9D3E0"/>
+    </linearGradient>
+  </defs>
+  <path d="M18 4.5L18 1.5M6.5 16L3.5 16M9.87 7.87L7.75 5.75M26.13 7.87L28.25 5.75M9.87 24.13L7.75 26.25" stroke="#FFB12E" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+  <circle cx="18" cy="16" r="8" fill="url(#wmcyd-sun)"/>
+  <path transform="translate(28 0) scale(0.55)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#wmcyd-back)" stroke="#6F7F98" stroke-opacity="0.5" stroke-width="2.6" stroke-linejoin="round"/>
+  <path transform="translate(6 3) scale(0.84)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#wmcyd-front)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M8 45h32a5 5 0 1 0-5-5M14 52.5h36a4.5 4.5 0 1 1-4.5 4.5M8 60h22" stroke="#7B93B4" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+</svg>

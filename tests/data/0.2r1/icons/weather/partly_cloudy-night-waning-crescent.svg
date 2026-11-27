@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Partly cloudy (night, waning crescent)</title>
+  <defs>
+    <linearGradient id="partlycloudynightwaningcrescent-moon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF7D6"/>
+      <stop offset="1" stop-color="#F2C75A"/>
+    </linearGradient>
+    <linearGradient id="partlycloudynightwaningcrescent-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A9B4CB" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#6F7C99" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="partlycloudynightwaningcrescent-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F4F7FB"/>
+      <stop offset="1" stop-color="#C4CEDD"/>
+    </linearGradient>
+  </defs>
+  <circle cx="23" cy="22" r="14.5" fill="url(#partlycloudynightwaningcrescent-dark)"/>
+  <path d="M23 7.5A14.5 14.5 0 0 0 23 36.5A8.72 14.5 0 0 1 23 7.5Z" fill="url(#partlycloudynightwaningcrescent-moon)"/>
+  <circle cx="23" cy="22" r="14.5" fill="none" stroke="#C9952C" stroke-opacity="0.5" stroke-width="1.1"/>
+  <path d="M47 4.2 48.33 7.67 51.8 9 48.33 10.33 47 13.8 45.67 10.33 42.2 9 45.67 7.67Z" fill="#FFD966"/>
+  <path d="M57 18.2 57.78 20.22 59.8 21 57.78 21.78 57 23.8 56.22 21.78 54.2 21 56.22 20.22Z" fill="#FFD966"/>
+  <path d="M6.5 41.4 7.22 43.28 9.1 44 7.22 44.72 6.5 46.6 5.78 44.72 3.9 44 5.78 43.28Z" fill="#FFD966"/>
+  <path transform="translate(12 14) scale(0.82)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#partlycloudynightwaningcrescent-cloud)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="1.8" stroke-linejoin="round"/>
+</svg>
