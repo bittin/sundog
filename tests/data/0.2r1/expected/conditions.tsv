@@ -148,7 +148,7 @@ text	Mostly Cloudy And Windy	windy_mostly_cloudy
 text	Mostly Sunny	mostly_clear	
 text	Mostly Sunny And Windy	windy_mostly_clear	
 text	Overcast	cloudy	
-text	Overcast And Blustery	windy_cloudy	
+text	Overcast And Blustery	cloudy	
 text	Partly Cloudy	partly_cloudy	
 text	Partly Cloudy And Windy	windy_partly_cloudy	
 text	Partly Sunny	partly_cloudy	

@@ -1,0 +1,10 @@
+file	condition
+denver/observation-kapa	clear
+denver/observation-kbjc	partly_cloudy
+denver/observation-kbkf	none
+derived/observation-graupel-thunder	thunderstorm
+derived/observation-graupel	graupel
+derived/observation-ice-pellets	snow
+derived/observation-snow-pellets-text	graupel
+leadville/observation-klxv	clear
+weather/observation-kbuf	rain

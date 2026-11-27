@@ -452,6 +452,35 @@
     "icon": "mostly_cloudy-night-full.svg"
   },
   {
+    "case": "pago-pago-clear-moon",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "clear"
+        }
+      },
+      "now": "2026-11-26T13:00:00Z",
+      "latitude": -14.28,
+      "longitude": -170.7,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, waning gibbous moon",
+      "28°F, feels like 21°F",
+      "Thursday Night: Partly Cloudy, low 34°F",
+      "Updated 2 d ago"
+    ],
+    "icon": "clear-night-waxing-gibbous.svg"
+  },
+  {
     "case": "denver-clear-sunrise",
     "input": {
       "model": "expected/denver/model.json",

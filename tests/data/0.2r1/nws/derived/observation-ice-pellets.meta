@@ -1,0 +1,9 @@
+status: 200
+source: derived: nws/denver/observation-kapa.json with a presentWeather item ice_pellets (-PL), the icon snow and the text Light Snow
+kind: observation
+url: https://api.weather.gov/stations/KAPA/observations/latest
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:32:25 GMT
+last-modified: Tue, 24 Nov 2026 01:10:00 GMT
+cache-control: public, max-age=136, s-maxage=300
+expires: Tue, 24 Nov 2026 01:34:41 GMT

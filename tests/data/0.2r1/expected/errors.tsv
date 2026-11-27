@@ -1,0 +1,29 @@
+file	status	error	retry_after_s	redirect_to
+nws/derived/forecast-no-daytime.json	200	data		
+nws/derived/forecast-no-text.json	200	none		
+nws/derived/forecast-overnight.json	200	none		
+nws/derived/forecast-update-no-offset.json	200	data		
+nws/derived/griddata-list.json	200	data		
+nws/derived/hourly-humidity-gap.json	200	none		
+nws/derived/hourly-no-offset.json	200	data		
+nws/derived/observation-graupel-thunder.json	200	none		
+nws/derived/observation-graupel.json	200	none		
+nws/derived/observation-ice-pellets.json	200	none		
+nws/derived/observation-no-properties.json	200	data		
+nws/derived/observation-snow-pellets-text.json	200	none		
+nws/derived/points-no-hourly.json	200	data		
+nws/derived/points-redirect-307.json	307	redirect		https://api.weather.gov/points/39.75,-104.99
+nws/derived/points-redirect-308.json	308	redirect		https://api.weather.gov/points/39.746,-104.992
+nws/derived/points-redirect-no-location.json	301	service		
+nws/derived/points-redirect-other-origin.json	301	service		https://example.com/points/39.74,-104.99
+nws/derived/points-url-other-origin.json	200	data		
+nws/derived/unavailable-503-date-no-date.json	503	service		
+nws/derived/unavailable-503-date.json	503	service	120	
+nws/errors/gridpoint-unknown.json	404	service		
+nws/errors/points-five-decimals.json	301	redirect		https://api.weather.gov/points/39.7456,-104.9923
+nws/errors/points-outside-us.json	404	not_covered	86400	
+nws/errors/points-trailing-zero.json	200	none		
+nws/hand/forecast-truncated.json	200	data		
+nws/hand/server-error-500.json	500	service		
+nws/hand/timeout.json	timeout	network		
+nws/hand/unavailable-503.json	503	service	120	
