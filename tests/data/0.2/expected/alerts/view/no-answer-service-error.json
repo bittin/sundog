@@ -1,0 +1,24 @@
+{
+  "input": {
+    "answer": null,
+    "fetched_at": null,
+    "now": "2026-11-24T20:40:00Z",
+    "time_zone": "America/Denver",
+    "place": "39.74,-104.99",
+    "last_error": {
+      "kind": "service",
+      "status": 500
+    },
+    "clock": "12"
+  },
+  "alerts": {
+    "shown": true,
+    "cards": [],
+    "more": null,
+    "error": "Alerts could not be updated: The weather service did not answer (HTTP 500)"
+  },
+  "panel": {
+    "mark_level": null,
+    "tooltip_line": null
+  }
+}

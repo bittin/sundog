@@ -5,7 +5,8 @@
     "now": "2026-11-24T20:36:49Z",
     "time_zone": "America/Chicago",
     "place": "32.78,-96.80",
-    "last_error": null
+    "last_error": null,
+    "clock": "12"
   },
   "alerts": {
     "shown": true,

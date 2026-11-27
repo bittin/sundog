@@ -8,13 +8,13 @@
     "last_error": null
   },
   "alerts": {
-    "shown": false,
-    "cards": [],
-    "more": null,
+    "shown": true,
+    "rows": [],
+    "note": "No active alerts",
     "error": null
   },
   "panel": {
-    "mark_level": null,
+    "mark": null,
     "tooltip_line": null
   }
 }

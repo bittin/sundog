@@ -11,12 +11,12 @@
   },
   "alerts": {
     "shown": true,
-    "cards": [],
-    "more": null,
+    "rows": [],
+    "note": null,
     "error": "Alerts could not be updated: The weather service sent an answer that could not be read"
   },
   "panel": {
-    "mark_level": null,
+    "mark": null,
     "tooltip_line": null
   }
 }

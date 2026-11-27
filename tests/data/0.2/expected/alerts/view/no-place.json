@@ -1,0 +1,21 @@
+{
+  "input": {
+    "answer": null,
+    "fetched_at": null,
+    "now": "2026-11-24T20:40:00Z",
+    "time_zone": "America/Denver",
+    "place": null,
+    "last_error": null,
+    "clock": "12"
+  },
+  "alerts": {
+    "shown": false,
+    "cards": [],
+    "more": null,
+    "error": null
+  },
+  "panel": {
+    "mark_level": null,
+    "tooltip_line": null
+  }
+}

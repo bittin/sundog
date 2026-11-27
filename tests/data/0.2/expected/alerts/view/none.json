@@ -1,0 +1,21 @@
+{
+  "input": {
+    "answer": "alerts/live/denver-none.json",
+    "fetched_at": "2026-11-24T20:36:48Z",
+    "now": "2026-11-24T20:36:48Z",
+    "time_zone": "America/Denver",
+    "place": "39.74,-104.99",
+    "last_error": null,
+    "clock": "12"
+  },
+  "alerts": {
+    "shown": false,
+    "cards": [],
+    "more": null,
+    "error": null
+  },
+  "panel": {
+    "mark_level": null,
+    "tooltip_line": null
+  }
+}

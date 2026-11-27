@@ -17,10 +17,7 @@
       "wind_gust_kmh": 14.816,
       "humidity_pct": null,
       "precip_chance_pct": 10.0,
-      "snow_mm": 0.0,
-      "day_text": "Mostly cloudy. High near 42, with temperatures falling to around 39 in the afternoon. North northeast wind around 6 mph.",
-      "night_text": "Mostly cloudy. Low around 25, with temperatures rising to around 28 overnight. West wind 1 to 5 mph.",
-      "night_name": "Tonight"
+      "snow_mm": 0.0
     },
     {
       "date": "2026-11-24",
@@ -36,10 +33,7 @@
       "wind_gust_kmh": 11.112,
       "humidity_pct": 50.5,
       "precip_chance_pct": 0.0,
-      "snow_mm": 0.0,
-      "day_text": "Sunny. High near 52, with temperatures falling to around 47 in the afternoon. South wind around 5 mph.",
-      "night_text": "Mostly clear, with a low around 26. South southwest wind around 5 mph.",
-      "night_name": "Tuesday Night"
+      "snow_mm": 0.0
     },
     {
       "date": "2026-11-25",
@@ -55,10 +49,7 @@
       "wind_gust_kmh": 11.112,
       "humidity_pct": 37.333333333333336,
       "precip_chance_pct": 0.0,
-      "snow_mm": 0.0,
-      "day_text": "Sunny, with a high near 53. Southeast wind around 5 mph.",
-      "night_text": "Partly cloudy, with a low around 27.",
-      "night_name": "Wednesday Night"
+      "snow_mm": 0.0
     },
     {
       "date": "2026-11-26",
@@ -74,10 +65,7 @@
       "wind_gust_kmh": 9.26,
       "humidity_pct": 37.833333333333336,
       "precip_chance_pct": 0.0,
-      "snow_mm": 0.0,
-      "day_text": "Mostly sunny, with a high near 57.",
-      "night_text": "Partly cloudy, with a low around 34.",
-      "night_name": "Thursday Night"
+      "snow_mm": 0.0
     },
     {
       "date": "2026-11-27",
@@ -93,10 +81,7 @@
       "wind_gust_kmh": 48.152,
       "humidity_pct": 37.166666666666664,
       "precip_chance_pct": 11.0,
-      "snow_mm": 0.0,
-      "day_text": "Mostly sunny, with a high near 62.",
-      "night_text": "Partly cloudy, with a low around 36.",
-      "night_name": "Friday Night"
+      "snow_mm": 0.0
     },
     {
       "date": "2026-11-28",
@@ -112,10 +97,7 @@
       "wind_gust_kmh": 50.004,
       "humidity_pct": 43.583333333333336,
       "precip_chance_pct": 11.0,
-      "snow_mm": 0.0,
-      "day_text": "Mostly sunny, with a high near 61.",
-      "night_text": "Partly cloudy, with a low around 33.",
-      "night_name": "Saturday Night"
+      "snow_mm": 0.0
     },
     {
       "date": "2026-11-29",
@@ -131,10 +113,7 @@
       "wind_gust_kmh": 20.372,
       "humidity_pct": 47.5,
       "precip_chance_pct": 9.0,
-      "snow_mm": 0.0,
-      "day_text": "Mostly sunny, with a high near 56.",
-      "night_text": "Partly cloudy, with a low around 32.",
-      "night_name": "Sunday Night"
+      "snow_mm": 0.0
     }
   ]
 }

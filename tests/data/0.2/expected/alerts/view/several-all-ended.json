@@ -1,0 +1,21 @@
+{
+  "input": {
+    "answer": "alerts/live/ocean-shores-several.json",
+    "fetched_at": "2026-11-24T20:36:49Z",
+    "now": "2026-11-27T01:00:00Z",
+    "time_zone": "America/Los_Angeles",
+    "place": "46.97,-124.16",
+    "last_error": null,
+    "clock": "12"
+  },
+  "alerts": {
+    "shown": false,
+    "cards": [],
+    "more": null,
+    "error": null
+  },
+  "panel": {
+    "mark_level": null,
+    "tooltip_line": null
+  }
+}

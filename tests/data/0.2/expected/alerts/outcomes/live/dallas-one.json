@@ -1,0 +1,34 @@
+{
+  "file": "alerts/live/dallas-one.json",
+  "url": "https://api.weather.gov/alerts/active?point=32.78,-96.80",
+  "outcome": "alerts",
+  "status": 200,
+  "wait_s": null,
+  "alerts": [
+    {
+      "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1",
+      "title": "Freeze Warning",
+      "level": "severe",
+      "start": "2026-11-25T05:00:00Z",
+      "end": "2026-11-25T15:00:00Z",
+      "expires": "2026-11-25T07:00:00Z",
+      "sent": "2026-11-24T17:03:00Z",
+      "headline": "Freeze Warning issued November 24 at 11:03AM CST until November 25 at 9:00AM CST by NWS Fort Worth TX",
+      "what": "Sub-freezing temperatures as low as 31 degrees expected.",
+      "description": [
+        "* WHAT...Sub-freezing temperatures as low as 31 degrees expected.",
+        "* WHERE...Portions of north central and northeast Texas.",
+        "* WHEN...From 11 PM this evening to 9 AM CST Wednesday.",
+        "* IMPACTS...Frost and freeze conditions could kill crops, other sensitive vegetation and possibly damage unprotected outdoor plumbing."
+      ],
+      "instruction": [
+        "A Freeze Warning means that the season's first episode of sub-freezing temperatures are likely to occur. These conditions will kill sensitive plants, and residents are advised to protect tender vegetation. Automatic sprinkler systems should also be turned off to avoid creating ice patches on nearby roads, driveways, and sidewalks.",
+        "Take steps now to protect tender plants from the cold.",
+        "Make sure outdoor animals have a warm, dry shelter, food, and unfrozen water.",
+        "Protect the 4 Ps from cold temperatures: People, pets, pipes, plants."
+      ],
+      "area": "Lamar; Hunt; Delta; Hopkins; Dallas; Rockwall; Kaufman; Van Zandt; Rains; Ellis; Henderson; Hill; Navarro",
+      "sender": "NWS Fort Worth TX"
+    }
+  ]
+}
