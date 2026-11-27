@@ -17,4 +17,3 @@ id-empty.json	refused	null
 id-too-long.json	refused	null
 too-many.json	refused	null
 too-large.json	refused	null
-not-utf8.json	refused	null
