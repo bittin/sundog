@@ -57,6 +57,15 @@ impl Clocks {
     }
 }
 
+/// Whether the system was suspended between two readings of the clocks:
+/// the boot clock moved at least `SUSPEND_GAP` more than the monotonic
+/// clock.
+pub fn suspended_between(last: Clocks, now: Clocks) -> bool {
+    let boot = now.boot.saturating_sub(last.boot);
+    let monotonic = now.monotonic.saturating_sub(last.monotonic);
+    boot >= monotonic + SUSPEND_GAP
+}
+
 fn read_clock(clock: libc::clockid_t) -> Duration {
     let mut time = libc::timespec {
         tv_sec: 0,
@@ -213,11 +222,9 @@ impl Schedule {
     /// happened since the last tick, which has then been handled as a
     /// resume.
     pub fn tick(&mut self, now: Clocks) -> bool {
-        let suspended = self.last_tick.is_some_and(|last| {
-            let boot = now.boot.saturating_sub(last.boot);
-            let monotonic = now.monotonic.saturating_sub(last.monotonic);
-            boot >= monotonic + SUSPEND_GAP
-        });
+        let suspended = self
+            .last_tick
+            .is_some_and(|last| suspended_between(last, now));
         self.last_tick = Some(now);
         if suspended {
             self.resumed(now);

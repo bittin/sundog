@@ -5,7 +5,9 @@
 //! provider a transport that serves recorded answers from `tests/data/`, so
 //! that no test reaches the network.
 
+use crate::schedule::{Clocks, suspended_between};
 use crate::time::Time;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use ureq::config::{AutoHeaderValue, Config};
 
@@ -118,23 +120,65 @@ pub fn client_config() -> Config {
         .build()
 }
 
-/// The transport of the applet: one HTTP client, built once and shared by
-/// every request so that a round reuses its connection.
+/// The transport of the applet: one HTTP client, shared by every request so
+/// that a round reuses its connection, and replaced by a new one after a
+/// suspend.
+///
+/// A connection kept open across a suspend is mostly dead on the far side,
+/// and the idle limit does not end it, since that limit runs on a clock that
+/// stops while the system sleeps. A request on it would fail and make the
+/// round wait out a backoff. Dropping the old client closes its idle
+/// connections quietly, so the first round after a resume connects anew.
 pub struct RealTransport {
+    client: Mutex<Client>,
+    clocks: Box<dyn Fn() -> Clocks + Send + Sync>,
+}
+
+/// The current HTTP client, with the reading of the clocks at the request
+/// before, and how many clients the transport has built so far.
+struct Client {
     agent: ureq::Agent,
+    last: Clocks,
+    built: u32,
 }
 
 impl RealTransport {
     pub fn new() -> RealTransport {
-        RealTransport {
+        RealTransport::with_clocks(Box::new(Clocks::read))
+    }
+
+    /// A transport that reads the clocks through `clocks`, so that a test
+    /// can show it a suspend.
+    fn with_clocks(clocks: Box<dyn Fn() -> Clocks + Send + Sync>) -> RealTransport {
+        let client = Client {
             agent: client_config().new_agent(),
+            last: clocks(),
+            built: 1,
+        };
+        RealTransport {
+            client: Mutex::new(client),
+            clocks,
         }
+    }
+
+    /// The client for the next request: a new one when the clocks show a
+    /// suspend since the request before, by the same rule that the applet
+    /// uses to see a resume, else the one the last request used.
+    fn agent(&self) -> ureq::Agent {
+        let now = (self.clocks)();
+        let mut client = self.client.lock().unwrap_or_else(PoisonError::into_inner);
+        if suspended_between(client.last, now) {
+            client.agent = client_config().new_agent();
+            client.built += 1;
+        }
+        client.last = now;
+        client.agent.clone()
     }
 }
 
 impl Transport for RealTransport {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
-        let mut request = self.agent.get(url);
+        let mut request = self.agent().get(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -183,8 +227,11 @@ mod tests {
     #[test]
     fn the_real_client_follows_no_redirect_and_has_the_timeouts_proxy_and_checks() {
         let transport = RealTransport::new();
-        let config = transport.agent.config();
+        assert_client_settings(transport.agent().config());
+    }
 
+    /// Fails unless a client has each setting that `client_config` gives.
+    fn assert_client_settings(config: &Config) {
         assert_eq!(config.max_redirects(), 0);
         assert!(!config.http_status_as_error());
 
@@ -208,6 +255,51 @@ mod tests {
         );
 
         assert!(!config.tls_config().disable_verification());
+    }
+
+    impl RealTransport {
+        /// How many clients the transport has built, the first included.
+        fn built(&self) -> u32 {
+            self.client.lock().unwrap().built
+        }
+    }
+
+    // A transport whose clocks the test moves, with no connection. While
+    // both clocks move together, and while the boot clock gains only 19 s
+    // on the monotonic one, every request keeps the first client. After a
+    // suspend of an hour, the next request gets a second client with the
+    // same settings, before it is sent: a request for a URL that cannot be
+    // parsed fails without a connection, after the client is chosen. The
+    // request after that, with no new suspend, keeps the second client.
+    #[test]
+    fn a_resume_gives_the_next_request_a_new_client_and_none_without_one() {
+        let clocks = std::sync::Arc::new(Mutex::new(Clocks {
+            boot: Duration::from_secs(100),
+            monotonic: Duration::from_secs(100),
+        }));
+        let reader = clocks.clone();
+        let transport = RealTransport::with_clocks(Box::new(move || *reader.lock().unwrap()));
+        let advance = |boot: u64, monotonic: u64| {
+            let mut now = clocks.lock().unwrap();
+            now.boot += Duration::from_secs(boot);
+            now.monotonic += Duration::from_secs(monotonic);
+        };
+        assert_eq!(transport.built(), 1);
+
+        advance(600, 600);
+        transport.agent();
+        advance(619, 600);
+        transport.agent();
+        assert_eq!(transport.built(), 1);
+
+        advance(3600 + 30, 30);
+        assert!(transport.get("not a url", &[]).is_err());
+        assert_eq!(transport.built(), 2);
+        assert_client_settings(transport.agent().config());
+
+        advance(300, 300);
+        transport.agent();
+        assert_eq!(transport.built(), 2);
     }
 
     // The body reader of the applet's transport, fed bytes made in memory
