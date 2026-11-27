@@ -134,7 +134,9 @@ text	Hurricane Warning	hurricane
 text	Ice Pellets	sleet	
 text	Isolated Showers	showers_mostly_clear	
 text	Isolated Thunderstorms	thunderstorm_mostly_clear	
+text	Light Freezing Drizzle	freezing_rain	
 text	Light Freezing Rain	freezing_rain	
+text	Light Ice Pellets	sleet	
 text	Light Rain	rain	
 text	Light Snow	snow	
 text	Light Snow Pellets	graupel	
@@ -170,6 +172,7 @@ text	Slight Chance Snow Showers	snow
 text	Slight Chance T-storms	thunderstorm_mostly_clear	
 text	Slight Chance Thunderstorms	thunderstorm_mostly_clear	
 text	Small Hail	graupel	
+text	Smoke	smoke	
 text	Smoke And Haze	smoke	
 text	Snow	snow	
 text	Snow And Freezing Drizzle	snow_freezing_rain	
@@ -182,6 +185,7 @@ text	Sunny	clear
 text	Sunny And Breezy	clear	
 text	Sunny And Hot	hot	
 text	Thunderstorm	thunderstorm	
+text	Thunderstorm In Vicinity	thunderstorm	
 text	Thunderstorms With Small Hail	thunderstorm	
 text	Tornado	tornado	
 text	Tornado And Graupel	tornado	
