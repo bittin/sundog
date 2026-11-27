@@ -12,6 +12,7 @@ mod http;
 mod icons;
 #[cfg(test)]
 mod install_tests;
+mod package;
 mod panel;
 mod popup;
 mod provider;
