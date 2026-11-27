@@ -790,6 +790,7 @@ mod tests {
             expires: None,
             sent: None,
             headline: None,
+            what: None,
             description: Vec::new(),
             instruction: Vec::new(),
             area: None,

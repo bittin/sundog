@@ -121,6 +121,7 @@ fn read_warnings(answer: &Answer) -> Option<AlertList> {
                 expires: None,
                 sent: None,
                 headline: None,
+                what: None,
                 description: Vec::new(),
                 instruction: Vec::new(),
                 area: None,

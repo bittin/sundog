@@ -1,11 +1,12 @@
 use super::*;
 use crate::provider::{AlertProvider, Provider, fetch_alerts};
-use crate::testing::{
-    Scenario, answer, assert_matches_expected, data, read_tsv, recorded, response, to_json,
-};
+// The alert answers, their expected outcomes, lifetimes and texts have a
+// form of their own in version 0.2, so every file is read through the
+// overlay of the test data.
+use crate::testing::v02::{answer, read_tsv, recorded, response, scenario};
+use crate::testing::{assert_matches_expected, overlay, overlay_files, to_json};
 use crate::time::parse_http_date;
 use serde_json::json;
-use std::path::{Path, PathBuf};
 
 const DENVER: &str = "https://api.weather.gov/alerts/active?point=39.74,-104.99";
 const DALLAS: &str = "https://api.weather.gov/alerts/active?point=32.78,-96.80";
@@ -25,29 +26,11 @@ fn place_of(url: &str) -> Place {
     Place::new(latitude.parse().unwrap(), longitude.parse().unwrap())
 }
 
-/// Every file under `dir` with the extension `extension`, in name order.
-fn files(dir: &Path, extension: &str, out: &mut Vec<PathBuf>) {
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            files(&path, extension, out);
-        } else if path.extension().is_some_and(|e| e == extension) {
-            out.push(path);
-        }
-    }
-}
-
 /// The expected outcome files, one per recorded alert answer.
 fn outcome_files() -> Vec<Value> {
-    let mut paths = Vec::new();
-    files(&data("expected/alerts/outcomes"), "json", &mut paths);
-    paths
+    overlay_files("expected/alerts/outcomes", "json")
         .iter()
-        .map(|path| serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap())
+        .map(|name| crate::testing::v02::expected(name))
         .collect()
 }
 
@@ -94,7 +77,7 @@ fn the_alert_request_of_each_place_has_its_url_and_two_headers() {
             row["path"]
         );
         assert_eq!(alerts_url(&place), url);
-        let scenario = Scenario::new(&[(&url, "alerts/live/denver-none")]);
+        let scenario = scenario(&[(&url, "alerts/live/denver-none")]);
         let mut cache = MemoryCache::new();
         let list = fetch(&scenario, &mut cache, &place, later()).unwrap();
         assert!(list.alerts.is_empty());
@@ -123,7 +106,7 @@ fn the_alert_request_of_each_place_has_its_url_and_two_headers() {
 #[test]
 fn a_redirect_on_the_same_server_is_followed_to_the_alert_answer() {
     let target = "https://api.weather.gov/points/39.7456,-104.9923";
-    let scenario = Scenario::new(&[
+    let scenario = scenario(&[
         (DENVER, "nws/errors/points-five-decimals"),
         (target, "alerts/live/denver-none"),
     ]);
@@ -144,14 +127,14 @@ fn a_redirect_on_the_same_server_is_followed_to_the_alert_answer() {
 #[test]
 fn each_alert_answer_gives_its_expected_outcome() {
     let outcomes = outcome_files();
-    assert_eq!(outcomes.len(), 16);
+    assert_eq!(outcomes.len(), 18);
     for want in outcomes {
         let file = want["file"].as_str().unwrap();
         let url = want["url"].as_str().unwrap();
         let place = place_of(url);
         assert_eq!(alerts_url(&place), url, "{file}");
         let name = file.strip_suffix(".json").unwrap();
-        let scenario = Scenario::new(&[(url, name)]);
+        let scenario = scenario(&[(url, name)]);
         let mut cache = MemoryCache::new();
         let result = fetch(&scenario, &mut cache, &place, later());
         assert_eq!(scenario.urls(), [url], "{file}");
@@ -175,7 +158,7 @@ fn each_answer_that_reads_gives_its_alerts_field_by_field() {
         let file = want["file"].as_str().unwrap();
         let url = want["url"].as_str().unwrap();
         let name = file.strip_suffix(".json").unwrap();
-        let nws = super::super::Nws::new(Box::new(Scenario::new(&[(url, name)])));
+        let nws = super::super::Nws::new(Box::new(scenario(&[(url, name)])));
         let provider: &dyn Provider = &nws;
         let alerts = provider.alerts().unwrap();
         let place = place_of(url);
@@ -191,14 +174,68 @@ fn each_answer_that_reads_gives_its_alerts_field_by_field() {
         assert_eq!(alerts.cached_alerts(&place, &cache), Some(list), "{file}");
         assert!(provider.reads_as(alerts.alert_kind(), &recorded(name).body));
     }
-    assert_eq!(read, 8);
+    assert_eq!(read, 10);
+}
+
+// The answer of Ocean Shores with its Wind Advisory listed a second time
+// under the same ID, last and with another event and severity, gives the
+// five alerts of the answer: the advisory once, as its first item gives it.
+#[test]
+fn of_two_alerts_with_one_id_only_the_first_is_kept() {
+    let list = read(&answer("alerts/derived/duplicate-id")).unwrap();
+    let body: Value =
+        serde_json::from_slice(&recorded("alerts/derived/duplicate-id").body).unwrap();
+    let items = body["features"].as_array().unwrap();
+    let repeated = &items.last().unwrap()["properties"];
+    assert_eq!(repeated["event"], "Wind Advisory Again");
+    let id = repeated["id"].as_str().unwrap();
+    assert_eq!(
+        items.iter().filter(|i| i["properties"]["id"] == id).count(),
+        2
+    );
+
+    assert_eq!(list.alerts.len(), 5);
+    let same: Vec<&Alert> = list.alerts.iter().filter(|a| a.id == id).collect();
+    assert_eq!(same.len(), 1);
+    assert_eq!(same[0].title, "Wind Advisory");
+    assert_eq!(same[0].level, Level::Moderate);
+}
+
+// Each row of the rule `what` of the text table, whose input is the
+// description text and the headline, gives its line: the first sentence of
+// the first `* WHAT...` paragraph, else the headline, else none.
+#[test]
+fn each_description_of_the_table_gives_its_what_line() {
+    let rows = text_rows("what");
+    assert_eq!(rows.len(), 17);
+    for (input, output) in rows {
+        let description = paragraphs(&input[0]);
+        let want: Option<String> = serde_json::from_str(&output).unwrap();
+        assert_eq!(what_line(&description, input[1].as_str()), want, "{input}");
+    }
+}
+
+// The answer made to try the line under the title holds the Dallas alert
+// and eight copies, one for each way the line falls back; each of the nine
+// gives the line of its expected file.
+#[test]
+fn each_copy_of_the_what_line_answer_gives_its_line() {
+    let list = read(&answer("alerts/derived/what-line")).unwrap();
+    let want = crate::testing::v02::expected("expected/alerts/outcomes/derived/what-line.json");
+    let want = want["alerts"].as_array().unwrap();
+    assert_eq!(list.alerts.len(), 9);
+    assert_eq!(want.len(), 9);
+    for (got, want) in list.alerts.iter().zip(want) {
+        assert_eq!(got.id, want["id"].as_str().unwrap());
+        assert_eq!(got.what.as_deref(), want["what"].as_str(), "{}", got.id);
+    }
 }
 
 // A recorded body that is no alert answer does not read as one, so that a
 // damaged file is not used at start.
 #[test]
 fn only_a_body_with_a_list_of_items_reads_as_an_alert_answer() {
-    let nws = super::super::Nws::new(Box::new(Scenario::new(&[])));
+    let nws = super::super::Nws::new(Box::new(scenario(&[])));
     let kind = nws.alert_kind();
     assert_eq!(kind, "alerts");
     for name in [
@@ -289,7 +326,7 @@ fn each_text_of_the_table_gives_its_paragraphs() {
 #[test]
 fn each_alert_answer_has_its_expected_lifetime() {
     let rows = read_tsv("expected/alerts/freshness.tsv");
-    assert_eq!(rows.len(), 15);
+    assert_eq!(rows.len(), 17);
     for row in rows {
         let name = row["file"].strip_suffix(".json").unwrap();
         let got = response(name).unwrap();
@@ -321,7 +358,7 @@ fn an_alert_answer_is_fresh_for_a_minute() {
             DENVER
         };
         let place = place_of(url);
-        let scenario = Scenario::new(&[(url, name)]);
+        let scenario = scenario(&[(url, name)]);
         let mut cache = MemoryCache::new();
         let arrived = response(name).unwrap().received_at;
         let list = fetch(&scenario, &mut cache, &place, arrived).unwrap();
@@ -338,12 +375,16 @@ fn an_alert_answer_is_fresh_for_a_minute() {
 // kind of the alert answers and the URL of an alert request.
 #[test]
 fn every_recorded_alert_answer_has_the_kind_of_the_alerts() {
-    let mut metas = Vec::new();
-    files(&data("alerts"), "meta", &mut metas);
-    assert_eq!(metas.len(), 16);
-    for path in metas {
-        let name = path.display().to_string();
-        let (_, _, kind, url) = super::super::tests::meta_form(&path);
+    let metas = overlay_files("alerts", "meta");
+    assert_eq!(metas.len(), 18);
+    for name in ["what-line", "duplicate-id"] {
+        assert!(
+            metas.contains(&format!("alerts/derived/{name}.meta")),
+            "{name}"
+        );
+    }
+    for name in metas {
+        let (_, _, kind, url) = super::super::tests::meta_form(&overlay(&name));
         assert_eq!(kind, "alerts", "{name}");
         assert!(
             url.starts_with("https://api.weather.gov/alerts/active?point="),
@@ -357,7 +398,7 @@ fn every_recorded_alert_answer_has_the_kind_of_the_alerts() {
 #[test]
 #[should_panic(expected = "which is not in its scenario")]
 fn an_alert_request_outside_the_scenario_fails_the_test() {
-    let scenario = Scenario::new(&[(DENVER, "alerts/live/denver-none")]);
+    let scenario = scenario(&[(DENVER, "alerts/live/denver-none")]);
     let mut cache = MemoryCache::new();
     let _ = fetch(&scenario, &mut cache, &place_of(DALLAS), later());
 }

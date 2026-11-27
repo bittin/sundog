@@ -14,7 +14,10 @@ use crate::provider::{Answer, Place, Provider, ProviderError};
 use crate::refresh::tests::{at, denver_settings};
 use crate::refresh::{Job, Refresh};
 use crate::schedule::Clocks;
-use crate::testing::{Scenario, data, expected, scratch};
+// The alert answers and their expected files have a form of their own in
+// version 0.2, so they are read through the overlay of the test data.
+use crate::testing::v02::{expected, scenario};
+use crate::testing::{Scenario, overlay, overlay_names, scratch};
 use crate::time::{Time, parse_iso};
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
@@ -40,7 +43,7 @@ struct Desk {
 impl Desk {
     fn new(pairs: &[(&str, &str)]) -> Arc<Desk> {
         Arc::new(Desk {
-            scenario: Mutex::new(Arc::new(Scenario::new(pairs))),
+            scenario: Mutex::new(Arc::new(scenario(pairs))),
             asked: Mutex::new(Vec::new()),
             hold: Mutex::new(None),
         })
@@ -48,7 +51,7 @@ impl Desk {
 
     /// Serves `pairs` from now on, in place of the scenario before.
     fn serve(&self, pairs: &[(&str, &str)]) {
-        *self.scenario.lock().unwrap() = Arc::new(Scenario::new(pairs));
+        *self.scenario.lock().unwrap() = Arc::new(scenario(pairs));
     }
 
     fn asked(&self) -> Vec<String> {
@@ -468,7 +471,7 @@ fn a_late_alert_answer_of_an_earlier_place_is_dropped() {
 fn no_place_asks_no_alerts_and_reads_no_alert_file() {
     let folder = scratch("alerts-no-place");
     let file = folder.join("nws-alerts.json");
-    std::fs::copy(data("expected/alerts/cache/alerts-good.json"), &file).unwrap();
+    std::fs::copy(overlay("expected/alerts/cache/alerts-good.json"), &file).unwrap();
     let desk = Desk::new(&denver_and("alerts/live/denver-none"));
     let mut refresh = refresh_for(&desk, Some(&folder));
     assert!(
@@ -484,7 +487,7 @@ fn no_place_asks_no_alerts_and_reads_no_alert_file() {
     assert!(refresh.active_alerts(alerts_wall()).is_empty());
     assert_eq!(
         std::fs::read(&file).unwrap(),
-        std::fs::read(data("expected/alerts/cache/alerts-good.json")).unwrap()
+        std::fs::read(overlay("expected/alerts/cache/alerts-good.json")).unwrap()
     );
 }
 
@@ -496,7 +499,7 @@ fn active_in_case(input: &Value) -> Vec<String> {
     };
     let fetched_at = time(input["fetched_at"].as_str().unwrap());
     let answer = Answer {
-        body: std::fs::read(data(answer)).unwrap(),
+        body: std::fs::read(overlay(answer)).unwrap(),
         fetched_at,
         fresh_until: fetched_at.plus(60),
     };
@@ -505,25 +508,22 @@ fn active_in_case(input: &Value) -> Vec<String> {
     list.active(now).into_iter().map(|a| a.id.clone()).collect()
 }
 
-// For each of the 17 view cases, the alerts active at its now, in the order
-// in which they are shown, are the rows of the case, by ID and in order.
+// For each of the 21 view cases, the alerts active at its now, in the order
+// in which they are shown, are the cards of the case, hidden ones among
+// them, by ID and in order.
 #[test]
 fn each_view_case_has_its_active_alerts_in_order() {
-    let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/view"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    assert_eq!(names.len(), 17);
+    let names = overlay_names("expected/alerts/view");
+    assert_eq!(names.len(), 21);
     for name in names {
         let case = expected(&format!("expected/alerts/view/{name}"));
-        let rows: Vec<String> = case["alerts"]["rows"]
+        let cards: Vec<String> = case["alerts"]["cards"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .map(|card| card["id"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(active_in_case(&case["input"]), rows, "{name}");
+        assert_eq!(active_in_case(&case["input"]), cards, "{name}");
     }
 }
 
@@ -553,7 +553,7 @@ fn the_tick_past_the_end_of_an_alert_drops_it_with_no_new_answer() {
     assert_eq!(list.alerts.len(), 5);
     assert_eq!(desk.asked().len(), asked);
 
-    let answer = crate::testing::answer("alerts/derived/bad-times");
+    let answer = crate::testing::v02::answer("alerts/derived/bad-times");
     let list = read(&answer).unwrap();
     let undated = list
         .alerts
@@ -577,7 +577,7 @@ fn the_alert_file_is_written_read_at_start_and_replaced_only_by_an_answer_that_r
     let place = Place::new(46.97, -124.16);
     let file = folder.join("nws-alerts.json");
     let write = |answer: &str| {
-        let nws = Nws::new(Box::new(Scenario::new(&[(OCEAN_SHORES, answer)])));
+        let nws = Nws::new(Box::new(scenario(&[(OCEAN_SHORES, answer)])));
         let disk = DiskCache::new(folder.clone(), nws.identity());
         let mut cache = MemoryCache::new();
         alerts_round(
@@ -609,7 +609,7 @@ fn the_alert_file_is_written_read_at_start_and_replaced_only_by_an_answer_that_r
 
     write("alerts/live/denver-none").unwrap();
     let written: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    let none = std::fs::read_to_string(data("alerts/live/denver-none.json")).unwrap();
+    let none = std::fs::read_to_string(overlay("alerts/live/denver-none.json")).unwrap();
     assert_eq!(written["body"], none.as_str());
     assert_eq!(written["place"], "46.97,-124.16");
     let kept = std::fs::read(&file).unwrap();

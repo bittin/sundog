@@ -42,6 +42,10 @@ pub struct Alert {
     pub sent: Option<Time>,
     /// A one-line summary.
     pub headline: Option<String>,
+    /// The line that says what the alert is, shown under its title. The
+    /// provider makes it from its own text format, so that the code that
+    /// shows it needs to know none.
+    pub what: Option<String>,
     /// What the alert says, one text per paragraph.
     pub description: Vec<String>,
     /// What to do, one text per paragraph.
@@ -214,6 +218,7 @@ mod tests {
             expires: None,
             sent: None,
             headline: None,
+            what: None,
             description: Vec::new(),
             instruction: Vec::new(),
             area: None,

@@ -70,6 +70,24 @@ pub fn overlay_names(folder: &str) -> Vec<String> {
     names.into_iter().collect()
 }
 
+/// Every file under a folder of `tests/data/` with the extension
+/// `extension`, as a test of version 0.2 lists it: each name relative to
+/// `tests/data/`, from the folder and its subfolders merged with the same
+/// folders under `tests/data/0.2/`, in name order. Each name is read with
+/// `overlay`.
+pub fn overlay_files(folder: &str, extension: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in overlay_names(folder) {
+        let path = format!("{folder}/{name}");
+        if overlay(&path).is_dir() {
+            out.extend(overlay_files(&path, extension));
+        } else if name.ends_with(&format!(".{extension}")) {
+            out.push(path);
+        }
+    }
+    out
+}
+
 /// How a test finds a file under `tests/data/` by its name: `data` for the
 /// tests of version 0.1, `overlay` for those of 0.2.
 type Resolve = fn(&str) -> PathBuf;
@@ -173,11 +191,7 @@ fn lifetime(resolve: Resolve, name: &str) -> i64 {
 
 /// A recorded answer as the cache gives it to the provider: fetched at the
 /// time of its `Date` header, and fresh until then plus its lifetime, but
-/// for at least a minute.
-pub fn answer(name: &str) -> Answer {
-    answer_in(data, name)
-}
-
+/// for at least a minute. The tests read it with `v02::answer`.
 fn answer_in(resolve: Resolve, name: &str) -> Answer {
     let recorded = recorded_in(resolve, name);
     let fetched_at: Time = parse_http_date(&recorded.meta["date"]).unwrap();
@@ -378,6 +392,10 @@ pub mod v02 {
 
     pub fn expected(name: &str) -> Value {
         expected_in(overlay, name)
+    }
+
+    pub fn response(name: &str) -> Option<Response> {
+        response_in(overlay, name)
     }
 
     /// A transport that serves the recorded answers of its scenario read

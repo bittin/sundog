@@ -65,12 +65,20 @@ fn features(body: &[u8]) -> Result<Vec<Value>, ProviderError> {
 }
 
 /// Reads an alert answer into its alert list, with the times of the answer.
+///
+/// Of two items with the same ID only the first is kept. The popup opens a
+/// card and the panel silences a warning by its ID, so with two alerts of
+/// one ID a single press would open both cards, and reading one would
+/// silence the other. NWS never sends two, but a broken or merged answer
+/// could.
 pub fn read(answer: &Answer) -> Result<AlertList, ProviderError> {
     let items = features(&answer.body)?;
+    let mut seen = std::collections::HashSet::new();
     let alerts = items
         .iter()
         .enumerate()
         .filter_map(|(index, item)| alert(index + 1, item))
+        .filter(|alert| seen.insert(alert.id.clone()))
         .collect();
     Ok(AlertList {
         fetched_at: answer.fetched_at,
@@ -104,6 +112,8 @@ fn alert(count: usize, item: &Value) -> Option<Alert> {
     {
         return None;
     }
+    let headline = one_line(field("headline"));
+    let description = paragraphs(field("description"));
     Some(Alert {
         id: one_line(field("id"))
             .or_else(|| one_line(member(item, "id")))
@@ -118,8 +128,9 @@ fn alert(count: usize, item: &Value) -> Option<Alert> {
         end: alert_time(field("ends")),
         expires: alert_time(field("expires")),
         sent: alert_time(field("sent")),
-        headline: one_line(field("headline")),
-        description: paragraphs(field("description")),
+        what: what_line(&description, headline.as_deref()),
+        headline,
+        description,
         instruction: paragraphs(field("instruction")),
         area: one_line(field("areaDesc")),
         sender: one_line(field("senderName")),
@@ -174,6 +185,49 @@ fn paragraphs(value: &Value) -> Vec<String> {
         paragraphs.push(lines.join(" "));
     }
     paragraphs
+}
+
+/// How NWS starts the part of a warning that says what is coming. Its
+/// other parts start the same way with `WHERE`, `WHEN` and `IMPACTS`.
+const WHAT_PART: &str = "* WHAT...";
+
+/// The line that says what an alert is: the first sentence of the first
+/// paragraph of the description that starts with exactly `* WHAT...`, or
+/// the headline when there is no such paragraph or that paragraph has no
+/// text. A later paragraph of the same kind is not read, since the first
+/// one is the one that NWS means as the summary.
+///
+/// A sentence ends at a full stop, an exclamation mark or a question mark
+/// followed by a space, a tab or the end of the text, so that the stop in
+/// `0.5` ends none. A sentence that ends early at an abbreviation such as
+/// `a.m.` is accepted: NWS writes its times as `5 AM`, and the full text is
+/// one press away.
+fn what_line(description: &[String], headline: Option<&str>) -> Option<String> {
+    let sentence = description
+        .iter()
+        .find_map(|paragraph| paragraph.strip_prefix(WHAT_PART))
+        .map(first_sentence)
+        .filter(|sentence| !sentence.is_empty());
+    sentence.or_else(|| headline.map(str::to_owned))
+}
+
+/// The text up to and with the first mark that ends a sentence, or the
+/// whole text with no such mark, trimmed of spaces and tabs.
+fn first_sentence(text: &str) -> String {
+    let text = text.trim_matches([' ', '\t']);
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let ends = matches!(c, '.' | '!' | '?')
+            && chars
+                .peek()
+                .is_none_or(|&(_, next)| next == ' ' || next == '\t');
+        if ends {
+            return text[..at + c.len_utf8()]
+                .trim_matches([' ', '\t'])
+                .to_owned();
+        }
+    }
+    text.to_owned()
 }
 
 /// Reads a time of an alert: `YYYY-MM-DDTHH:MM:SS`, an optional fraction
