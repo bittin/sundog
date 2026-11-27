@@ -349,6 +349,31 @@ fn release_files_are_in_the_tree() {
     assert!(read("SOURCE-OFFER").contains("sundog-<version>-source.tar.gz"));
 }
 
+/// The line that the hook stage prints in a tree that is no git clone.
+const NO_CLONE: &str = "make: not a git clone, so no commit hooks to install";
+
+/// Runs make with `args` in `tree`, a folder under the build's temporary
+/// folder, as a make started by hand there would run. The temporary folder
+/// is inside the product's own clone, so git is kept from looking above it:
+/// otherwise a git command in `tree` would find the product's repository,
+/// and a hook stage that ran git with no test for a clone would pass here
+/// and change the product's own config.
+fn make_in(tree: &Path, args: &[&str]) -> std::process::Output {
+    Command::new("make")
+        .arg("--no-print-directory")
+        .args(args)
+        .current_dir(tree)
+        .env_remove("MAKEFLAGS")
+        .env_remove("MFLAGS")
+        .env_remove("MAKELEVEL")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env("GIT_CEILING_DIRECTORIES", tree.parent().unwrap())
+        .output()
+        .expect("cannot run make")
+}
+
 // In a tree that is no git clone, as an unpacked source archive is, the
 // hook stage says that it has nothing to install and passes, so that make
 // check goes on to the build and the tests there.
@@ -358,24 +383,81 @@ fn hook_stage_passes_in_a_tree_that_is_no_clone() {
     let _ = std::fs::remove_dir_all(&tree);
     std::fs::create_dir_all(&tree).unwrap();
     std::fs::copy(Path::new(ROOT).join("Makefile"), tree.join("Makefile")).unwrap();
-    let output = Command::new("make")
-        .args(["--no-print-directory", "hook"])
-        .current_dir(&tree)
-        .env_remove("MAKEFLAGS")
-        .env_remove("MFLAGS")
-        .env_remove("MAKELEVEL")
-        .output()
-        .expect("cannot run make");
+    let output = make_in(&tree, &["hook"]);
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("not a git clone"),
-        "{}",
-        String::from_utf8_lossy(&output.stdout)
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("{NO_CLONE}\n")
     );
+}
+
+// A copy of the product made by `git archive` has every tracked file and no
+// `.git`. There make check prints the one line of the hook stage, passes
+// it, and goes on to the format check, which passes on the copy too. The
+// stages after it build the whole crate a second time, which is slow, so
+// make is told to skip them; the stages up to the format check are the
+// ones that differ between a clone and a copy. This needs a clone and git:
+// in a tree that is no clone, such as a source archive, the test above is
+// the same case, and the test says so and passes.
+#[test]
+fn make_check_goes_past_the_hook_in_a_copy_made_by_git_archive() {
+    let root = Path::new(ROOT);
+    let has_git = Command::new("git").arg("--version").output().is_ok();
+    if !root.join(".git").exists() || !has_git {
+        eprintln!("this tree is no git clone, so there is nothing to archive");
+        return;
+    }
+    let tree = Path::new(env!("CARGO_TARGET_TMPDIR")).join("archive-copy");
+    let _ = std::fs::remove_dir_all(&tree);
+    std::fs::create_dir_all(&tree).unwrap();
+    let archive = Command::new("git")
+        .args(["-C", ROOT, "archive", "--format=tar", "HEAD"])
+        .output()
+        .expect("cannot run git archive");
+    assert!(
+        archive.status.success(),
+        "{}",
+        String::from_utf8_lossy(&archive.stderr)
+    );
+    let mut tar = Command::new("tar")
+        .args(["-x", "-f", "-", "-C"])
+        .arg(&tree)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("cannot run tar");
+    use std::io::Write;
+    tar.stdin
+        .take()
+        .unwrap()
+        .write_all(&archive.stdout)
+        .unwrap();
+    assert!(
+        tar.wait().unwrap().success(),
+        "tar cannot unpack the archive"
+    );
+    assert!(tree.join("Makefile").exists() && !tree.join(".git").exists());
+
+    let output = make_in(
+        &tree,
+        &[
+            "-o", "clippy", "-o", "test", "-o", "licences", "-o", "lint-a", "check",
+        ],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    let hook = lines.iter().position(|line| *line == NO_CLONE);
+    let fmt = lines.iter().position(|line| *line == "cargo fmt --check");
+    assert!(
+        matches!((hook, fmt), (Some(hook), Some(fmt)) if hook < fmt),
+        "{stdout}"
+    );
+    assert_eq!(stdout.matches("not a git clone").count(), 1, "{stdout}");
 }
 
 // The two slow checks have their own make targets: `sway-check` runs the
