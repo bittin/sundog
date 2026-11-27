@@ -59,7 +59,7 @@
       ],
       [
         "Third-party notices",
-        "https://github.com/elalonde/sundog/blob/v0.2.0/THIRD-PARTY-NOTICES"
+        "https://github.com/elalonde/sundog/blob/v0.2.0/THIRD-PARTY.md"
       ]
     ],
     "copy": "sundog 0.2.0\nPackage: Flatpak\nApp ID: io.github.elalonde.sundog\nForecast and alerts (National Weather Service): in use, last answer 6 min ago\nPlace search (Open-Meteo geocoder): no search since start\n"
