@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Cloudy</title>
+  <defs>
+    <linearGradient id="cl-back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E2E8F1"/>
+      <stop offset="1" stop-color="#A9B5C7"/>
+    </linearGradient>
+    <linearGradient id="cl-front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D3DCE9"/>
+    </linearGradient>
+  </defs>
+  <path transform="translate(18 5) scale(0.7)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#cl-back)" stroke="#6F7F98" stroke-opacity="0.5" stroke-width="2" stroke-linejoin="round"/>
+  <path transform="translate(1 9) scale(0.9)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#cl-front)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="1.7" stroke-linejoin="round"/>
+</svg>

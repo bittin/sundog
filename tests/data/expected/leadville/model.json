@@ -2229,7 +2229,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 51.083333333333336,
         "precip_chance_pct": 3.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "day_text": "Sunny, with a high near 35. North northwest wind 5 to 10 mph.",
+        "night_text": "Mostly clear, with a low around 11. Northwest wind 5 to 10 mph.",
+        "night_name": "Tuesday Night"
       },
       {
         "date": "2026-11-25",
@@ -2245,7 +2248,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 41.333333333333336,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "day_text": "Mostly sunny, with a high near 43. West northwest wind 0 to 5 mph.",
+        "night_text": "Partly cloudy, with a low around 16. Northwest wind 0 to 5 mph.",
+        "night_name": "Wednesday Night"
       },
       {
         "date": "2026-11-26",
@@ -2261,7 +2267,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 46.583333333333336,
         "precip_chance_pct": 23.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "day_text": "Sunny, with a high near 41. Northwest wind 0 to 15 mph.",
+        "night_text": "A slight chance of snow showers after 5am. Mostly clear, with a low around 17. West northwest wind around 15 mph. Chance of precipitation is 20%.",
+        "night_name": "Thursday Night"
       },
       {
         "date": "2026-11-27",
@@ -2277,7 +2286,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 65.33333333333333,
         "precip_chance_pct": 39.0,
-        "snow_mm": 3.81
+        "snow_mm": 3.81,
+        "day_text": "A chance of snow showers. Mostly sunny, with a high near 40. West northwest wind 15 to 20 mph, with gusts as high as 40 mph. Chance of precipitation is 30%.",
+        "night_text": "A chance of snow showers. Mostly cloudy, with a low around 21. West northwest wind 15 to 20 mph, with gusts as high as 35 mph. Chance of precipitation is 40%. New snow accumulation of less than half an inch possible.",
+        "night_name": "Friday Night"
       },
       {
         "date": "2026-11-28",
@@ -2293,7 +2305,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 63.166666666666664,
         "precip_chance_pct": 41.0,
-        "snow_mm": 13.969999999999999
+        "snow_mm": 13.969999999999999,
+        "day_text": "A chance of snow showers. Partly sunny, with a high near 41. West wind 15 to 20 mph, with gusts as high as 40 mph. New snow accumulation of less than one inch possible.",
+        "night_text": "A chance of snow showers. Mostly cloudy, with a low around 19. West wind 10 to 15 mph. Little or no snow accumulation expected.",
+        "night_name": "Saturday Night"
       },
       {
         "date": "2026-11-29",
@@ -2309,7 +2324,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 56.75,
         "precip_chance_pct": 40.0,
-        "snow_mm": 5.503333333333334
+        "snow_mm": 5.503333333333334,
+        "day_text": "A slight chance of snow showers. Mostly sunny, with a high near 40. West wind 5 to 10 mph.",
+        "night_text": "A chance of snow showers. Partly cloudy, with a low around 18. West wind around 5 mph. New snow accumulation of less than half an inch possible.",
+        "night_name": "Sunday Night"
       },
       {
         "date": "2026-11-30",
@@ -2325,7 +2343,10 @@
         "wind_gust_kmh": 37.04,
         "humidity_pct": null,
         "precip_chance_pct": 44.0,
-        "snow_mm": 2.1166666666666667
+        "snow_mm": 2.1166666666666667,
+        "day_text": "A chance of snow showers. Partly sunny, with a high near 38. West wind 5 to 10 mph. Little or no snow accumulation expected.",
+        "night_text": null,
+        "night_name": null
       }
     ]
   }

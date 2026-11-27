@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Clear (sunrise)</title>
+  <defs>
+    <radialGradient id="csunr-sun" cx="0.5" cy="0.62" r="0.62">
+      <stop offset="0" stop-color="#FFF4AE"/>
+      <stop offset="0.5" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#FF9A1F"/>
+    </radialGradient>
+    <clipPath id="csunr-up"><rect x="0" y="0" width="64" height="42"/></clipPath>
+  </defs>
+  <path d="M14.68 32L8.62 28.5M22 24.68L18.5 18.62M32 22L32 15M42 24.68L45.5 18.62M49.32 32L55.38 28.5" stroke="#FFB12E" stroke-width="4.4" stroke-linecap="round" fill="none"/>
+  <g clip-path="url(#csunr-up)">
+    <circle cx="32" cy="42" r="15" fill="url(#csunr-sun)"/>
+    <circle cx="32" cy="42" r="15" fill="none" stroke="#E8850F" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <path d="M5 42H59" stroke="#7D8DA6" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M32 59V48.5M27 53.5l5-5 5 5" stroke="#F08A1C" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

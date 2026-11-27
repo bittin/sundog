@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Graupel</title>
+  <defs>
+    <linearGradient id="gr-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F4F7FB"/>
+      <stop offset="1" stop-color="#B4C1D4"/>
+    </linearGradient>
+    <radialGradient id="gr-pellet" cx="0.36" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.45" stop-color="#E4EEFA"/>
+      <stop offset="1" stop-color="#A9C6E8"/>
+    </radialGradient>
+  </defs>
+  <path transform="translate(2 -4) scale(0.94)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#gr-cloud)" stroke="#6A7A93" stroke-opacity="0.55" stroke-width="1.7" stroke-linejoin="round"/>
+  <g fill="url(#gr-pellet)" stroke="#4F8FD6" stroke-width="1.7">
+    <circle cx="18" cy="47.5" r="4.3"/>
+    <circle cx="32" cy="47.5" r="4.3"/>
+    <circle cx="46" cy="47.5" r="4.3"/>
+    <circle cx="25" cy="57" r="4.3"/>
+    <circle cx="39" cy="57" r="4.3"/>
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="16.7" cy="46.1" r="1.1"/>
+    <circle cx="30.7" cy="46.1" r="1.1"/>
+    <circle cx="44.7" cy="46.1" r="1.1"/>
+    <circle cx="23.7" cy="55.6" r="1.1"/>
+    <circle cx="37.7" cy="55.6" r="1.1"/>
+  </g>
+</svg>

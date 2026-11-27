@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>sundog, small sizes</title>
+  <defs>
+    <linearGradient id="abs-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#52AEFF"/>
+      <stop offset="1" stop-color="#2D68DE"/>
+    </linearGradient>
+    <radialGradient id="abs-sun" cx="0.42" cy="0.36" r="0.72">
+      <stop offset="0" stop-color="#FFE68A"/>
+      <stop offset="0.5" stop-color="#FFC63D"/>
+      <stop offset="1" stop-color="#FFA126"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#abs-sky)"/>
+  <path d="M64 8v14M64 106v14M8 66h14M106 66h14" stroke="#FFD25C" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="64" cy="66" r="39" fill="url(#abs-sun)"/>
+  <path d="M37 34C21 34 13 53 15.5 75 16.8 85 26 87.5 31 80 36.5 70.5 38 56 44 43Z" fill="#8E4F24"/>
+  <path d="M91 34C107 34 115 53 112.5 75 111.2 85 102 87.5 97 80 91.5 70.5 90 56 84 43Z" fill="#8E4F24"/>
+  <ellipse cx="64" cy="84" rx="18" ry="13" fill="#FFF0C4"/>
+  <ellipse cx="49" cy="62" rx="6.2" ry="7.4" fill="#2A1A0E"/>
+  <ellipse cx="79" cy="62" rx="6.2" ry="7.4" fill="#2A1A0E"/>
+  <path d="M54.5 77C54.5 72.2 73.5 72.2 73.5 77 73.5 82 67.2 86 64 86 60.8 86 54.5 82 54.5 77Z" fill="#2A1A0E"/>
+</svg>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Fog</title>
+  <defs>
+    <linearGradient id="fg-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D3DCE9"/>
+    </linearGradient>
+    <linearGradient id="fg-mist" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8FA2BA" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#8FA2BA"/>
+      <stop offset="1" stop-color="#8FA2BA" stop-opacity="0.55"/>
+    </linearGradient>
+  </defs>
+  <path transform="translate(4 -3) scale(0.88)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#fg-cloud)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M8 46h30M45 46h11M14 53.5h38M20 61h14M40 61h6" stroke="url(#fg-mist)" stroke-width="4" stroke-linecap="round" fill="none"/>
+</svg>

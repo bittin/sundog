@@ -5,7 +5,10 @@ nws/derived/forecast-update-no-offset.json	200	data
 nws/derived/griddata-list.json	200	data		
 nws/derived/hourly-humidity-gap.json	200	none		
 nws/derived/hourly-no-offset.json	200	data		
+nws/derived/observation-graupel-thunder.json	200	none		
+nws/derived/observation-graupel.json	200	none		
 nws/derived/observation-no-properties.json	200	data		
+nws/derived/observation-snow-pellets-text.json	200	none		
 nws/derived/points-no-hourly.json	200	data		
 nws/derived/points-redirect-307.json	307	redirect		https://api.weather.gov/points/39.75,-104.99
 nws/derived/points-redirect-308.json	308	redirect		https://api.weather.gov/points/39.746,-104.992

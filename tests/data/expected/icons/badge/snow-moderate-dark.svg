@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Snow</title>
+  <defs>
+    <linearGradient id="sn-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#CFD9E7"/>
+    </linearGradient>
+  </defs>
+  <path transform="translate(2 -4) scale(0.94)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#sn-cloud)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="1.7" stroke-linejoin="round"/>
+  <g stroke="#4FA8EE" stroke-width="2.6" stroke-linecap="round" fill="none">
+    <path d="M19 44.5v10M14.7 47l8.6 5M14.7 52l8.6-5"/>
+    <path d="M45 44.5v10M40.7 47l8.6 5M40.7 52l8.6-5"/>
+    <path d="M32 51.5v10M27.7 54l8.6 5M27.7 59l8.6-5"/>
+  </g>
+<g><circle cx="49" cy="49" r="13" fill="#E9A90F" stroke="#1B1B1B" stroke-width="4"/><path d="M49 42v8" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/><circle cx="49" cy="56" r="2.6" fill="#FFFFFF"/></g>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Partly cloudy (sunrise)</title>
+  <defs>
+    <radialGradient id="pcsunr-sun" cx="0.5" cy="0.62" r="0.62">
+      <stop offset="0" stop-color="#FFF4AE"/>
+      <stop offset="0.5" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#FF9A1F"/>
+    </radialGradient>
+    <clipPath id="pcsunr-up"><rect x="0" y="0" width="64" height="40"/></clipPath>
+    <linearGradient id="pcsunr-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D3DCE9"/>
+    </linearGradient>
+  </defs>
+  <path d="M2.1 35.47L-3.7 33.92M7.75 26.59L3.89 22M17.47 22.57L16.95 16.59M27.75 24.84L30.75 19.65" stroke="#FFB12E" stroke-width="3.8" stroke-linecap="round" fill="none"/>
+  <g clip-path="url(#pcsunr-up)">
+    <circle cx="19" cy="40" r="13" fill="url(#pcsunr-sun)"/>
+    <circle cx="19" cy="40" r="13" fill="none" stroke="#E8850F" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <path transform="translate(22 8.5) scale(0.64)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#pcsunr-cloud)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M5 40H59" stroke="#7D8DA6" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M19 57V46.5M14 51.5l5-5 5 5" stroke="#F08A1C" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

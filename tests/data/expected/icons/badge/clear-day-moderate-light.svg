@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Clear (day)</title>
+  <defs>
+    <radialGradient id="cd-sun" cx="0.38" cy="0.36" r="0.72">
+      <stop offset="0" stop-color="#FFF4AE"/>
+      <stop offset="0.45" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#FF9A1F"/>
+    </radialGradient>
+  </defs>
+  <path d="M32 6v7M32 51v7M6 32h7M51 32h7M18.6 18.6l-5-5M45.4 45.4l5 5M45.4 18.6l5-5M18.6 45.4l-5 5" stroke="#FFB12E" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+  <circle cx="32" cy="32" r="14" fill="url(#cd-sun)"/>
+  <circle cx="32" cy="32" r="14" fill="none" stroke="#E8850F" stroke-opacity="0.4" stroke-width="1.2"/>
+<g><circle cx="49" cy="49" r="13" fill="#E9A90F" stroke="#E9E9E9" stroke-width="4"/><path d="M49 42v8" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/><circle cx="49" cy="56" r="2.6" fill="#FFFFFF"/></g>
+</svg>

@@ -14,7 +14,10 @@ nws/derived/forecast-update-no-offset.json	forecast	200	3600
 nws/derived/griddata-list.json	griddata	200	788
 nws/derived/hourly-humidity-gap.json	hourly	200	3600
 nws/derived/hourly-no-offset.json	hourly	200	3600
+nws/derived/observation-graupel-thunder.json	observation	200	136
+nws/derived/observation-graupel.json	observation	200	136
 nws/derived/observation-no-properties.json	observation	200	136
+nws/derived/observation-snow-pellets-text.json	observation	200	136
 nws/derived/points-no-hourly.json	points	200	53674
 nws/derived/points-redirect-307.json	points	307	86400
 nws/derived/points-redirect-308.json	points	308	86400
@@ -36,3 +39,4 @@ nws/leadville/hourly.json	hourly	200	3600
 nws/leadville/observation-klxv.json	observation	200	300
 nws/leadville/points.json	points	200	86400
 nws/leadville/stations.json	stations	200	38144
+nws/weather/observation-kbuf.json	observation	200	288
