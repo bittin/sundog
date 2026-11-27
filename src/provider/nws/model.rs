@@ -184,6 +184,9 @@ struct Observation {
     timestamp: Option<Time>,
     icon: Option<String>,
     text: Option<String>,
+    /// Whether the weather the station reports holds graupel without a
+    /// thunderstorm (see `present_graupel`).
+    graupel: bool,
     temperature_c: Option<f64>,
     wind_chill_c: Option<f64>,
     heat_index_c: Option<f64>,
@@ -207,6 +210,7 @@ impl Observation {
                 .map(|t| t.time),
             icon: text("icon"),
             text: text("textDescription"),
+            graupel: present_graupel(get("presentWeather")),
             temperature_c: quantity(get("temperature"), Kind::Temperature),
             wind_chill_c: quantity(get("windChill"), Kind::Temperature),
             heat_index_c: quantity(get("heatIndex"), Kind::Temperature),
@@ -217,6 +221,20 @@ impl Observation {
         })
     }
 
+    /// The condition that the observation gives by itself, and day or night
+    /// when its icon link says: graupel by its present weather, else the
+    /// condition of its icon link, else of its text. The present weather
+    /// comes first because NWS draws an observation with graupel by another
+    /// icon code. `Unknown` leaves the choice to the forecast of the hour.
+    fn own_condition(&self) -> (Condition, Option<bool>) {
+        let (from_link_or_text, is_day) = condition(self.icon.as_deref(), self.text.as_deref());
+        if self.graupel {
+            (Condition::Graupel, is_day)
+        } else {
+            (from_link_or_text, is_day)
+        }
+    }
+
     /// An observation stands for the weather now when it has a temperature
     /// and was measured at most two hours before now.
     fn usable(&self, now: Time) -> bool {
@@ -225,6 +243,33 @@ impl Observation {
                 .timestamp
                 .is_some_and(|t| now.seconds_since(t) <= OBSERVATION_MAX_AGE_SECONDS)
     }
+}
+
+/// Whether the present weather of an observation says graupel. NWS gives it
+/// as a list of the decoded weather groups of the station's report, where
+/// the group for small hail or snow pellets, which is graupel, has the
+/// `weather` `snow_pellets`. A thunderstorm with graupel stays a
+/// thunderstorm, so an item `thunderstorms` beside it gives no graupel.
+/// Only `weather` counts: intensity, modifier and vicinity change nothing.
+/// A list that is missing or of another type, and an item that is not an
+/// object, say nothing.
+fn present_graupel(present: &Value) -> bool {
+    let Some(items) = present.as_array() else {
+        return false;
+    };
+    let weather: Vec<&str> = items
+        .iter()
+        .filter_map(|item| item.as_object()?.get("weather")?.as_str())
+        .collect();
+    weather.contains(&"snow_pellets") && !weather.contains(&"thunderstorms")
+}
+
+/// The condition that a recorded observation gives by itself, or `None`
+/// where the forecast of the current hour decides.
+#[cfg(test)]
+pub fn observation_condition(body: &[u8]) -> Option<Condition> {
+    let (condition, _) = Observation::read(body)?.own_condition();
+    (condition != Condition::Unknown).then_some(condition)
 }
 
 /// The answers of one round, as the round has them. The optional ones are
@@ -430,8 +475,8 @@ fn observed(
     answer: &Answer,
     hour: Option<&HourlyEntry>,
 ) -> Current {
-    let (link_condition, link_is_day) = condition(o.icon.as_deref(), o.text.as_deref());
-    let condition = match (link_condition, hour) {
+    let (own_condition, link_is_day) = o.own_condition();
+    let condition = match (own_condition, hour) {
         (Condition::Unknown, Some(hour)) => hour.condition,
         (condition, _) => condition,
     };

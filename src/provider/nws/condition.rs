@@ -147,8 +147,9 @@ mod tests {
 
     // Every code of the NWS icon list, by day and by night, every link and
     // text of the recorded forecasts and observations, and every row of the
-    // condition table give one of the twelve conditions, and graupel is
-    // among those given.
+    // condition table, and the condition that each recorded observation
+    // gives by itself, present weather included, give one of the twelve
+    // conditions, and graupel is among those given.
     #[test]
     fn every_condition_the_provider_gives_is_one_of_the_twelve() {
         let mut given = Vec::new();
@@ -182,6 +183,13 @@ mod tests {
                 _ => condition(None, Some(value)).0,
             };
             given.push((value.to_owned(), got));
+        }
+        for row in read_tsv("expected/weather/observations.tsv") {
+            let file = format!("nws/{}", row["file"]);
+            let body = recorded(&file).body;
+            if let Some(own) = super::super::model::observation_condition(&body) {
+                given.push((file, own));
+            }
         }
         assert!(given.iter().any(|(_, c)| *c == Condition::Graupel));
         for (input, condition) in given {

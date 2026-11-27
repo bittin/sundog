@@ -371,6 +371,14 @@ pub mod v02 {
     pub fn recorded(name: &str) -> Recorded {
         recorded_in(overlay, name)
     }
+
+    pub fn answer(name: &str) -> Answer {
+        answer_in(overlay, name)
+    }
+
+    pub fn expected(name: &str) -> Value {
+        expected_in(overlay, name)
+    }
 }
 
 #[cfg(test)]

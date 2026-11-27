@@ -113,10 +113,14 @@ pub fn recorded_alerts(file: &str, fetched_at: Time) -> AlertList {
 
 #[cfg(test)]
 mod tests {
-    use super::model::{Points, Round, STATIONS_KEPT, make_model, stations, usable_observation};
+    use super::model::{
+        Points, Round, STATIONS_KEPT, make_model, observation_condition, stations,
+        usable_observation,
+    };
     use super::*;
     use crate::provider::{Answer, Forecast, ProviderError, Source};
-    use crate::testing::{answer, assert_matches_expected, expected, recorded, to_json};
+    use crate::testing::v02::{answer, recorded};
+    use crate::testing::{assert_matches_expected, expected, to_json};
     use crate::time::{Time, parse_http_date};
 
     /// The answers of a round, by file name under `tests/data/`.
@@ -127,8 +131,12 @@ mod tests {
         griddata: Option<&'a str>,
         stations: &'a str,
         /// The observation file of each station, by station ID.
-        observation: fn(&str) -> Option<String>,
+        observation: ObservationFile,
     }
+
+    /// Gives the observation file of a station by its ID, or none when the
+    /// station is not to be asked.
+    type ObservationFile = fn(&str) -> Option<String>;
 
     fn denver_files() -> Files<'static> {
         Files {
@@ -417,6 +425,65 @@ mod tests {
             .time;
         assert!(usable_observation(&kapa.body, kapa_time.plus(7200)));
         assert!(!usable_observation(&kapa.body, kapa_time.plus(7201)));
+    }
+
+    // Each recorded observation of the observation table gives by itself
+    // the condition of its row, or none where the hour decides: graupel by
+    // its present weather even with a clear sky in its icon, a
+    // thunderstorm when a thunderstorm comes with the graupel, and graupel
+    // by the text alone with no icon and no present weather.
+    #[test]
+    fn each_observation_gives_its_own_condition_with_graupel_first() {
+        let rows = crate::testing::v02::read_tsv("expected/weather/observations.tsv");
+        assert!(rows.len() >= 8);
+        assert!(rows.iter().any(|r| r["condition"] == "graupel"));
+        for row in rows {
+            let file = format!("nws/{}", row["file"]);
+            let got = observation_condition(&recorded(&file).body);
+            let got = got.map_or("none".to_owned(), |c| {
+                to_json(&c).as_str().unwrap().to_owned()
+            });
+            assert_eq!(got, row["condition"], "{file}");
+        }
+    }
+
+    /// The observation file of each Denver station, with `kapa` served for
+    /// KAPA in place of its own.
+    fn denver_with_kapa(id: &str, kapa: &str) -> Option<String> {
+        Some(match id {
+            "KAPA" => kapa.to_owned(),
+            _ => format!("nws/denver/observation-{}", id.to_lowercase()),
+        })
+    }
+
+    // The Denver round, at the time of the expected Denver model, with each
+    // of the three graupel observations served for KAPA, gives the expected
+    // current conditions: graupel, a thunderstorm, and graupel by the text.
+    #[test]
+    fn the_denver_round_with_graupel_at_kapa_gives_the_expected_current_conditions() {
+        let now = date_of("nws/denver/observation-kapa");
+        let cases: [(&str, ObservationFile); 3] = [
+            ("current-graupel", |id| {
+                denver_with_kapa(id, "nws/derived/observation-graupel")
+            }),
+            ("current-graupel-thunder", |id| {
+                denver_with_kapa(id, "nws/derived/observation-graupel-thunder")
+            }),
+            ("current-snow-pellets-text", |id| {
+                denver_with_kapa(id, "nws/derived/observation-snow-pellets-text")
+            }),
+        ];
+        for (name, observation) in cases {
+            let files = Files {
+                observation,
+                ..denver_files()
+            };
+            let model = model_at(now, &files).unwrap();
+            let current = model.current.unwrap();
+            assert_eq!(current.station.as_deref(), Some("KAPA"), "{name}");
+            let want = crate::testing::v02::expected(&format!("expected/denver/{name}.json"));
+            assert_matches_expected(&to_json(&current), &want);
+        }
     }
 
     // The hourly answer with one start time that lacks its offset is a data
