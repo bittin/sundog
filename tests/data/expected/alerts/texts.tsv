@@ -34,3 +34,20 @@ when America/Los_Angeles	2026-11-24T23:00:00Z	Tue Nov 24, 3 PM
 when America/Los_Angeles	2026-11-27T01:30:00Z	Thu Nov 26, 5:30 PM
 when America/Denver	2026-11-24T06:00:00Z	Mon Nov 23, 11 PM
 when America/Denver	2027-01-01T07:00:00Z	Fri Jan 1, 12 AM
+what	["* WHAT...Blizzard conditions expected. Total snow accumulations of 8 to 14 inches.\n\n* WHERE...City and County of Denver.", "Blizzard Warning issued"]	"Blizzard conditions expected."
+what	["* WHAT...Up to 0.5 inches of ice. Then rain.", "Ice Storm Warning issued"]	"Up to 0.5 inches of ice."
+what	["* WHAT...Southeast winds 20 to 30 mph with gusts up to 50 mph\nexpected.", null]	"Southeast winds 20 to 30 mph with gusts up to 50 mph expected."
+what	["* WHAT...Patchy frost", "Frost Advisory issued"]	"Patchy frost"
+what	["* WHAT...   \n\n* WHERE...Lake County.", "Frost Advisory issued"]	"Frost Advisory issued"
+what	["* WHERE...Lake County.", "Frost Advisory issued"]	"Frost Advisory issued"
+what	["* WHERE...Lake County.", null]	null
+what	["WHAT...Snow.", "Winter Storm Warning issued"]	"Winter Storm Warning issued"
+what	["*WHAT...Snow.", "Winter Storm Warning issued"]	"Winter Storm Warning issued"
+what	["* What...Snow.", "Winter Storm Warning issued"]	"Winter Storm Warning issued"
+what	["Frost tonight.\n\n* WHAT...Frost.\n\n* WHAT...Freeze.", null]	"Frost."
+what	["* WHAT...\n\n* WHAT...Freeze.", null]	null
+what	["* WHAT...Frost? Likely.", null]	"Frost?"
+what	["* WHAT...Wind!Then rain. More.", null]	"Wind!Then rain."
+what	["* WHAT...Snow.\tMore.", null]	"Snow."
+what	["", "Special Weather Statement issued"]	"Special Weather Statement issued"
+what	["", null]	null

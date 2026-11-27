@@ -12,12 +12,12 @@
   },
   "alerts": {
     "shown": true,
-    "rows": [],
-    "note": "No active alerts",
+    "cards": [],
+    "more": null,
     "error": "Alerts could not be updated: The weather service did not answer (HTTP 503)"
   },
   "panel": {
-    "mark": null,
+    "mark_level": null,
     "tooltip_line": null
   }
 }

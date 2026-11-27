@@ -12,12 +12,12 @@
   },
   "alerts": {
     "shown": true,
-    "rows": [],
-    "note": null,
+    "cards": [],
+    "more": null,
     "error": "Alerts could not be updated: The weather service did not answer (HTTP 500)"
   },
   "panel": {
-    "mark": null,
+    "mark_level": null,
     "tooltip_line": null
   }
 }

@@ -14,6 +14,7 @@
       "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "Coastal Flood Watch issued November 24 at 7:42AM PST until November 26 at 5:00PM PST by NWS Seattle WA",
+      "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
       "description": [
         "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
         "* WHERE...Northern Washington Coast zone.",
@@ -37,6 +38,7 @@
       "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "High Surf Advisory issued November 24 at 7:42AM PST until November 25 at 4:00PM PST by NWS Seattle WA",
+      "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
       "description": [
         "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
         "* WHERE...Northern Washington Coast zone.",
@@ -60,6 +62,7 @@
       "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "Coastal Flood Warning issued November 24 at 7:42AM PST until November 24 at 3:00PM PST by NWS Seattle WA",
+      "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
       "description": [
         "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
         "* WHERE...Northern Washington Coast zone.",
@@ -83,6 +86,7 @@
       "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "Coastal Flood Watch issued November 24 at 7:42AM PST until November 25 at 5:00PM PST by NWS Seattle WA",
+      "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
       "description": [
         "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
         "* WHERE...Northern Washington Coast zone.",
@@ -106,6 +110,7 @@
       "expires": "2026-11-24T22:00:00Z",
       "sent": "2026-11-24T09:38:00Z",
       "headline": "Wind Advisory issued November 24 at 1:38AM PST until November 24 at 10:00PM PST by NWS Seattle WA",
+      "what": "Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
       "description": [
         "* WHAT...Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
         "* WHERE...Foothills of the Western and Southern Olympic Peninsula, Grays Harbor County Coast, and Northern Washington Coast.",
@@ -128,6 +133,7 @@
       "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "High Surf Advisory issued November 24 at 7:42AM PST until November 25 at 4:00PM PST by NWS Seattle WA",
+      "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
       "description": [
         "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
         "* WHERE...Northern Washington Coast zone.",
@@ -151,6 +157,7 @@
       "expires": "2026-11-25T00:00:00Z",
       "sent": "2026-11-24T15:42:00Z",
       "headline": "High Surf Advisory issued November 24 at 7:42AM PST until November 25 at 4:00PM PST by NWS Seattle WA",
+      "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
       "description": [
         "* WHAT...For the Coastal Flood Warning, significant coastal flooding expected. Inundation of 3 to 4 feet above ground level is possible Tuesday along shorelines and low- lying coastal areas. For the High Surf Advisory, large breaking waves along the coast. For the first Coastal Flood Watch, significant coastal flooding possible Wednesday with inundation up to 2.5 to 3.5 feet. For the second Coastal Flood Watch, significant coastal flooding possible Thursday with inundation up to 2.5 to 3.5 feet.",
         "* WHERE...Northern Washington Coast zone.",
@@ -174,6 +181,7 @@
       "expires": "2026-11-24T22:00:00Z",
       "sent": "2026-11-24T09:38:00Z",
       "headline": "Wind Advisory issued November 24 at 1:38AM PST until November 24 at 10:00PM PST by NWS Seattle WA",
+      "what": "Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
       "description": [
         "* WHAT...Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
         "* WHERE...Foothills of the Western and Southern Olympic Peninsula, Grays Harbor County Coast, and Northern Washington Coast.",
@@ -196,6 +204,7 @@
       "expires": "2026-11-24T22:00:00Z",
       "sent": "2026-11-24T09:38:00Z",
       "headline": null,
+      "what": "Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
       "description": [
         "* WHAT...Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
         "* WHERE...Foothills of the Western and Southern Olympic Peninsula, Grays Harbor County Coast, and Northern Washington Coast.",

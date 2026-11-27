@@ -1,5 +1,6 @@
 file	status	lifetime_s
 alerts/derived/bad-times.json	200	5
+alerts/derived/duplicate-id.json	200	5
 alerts/derived/expired.json	200	5
 alerts/derived/features-missing.json	200	5
 alerts/derived/features-not-list.json	200	5
@@ -7,6 +8,7 @@ alerts/derived/mixed.json	200	5
 alerts/derived/no-cache-headers.json	200	60
 alerts/derived/no-end.json	200	5
 alerts/derived/truncated.json	200	5
+alerts/derived/what-line.json	200	5
 alerts/hand/server-error-500.json	500	0
 alerts/hand/unavailable-503.json	503	0
 alerts/live/bad-point-503.json	503	0

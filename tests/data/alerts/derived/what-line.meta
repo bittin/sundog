@@ -1,0 +1,8 @@
+status: 200
+source: derived: alerts/live/dallas-one and eight copies of its alert, each with a suffix on its ids: a description with no WHAT paragraph; the same and no headline; a WHAT paragraph with no full stop; an empty WHAT paragraph; a WHAT paragraph after another one, with a decimal number; a WHAT paragraph without its asterisk; a first sentence that ends with a question mark; a description that is null
+kind: alerts
+url: https://api.weather.gov/alerts/active?point=32.78,-96.80
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 20:36:49 GMT
+cache-control: public, max-age=5, s-maxage=5
+expires: Tue, 24 Nov 2026 20:36:54 GMT

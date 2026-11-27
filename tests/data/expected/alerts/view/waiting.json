@@ -9,12 +9,12 @@
   },
   "alerts": {
     "shown": false,
-    "rows": [],
-    "note": null,
+    "cards": [],
+    "more": null,
     "error": null
   },
   "panel": {
-    "mark": null,
+    "mark_level": null,
     "tooltip_line": null
   }
 }
