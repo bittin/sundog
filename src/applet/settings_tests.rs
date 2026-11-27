@@ -593,6 +593,7 @@ fn a_change_by_another_writer_updates_the_open_page() {
         unit: Unit::Celsius,
         refresh_minutes: 60,
         place_name: Some("Leadville, Colorado, United States".to_owned()),
+        ..Settings::default()
     };
     let _ = applet.update(Message::Watched(leadville.clone()));
     let _ = applet.update(Message::Settled(applet.last_watched));

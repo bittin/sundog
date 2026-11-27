@@ -1,4 +1,5 @@
-//! The user's settings: the place, the unit and the refresh interval.
+//! The user's settings: the place, the unit, the refresh interval and how
+//! the panel tells of an active alert.
 //!
 //! The settings live where every COSMIC application keeps its own, one file
 //! per key under `~/.config/cosmic/<app ID>/v<version>/`, each holding one
@@ -24,13 +25,30 @@ pub const VERSION: u64 = 1;
 pub const DEFAULT_REFRESH_MINUTES: u32 = 15;
 
 /// The names of the keys, which are also the names of their files.
-pub const KEYS: [&str; 5] = [
+pub const KEYS: [&str; 6] = [
     "latitude",
     "longitude",
     "unit",
     "refresh_minutes",
     "place_name",
+    "alert_mark",
 ];
+
+/// How the panel button tells of an active weather alert: by a "!" badge
+/// on its weather icon that blinks slowly until the user has read every
+/// active alert, by the badge alone, or not at all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AlertMark {
+    /// The badge shows for 5 s and goes for 5 s while an active alert has
+    /// not been read, and stays once all of them have; a blink is hard to
+    /// miss, and a steady badge still says that an alert is active.
+    #[default]
+    SlowBlink,
+    /// The badge stays for as long as an alert is active.
+    Steady,
+    /// No badge; the tooltip and the popup still show the alerts.
+    Off,
+}
 
 /// The settings as read. Each field holds the value of its file, or the
 /// default when the file is missing or does not read.
@@ -46,6 +64,7 @@ pub struct Settings {
     /// it was chosen with, so `place_name` gives it only while a place is
     /// set.
     pub place_name: Option<String>,
+    pub alert_mark: AlertMark,
 }
 
 impl Default for Settings {
@@ -58,6 +77,7 @@ impl Default for Settings {
             unit: Unit::Fahrenheit,
             refresh_minutes: DEFAULT_REFRESH_MINUTES,
             place_name: None,
+            alert_mark: AlertMark::default(),
         }
     }
 }
@@ -116,6 +136,7 @@ impl Settings {
                     self.refresh_minutes = ron::from_str(&text).map_err(problem)?
                 }
                 "place_name" => self.place_name = ron::from_str(&text).map_err(problem)?,
+                "alert_mark" => self.alert_mark = ron::from_str(&text).map_err(problem)?,
                 _ => {}
             }
             Ok(())
@@ -127,6 +148,7 @@ impl Settings {
                 "unit" => self.unit = defaults.unit,
                 "refresh_minutes" => self.refresh_minutes = defaults.refresh_minutes,
                 "place_name" => self.place_name = defaults.place_name,
+                "alert_mark" => self.alert_mark = defaults.alert_mark,
                 _ => {}
             }
         }
@@ -355,6 +377,7 @@ impl CosmicConfigEntry for Settings {
         transaction.set("unit", self.unit)?;
         transaction.set("refresh_minutes", self.refresh_minutes)?;
         transaction.set("place_name", &self.place_name)?;
+        transaction.set("alert_mark", self.alert_mark)?;
         transaction.commit()
     }
 
@@ -424,7 +447,8 @@ mod tests {
         assert_eq!(settings.refresh_minutes, 15);
         assert_eq!(settings.place(), None);
         assert_eq!(settings.place_name, None);
-        assert_eq!(problems.len(), 5);
+        assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
+        assert_eq!(problems.len(), 6);
         assert_eq!(Settings::get_entry(&config).unwrap(), Settings::default());
     }
 
@@ -459,6 +483,7 @@ mod tests {
             unit: Unit::Celsius,
             refresh_minutes: 30,
             place_name: Some("Denver, Colorado, United States".to_owned()),
+            alert_mark: AlertMark::Off,
         };
         written.write_entry(&config).unwrap();
         let (settings, problems) = Settings::read(folder(&config).unwrap());
@@ -500,6 +525,7 @@ mod tests {
         std::fs::write(folder.join("unit"), "Kelvin").unwrap();
         std::fs::write(folder.join("refresh_minutes"), "-5").unwrap();
         std::fs::write(folder.join("place_name"), "None").unwrap();
+        std::fs::write(folder.join("alert_mark"), "Steady").unwrap();
         let (settings, problems) = Settings::read(&folder);
         assert_eq!(settings.latitude, Some(39.74));
         assert_eq!(settings.longitude, None);
@@ -664,6 +690,55 @@ mod tests {
             settings.place_name(),
             Some("Denver, Colorado, United States")
         );
+    }
+
+    // The key `alert_mark` lives in the applet's folder of version 1, which
+    // a new key with a default leaves as it is. With no file it is
+    // `SlowBlink`; each of the three values reads as written; a file that
+    // does not read gives the default with one log line; and a new value
+    // written while the applet runs is read again and reported as changed,
+    // so that it applies with no restart.
+    #[test]
+    fn the_alert_mark_key_reads_each_value_and_defaults_to_the_slow_blink() {
+        assert_eq!(VERSION, 1);
+        let root = scratch("config-alert-mark");
+        let config = config_in(&root);
+        let folder = folder(&config).unwrap().to_owned();
+        assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
+        assert_eq!(Settings::default().alert_mark, AlertMark::SlowBlink);
+        let (settings, _) = Settings::read(&folder);
+        assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
+
+        for (text, value) in [
+            ("SlowBlink", AlertMark::SlowBlink),
+            ("Steady", AlertMark::Steady),
+            ("Off", AlertMark::Off),
+        ] {
+            std::fs::write(folder.join("alert_mark"), text).unwrap();
+            let (settings, problems) = Settings::read(&folder);
+            assert_eq!(settings.alert_mark, value, "{text}");
+            assert!(
+                problems
+                    .iter()
+                    .all(|p| !p.starts_with("setting alert_mark")),
+                "{text}: {problems:?}"
+            );
+        }
+
+        let mut settings = Settings::read(&folder).0;
+        std::fs::write(folder.join("alert_mark"), "Steady").unwrap();
+        let (_, changed) = settings.update_keys(&config, &["alert_mark"]);
+        assert_eq!(changed, ["alert_mark"]);
+        assert_eq!(settings.alert_mark, AlertMark::Steady);
+
+        std::fs::write(folder.join("alert_mark"), "Blinking").unwrap();
+        crate::take_logged();
+        let (_, changed) = settings.update_keys(&config, &["alert_mark"]);
+        let logged = crate::take_logged();
+        assert_eq!(changed, ["alert_mark"]);
+        assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert!(logged[0].starts_with("setting alert_mark:"), "{logged:?}");
     }
 
     // A changed key file is read again on its own: a new unit is reported
