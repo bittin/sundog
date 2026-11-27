@@ -374,7 +374,7 @@ impl cosmic::Application for Sundog {
         match &self.forecast_page {
             Some(page) => self
                 .expanded_alerts
-                .retain(|id| page.alerts.rows.iter().any(|row| row.id == *id)),
+                .retain(|id| page.alerts.cards.iter().any(|card| card.id == *id)),
             None => self.expanded_alerts.clear(),
         }
         self.log_body();
@@ -984,6 +984,13 @@ impl Sundog {
             alerts: state.alerts,
             alert_error: self.refresh.alert_error(),
             expanded: &self.expanded_alerts,
+            // The line that stands for the cards after the first two takes
+            // no press yet, so the hidden cards stay hidden.
+            all_alerts: false,
+            // There is no setting for the clock yet; the times of the
+            // alerts are on the 12-hour clock, as every other time of the
+            // popup.
+            clock: popup::Clock::Twelve,
         })
     }
 
@@ -1082,9 +1089,7 @@ fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
     for part in parts {
         match part {
             BodyPart::Alerts => {
-                body = body
-                    .push(widget::text::heading(popup::ALERTS))
-                    .push(alert_section(&shown.alerts));
+                body = body.push(alert_block(&shown.alerts));
             }
             // Without a forecast the rest of the body is the one text that
             // says why.
@@ -1160,7 +1165,7 @@ fn body_line(shown: &ForecastView) -> String {
     body_parts(shown)
         .into_iter()
         .map(|part| match part {
-            BodyPart::Alerts => format!("{} ({} active)", popup::ALERTS, shown.alerts.rows.len()),
+            BodyPart::Alerts => format!("Alerts ({} active)", shown.alerts.cards.len()),
             BodyPart::Message => "message".to_owned(),
             BodyPart::Section(heading) => heading.to_owned(),
         })
@@ -1168,51 +1173,121 @@ fn body_line(shown: &ForecastView) -> String {
         .join(", ")
 }
 
-/// The alert section under its heading: a row for each active alert, or
-/// the note that none is, then the line of a failed alert request.
-fn alert_section(alerts: &popup::AlertsView) -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(alerts.rows.len() + 2).spacing(POPUP_SPACING);
-    for row in &alerts.rows {
-        column = column.push(alert_row(row));
+/// The alert block, with no heading: the cards that are not hidden, the
+/// line that stands for the hidden ones, then the line of a failed alert
+/// request in the muted style, outside every card.
+fn alert_block(alerts: &popup::AlertsView) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(alerts.cards.len() + 2).spacing(POPUP_SPACING);
+    for card in alerts.cards.iter().filter(|card| !card.hidden) {
+        column = column.push(alert_card(card));
     }
-    if let Some(note) = alerts.note {
-        column = column.push(widget::text::body(note));
+    if let Some(more) = &alerts.more {
+        column = column.push(widget::text::body(more.clone()).width(Length::Fill));
     }
     if let Some(error) = &alerts.error {
-        column = column.push(widget::text::body(error.clone()));
+        column = column.push(
+            widget::text::body(error.clone())
+                .class(theme::Text::Custom(muted_text))
+                .width(Length::Fill),
+        );
     }
     column.width(Length::Fill).into()
 }
 
-/// One alert: its title, level, start and end, one per line, then the
-/// button that shows or hides the full text, and the full text when it is
-/// shown. Every text takes the popup's width, so that a long title or
-/// paragraph wraps between its words instead of running out of the popup.
-fn alert_row(row: &popup::AlertRow) -> Element<'static, Message> {
+/// One alert card: the title with the level on its right, the line that
+/// says what the alert is, the time line, and then either the button that
+/// shows the full statement or the statement itself, which ends with the
+/// button that hides it. Every text takes the card's width, so that a long
+/// title or paragraph wraps between its words instead of running out of
+/// the popup.
+fn alert_card(card: &popup::AlertCard) -> Element<'static, Message> {
     let line = |text: String| widget::text::body(text).width(Length::Fill);
-    let mut column = widget::column::with_capacity(6)
-        .push(widget::text::heading(row.title.clone()).width(Length::Fill))
-        .push(line(row.level.to_owned()));
-    if let Some(start) = &row.start {
-        column = column.push(line(start.clone()));
+    let top = widget::row::with_capacity(2)
+        .push(widget::text::heading(card.title.clone()).width(Length::Fill))
+        .push(widget::text::body(card.level))
+        .spacing(SPACING);
+    let mut column = widget::column::with_capacity(5).push(top);
+    if let Some(what) = &card.what {
+        column = column.push(line(what.clone()));
     }
-    column = column.push(line(row.end.clone()));
+    column = column.push(line(card.when.clone()).class(theme::Text::Custom(muted_text)));
+    if card.expanded {
+        column = column.push(alert_statement(&card.statement));
+    }
     column = column.push(
-        widget::button::text(popup::toggle_label(row))
-            .on_press(Message::ToggleText(row.id.clone())),
+        widget::button::text(card.button.clone()).on_press(Message::ToggleText(card.id.clone())),
     );
-    if row.expanded {
-        let text = row
-            .text
-            .iter()
-            .fold(
-                widget::column::with_capacity(row.text.len()),
-                |text, paragraph| text.push(line(paragraph.clone())),
-            )
-            .spacing(POPUP_SPACING);
-        column = column.push(text);
+    widget::container(column.spacing(SPACING).width(Length::Fill))
+        .class(theme::Container::Primary)
+        .padding(POPUP_PADDING)
+        .width(Length::Fill)
+        .into()
+}
+
+/// The full statement of an alert, each part only when it has content:
+/// the headline, what the service says, what to do, the table of times,
+/// the area and the sender.
+fn alert_statement(statement: &popup::Statement) -> Element<'static, Message> {
+    let line = |text: String| widget::text::body(text).width(Length::Fill);
+    let label = |text: &str| {
+        widget::text::caption_heading(text.to_uppercase()).class(theme::Text::Custom(muted_text))
+    };
+    let mut column = widget::column::with_capacity(12).spacing(SPACING);
+    if let Some(headline) = &statement.headline {
+        column = column.push(widget::text::heading(headline.clone()).width(Length::Fill));
     }
-    column.spacing(SPACING).width(Length::Fill).into()
+    for (name, paragraphs) in [
+        (statement.description_label.as_str(), &statement.description),
+        (popup::WHAT_TO_DO, &statement.instruction),
+    ] {
+        if !paragraphs.is_empty() {
+            column = column.push(label(name));
+            for paragraph in paragraphs {
+                column = column.push(line(paragraph.clone()));
+            }
+        }
+    }
+    column = column.push(label(popup::WHEN));
+    for (name, time) in &statement.times {
+        column = column.push(
+            widget::row::with_capacity(2)
+                .push(widget::text::body(*name).class(theme::Text::Custom(muted_text)))
+                .push(line(time.clone()))
+                .spacing(SPACING),
+        );
+    }
+    if let Some(area) = &statement.area {
+        column = column.push(label(popup::AREA)).push(line(area.clone()));
+    }
+    if let Some(issued_by) = &statement.issued_by {
+        column = column.push(
+            widget::text::caption(issued_by.clone())
+                .class(theme::Text::Custom(muted_text))
+                .width(Length::Fill),
+        );
+    }
+    column.width(Length::Fill).into()
+}
+
+/// The opacity of the muted style, in which secondary texts such as the
+/// line of a failed alert request are drawn: low enough to set them apart
+/// from the texts they follow, high enough to stay readable.
+const MUTED_ALPHA: f32 = 0.7;
+
+/// The muted style: the theme's colour for text on the background at a
+/// reduced opacity, so that it follows a dark and a light theme.
+fn muted_text(theme: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
+    cosmic::iced::widget::text::Style {
+        color: Some(muted(theme)),
+        ..Default::default()
+    }
+}
+
+fn muted(theme: &cosmic::Theme) -> Color {
+    Color {
+        a: MUTED_ALPHA,
+        ..on_background(theme)
+    }
 }
 
 /// Puts the header, the body and the bottom row of the forecast page one
@@ -2194,6 +2269,8 @@ mod tests {
             alerts: None,
             alert_error: None,
             expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: popup::Clock::Twelve,
         });
         assert!(shown.settings_button);
         let error_line = "The weather service sent an answer that could not be read";
@@ -2274,6 +2351,8 @@ mod tests {
             alerts: None,
             alert_error: None,
             expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: popup::Clock::Twelve,
         })
     }
 
@@ -2414,7 +2493,7 @@ mod tests {
     /// and after a failed round or not.
     fn alert_panels() -> Vec<view::Panel> {
         let fetched = crate::time::parse_iso("2026-11-24T20:36:49Z").unwrap().time;
-        let alerts = crate::provider::sample_alerts("alerts/live/dallas-one.json", fetched);
+        let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         let model = crate::provider::sample_model();
         let error = crate::provider::ProviderError::Network;
         let states = [
@@ -2546,7 +2625,7 @@ mod tests {
         let (mut applet, _) = denver_applet();
         let fetched = at("2026-11-24T20:36:49Z");
         set_wall(fetched);
-        let alerts = crate::provider::sample_alerts("alerts/live/dallas-one.json", fetched);
+        let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         applet.refresh.hold_alerts(Some(alerts.clone()), None);
         let _ = applet.update(Message::Blink);
         assert_eq!(drawn_frame(&applet), Frame::Badged);
@@ -2616,7 +2695,7 @@ mod tests {
         assert_eq!(drawn_frame(&applet), Frame::Plain);
         assert_eq!(subscriptions(&applet), without);
 
-        let alerts = crate::provider::sample_alerts("alerts/live/dallas-one.json", t0);
+        let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", t0);
         let id = alerts.alerts[0].id.clone();
         applet.refresh.hold_alerts(Some(alerts.clone()), None);
         let _ = applet.update(Message::Blink);
@@ -2688,7 +2767,7 @@ mod tests {
     fn page_with_alerts(model: Option<&crate::provider::Forecast>) -> ForecastView {
         let fetched = at("2026-11-24T20:36:49Z");
         let alerts =
-            crate::provider::sample_alerts("alerts/live/ocean-shores-several.json", fetched);
+            crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched);
         let zone = popup::place_zone(Some("America/Los_Angeles"), None);
         popup::forecast_view(&popup::Inputs {
             model,
@@ -2702,14 +2781,30 @@ mod tests {
             alerts: Some(&alerts),
             alert_error: None,
             expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: popup::Clock::Twelve,
         })
     }
 
-    // The alert section is drawn first in the body: before `Now` with a
-    // forecast, and before the text that says why there is none without
-    // one. With no alert section the body is as it was.
+    // The muted style of the error line under the alert cards is the
+    // theme's colour for text on the background at alpha 0.7, in a dark and
+    // in a light theme.
     #[test]
-    fn the_alert_section_comes_first_in_the_body() {
+    fn the_muted_style_is_the_text_colour_at_reduced_opacity() {
+        for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
+            let text = on_background(&theme);
+            let got = muted(&theme);
+            assert_eq!((got.r, got.g, got.b), (text.r, text.g, text.b));
+            assert_eq!(got.a, 0.7);
+            assert_eq!(muted_text(&theme).color, Some(got));
+        }
+    }
+
+    // The alert block is drawn first in the body: before `Now` with a
+    // forecast, and before the text that says why there is none without
+    // one. With no alert block the body is as it was.
+    #[test]
+    fn the_alert_block_comes_first_in_the_body() {
         let model = crate::provider::sample_model();
         let sections = popup::SECTIONS.map(BodyPart::Section);
         let with_model = body_parts(&page_with_alerts(Some(&model)));
@@ -2726,27 +2821,51 @@ mod tests {
         );
     }
 
-    // An open alert row of the longest full text, laid out at the width of
-    // the popup's content: every text and the button stay inside that
-    // width, a long paragraph wraps onto more lines than a short one, and
-    // the open row has one text more for each paragraph than the closed one.
+    // An open alert card of the longest full statement, laid out at the
+    // width of the popup's content: every text and the button stay inside
+    // that width, a long paragraph wraps onto more lines than a short one,
+    // and the open card has one text more for each part of its statement
+    // than the closed one: the headline, each label and paragraph, both
+    // texts of each time and the sender.
     #[test]
-    fn an_open_alert_row_wraps_its_full_text_to_the_popup() {
+    fn an_open_alert_card_wraps_its_full_statement_to_the_popup() {
         let page = page_with_alerts(None);
-        let row = page
+        let card = page
             .alerts
-            .rows
+            .cards
             .iter()
-            .max_by_key(|row| row.text.iter().map(String::len).sum::<usize>())
+            .max_by_key(|card| {
+                let statement = &card.statement;
+                statement
+                    .description
+                    .iter()
+                    .chain(&statement.instruction)
+                    .map(String::len)
+                    .sum::<usize>()
+            })
             .unwrap();
         let width = applet_window::POPUP_WIDTH - 2.0 * POPUP_PADDING;
-        let open = popup::AlertRow {
+        let open = popup::AlertCard {
             expanded: true,
-            ..row.clone()
+            button: popup::HIDE_STATEMENT.to_owned(),
+            ..card.clone()
         };
-        let closed = leaves(&layout_in(alert_row(row), width));
-        let opened = leaves(&layout_in(alert_row(&open), width));
-        assert_eq!(opened.len(), closed.len() + row.text.len());
+        let statement = &card.statement;
+        assert!(statement.headline.is_some() && statement.area.is_some());
+        assert!(statement.issued_by.is_some());
+        assert!(!statement.description.is_empty() && !statement.instruction.is_empty());
+        let parts = 1
+            + 1
+            + statement.description.len()
+            + 1
+            + statement.instruction.len()
+            + 1
+            + 2 * statement.times.len()
+            + 2
+            + 1;
+        let closed = leaves(&layout_in(alert_card(card), width));
+        let opened = leaves(&layout_in(alert_card(&open), width));
+        assert_eq!(opened.len(), closed.len() + parts);
         for leaf in &opened {
             assert!(
                 leaf.x >= 0.0 && leaf.x + leaf.width <= width + 0.5,
@@ -2762,22 +2881,23 @@ mod tests {
     }
 
     // The popup opens on a place with the five Ocean Shores alerts, every
-    // row closed. A press on the first row's button opens that row only and
-    // its button reads `Hide full text`; a press on the last row opens it
-    // too. Both stay open through a tick and through a new alert list that
-    // still holds them. The tick past the end of the first alert removes
-    // its row while the popup stays open, and the last row stays open. A
-    // list without the last alert forgets it: when it comes back, its row
-    // is closed. A second press closes a row. Closed and opened again, the
-    // popup has every row closed. No press starts a round.
+    // card collapsed. A press on the first card's button opens that card
+    // only and its button reads `Hide full statement`; a press on the
+    // second card opens it too. Both stay open through a tick and through a
+    // new alert list that still holds them. The tick past the end of the
+    // first alert removes its card while the popup stays open, and the
+    // second card stays open. A list without the second alert forgets it:
+    // when it comes back, its card is collapsed. A second press closes a
+    // card. Closed and opened again, the popup has every card collapsed. No
+    // press starts a round.
     #[test]
-    fn an_alert_row_opens_alone_and_every_row_is_closed_at_the_next_opening() {
+    fn an_alert_card_opens_alone_and_every_card_is_closed_at_the_next_opening() {
         let mut applet = idle_applet(Anchor::Top);
         applet.wall = test_wall;
         let fetched = at("2026-11-24T20:36:49Z");
         set_wall(fetched);
         let ocean_shores = |fetched_at: Time| {
-            crate::provider::sample_alerts("alerts/live/ocean-shores-several.json", fetched_at)
+            crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched_at)
         };
         applet
             .refresh
@@ -2788,15 +2908,15 @@ mod tests {
         let rows = |applet: &Sundog| -> Vec<(String, bool)> {
             page_of(applet)
                 .alerts
-                .rows
+                .cards
                 .iter()
-                .map(|row| (row.id.clone(), row.expanded))
+                .map(|card| (card.id.clone(), card.expanded))
                 .collect()
         };
         let first = rows(&applet);
         assert_eq!(first.len(), 5);
         assert!(first.iter().all(|(_, expanded)| !expanded));
-        let (warning, last) = (first[0].0.clone(), first[4].0.clone());
+        let (warning, last) = (first[0].0.clone(), first[1].0.clone());
         let opened = |applet: &Sundog| -> Vec<String> {
             rows(applet)
                 .into_iter()
@@ -2812,8 +2932,11 @@ mod tests {
         press(&mut applet, &warning);
         assert_eq!(opened(&applet), std::slice::from_ref(&warning));
         let page = page_of(&applet);
-        assert_eq!(popup::toggle_label(&page.alerts.rows[0]), popup::HIDE_TEXT);
-        assert_eq!(popup::toggle_label(&page.alerts.rows[1]), popup::SHOW_TEXT);
+        assert_eq!(page.alerts.cards[0].button, popup::HIDE_STATEMENT);
+        assert_eq!(
+            page.alerts.cards[1].button,
+            popup::show_statement(applet.refresh.alerts().unwrap().source)
+        );
         press(&mut applet, &last);
         assert_eq!(opened(&applet), [warning.clone(), last.clone()]);
 
@@ -2835,7 +2958,7 @@ mod tests {
         assert_eq!(opened(&applet), std::slice::from_ref(&last));
         assert!(!applet.expanded_alerts.contains(&warning));
 
-        let dallas = crate::provider::sample_alerts("alerts/live/dallas-one.json", fetched);
+        let dallas = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         applet.refresh.hold_alerts(Some(dallas), None);
         let _ = applet.update(Message::Tick);
         assert!(opened(&applet).is_empty());
@@ -2901,7 +3024,7 @@ mod tests {
         let (mut applet, _) = denver_applet();
         let fetched = at("2026-11-24T20:36:49Z");
         set_wall(fetched);
-        let alerts = crate::provider::sample_alerts("alerts/live/dallas-one.json", fetched);
+        let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         let id = alerts.alerts[0].id.clone();
         applet.refresh.hold_alerts(Some(alerts), None);
         applet.viewed_store = Some(viewed::Store::new(

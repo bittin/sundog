@@ -18,6 +18,11 @@ pub struct AlertList {
     pub fetched_at: Time,
     /// Until when the cache counts that answer as fresh.
     pub fresh_until: Time,
+    /// The short name of the service that wrote the alerts, which the popup
+    /// names as the author of an alert's full statement. The provider gives
+    /// it, so that the popup names no service itself.
+    #[serde(skip)]
+    pub source: &'static str,
     pub alerts: Vec<Alert>,
 }
 
@@ -273,6 +278,7 @@ mod tests {
         let list = AlertList {
             fetched_at: Time::from_unix(0),
             fresh_until: Time::from_unix(60),
+            source: "Almanac",
             alerts: given,
         };
         assert_eq!(
@@ -311,6 +317,7 @@ mod tests {
         let list = AlertList {
             fetched_at: Time::from_unix(100),
             fresh_until: Time::from_unix(160),
+            source: "Almanac",
             alerts: vec![
                 alert("ending", Level::Severe, None, Some(300)),
                 expiring,

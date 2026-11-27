@@ -368,8 +368,8 @@ pub fn error_message(error: &ProviderError) -> String {
 mod tests {
     use super::*;
     use crate::provider::Condition;
-    use crate::provider::{Source, sample_alerts, sample_model};
-    use crate::testing::{data, expected, v02};
+    use crate::provider::{Source, sample_model};
+    use crate::testing::v02;
     use crate::time::parse_iso;
     use serde_json::{Value, json};
 
@@ -629,24 +629,6 @@ mod tests {
         }
     }
 
-    /// The view cases of the alerts, each with its file name: the input of
-    /// the case and what the panel shows for it.
-    fn alert_cases() -> Vec<(String, Value)> {
-        let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/view"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        assert_eq!(names.len(), 17);
-        names
-            .into_iter()
-            .map(|name| {
-                let case = expected(&format!("expected/alerts/view/{name}"));
-                (name, case)
-            })
-            .collect()
-    }
-
     fn time(text: &str) -> Time {
         parse_iso(text).unwrap().time
     }
@@ -665,15 +647,9 @@ mod tests {
             .collect()
     }
 
-    /// The alert list of a case, read from its answer as it arrived at its
-    /// `fetched_at`; none when the case has no answer.
-    fn case_alerts(input: &Value) -> Option<AlertList> {
-        let file = input["answer"].as_str()?;
-        Some(sample_alerts(file, time(input["fetched_at"].as_str()?)))
-    }
-
-    /// The same for a case in its 0.2 form, whose answer is read through
-    /// the overlay.
+    /// The alert list of a case in its 0.2 form, read through the overlay
+    /// from its answer as it arrived at its `fetched_at`; none when the
+    /// case has no answer.
     pub(crate) fn case_alerts_v02(input: &Value) -> Option<AlertList> {
         let file = input["answer"].as_str()?;
         Some(crate::provider::sample_alerts_v02(
@@ -701,7 +677,7 @@ mod tests {
     /// (which is too old at the case's now, so its age shows), and with
     /// that forecast after a failed round.
     fn each_case_and_state(check: impl FnMut(&str, &Value, &Panel, &Panel)) {
-        each_case_and_state_of(alert_cases(), case_alerts, check);
+        each_case_and_state_of(alert_cases_v02(), case_alerts_v02, check);
     }
 
     /// The same for the given cases, whose alert lists `read` gives.
@@ -824,6 +800,7 @@ mod tests {
             let list = AlertList {
                 fetched_at: now,
                 fresh_until: now.plus(60),
+                source: "Almanac",
                 alerts,
             };
             let shown_order: Vec<&str> = list.active(now).iter().map(|a| a.id.as_str()).collect();
@@ -847,7 +824,8 @@ mod tests {
         }
     }
 
-    // Each of the 17 view cases, in every state of the panel, has the
+    // Each of the 21 view cases in their 0.2 form, in every state of the
+    // panel, has the
     // tooltip of the same panel without alerts and then, when an alert is
     // active, one more line: the expected title of the first active alert,
     // with the count of the other active ones.
@@ -864,6 +842,7 @@ mod tests {
             }
             assert_eq!(shown.tooltip, tooltip, "{name}");
         });
-        assert_eq!(lined, 8 * 4);
+        // Twelve cases have an active alert, each in four states.
+        assert_eq!(lined, 12 * 4);
     }
 }

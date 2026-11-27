@@ -378,16 +378,10 @@ pub fn second_sample_model() -> Forecast {
     nws::leadville_model()
 }
 
-/// The alert list of a recorded alert answer, a path under the test data,
-/// as if it had arrived at `fetched_at`, for the tests of what the panel
-/// and the popup show of the alerts.
-#[cfg(test)]
-pub fn sample_alerts(file: &str, fetched_at: Time) -> AlertList {
-    nws::recorded_alerts(file, fetched_at)
-}
-
-/// The same for a test of version 0.2, read through the overlay of the
-/// test data.
+/// The alert list of a recorded alert answer, a path under the test data
+/// read through the overlay of version 0.2, as if it had arrived at
+/// `fetched_at`, for the tests of what the panel and the popup show of the
+/// alerts.
 #[cfg(test)]
 pub fn sample_alerts_v02(file: &str, fetched_at: Time) -> AlertList {
     nws::recorded_alerts_v02(file, fetched_at)

@@ -4,7 +4,7 @@
 //! page and the settings page. The forecast page is drawn from a plain value,
 //! `ForecastView`, which this module computes from memory only: the forecast
 //! (when there is one), the clock, the user's settings, the last error, the
-//! time zone of the place, and the alerts with the rows the user opened. Keeping it apart from the drawing lets the
+//! time zone of the place, and the alerts with the cards the user opened. Keeping it apart from the drawing lets the
 //! tests compare every text with the expected files, and keeps the work of
 //! drawing small enough that it never makes the panel wait.
 
@@ -66,23 +66,40 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// The heading of the alert section, the first section of the body.
-pub const ALERTS: &str = "Alerts";
+/// The end of an alert whose event has no end, after `Until`. The message's
+/// expiry is not shown in its place: it says when the service stops
+/// sending the message, not when the weather ends.
+pub const FURTHER_NOTICE: &str = "further notice";
 
-/// The text of the alert section when the alert list holds no alert that
-/// is still active.
-pub const NO_ACTIVE_ALERTS: &str = "No active alerts";
+/// Between the start and the end on the time line of an alert that has not
+/// started yet.
+const TIME_SEPARATOR: &str = " \u{b7} ";
 
-/// The end line of an alert whose event has no end. The message's expiry is
-/// not shown in its place: it says when the service stops sending the
-/// message, not when the weather ends.
-pub const UNTIL_FURTHER_NOTICE: &str = "Until further notice";
+/// The button text of an alert card while its full statement is hidden,
+/// with the short name of the service that wrote the statement.
+pub fn show_statement(source: &str) -> String {
+    format!("Show the full {source} statement")
+}
 
-/// The label of an alert row's button while its full text is hidden.
-pub const SHOW_TEXT: &str = "Show full text";
+/// The button text of an alert card while its full statement is shown.
+pub const HIDE_STATEMENT: &str = "Hide full statement";
 
-/// The label of an alert row's button while its full text is shown.
-pub const HIDE_TEXT: &str = "Hide full text";
+/// The label of the description in an alert's full statement, with the
+/// short name of the service.
+fn source_says(source: &str) -> String {
+    format!("What {source} says")
+}
+
+/// The other labels of the parts of an alert's full statement. The card
+/// draws every label in capitals.
+pub const WHAT_TO_DO: &str = "What to do";
+pub const WHEN: &str = "When";
+pub const AREA: &str = "Area";
+
+/// How many alert cards are shown before the line that stands for the
+/// others, so that a long list of alerts does not push the forecast out of
+/// the popup.
+pub const CARDS_BEFORE_MORE: usize = 2;
 
 /// The label of the button that shows the settings page.
 pub const SETTINGS: &str = "Settings";
@@ -151,9 +168,26 @@ pub struct Inputs<'a> {
     /// The error of the last alert request, when it failed. It is apart
     /// from `error`, since the forecast and the alerts fail on their own.
     pub alert_error: Option<&'a ProviderError>,
-    /// The IDs of the alerts whose full text the user has opened while the
-    /// popup is open.
+    /// The IDs of the alerts whose full statement the user has opened while
+    /// the popup is open.
     pub expanded: &'a BTreeSet<String>,
+    /// Whether the user pressed the line that stands for the alerts after
+    /// the first two, which then shows every card, while the popup is open.
+    pub all_alerts: bool,
+    /// The clock that the times of the alerts are written on.
+    pub clock: Clock,
+}
+
+/// The clock that a time of day is written on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Clock {
+    /// `11 PM`, `5:30 PM`.
+    #[default]
+    Twelve,
+    /// `23:00`, `17:30`. No setting picks this clock yet, so only the tests
+    /// construct it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    TwentyFour,
 }
 
 /// The forecast page.
@@ -242,37 +276,79 @@ pub struct CurrentView {
     pub source: Option<String>,
 }
 
-/// The alert section of the forecast page.
+/// The alert block, first in the body of the forecast page. It has no
+/// heading, since each card says what it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct AlertsView {
-    /// Whether the section is shown: with a place, once an alert answer has
-    /// been read for it or an alert request has failed. Before that nothing
-    /// is known of the alerts, and the body is as it is without them.
+    /// Whether the block is shown: with a place, while at least one alert
+    /// is active or the last alert request failed. With no active alert
+    /// there is nothing in its place, not even a note that says so.
     pub shown: bool,
-    /// The active alerts, the most serious first.
-    pub rows: Vec<AlertRow>,
-    /// With an alert list that holds no active alert, the text that says so.
-    pub note: Option<&'static str>,
-    /// After a failed alert request, the line that says why, under the rows
-    /// of the alert list kept from before.
+    /// A card for each active alert, the most serious first, the hidden
+    /// ones among them.
+    pub cards: Vec<AlertCard>,
+    /// The line under the first cards that stands for the hidden ones,
+    /// such as `and 3 more alerts`, while some are hidden.
+    pub more: Option<String>,
+    /// After a failed alert request, the line that says why, under the
+    /// cards of the alert list kept from before, or alone.
     pub error: Option<String>,
 }
 
-/// One active alert, its texts from top to bottom.
+/// One active alert, as its card shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct AlertRow {
-    /// The service's ID of the alert, which keeps a row open or closed
+pub struct AlertCard {
+    /// The service's ID of the alert, which keeps a card open or closed
     /// across new alert lists.
     pub id: String,
     pub title: String,
+    /// The level in words, in the chip on the right of the title.
     pub level: &'static str,
-    /// `From <time>`, when the alert gives its start.
-    pub start: Option<String>,
-    /// `Until <time>`, or `Until further notice` when the event has no end.
-    pub end: String,
-    /// The paragraphs of the full text, shown when the row is expanded.
-    pub text: Vec<String>,
+    pub tint: Tint,
+    /// The line under the title that says what the alert is.
+    pub what: Option<String>,
+    /// `Until <time>`, with `From <time> · ` before it while the alert has
+    /// not started yet.
+    pub when: String,
+    /// Whether the full statement is shown below the time line.
     pub expanded: bool,
+    /// Whether the card waits behind the line of the others.
+    pub hidden: bool,
+    /// The text of the button: what a press on it will do.
+    pub button: String,
+    pub statement: Statement,
+}
+
+/// The colours of an alert card, by its level: the two most serious levels
+/// share one and the middle level has its own, so that the colour alone
+/// tells how urgent a card is; the two lowest look like the other cards of
+/// the popup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tint {
+    Destructive,
+    Warning,
+    Plain,
+}
+
+/// The full statement of an alert, each part empty or `None` when the alert
+/// does not give it, and left out of the card then.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Statement {
+    /// The label of the description, which names the service.
+    #[serde(skip)]
+    pub description_label: String,
+    pub headline: Option<String>,
+    /// What the service says, one text per paragraph.
+    pub description: Vec<String>,
+    /// What to do, one text per paragraph.
+    pub instruction: Vec<String>,
+    /// The table of times: `From` with the start when there is one, `Until`
+    /// always, `Issued` when the alert was sent at a known time.
+    pub times: Vec<(&'static str, String)>,
+    pub area: Option<String>,
+    /// `Issued by <sender>`, when the alert names its sender.
+    pub issued_by: Option<String>,
 }
 
 /// The forecast page for these inputs.
@@ -327,27 +403,45 @@ fn no_forecast_message(inputs: &Inputs) -> String {
     }
 }
 
-/// The alert section: the rows of the alerts active at `now`, or the note
-/// that none is, and then the line of a failed alert request. After an
-/// error with no alert list to fall back on, the section is that line
-/// alone: with nothing known of the alerts, saying there are none would be
-/// wrong.
+/// The alert block: a card for each alert active at `now`, the line that
+/// stands for the cards after the first two, and then the line of a failed
+/// alert request. With an error and no active alert, the block is that line
+/// alone; with neither, there is no block.
 fn alerts_view(inputs: &Inputs) -> AlertsView {
-    if inputs.place.is_none() || (inputs.alerts.is_none() && inputs.alert_error.is_none()) {
+    if inputs.place.is_none() {
         return AlertsView::default();
     }
-    let rows: Vec<AlertRow> = inputs.alerts.map_or(Vec::new(), |list| {
-        list.active(inputs.now)
-            .into_iter()
-            .map(|alert| alert_row(alert, inputs.zone, inputs.expanded))
-            .collect()
-    });
-    let note = (inputs.alerts.is_some() && rows.is_empty()).then_some(NO_ACTIVE_ALERTS);
+    let active = inputs
+        .alerts
+        .map_or_else(Vec::new, |list| list.active(inputs.now));
+    let error = inputs.alert_error.map(alert_error_line);
+    if active.is_empty() && error.is_none() {
+        return AlertsView::default();
+    }
+    let source = inputs.alerts.map_or("", |list| list.source);
+    let others = active.len().saturating_sub(CARDS_BEFORE_MORE);
+    let hiding = others > 0 && !inputs.all_alerts;
+    let cards = active
+        .into_iter()
+        .enumerate()
+        .map(|(index, alert)| {
+            let hidden = hiding && index >= CARDS_BEFORE_MORE;
+            alert_card(alert, source, hidden, inputs)
+        })
+        .collect();
     AlertsView {
         shown: true,
-        rows,
-        note,
-        error: inputs.alert_error.map(alert_error_line),
+        cards,
+        more: hiding.then(|| more_line(others)),
+        error,
+    }
+}
+
+/// The line that stands for the hidden cards.
+pub fn more_line(others: usize) -> String {
+    match others {
+        1 => "and 1 more alert".to_owned(),
+        n => format!("and {n} more alerts"),
     }
 }
 
@@ -360,29 +454,61 @@ pub fn alert_error_line(error: &ProviderError) -> String {
     )
 }
 
-fn alert_row(alert: &Alert, zone: &TimeZone, expanded: &BTreeSet<String>) -> AlertRow {
-    AlertRow {
+/// The card of an active alert, from the service named `source`. A hidden
+/// card is never expanded, so that showing the hidden cards never opens a
+/// statement at once.
+fn alert_card(alert: &Alert, source: &str, hidden: bool, inputs: &Inputs) -> AlertCard {
+    let time = |at: Time| alert_time(at, inputs.zone, inputs.clock);
+    let until = alert.end.map_or_else(|| FURTHER_NOTICE.to_owned(), time);
+    // The start is shown only before the alert starts: once it is under
+    // way, only its end still matters to the reader.
+    let when = match alert.start {
+        Some(start) if start > inputs.now => {
+            format!("From {}{TIME_SEPARATOR}Until {until}", time(start))
+        }
+        _ => format!("Until {until}"),
+    };
+    let expanded = !hidden && inputs.expanded.contains(&alert.id);
+    let mut times = Vec::with_capacity(3);
+    times.extend(alert.start.map(|start| ("From", time(start))));
+    times.push(("Until", until));
+    times.extend(alert.sent.map(|sent| ("Issued", time(sent))));
+    AlertCard {
         id: alert.id.clone(),
         title: alert.title.clone(),
         level: level_text(alert.level),
-        start: alert
-            .start
-            .map(|start| format!("From {}", alert_time(start, zone))),
-        end: alert.end.map_or_else(
-            || UNTIL_FURTHER_NOTICE.to_owned(),
-            |end| format!("Until {}", alert_time(end, zone)),
-        ),
-        text: full_text(alert),
-        expanded: expanded.contains(&alert.id),
+        tint: tint(alert.level),
+        what: alert.what.clone(),
+        when,
+        expanded,
+        hidden,
+        button: if expanded {
+            HIDE_STATEMENT.to_owned()
+        } else {
+            show_statement(source)
+        },
+        statement: Statement {
+            description_label: source_says(source),
+            headline: alert.headline.clone(),
+            description: alert.description.clone(),
+            instruction: alert.instruction.clone(),
+            times,
+            area: alert.area.clone(),
+            issued_by: alert.sender.as_ref().map(|s| format!("Issued by {s}")),
+        },
     }
 }
 
-/// The label of an alert row's button: what a press on it will do.
-pub fn toggle_label(row: &AlertRow) -> &'static str {
-    if row.expanded { HIDE_TEXT } else { SHOW_TEXT }
+/// The tint of a card of this level.
+pub fn tint(level: Level) -> Tint {
+    match level {
+        Level::Extreme | Level::Severe => Tint::Destructive,
+        Level::Moderate => Tint::Warning,
+        Level::Minor | Level::Unknown => Tint::Plain,
+    }
 }
 
-/// The words for a level on an alert row.
+/// The words for a level in the chip of an alert card.
 pub fn level_text(level: Level) -> &'static str {
     match level {
         Level::Extreme => "Extreme",
@@ -394,38 +520,33 @@ pub fn level_text(level: Level) -> &'static str {
 }
 
 /// A time of an alert in `zone`, always with its date, such as `Tue Nov 24,
-/// 11 PM`: an alert can span several days or have started days ago, so the
-/// clock alone would be ambiguous.
-pub fn alert_time(time: Time, zone: &TimeZone) -> String {
-    match date_in(time, zone) {
-        Some(date) => format!(
-            "{} {} {}, {}",
-            WEEKDAYS[date.weekday_from_monday()],
-            MONTHS[date.month as usize - 1],
-            date.day,
-            clock(time, zone)
-        ),
+/// 11 PM` or `Tue Nov 24, 23:00`: an alert can span several days or have
+/// started days ago, so the clock alone would be ambiguous.
+pub fn alert_time(time: Time, zone: &TimeZone, on: Clock) -> String {
+    let Some(date) = date_in(time, zone) else {
         // A time this far from the present cannot come from an alert.
-        None => "--".to_owned(),
-    }
+        return "--".to_owned();
+    };
+    let clock = match on {
+        Clock::Twelve => clock(time, zone),
+        Clock::TwentyFour => clock_24(time, zone),
+    };
+    format!(
+        "{} {} {}, {clock}",
+        WEEKDAYS[date.weekday_from_monday()],
+        MONTHS[date.month as usize - 1],
+        date.day,
+    )
 }
 
-/// The paragraphs of an alert's full text, each one only when the alert has
-/// it: the headline, the description, the instructions, the area and the
-/// sender.
-pub fn full_text(alert: &Alert) -> Vec<String> {
-    let mut text = Vec::with_capacity(4 + alert.description.len() + alert.instruction.len());
-    text.extend(alert.headline.iter().cloned());
-    text.extend(alert.description.iter().cloned());
-    text.extend(alert.instruction.iter().cloned());
-    text.extend(alert.area.iter().map(|area| format!("Area: {area}")));
-    text.extend(
-        alert
-            .sender
-            .iter()
-            .map(|sender| format!("Issued by {sender}")),
-    );
-    text
+/// A time on the 24-hour clock in `zone`, the hour and the minute in two
+/// digits each: `23:00`, `07:42`.
+fn clock_24(time: Time, zone: &TimeZone) -> String {
+    let Ok(instant) = Timestamp::from_second(time.unix()) else {
+        return "--".to_owned();
+    };
+    let local = zone.to_datetime(instant);
+    format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
 /// The rows of the section `Next 24 hours`: the first hours, in time order,
@@ -812,7 +933,7 @@ pub fn system_zone_name() -> Option<String> {
 mod tests {
     use super::*;
     use crate::provider::{sample_model, second_sample_model};
-    use crate::testing::{expected, read_tsv, to_json};
+    use crate::testing::{expected, read_tsv, to_json, v02};
     use serde_json::Value;
 
     /// The model that an expected popup file names, from the same recorded
@@ -870,6 +991,8 @@ mod tests {
             alerts: None,
             alert_error: None,
             expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: Clock::Twelve,
         };
         (forecast_view(&inputs), file["view"].clone())
     }
@@ -1040,6 +1163,8 @@ mod tests {
             alerts: None,
             alert_error: None,
             expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: Clock::Twelve,
         })
     }
 
@@ -1146,6 +1271,8 @@ mod tests {
                 alerts: None,
                 alert_error: None,
                 expanded: &BTreeSet::new(),
+                all_alerts: false,
+                clock: Clock::Twelve,
             };
             forecast_view(&inputs).header.status
         };
@@ -1223,6 +1350,8 @@ mod tests {
             alerts: None,
             alert_error: None,
             expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: Clock::Twelve,
         };
         assert_eq!(forecast_view(&inputs).header.place, "Home");
         let unnamed = Inputs {
@@ -1371,33 +1500,40 @@ mod tests {
         (name != "-").then_some(name)
     }
 
-    /// The expected alert view cases, by file name, in name order.
+    /// The 21 view cases of the alerts in their 0.2 form, by file name, in
+    /// name order.
     fn alert_cases() -> Vec<(String, Value)> {
-        let mut names: Vec<String> =
-            std::fs::read_dir(crate::testing::data("expected/alerts/view"))
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-                .collect();
-        names.sort();
-        assert_eq!(names.len(), 17);
+        let names = crate::testing::overlay_names("expected/alerts/view");
+        assert_eq!(names.len(), 21);
         names
             .into_iter()
             .map(|name| {
-                let case = expected(&format!("expected/alerts/view/{name}"));
+                let case = v02::expected(&format!("expected/alerts/view/{name}"));
                 (name, case)
             })
             .collect()
     }
 
+    /// The clock of a view case, as its input names it.
+    fn clock_of(input: &Value) -> Clock {
+        match input["clock"].as_str().unwrap() {
+            "12" => Clock::Twelve,
+            "24" => Clock::TwentyFour,
+            other => panic!("unknown clock {other}"),
+        }
+    }
+
     /// The forecast page of an alert case, with the forecast `model` or
-    /// none, and the alert rows of `expanded` open.
+    /// none, the cards of `expanded` open, and every card shown when
+    /// `all_alerts` is set.
     fn alert_page(
         input: &Value,
         model: Option<&Forecast>,
         expanded: &BTreeSet<String>,
+        all_alerts: bool,
     ) -> ForecastView {
         let alerts = input["answer"].as_str().map(|file| {
-            crate::provider::sample_alerts(file, time_of(input["fetched_at"].as_str().unwrap()))
+            crate::provider::sample_alerts_v02(file, time_of(input["fetched_at"].as_str().unwrap()))
         });
         let alert_error = error_of(&input["last_error"]);
         let zone = place_zone(input["time_zone"].as_str(), None);
@@ -1413,22 +1549,28 @@ mod tests {
             alerts: alerts.as_ref(),
             alert_error: alert_error.as_ref(),
             expanded,
+            all_alerts,
+            clock: clock_of(input),
         })
     }
 
     // For each alert case, with no forecast and with the Denver forecast,
-    // the alert section equals the case field by field: whether it is
-    // shown, its rows with every text in order, the note and the error
-    // line. Every row is closed, as when the popup opens. The rest of the
-    // page is the page of the same inputs without alerts, so the section
-    // changes nothing else.
+    // the alert block equals the case field by field: whether it is shown,
+    // its cards with every text in order (the line under the title, the
+    // time line on the clock of the case, the button and the statement),
+    // the line of the hidden cards and the error line. Every card is
+    // collapsed, as when the popup opens. The block holds no note and no
+    // heading, and with an error and no active alert the error line is
+    // alone. The rest of the page is the page of the same inputs without
+    // alerts, so the block changes nothing else.
     #[test]
-    fn each_alert_case_has_its_alert_section() {
+    fn each_alert_case_has_its_alert_block() {
         let denver = sample_model();
+        let mut alone = 0;
         for (name, case) in alert_cases() {
             let input = &case["input"];
             for model in [None, Some(&denver)] {
-                let page = alert_page(input, model, &BTreeSet::new());
+                let page = alert_page(input, model, &BTreeSet::new(), false);
                 let got = to_json(&page.alerts);
                 let mut out = Vec::new();
                 crate::testing::differences(&got, &case["alerts"], "$", &mut out);
@@ -1437,6 +1579,12 @@ mod tests {
                     "{name}, forecast {}: {out:?}",
                     model.is_some()
                 );
+                let fields: Vec<&String> = got.as_object().unwrap().keys().collect();
+                assert_eq!(fields, ["shown", "cards", "more", "error"], "{name}");
+                if page.alerts.cards.is_empty() && page.alerts.error.is_some() {
+                    assert!(page.alerts.shown && page.alerts.more.is_none(), "{name}");
+                    alone += 1;
+                }
 
                 let without = forecast_view(&Inputs {
                     model,
@@ -1450,6 +1598,8 @@ mod tests {
                     alerts: None,
                     alert_error: None,
                     expanded: &BTreeSet::new(),
+                    all_alerts: false,
+                    clock: clock_of(input),
                 });
                 assert_eq!(without.alerts, AlertsView::default(), "{name}");
                 assert_eq!(
@@ -1462,47 +1612,144 @@ mod tests {
                 );
             }
         }
+        // Three cases have an error and no active alert, each with and
+        // without a forecast.
+        assert_eq!(alone, 6);
     }
 
-    // A row is open exactly when its alert's ID is in the set of open
-    // rows: with the second row of the Ocean Shores case open, only that
-    // row says so, and an ID of no shown alert opens nothing.
-    #[test]
-    fn only_the_rows_in_the_open_set_are_expanded() {
-        let case = expected("expected/alerts/view/several.json");
-        let ids: Vec<String> = case["alerts"]["rows"]
+    /// The IDs of the cards of an expected view case, in order.
+    fn card_ids(case: &Value) -> Vec<String> {
+        case["alerts"]["cards"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|row| row["id"].as_str().unwrap().to_owned())
-            .collect();
-        assert!(ids.len() >= 2);
-        let open = BTreeSet::from([ids[1].clone(), "urn:oid:no-such-alert".to_owned()]);
-        let page = alert_page(&case["input"], None, &open);
-        let expanded: Vec<bool> = page.alerts.rows.iter().map(|row| row.expanded).collect();
-        let mut want = vec![false; ids.len()];
-        want[1] = true;
-        assert_eq!(expanded, want);
+            .map(|card| card["id"].as_str().unwrap().to_owned())
+            .collect()
     }
 
-    // Each `when` row of the expected texts gives its text in its zone,
-    // with the weekday, the month and the day, also across midnight and
-    // the turn of a year: never the time in UTC.
+    // A card is expanded exactly when its alert's ID is in the set of open
+    // cards and the card is not hidden: with the second and the fourth
+    // card of the Ocean Shores case open, only the second says so and has
+    // the button that hides the statement; the fourth waits hidden behind
+    // the line of the others, and an ID of no shown alert opens nothing.
+    #[test]
+    fn only_shown_cards_in_the_open_set_are_expanded() {
+        let case = v02::expected("expected/alerts/view/several.json");
+        let ids = card_ids(&case);
+        assert_eq!(ids.len(), 5);
+        let open = BTreeSet::from([
+            ids[1].clone(),
+            ids[3].clone(),
+            "urn:oid:no-such-alert".to_owned(),
+        ]);
+        let page = alert_page(&case["input"], None, &open, false);
+        let state: Vec<(bool, bool, &str)> = page
+            .alerts
+            .cards
+            .iter()
+            .map(|card| (card.expanded, card.hidden, card.button.as_str()))
+            .collect();
+        let show = case["alerts"]["cards"][0]["button"].as_str().unwrap();
+        let shut = (false, false, show);
+        let hidden = (false, true, show);
+        assert_eq!(
+            state,
+            [shut, (true, false, HIDE_STATEMENT), hidden, hidden, hidden]
+        );
+    }
+
+    // With the line of the others pressed, every card of the Ocean Shores
+    // case is shown in the same order and the line goes; an open card among
+    // the ones that were hidden is then expanded. With two active alerts or
+    // fewer the line is never shown, and with three it counts one alert.
+    #[test]
+    fn the_line_of_the_others_hides_every_card_after_the_second() {
+        let case = v02::expected("expected/alerts/view/several.json");
+        let ids = card_ids(&case);
+        let open = BTreeSet::from([ids[3].clone()]);
+        let page = alert_page(&case["input"], None, &open, true);
+        let got: Vec<&str> = page.alerts.cards.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(got, ids);
+        assert!(page.alerts.cards.iter().all(|card| !card.hidden));
+        assert_eq!(page.alerts.more, None);
+        assert!(page.alerts.cards[3].expanded);
+
+        for (name, case) in alert_cases() {
+            let cards = card_ids(&case).len();
+            let page = alert_page(&case["input"], None, &BTreeSet::new(), false);
+            assert_eq!(page.alerts.more.is_some(), cards > 2, "{name}");
+        }
+        assert_eq!(more_line(1), "and 1 more alert");
+        assert_eq!(more_line(3), "and 3 more alerts");
+    }
+
+    // Each row of the rule for the 12-hour clock in the expected texts gives
+    // its text in its zone, and each row of the rule for the 24-hour clock
+    // its text on that clock, with
+    // the weekday, the month and the day, also across midnight and the
+    // turn of a year: never the time in UTC.
     #[test]
     fn alert_times_match_the_expected_texts() {
-        let mut rows = 0;
-        for row in read_tsv("expected/alerts/texts.tsv") {
-            let Some(zone) = row["rule"].strip_prefix("when ") else {
+        let mut rows = [0, 0];
+        for row in v02::read_tsv("expected/alerts/texts.tsv") {
+            let (zone, clock, count) = if let Some(zone) = row["rule"].strip_prefix("when24 ") {
+                (zone, Clock::TwentyFour, &mut rows[1])
+            } else if let Some(zone) = row["rule"].strip_prefix("when ") {
+                (zone, Clock::Twelve, &mut rows[0])
+            } else {
                 continue;
             };
             let zone = place_zone(Some(zone), None);
             assert_eq!(
-                alert_time(time_of(&row["input"]), &zone),
+                alert_time(time_of(&row["input"]), &zone, clock),
                 row["output"],
                 "{row:?}"
             );
-            rows += 1;
+            *count += 1;
         }
-        assert_eq!(rows, 6);
+        assert_eq!(rows, [6, 6]);
+    }
+
+    // With no forecast the times of the cards are in the system's zone
+    // when the database knows it, and in UTC when it does not: the Dallas
+    // case with the system in Chicago has the time line of its expected
+    // file, and with no system zone the same instants in UTC.
+    #[test]
+    fn with_no_forecast_the_alert_times_are_in_the_system_zone() {
+        let case = v02::expected("expected/alerts/view/one.json");
+        let input = &case["input"];
+        let alerts = crate::provider::sample_alerts_v02(
+            input["answer"].as_str().unwrap(),
+            time_of(input["fetched_at"].as_str().unwrap()),
+        );
+        let when = |system: Option<&str>| {
+            let zone = place_zone(None, system);
+            let page = forecast_view(&Inputs {
+                model: None,
+                now: time_of(input["now"].as_str().unwrap()),
+                unit: Unit::Fahrenheit,
+                refresh_minutes: 15,
+                place_name: None,
+                place: input["place"].as_str(),
+                error: None,
+                zone: &zone,
+                alerts: Some(&alerts),
+                alert_error: None,
+                expanded: &BTreeSet::new(),
+                all_alerts: false,
+                clock: Clock::Twelve,
+            });
+            page.alerts.cards[0].when.clone()
+        };
+        assert_eq!(input["time_zone"], "America/Chicago");
+        assert_eq!(
+            when(Some("America/Chicago")),
+            case["alerts"]["cards"][0]["when"].as_str().unwrap()
+        );
+        assert_eq!(
+            when(None),
+            "From Wed Nov 25, 5 AM \u{b7} Until Wed Nov 25, 3 PM"
+        );
+        assert_eq!(when(Some("Etc/Unknown")), when(None));
     }
 }

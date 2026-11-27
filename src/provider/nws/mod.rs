@@ -99,15 +99,9 @@ pub fn leadville_model() -> super::Forecast {
     tests::leadville()
 }
 
-/// The alert list of a recorded alert answer, a path under the test data,
-/// as if it had arrived at `fetched_at`.
-#[cfg(test)]
-pub fn recorded_alerts(file: &str, fetched_at: Time) -> AlertList {
-    recorded_alerts_at(&crate::testing::data(file), fetched_at)
-}
-
-/// The same for a test of version 0.2, which reads the answer through the
-/// overlay of the test data.
+/// The alert list of a recorded alert answer, a path under the test data
+/// read through the overlay of version 0.2, as if it had arrived at
+/// `fetched_at`.
 #[cfg(test)]
 pub fn recorded_alerts_v02(file: &str, fetched_at: Time) -> AlertList {
     recorded_alerts_at(&crate::testing::overlay(file), fetched_at)

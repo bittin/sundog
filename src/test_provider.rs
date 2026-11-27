@@ -132,6 +132,7 @@ fn read_warnings(answer: &Answer) -> Option<AlertList> {
     Some(AlertList {
         fetched_at: answer.fetched_at,
         fresh_until: answer.fresh_until,
+        source: "Almanac",
         alerts,
     })
 }

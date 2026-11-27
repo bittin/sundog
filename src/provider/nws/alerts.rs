@@ -83,6 +83,7 @@ pub fn read(answer: &Answer) -> Result<AlertList, ProviderError> {
     Ok(AlertList {
         fetched_at: answer.fetched_at,
         fresh_until: answer.fresh_until,
+        source: "NWS",
         alerts,
     })
 }
