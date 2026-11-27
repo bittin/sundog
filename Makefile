@@ -74,8 +74,9 @@ version-bump:
 
 # The Flatpak bundle of a release: package builds it and copies it into dist/
 # under the name of its version; package-check installs that copy into the
-# project's own Flatpak folder, checks that it holds the licence and the
-# notices, and starts it in the headless sway through `flatpak run`.
+# project's own Flatpak folder, checks that it holds the licence, the notices,
+# the source offer, the metainfo file and the app icons as they are in the
+# tree, and starts it in the headless sway through `flatpak run`.
 package:
 	tools/flatpak.sh package
 

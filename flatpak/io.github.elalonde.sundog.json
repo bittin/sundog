@@ -25,14 +25,22 @@
       "name": "cosmic-applet-sundog",
       "buildsystem": "simple",
       "build-options": {
-        "build-args": ["--share=network"]
+        "build-args": ["--share=network"],
+        "env": {
+          "SUNDOG_PACKAGE": "flatpak"
+        }
       },
       "build-commands": [
         "cargo build --release --locked",
         "install -Dm755 target/release/cosmic-applet-sundog /app/bin/cosmic-applet-sundog",
         "install -Dm644 data/io.github.elalonde.sundog.desktop /app/share/applications/io.github.elalonde.sundog.desktop",
         "install -Dm644 LICENSE /app/share/licenses/io.github.elalonde.sundog/LICENSE",
-        "install -Dm644 THIRD-PARTY.md /app/share/licenses/io.github.elalonde.sundog/THIRD-PARTY.md"
+        "install -Dm644 THIRD-PARTY.md /app/share/licenses/io.github.elalonde.sundog/THIRD-PARTY.md",
+        "install -Dm644 SOURCE-OFFER /app/share/licenses/io.github.elalonde.sundog/SOURCE-OFFER",
+        "install -Dm644 data/io.github.elalonde.sundog.metainfo.xml /app/share/metainfo/io.github.elalonde.sundog.metainfo.xml",
+        "install -Dm644 data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg /app/share/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg",
+        "install -Dm644 data/icons/hicolor/16x16/apps/io.github.elalonde.sundog.svg /app/share/icons/hicolor/16x16/apps/io.github.elalonde.sundog.svg",
+        "install -Dm644 data/icons/hicolor/24x24/apps/io.github.elalonde.sundog.svg /app/share/icons/hicolor/24x24/apps/io.github.elalonde.sundog.svg"
       ],
       "sources": [
         {

@@ -10,7 +10,8 @@
 # dist/sundog-<version>.flatpak, with the version that the file VERSION holds;
 # that copy is the file a release publishes. check installs the copy in dist/,
 # makes sure that it holds the licence and the notices as they are in the
-# tree, and runs the applet from it in sway, once with no place and once with
+# tree, along with the source offer, the metainfo file and the app icons,
+# and runs the applet from it in sway, once with no place and once with
 # a saved forecast. make flatpak runs both.
 #
 # The runtimes, the builder's state and the installed bundle all stay under
@@ -76,15 +77,33 @@ fi
 flatpak install --user --noninteractive --reinstall "$release"
 
 # The bundle is a binary distribution of the libraries it is built from, so
-# it has to carry their notices beside the applet's own licence.
+# it has to carry their notices beside the applet's own licence, and the
+# offer of the source of the code whose licence asks for one.
 location=$(flatpak info --user --show-location "$app_id") ||
 	fail "$app_id is not installed after the install"
-licences="$location/files/share/licenses/$app_id"
-for name in LICENSE THIRD-PARTY.md; do
-	cmp -s "$root/$name" "$licences/$name" ||
+share="$location/files/share"
+for name in LICENSE THIRD-PARTY.md SOURCE-OFFER; do
+	cmp -s "$root/$name" "$share/licenses/$app_id/$name" ||
 		fail "the bundle does not hold $name as it is in the tree"
 done
-echo "flatpak: the bundle holds LICENSE and THIRD-PARTY.md"
+echo "flatpak: the bundle holds LICENSE, THIRD-PARTY.md and SOURCE-OFFER"
+
+# The metainfo file lists the applet in a store, and the app icon shows it in
+# COSMIC Settings; the bundle has to hold both as they are in the tree, the
+# icon in each of its three sizes.
+installed=("metainfo/$app_id.metainfo.xml")
+for size in scalable 16x16 24x24; do
+	installed+=("icons/hicolor/$size/apps/$app_id.svg")
+done
+for name in "${installed[@]}"; do
+	case $name in
+	metainfo/*) source="data/$app_id.metainfo.xml" ;;
+	*) source="data/$name" ;;
+	esac
+	cmp -s "$root/$source" "$share/$name" ||
+		fail "the bundle does not hold share/$name as $source is in the tree"
+done
+echo "flatpak: the bundle holds the metainfo file and the three app icons"
 
 "$root/tools/sway-check.sh" --own-home flatpak run --user "$app_id"
 

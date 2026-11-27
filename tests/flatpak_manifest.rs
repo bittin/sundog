@@ -119,3 +119,50 @@ fn the_module_builds_locked_and_installs_binary_entry_and_licences() {
         );
     }
 }
+
+// The module also installs, each readable by all and not executable, the
+// source offer beside the two licence files, since the bundle carries code
+// whose licence asks for an offer of its source; the metainfo file, by
+// which a store lists the applet; and the app icon in its three sizes. The
+// weather icons are in the binary and need no install. Each command is
+// compared whole, so a wrong mode or a wrong place fails here.
+#[test]
+fn the_module_installs_source_offer_metainfo_and_app_icons() {
+    let manifest = manifest();
+    let commands = strings(&manifest["modules"][0]["build-commands"]);
+    let licences = format!("/app/share/licenses/{APP_ID}");
+    let mut expected = vec![
+        format!("install -Dm644 SOURCE-OFFER {licences}/SOURCE-OFFER"),
+        format!(
+            "install -Dm644 data/{APP_ID}.metainfo.xml /app/share/metainfo/{APP_ID}.metainfo.xml"
+        ),
+    ];
+    for size in ["scalable", "16x16", "24x24"] {
+        let icon = format!("icons/hicolor/{size}/apps/{APP_ID}.svg");
+        expected.push(format!("install -Dm644 data/{icon} /app/share/{icon}"));
+    }
+    for command in &expected {
+        assert!(
+            commands.contains(&command.as_str()),
+            "the module does not run: {command}"
+        );
+    }
+    assert!(
+        !commands
+            .iter()
+            .any(|command| command.contains("icons/weather")),
+        "the weather icons are installed as files"
+    );
+}
+
+// The module sets SUNDOG_PACKAGE to flatpak for its build, so that the
+// About page of the bundle says that it is the Flatpak, and the manifest
+// sets it nowhere else.
+#[test]
+fn the_module_builds_with_the_package_set_to_flatpak() {
+    let manifest = manifest();
+    let env = &manifest["modules"][0]["build-options"]["env"];
+    assert_eq!(env["SUNDOG_PACKAGE"], "flatpak");
+    let text = serde_json::to_string(&manifest).unwrap();
+    assert_eq!(text.matches("SUNDOG_PACKAGE").count(), 1);
+}
