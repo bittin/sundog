@@ -119,6 +119,13 @@ pub struct DailyEntry {
     pub humidity_pct: Option<f64>,
     pub precip_chance_pct: Option<f64>,
     pub snow_mm: Option<f64>,
+    /// The provider's text forecast of the day, as it gives it.
+    pub day_text: Option<String>,
+    /// The text forecast of the night after the day.
+    pub night_text: Option<String>,
+    /// The name that the provider gives that night, such as `Tuesday
+    /// Night`.
+    pub night_name: Option<String>,
 }
 
 /// The kind of weather, which together with day or night picks the icon.

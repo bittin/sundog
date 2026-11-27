@@ -379,6 +379,12 @@ pub mod v02 {
     pub fn expected(name: &str) -> Value {
         expected_in(overlay, name)
     }
+
+    /// A transport that serves the recorded answers of its scenario read
+    /// through `overlay`.
+    pub fn scenario(pairs: &[(&str, &str)]) -> Scenario {
+        Scenario::with(overlay, pairs)
+    }
 }
 
 #[cfg(test)]

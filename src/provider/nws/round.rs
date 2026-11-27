@@ -102,7 +102,7 @@ pub(super) mod tests {
     use crate::http::Transport;
     use crate::provider::Source;
     use crate::testing::{
-        Scenario, TOO_LARGE, assert_matches_expected, expected, read_tsv, recorded, to_json,
+        Scenario, TOO_LARGE, assert_matches_expected, read_tsv, recorded, to_json,
     };
     use crate::time::parse_http_date;
     use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -169,23 +169,27 @@ pub(super) mod tests {
     // observations, whose lifetime is shortest.
     #[test]
     fn a_cold_round_asks_in_order_and_a_fresh_answer_is_not_asked_again() {
+        use crate::testing::v02;
+        let now =
+            parse_http_date(&v02::recorded("nws/denver/observation-kapa").meta["date"]).unwrap();
         let mut cache = MemoryCache::new();
-        let scenario = denver_with(&[]);
-        let model = run(&scenario, &mut cache).unwrap();
+        let scenario = v02::scenario(&DENVER);
+        let model = round(&scenario, &mut cache, &denver(), now).unwrap();
         assert_eq!(
             scenario.urls(),
             [
                 POINTS, FORECAST, HOURLY, GRIDDATA, STATIONS, KBJC, KBKF, KAPA
             ]
         );
-        assert_matches_expected(&to_json(&model), &expected("expected/denver/model.json"));
+        let want = v02::expected("expected/denver/model.json");
+        assert_matches_expected(&to_json(&model), &want);
 
-        let again = denver_with(&[]);
-        run(&again, &mut cache).unwrap();
+        let again = v02::scenario(&DENVER);
+        round(&again, &mut cache, &denver(), now).unwrap();
         assert_eq!(again.urls(), Vec::<String>::new());
 
-        let later = denver_with(&[]);
-        round(&later, &mut cache, &denver(), denver_now().plus(600)).unwrap();
+        let later = v02::scenario(&DENVER);
+        round(&later, &mut cache, &denver(), now.plus(600)).unwrap();
         assert_eq!(later.urls(), [KBJC, KBKF, KAPA]);
     }
 

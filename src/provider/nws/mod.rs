@@ -119,8 +119,8 @@ mod tests {
     };
     use super::*;
     use crate::provider::{Answer, Forecast, ProviderError, Source};
-    use crate::testing::v02::{answer, recorded};
-    use crate::testing::{assert_matches_expected, expected, to_json};
+    use crate::testing::v02::{answer, expected, recorded};
+    use crate::testing::{assert_matches_expected, to_json};
     use crate::time::{Time, parse_http_date};
 
     /// The answers of a round, by file name under `tests/data/`.
@@ -361,6 +361,76 @@ mod tests {
             &to_json(&model.daily),
             &expected("expected/denver/daily-legacy.json"),
         );
+    }
+
+    // Each daily entry of the Denver and Leadville rounds, of the older
+    // plain forecast and of the forecast that begins with an overnight
+    // period holds the text of its day, the text of its night and the
+    // night's name as the expected files give them, and each holds texts.
+    // The Denver forecast with a blank day text, a night text of spaces and
+    // a night with no name gives the expected daily entries, in which none
+    // of the three is an empty text: each is absent.
+    #[test]
+    fn daily_entries_hold_the_texts_of_their_day_and_night() {
+        let overnight = Files {
+            forecast: "nws/derived/forecast-overnight",
+            ..denver_files()
+        };
+        let legacy = Files {
+            forecast: "nws/denver/forecast-legacy",
+            ..denver_files()
+        };
+        let cases = [
+            (
+                denver(),
+                expected("expected/denver/model.json")["daily"].clone(),
+            ),
+            (
+                leadville(),
+                expected("expected/leadville/model.json")["daily"].clone(),
+            ),
+            (
+                model_at(date_of("nws/denver/observation-kapa"), &legacy).unwrap(),
+                expected("expected/denver/daily-legacy.json"),
+            ),
+            (
+                model_at(date_of("nws/derived/forecast-overnight"), &overnight).unwrap(),
+                expected("expected/denver/daily-overnight.json"),
+            ),
+        ];
+        for (model, want) in cases {
+            let entries = want["entries"].as_array().unwrap();
+            assert_eq!(model.daily.entries.len(), entries.len());
+            for (got, want) in model.daily.entries.iter().zip(entries) {
+                assert!(got.day_text.is_some(), "{}", got.date);
+                let got = to_json(got);
+                for field in ["day_text", "night_text", "night_name"] {
+                    assert_eq!(got[field], want[field], "{} {field}", want["date"]);
+                }
+            }
+            assert!(model.daily.entries.iter().any(|e| e.night_name.is_some()));
+        }
+
+        let no_text = Files {
+            forecast: "nws/derived/forecast-no-text",
+            ..denver_files()
+        };
+        let model = model_at(date_of("nws/derived/forecast-no-text"), &no_text).unwrap();
+        assert_matches_expected(
+            &to_json(&model.daily),
+            &expected("expected/denver/daily-no-text.json"),
+        );
+        let first = &model.daily.entries[0];
+        assert_eq!((&first.day_text, &first.night_text), (&None, &None));
+        assert!(first.night_name.is_some());
+        let second = &model.daily.entries[1];
+        assert!(second.night_text.is_some());
+        assert_eq!(second.night_name, None);
+        for entry in &model.daily.entries {
+            for text in [&entry.day_text, &entry.night_text, &entry.night_name] {
+                assert!(text.as_deref().is_none_or(|t| !t.trim().is_empty()));
+            }
+        }
     }
 
     // The Denver current conditions come from KAPA, the first station with

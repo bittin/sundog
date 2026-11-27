@@ -122,6 +122,19 @@ struct Period {
     wind_gust_kmh: Option<f64>,
     humidity_pct: Option<f64>,
     precip_chance_pct: Option<f64>,
+    /// The period's name, such as `Tuesday Night`.
+    name: Option<String>,
+    /// The text forecast of the period.
+    detailed: Option<String>,
+}
+
+/// A text field of a period as NWS gives it, or nothing when it is missing,
+/// not a text, or blank: a blank text would show as an empty line.
+fn period_text(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .filter(|text| !text.trim().is_empty())
+        .map(str::to_owned)
 }
 
 /// A forecast answer: when it was issued, and its periods in answer order.
@@ -174,6 +187,8 @@ impl Period {
             wind_gust_kmh: period_speed(period, "windGust"),
             humidity_pct: quantity(&period["relativeHumidity"], Kind::Percent),
             precip_chance_pct: quantity(&period["probabilityOfPrecipitation"], Kind::Percent),
+            name: period_text(&period["name"]),
+            detailed: period_text(&period["detailedForecast"]),
         })
     }
 }
@@ -462,6 +477,9 @@ fn daily_entries(periods: &[Period], hourly: &[Period], grid: &Grid, now: Time) 
             humidity_pct,
             precip_chance_pct,
             snow_mm: grid.snowfall_amount.amount_over(start, end),
+            day_text: day.detailed.clone(),
+            night_text: night.and_then(|n| n.detailed.clone()),
+            night_name: night.and_then(|n| n.name.clone()),
         });
     }
     entries
