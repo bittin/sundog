@@ -252,6 +252,23 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 		fi
 	fi
 
+	# With no config there is no place and no forecast, so the panel has to
+	# show sundog's own icon for nothing to show, drawn from the bytes in the
+	# binary, and never an icon of the theme. The applet logs each icon it
+	# shows, with where it comes from.
+	case "$name" in
+	plain | popup | settings)
+		if ! grep -q 'panel icon: unknown.svg, built in$' "$log"; then
+			lacking="the panel did not show the built-in unknown.svg"
+			return 0
+		fi
+		if grep -q 'panel icon: .*, from the theme$' "$log"; then
+			lacking="the panel showed an icon of the theme: $(grep 'panel icon: .*, from the theme$' "$log" | head -n 1)"
+			return 0
+		fi
+		;;
+	esac
+
 	if [ "$name" = from-disk ]; then
 		# The recorded Denver observation is -2 °C, which the panel shows as
 		# 28°F. The line comes from the start-up read of the disk, which runs
@@ -358,6 +375,9 @@ run() {
 	fail_if_exited "$name" "$log" "after its window and its log lines were complete"
 
 	case "$name" in
+	plain | popup | settings)
+		echo "sway-check: with no place the panel shows the built-in unknown.svg and no theme icon"
+		;;
 	from-disk)
 		echo "sway-check: the applet shows the saved temperature at start, before any request"
 		echo "sway-check: with no saved alert the panel shows no alert mark"
