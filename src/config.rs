@@ -67,11 +67,19 @@ impl Settings {
     /// finite and on the globe. Any other pair gives no place at all, so
     /// that a typing mistake never sends a request for the wrong spot.
     pub fn place(&self) -> Option<Place> {
+        let (latitude, longitude) = self.coordinates()?;
+        Some(Place::new(latitude, longitude))
+    }
+
+    /// The latitude and longitude of the place as the settings hold them,
+    /// not rounded as the requests are, under the same conditions as
+    /// `place`. The sun and the moon are worked out from these.
+    pub fn coordinates(&self) -> Option<(f64, f64)> {
         let latitude = self.latitude.filter(|l| l.is_finite() && l.abs() <= 90.0)?;
         let longitude = self
             .longitude
             .filter(|l| l.is_finite() && l.abs() <= 180.0)?;
-        Some(Place::new(latitude, longitude))
+        Some((latitude, longitude))
     }
 
     /// The name of the place, when a place is set and has one. Without a

@@ -81,7 +81,7 @@ impl Date {
     /// The date that lies `days` days after 1970-01-01. This is the
     /// well-known civil-from-days conversion, which counts in eras of 400
     /// years so that every leap-year rule falls out of whole divisions.
-    fn from_days(days: i64) -> Date {
+    pub fn from_days(days: i64) -> Date {
         let z = days + 719_468;
         let era = z.div_euclid(146_097);
         let day_of_era = z.rem_euclid(146_097);
@@ -101,7 +101,7 @@ impl Date {
 
     /// The number of days from 1970-01-01 to this date; the inverse of
     /// `from_days`.
-    fn to_days(self) -> i64 {
+    pub fn to_days(self) -> i64 {
         let year = self.year - i64::from(self.month <= 2);
         let era = year.div_euclid(400);
         let year_of_era = year.rem_euclid(400);
@@ -115,6 +115,29 @@ impl Date {
     /// The day after this date.
     pub fn next_day(self) -> Date {
         Date::from_days(self.to_days() + 1)
+    }
+
+    /// The day before this date.
+    pub fn previous_day(self) -> Date {
+        Date::from_days(self.to_days() - 1)
+    }
+
+    /// The day of the year, 1 for January 1.
+    pub fn day_of_year(self) -> i64 {
+        self.to_days() - Date::new_year(self.year).to_days() + 1
+    }
+
+    /// The number of days in this date's year: 366 in a leap year, else 365.
+    pub fn days_in_year(self) -> i64 {
+        Date::new_year(self.year + 1).to_days() - Date::new_year(self.year).to_days()
+    }
+
+    fn new_year(year: i64) -> Date {
+        Date {
+            year,
+            month: 1,
+            day: 1,
+        }
     }
 
     /// The day of the week, from 0 for Monday to 6 for Sunday. The count

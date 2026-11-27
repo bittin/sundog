@@ -446,7 +446,7 @@ mod tests {
         assert_eq!(fresh_until(&folder, "almanac-hourly.json"), hourly_until);
         assert_eq!(fresh_until(&folder, "almanac-outlook.json"), outlook_until);
         let panel = shown(&first, 0);
-        assert_eq!(panel.icon, "weather-showers-symbolic");
+        assert_eq!(panel.icon, view::Icon::File("rain.svg"));
         assert_eq!(panel.text, "71°F");
         assert_eq!(panel.tooltip, ["Testville", "Updated just now"]);
 
@@ -668,7 +668,7 @@ mod tests {
         assert_eq!(
             shown(&refresh, 86_420),
             view::Panel {
-                icon: "weather-symbolic",
+                icon: view::Icon::File("unknown.svg"),
                 text: "--°C".to_owned(),
                 mark: None,
                 tooltip: vec!["Waiting for the forecast".to_owned()],

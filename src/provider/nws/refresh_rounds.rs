@@ -288,7 +288,7 @@ fn a_change_from_no_place_reads_no_cache_file() {
     assert_eq!(
         crate::view::panel(&refresh.view_state(), now),
         crate::view::Panel {
-            icon: "weather-symbolic",
+            icon: crate::view::Icon::File("unknown.svg"),
             text: "--°F".to_owned(),
             mark: None,
             tooltip: vec!["Waiting for the forecast".to_owned()],

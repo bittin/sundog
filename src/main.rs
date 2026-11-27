@@ -9,12 +9,14 @@ mod config;
 mod disk_cache;
 mod geocoder;
 mod http;
+mod icons;
 mod panel;
 mod popup;
 mod provider;
 mod refresh;
 mod schedule;
 mod settings;
+mod sky;
 #[cfg(test)]
 mod test_provider;
 #[cfg(test)]

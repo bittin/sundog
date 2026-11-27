@@ -223,7 +223,7 @@ fn at_start_the_panel_shows_the_model_of_the_disk_with_its_age() {
     assert!(refresh.error().is_none());
 
     let shown = view::panel(&refresh.view_state(), started);
-    assert_eq!(shown.icon, "weather-clear-night-symbolic");
+    assert_eq!(shown.icon, view::Icon::File("clear-night-full.svg"));
     assert_eq!(shown.text, "28°F");
     assert_eq!(shown.tooltip, ["Denver, CO", "Updated 30 min ago"]);
     let later = view::panel(&refresh.view_state(), denver_now().plus(7200));

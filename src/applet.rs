@@ -138,9 +138,13 @@ pub struct Sundog {
     /// row and the hours that ended follow the clock, the forecast and the
     /// settings without a reopening. It is dropped when the popup closes.
     forecast_page: Option<ForecastView>,
-    /// The wall clock that the forecast page is computed at; the tests set
-    /// a clock of their own to move time past the end of an hour.
+    /// The wall clock that the panel and the forecast page are computed at;
+    /// the tests set a clock of their own to move time past the end of an
+    /// hour or across a sunrise.
     wall: fn() -> Time,
+    /// The weather icon that the panel showed last, so that the log tells
+    /// of each change once.
+    shown_icon: std::cell::Cell<Option<view::Icon>>,
     /// The page that the start option asks for, until the panel window is
     /// shown and the popup can open from it.
     open_at_start: Option<Page>,
@@ -308,9 +312,14 @@ impl cosmic::Application for Sundog {
     fn view(&self) -> Element<'_, Message> {
         let anchor = self.panel.anchor;
         let metrics = self.panel.size.metrics();
-        // The age shown is worked out again at each view; the tick every
-        // 30 s makes a view even while no round ends.
-        let shown = view::panel(&self.refresh.view_state(), Time::now());
+        // The age and the icon's time of day are worked out again at each
+        // view; the tick every 30 s makes a view even while no round ends.
+        let shown = view::panel(&self.refresh.view_state(), (self.wall)());
+        // One line each time the weather icon changes, since the log is the
+        // only way to see which icon a headless panel shows.
+        if self.shown_icon.replace(Some(shown.icon)) != Some(shown.icon) {
+            crate::log(&format!("panel icon: {}", shown.icon.describe()));
+        }
         let content = button_content(applet_window::layout(anchor), metrics, &shown);
         let (horizontal, vertical) = applet_window::button_padding(anchor, metrics);
         let button = widget::button::custom(
@@ -382,6 +391,7 @@ impl Sundog {
             system_zone: None,
             forecast_page: None,
             wall: Time::now,
+            shown_icon: std::cell::Cell::new(None),
             geocoder: geocoder::geocoder(),
             settings_page: SettingsPage::default(),
             last_search: 0,
@@ -488,7 +498,7 @@ impl Sundog {
                 // saved forecast before any request, which is otherwise
                 // hard to tell from a panel that shows data either way.
                 if from_disk {
-                    let shown = view::panel(&self.refresh.view_state(), Time::now());
+                    let shown = view::panel(&self.refresh.view_state(), (self.wall)());
                     if self.refresh.model().is_some() {
                         crate::log(&format!("at start the saved forecast shows {}", shown.text));
                     }
@@ -1340,10 +1350,14 @@ fn button_content(
             .class(class)
             .into()
     };
+    let weather_icon = || match shown.icon {
+        view::Icon::File(name) => file_icon(name, metrics.icon),
+        view::Icon::Theme(name) => icon(name, on_background_icon()),
+    };
     let items: Vec<Element<'static, Message>> = button_parts(shown)
         .into_iter()
         .map(|part| match part {
-            ButtonPart::WeatherIcon => icon(shown.icon, on_background_icon()),
+            ButtonPart::WeatherIcon => weather_icon(),
             ButtonPart::Mark(mark) => icon(mark.icon, mark_icon(mark.color)),
             ButtonPart::Text => styled_text(metrics.text, shown.text.clone()).into(),
         })
@@ -1358,6 +1372,18 @@ fn button_content(
             .align_x(Alignment::Center)
             .into(),
     }
+}
+
+/// One of sundog's icon files at `size` pixels, from the bytes built into
+/// the binary. It is drawn as a colour icon, with no colour of the theme
+/// laid over it, so that its own colours stay on a light and a dark panel.
+fn file_icon(name: &'static str, size: u16) -> Element<'static, Message> {
+    // Every name the view gives is one of the built-in files, which a test
+    // checks; an empty image is still better than a panic in the panel.
+    let bytes = crate::icons::bytes(name).unwrap_or_default();
+    widget::icon::icon(widget::icon::from_svg_bytes(bytes))
+        .size(size)
+        .into()
 }
 
 /// The text of the button in the style that fits the panel's size.
@@ -2226,6 +2252,7 @@ mod tests {
                     unit: Unit::Fahrenheit,
                     refresh_minutes: 15,
                     alerts: Some(&alerts),
+                    place: Some((39.74, -104.99)),
                 };
                 view::panel(&state, fetched)
             })
@@ -2253,7 +2280,7 @@ mod tests {
     fn the_mark_stands_between_the_weather_icon_and_the_text() {
         let gap = f32::from(SPACING);
         let panels = alert_panels();
-        assert_eq!(panels[1].icon, "dialog-warning-symbolic");
+        assert_eq!(panels[1].icon, view::Icon::Theme("dialog-warning-symbolic"));
         for shown in &panels {
             let mark = shown.mark.expect("an active alert");
             let unmarked = view::Panel {
@@ -2517,5 +2544,104 @@ mod tests {
         let _ = applet.update(Message::Pressed(button()));
         assert!(rows(&applet).iter().all(|(_, expanded)| !expanded));
         assert_eq!(rows(&applet).len(), 4);
+    }
+
+    /// An applet that shows the recorded clear Denver forecast after one
+    /// round, with the test's wall clock, and the provider that counts its
+    /// rounds.
+    fn denver_applet() -> (Sundog, Arc<crate::refresh::tests::Counting>) {
+        let model = crate::provider::sample_model();
+        let provider = Arc::new(crate::refresh::tests::Counting {
+            rounds: std::sync::Mutex::new(0),
+            results: vec![Ok(())],
+            model: model.clone(),
+        });
+        let mut core = Core::default();
+        core.set_main_window_id(Some(window::Id::unique()));
+        let refresh = Refresh::new(provider.clone(), None);
+        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        applet.wall = test_wall;
+        set_wall(model.now);
+        let load = applet
+            .refresh
+            .settings_changed(crate::refresh::tests::denver_settings(), Clocks::read())
+            .unwrap();
+        let round = applet
+            .refresh
+            .finished(load.run_at(model.now), Clocks::read())
+            .expect("the first round follows the read of the disk");
+        let _ = applet.update(Message::Done(Box::new(round.run_at(model.now))));
+        assert!(applet.refresh.model().is_some());
+        assert_eq!(applet.refresh.running_job(), None);
+        (applet, provider)
+    }
+
+    /// The weather icon that the panel draws now: the one its view gives.
+    fn drawn_icon(applet: &Sundog) -> view::Icon {
+        let _ = applet.view();
+        applet.shown_icon.get().expect("the view sets the icon")
+    }
+
+    /// The file that the expected table gives clear current conditions at a
+    /// time of day and a phase of the moon.
+    fn clear_file(time_of_day: &str, phase: &str) -> String {
+        crate::testing::v02::read_tsv("expected/icons/current.tsv")
+            .into_iter()
+            .find(|row| {
+                row["condition"] == "clear"
+                    && row["version"] == time_of_day
+                    && row["phase"] == phase
+            })
+            .unwrap_or_else(|| panic!("clear {time_of_day} {phase}"))["file"]
+            .clone()
+    }
+
+    // With the clear Denver forecast at the Denver place, the panel shows
+    // at each moment of the expected Denver times of day the file of that
+    // time of day and of the moon seen then: the sun at the horizon in the
+    // half hours around sunrise and sunset, the day file between them, and
+    // the moon of the moment at night. The clock moves at each tick and no
+    // tick starts a round.
+    #[test]
+    fn the_panel_shows_the_sun_and_moon_of_the_moment_at_the_place() {
+        let (mut applet, provider) = denver_applet();
+        let rows: Vec<_> = crate::testing::v02::read_tsv("expected/sky/versions.tsv")
+            .into_iter()
+            .filter(|row| row["place"] == "denver")
+            .collect();
+        assert!(rows.len() >= 100);
+        let mut seen = std::collections::BTreeSet::new();
+        for row in &rows {
+            set_wall(at(&row["moment"]));
+            let _ = applet.update(Message::Tick);
+            let expected = clear_file(&row["version"], &row["phase"]);
+            let view::Icon::File(file) = drawn_icon(&applet) else {
+                panic!("{}: a theme icon", row["moment"]);
+            };
+            assert_eq!(file, expected, "{} {}", row["moment"], row["version"]);
+            seen.insert(row["version"].clone());
+        }
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert_eq!(*provider.rounds.lock().unwrap(), 1);
+        assert_eq!(applet.refresh.running_job(), None);
+    }
+
+    // The clear Denver forecast is shown 15 s before the half hour ahead of
+    // the sunset of November 24 begins, with the day file. The clock moves
+    // 30 s, past that edge, with no new round: the tick that follows makes
+    // the panel show the sunset file, and starts no request.
+    #[test]
+    fn the_icon_changes_at_the_next_tick_across_the_edge_of_a_window() {
+        let (mut applet, provider) = denver_applet();
+        // Sunset at Denver on 2026-11-24 is at 23:39:35Z, so its window
+        // begins at 23:09:35Z.
+        set_wall(at("2026-11-24T23:09:20Z"));
+        let _ = applet.update(Message::Tick);
+        assert_eq!(drawn_icon(&applet), view::Icon::File("clear-day.svg"));
+        set_wall(at("2026-11-24T23:09:50Z"));
+        let _ = applet.update(Message::Tick);
+        assert_eq!(drawn_icon(&applet), view::Icon::File("clear-sunset.svg"));
+        assert_eq!(*provider.rounds.lock().unwrap(), 1);
+        assert_eq!(applet.refresh.running_job(), None);
     }
 }

@@ -334,6 +334,7 @@ impl Refresh {
                     s.refresh_minutes
                 }),
             alerts: self.alerts(),
+            place: self.settings.as_ref().and_then(Settings::coordinates),
         }
     }
 

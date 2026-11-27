@@ -1,24 +1,26 @@
-//! What the panel button shows: an icon of the theme, a short text beside
-//! it, a mark while a weather alert is active, and a tooltip, all worked
-//! out from the forecast, the alerts and the state of their refresh.
+//! What the panel button shows: one of sundog's weather icons, a short text
+//! beside it, a mark while a weather alert is active, and a tooltip, all
+//! worked out from the forecast, the alerts, the place and the state of
+//! their refresh.
 //!
 //! This is kept apart from the drawing so that every text can be tested
 //! without a window, and so that the view reads only the provider-neutral
-//! model: the condition, day or night, the temperature and the times, and
-//! each alert's title and level.
+//! model: the condition, the temperature and the times, and each alert's
+//! title and level. Whether the sun is up comes from the place and the
+//! clock, not from the model, so that the icon follows sunrise and sunset
+//! between two rounds.
 
+use crate::icons;
 use crate::provider::alerts::{Alert, Level};
-use crate::provider::{AlertList, Condition, Current, Forecast, ProviderError};
+use crate::provider::{AlertList, Current, Forecast, ProviderError};
 use crate::schedule;
+use crate::sky;
 use crate::time::Time;
 use crate::units::{Unit, temperature_text};
 
-/// The icon while there is nothing to show, and for a forecast that has no
-/// current conditions.
-pub const NO_DATA_ICON: &str = "weather-symbolic";
-
-/// The icon when a round has failed and there is no earlier forecast to
-/// show instead.
+/// The icon of the theme when a round has failed and there is no earlier
+/// forecast to show instead. It is the only theme icon the panel uses for
+/// the weather part, because it tells of a problem, not of the weather.
 pub const ERROR_ICON: &str = "dialog-warning-symbolic";
 
 /// The icon of the mark that tells of an active weather alert. It is the
@@ -49,6 +51,9 @@ pub struct State<'a> {
     pub unit: Unit,
     /// The configured refresh interval, before it is held to its bounds.
     pub refresh_minutes: u32,
+    /// The latitude and longitude of the configured place, in degrees, as
+    /// the settings hold them, for where the sun and the moon stand there.
+    pub place: Option<(f64, f64)>,
     /// The alerts of the configured place, ended or not, once an alert
     /// answer has been read for it. Which of them are active is worked out
     /// at each view, so that an alert leaves the panel when it ends even
@@ -56,11 +61,31 @@ pub struct State<'a> {
     pub alerts: Option<&'a AlertList>,
 }
 
+/// The weather icon of the panel button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    /// One of sundog's own icon files, by its name, drawn in its colours.
+    File(&'static str),
+    /// The name of a symbolic icon of the theme, drawn in the panel's
+    /// colour for content.
+    Theme(&'static str),
+}
+
+impl Icon {
+    /// The icon as the log writes it: the file's name, or the theme
+    /// icon's name with where it comes from.
+    pub fn describe(self) -> String {
+        match self {
+            Icon::File(name) => format!("{name}, built in"),
+            Icon::Theme(name) => format!("{name}, from the theme"),
+        }
+    }
+}
+
 /// The content of the panel button.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Panel {
-    /// The name of a symbolic icon of the theme.
-    pub icon: &'static str,
+    pub icon: Icon,
     /// The text beside the icon: the temperature, and the age of the data
     /// when it is too old.
     pub text: String,
@@ -151,7 +176,7 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
     let unknown = no_temperature(state.unit);
     if state.no_place {
         return Panel {
-            icon: NO_DATA_ICON,
+            icon: Icon::File(icons::UNKNOWN),
             text: unknown,
             mark: None,
             tooltip: vec![NO_PLACE.to_owned()],
@@ -160,13 +185,13 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
     let Some(model) = state.model else {
         return match state.error {
             Some(error) => Panel {
-                icon: ERROR_ICON,
+                icon: Icon::Theme(ERROR_ICON),
                 text: unknown,
                 mark: None,
                 tooltip: vec![error_message(error)],
             },
             None => Panel {
-                icon: NO_DATA_ICON,
+                icon: Icon::File(icons::UNKNOWN),
                 text: unknown,
                 mark: None,
                 tooltip: vec![WAITING.to_owned()],
@@ -194,10 +219,36 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
         None => format!("Updated {} ago", long_age(age)),
     });
     Panel {
-        icon: current.map_or(NO_DATA_ICON, icon),
+        icon: Icon::File(current_icon(current, state.place, now)),
         text,
         mark: None,
         tooltip,
+    }
+}
+
+/// The icon file of the current conditions at `now`, by their condition,
+/// where the sun stands at the place and the phase of the moon seen there.
+/// It is worked out at each view rather than kept, so that it changes at
+/// sunrise and sunset with no new round. With no current conditions it is
+/// the file for nothing to show.
+pub fn current_icon(
+    current: Option<&Current>,
+    place: Option<(f64, f64)>,
+    now: Time,
+) -> &'static str {
+    let Some(current) = current else {
+        return icons::UNKNOWN;
+    };
+    match place {
+        Some((latitude, longitude)) => icons::current(
+            current.condition,
+            sky::time_of_day(now, latitude, longitude),
+            sky::phase_seen(now, latitude),
+        ),
+        // A forecast is only ever shown for a configured place, so this is
+        // not reached; without coordinates the day or night of the data is
+        // the best there is.
+        None => icons::entry(current.condition, current.is_day),
     }
 }
 
@@ -206,33 +257,6 @@ fn no_temperature(unit: Unit) -> String {
     match unit {
         Unit::Celsius => "--°C".to_owned(),
         Unit::Fahrenheit => "--°F".to_owned(),
-    }
-}
-
-/// The theme icon of the current weather. Conditions whose look does not
-/// change after dark share one icon for day and night.
-pub fn icon(current: &Current) -> &'static str {
-    condition_icon(current.condition, current.is_day)
-}
-
-/// The theme icon of a condition by day (`day` true) or by night. The
-/// popup's hourly rows use it with each hour's own condition, so that they
-/// match the icon that the panel would show at that hour.
-pub fn condition_icon(condition: Condition, day: bool) -> &'static str {
-    match condition {
-        Condition::Clear if day => "weather-clear-symbolic",
-        Condition::Clear => "weather-clear-night-symbolic",
-        Condition::PartlyCloudy if day => "weather-few-clouds-symbolic",
-        Condition::PartlyCloudy => "weather-few-clouds-night-symbolic",
-        Condition::Cloudy => "weather-overcast-symbolic",
-        Condition::Fog => "weather-fog-symbolic",
-        Condition::Showers => "weather-showers-scattered-symbolic",
-        Condition::Rain => "weather-showers-symbolic",
-        // The theme has no icon for graupel, and snow is the nearest.
-        Condition::Snow | Condition::Sleet | Condition::Graupel => "weather-snow-symbolic",
-        Condition::Thunderstorm => "weather-storm-symbolic",
-        Condition::Severe => "weather-severe-alert-symbolic",
-        Condition::Unknown => NO_DATA_ICON,
     }
 }
 
@@ -314,8 +338,9 @@ pub fn error_message(error: &ProviderError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider::Condition;
     use crate::provider::{Source, sample_alerts, sample_model};
-    use crate::testing::{data, expected};
+    use crate::testing::{data, expected, v02};
     use crate::time::parse_iso;
     use serde_json::{Value, json};
 
@@ -333,66 +358,47 @@ mod tests {
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
             alerts: None,
+            place: Some(DENVER),
         }
     }
+
+    /// The place of the recorded Denver forecast.
+    const DENVER: (f64, f64) = (39.74, -104.99);
 
     fn lines(lines: &[&str]) -> Vec<String> {
         lines.iter().map(|l| (*l).to_owned()).collect()
     }
 
-    // Each condition shows its own icon by day and by night beside the
-    // temperature of the recorded Denver forecast; without a temperature
-    // the text is `--°F`, and a forecast with no current conditions shows
-    // the plain weather icon, not the warning one.
+    /// The file that the expected table of the current conditions gives
+    /// for a condition, a time of day and a phase of the moon.
+    fn current_file(condition: &str, time_of_day: &str, phase: &str) -> String {
+        v02::read_tsv("expected/icons/current.tsv")
+            .into_iter()
+            .find(|row| {
+                row["condition"] == condition
+                    && row["version"] == time_of_day
+                    && row["phase"] == phase
+            })
+            .unwrap_or_else(|| panic!("{condition} {time_of_day} {phase}"))["file"]
+            .clone()
+    }
+
+    // The recorded Denver forecast, a clear evening at -2 °C under a full
+    // moon, shows the clear night file with the full moon beside `28°F`.
+    // Each condition at that moment shows the night file that the expected
+    // table gives it, whatever day or night the data itself says, because
+    // where the sun stands comes from the place and the clock. Without a
+    // temperature the text is `--°F`; a forecast with no current conditions
+    // shows the file for nothing to show, not the warning icon of the
+    // theme, and no theme icon at all.
     #[test]
-    fn each_condition_has_its_icon_by_day_and_night_beside_the_temperature() {
-        let table = [
-            (
-                "clear",
-                "weather-clear-symbolic",
-                "weather-clear-night-symbolic",
-            ),
-            (
-                "partly_cloudy",
-                "weather-few-clouds-symbolic",
-                "weather-few-clouds-night-symbolic",
-            ),
-            (
-                "cloudy",
-                "weather-overcast-symbolic",
-                "weather-overcast-symbolic",
-            ),
-            ("fog", "weather-fog-symbolic", "weather-fog-symbolic"),
-            (
-                "showers",
-                "weather-showers-scattered-symbolic",
-                "weather-showers-scattered-symbolic",
-            ),
-            (
-                "rain",
-                "weather-showers-symbolic",
-                "weather-showers-symbolic",
-            ),
-            ("snow", "weather-snow-symbolic", "weather-snow-symbolic"),
-            ("sleet", "weather-snow-symbolic", "weather-snow-symbolic"),
-            ("graupel", "weather-snow-symbolic", "weather-snow-symbolic"),
-            (
-                "thunderstorm",
-                "weather-storm-symbolic",
-                "weather-storm-symbolic",
-            ),
-            (
-                "severe",
-                "weather-severe-alert-symbolic",
-                "weather-severe-alert-symbolic",
-            ),
-            ("unknown", "weather-symbolic", "weather-symbolic"),
-        ];
-        assert_eq!(table.len(), Condition::ALL.len());
+    fn the_panel_shows_the_file_of_the_current_conditions_beside_the_temperature() {
         let recorded = denver();
         let now = recorded.now;
         let shown = panel(&state(Some(&recorded), None), now);
-        assert_eq!(shown.icon, "weather-clear-night-symbolic");
+        let night = current_file("clear", "night", "full");
+        assert_eq!(night, "clear-night-full.svg");
+        assert_eq!(shown.icon, Icon::File("clear-night-full.svg"));
         assert_eq!(shown.text, "28°F");
         let celsius = State {
             unit: Unit::Celsius,
@@ -400,30 +406,40 @@ mod tests {
         };
         assert_eq!(panel(&celsius, now).text, "-2°C");
 
-        for (name, day_icon, night_icon) in table {
-            let condition = *Condition::ALL.iter().find(|c| c.name() == name).unwrap();
-            for (is_day, expected) in [(true, day_icon), (false, night_icon)] {
+        for &condition in &Condition::ALL {
+            let expected = current_file(condition.name(), "night", "full");
+            for is_day in [true, false] {
                 let mut model = denver();
                 let current = model.current.as_mut().unwrap();
                 current.condition = condition;
                 current.is_day = is_day;
                 let shown = panel(&state(Some(&model), None), now);
-                assert_eq!(shown.icon, expected, "{name}, day {is_day}");
-                assert_eq!(shown.text, "28°F", "{name}, day {is_day}");
+                let case = format!("{}, day {is_day}", condition.name());
+                assert_eq!(file_of(&shown), expected, "{case}");
+                assert_eq!(shown.text, "28°F", "{case}");
             }
         }
 
         let mut no_temperature = denver();
         no_temperature.current.as_mut().unwrap().temperature_c = None;
         let shown = panel(&state(Some(&no_temperature), None), now);
-        assert_eq!(shown.icon, "weather-clear-night-symbolic");
+        assert_eq!(shown.icon, Icon::File("clear-night-full.svg"));
         assert_eq!(shown.text, "--°F");
 
         let mut no_current = denver();
         no_current.current = None;
         let shown = panel(&state(Some(&no_current), None), now);
-        assert_eq!(shown.icon, "weather-symbolic");
+        assert_eq!(shown.icon, Icon::File("unknown.svg"));
         assert_eq!(shown.text, "--°F");
+    }
+
+    /// The name of the icon file that the panel shows; a theme icon fails
+    /// the test.
+    fn file_of(shown: &Panel) -> &'static str {
+        match shown.icon {
+            Icon::File(name) => name,
+            Icon::Theme(name) => panic!("the theme icon {name} in place of a file"),
+        }
     }
 
     /// The Denver forecast with its current conditions fetched at `fetched`
@@ -493,19 +509,20 @@ mod tests {
         assert_eq!(shown.tooltip, lines(&["Updated 2 min ago"]));
     }
 
-    // Before the first answer the panel shows the plain weather icon, no
-    // temperature and that it is waiting; with no place it says so. After a
-    // failed round with no forecast it shows the warning icon and the
-    // message of the error's kind; with a forecast from before, it keeps
-    // that forecast's temperature and icon, and only the tooltip changes.
+    // Before the first answer the panel shows sundog's file for nothing to
+    // show, no temperature and that it is waiting; with no place it shows
+    // the same and says so. After a failed round with no forecast it shows
+    // the warning icon of the theme and the message of the error's kind;
+    // with a forecast from before, it keeps that forecast's temperature and
+    // icon file, and only the tooltip changes.
     #[test]
     fn the_view_before_any_data_and_after_each_kind_of_error() {
-        let now = Time::from_unix(1_800_000_000);
+        let now = denver().now;
         let waiting = panel(&state(None, None), now);
         assert_eq!(
             waiting,
             Panel {
-                icon: "weather-symbolic",
+                icon: Icon::File("unknown.svg"),
                 text: "--°F".to_owned(),
                 mark: None,
                 tooltip: lines(&["Waiting for the forecast"]),
@@ -518,12 +535,13 @@ mod tests {
         assert_eq!(panel(&celsius, now).text, "--°C");
         let no_place = State {
             no_place: true,
+            place: None,
             ..state(None, None)
         };
         assert_eq!(
             panel(&no_place, now),
             Panel {
-                icon: "weather-symbolic",
+                icon: Icon::File("unknown.svg"),
                 text: "--°F".to_owned(),
                 mark: None,
                 tooltip: lines(&["No place set"]),
@@ -559,7 +577,7 @@ mod tests {
             assert_eq!(
                 alone,
                 Panel {
-                    icon: "dialog-warning-symbolic",
+                    icon: Icon::Theme("dialog-warning-symbolic"),
                     text: "--°F".to_owned(),
                     mark: None,
                     tooltip: lines(&[message]),
@@ -570,7 +588,7 @@ mod tests {
             assert_eq!(
                 kept,
                 Panel {
-                    icon: "weather-clear-night-symbolic",
+                    icon: Icon::File("clear-night-full.svg"),
                     text: "28°F".to_owned(),
                     mark: None,
                     tooltip: lines(&["Denver, CO", message]),

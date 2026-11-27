@@ -456,7 +456,7 @@ fn hour_view(entry: &HourlyEntry, now: Time, unit: Unit, zone: &TimeZone) -> Hou
     };
     HourView {
         time,
-        icon: view::condition_icon(entry.condition, entry.is_day),
+        icon: theme_icon(entry.condition, entry.is_day),
         temperature: temperature(entry.temperature_c, unit),
         feels_like: feels_like(entry.feels_like_c, unit),
         wind: wind(
@@ -499,7 +499,7 @@ fn day_view(entry: &DailyEntry, today: Option<Date>, unit: Unit) -> DayView {
         day: day_name(entry.date, today),
         // A day's icon is always the daytime one: the row stands for the
         // whole day, not for the hour that is under way.
-        icon: view::condition_icon(entry.condition, true),
+        icon: theme_icon(entry.condition, true),
         condition: condition_text(entry.condition).to_owned(),
         high: format!("High {}", temperature(entry.temp_high_c, unit)),
         low: format!("Low {}", temperature(entry.temp_low_c, unit)),
@@ -599,7 +599,7 @@ fn age_words(seconds: i64) -> String {
 fn current_view(current: Option<&Current>, unit: Unit, zone: &TimeZone) -> CurrentView {
     let Some(current) = current else {
         return CurrentView {
-            icon: view::NO_DATA_ICON,
+            icon: NO_DATA_ICON,
             temperature: temperature(None, unit),
             condition: NO_CURRENT.to_owned(),
             feels_like: None,
@@ -619,7 +619,7 @@ fn current_view(current: Option<&Current>, unit: Unit, zone: &TimeZone) -> Curre
         (Source::Forecast, _) => format!("From the forecast for {time}"),
     };
     CurrentView {
-        icon: view::icon(current),
+        icon: theme_icon(current.condition, current.is_day),
         temperature: temperature(current.temperature_c, unit),
         condition: condition_text(current.condition).to_owned(),
         feels_like: Some(feels_like(current.feels_like_c, unit)),
@@ -711,6 +711,32 @@ pub fn snow(mm: Option<f64>, unit: Unit) -> String {
     match mm {
         Some(mm) => format!("Snow {}", snow_text(mm, unit)),
         None => "Snow --".to_owned(),
+    }
+}
+
+/// The theme icon of the popup while there is nothing to show, and for a
+/// forecast that has no current conditions.
+pub const NO_DATA_ICON: &str = "weather-symbolic";
+
+/// The theme icon that the popup shows for a condition by day (`day` true)
+/// or by night. The panel draws sundog's own icon files instead; the popup
+/// keeps the theme's icons until its new pages replace it. Conditions whose
+/// look does not change after dark share one icon for day and night.
+pub fn theme_icon(condition: Condition, day: bool) -> &'static str {
+    match condition {
+        Condition::Clear if day => "weather-clear-symbolic",
+        Condition::Clear => "weather-clear-night-symbolic",
+        Condition::PartlyCloudy if day => "weather-few-clouds-symbolic",
+        Condition::PartlyCloudy => "weather-few-clouds-night-symbolic",
+        Condition::Cloudy => "weather-overcast-symbolic",
+        Condition::Fog => "weather-fog-symbolic",
+        Condition::Showers => "weather-showers-scattered-symbolic",
+        Condition::Rain => "weather-showers-symbolic",
+        // The theme has no icon for graupel, and snow is the nearest.
+        Condition::Snow | Condition::Sleet | Condition::Graupel => "weather-snow-symbolic",
+        Condition::Thunderstorm => "weather-storm-symbolic",
+        Condition::Severe => "weather-severe-alert-symbolic",
+        Condition::Unknown => NO_DATA_ICON,
     }
 }
 
@@ -1152,6 +1178,7 @@ mod tests {
                 unit: Unit::Fahrenheit,
                 refresh_minutes: 15,
                 alerts: None,
+                place: Some((39.74, -104.99)),
             };
             let tooltip = view::panel(&state, fetched.plus(age)).tooltip;
             assert_eq!(tooltip.last(), Some(&row["text"]), "{age}");
@@ -1165,6 +1192,7 @@ mod tests {
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
             alerts: None,
+            place: Some((39.74, -104.99)),
         };
         let tooltip = view::panel(&state, fetched.plus(30)).tooltip;
         assert_eq!(tooltip, ["Denver, CO", "Updated just now"]);
