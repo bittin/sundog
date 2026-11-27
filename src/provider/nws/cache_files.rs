@@ -136,6 +136,44 @@ fn refused_files_and_files_of_another_place_are_ignored_and_removed() {
     assert!(!folder.join("nws-hourly.json").exists());
 }
 
+// The store of read alerts, `viewed-alerts.json`, sits in the cache folder
+// beside the cache files. At start the checks of the cache files neither
+// use it nor remove it, beside the good hourly file and beside each of the
+// refused ones, which are removed; and the store still reads as before.
+#[test]
+fn the_store_of_read_alerts_is_neither_used_nor_removed_at_start() {
+    let folder = scratch("nws-cache-viewed");
+    let store = data("expected/viewed/good.json");
+    let viewed_file = folder.join(crate::viewed::FILE_NAME);
+    fs::copy(&store, &viewed_file).unwrap();
+    let before = crate::viewed::read(&folder);
+    assert_eq!(before.entries().len(), 3);
+
+    let disk = DiskCache::new(folder.clone(), "nws");
+    let provider = nws(Scenario::new(&[]));
+    let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
+    let now: Time = parse_iso("2026-11-24T02:00:00Z").unwrap().time;
+    for (name, used) in [
+        ("hourly-good.json", 1),
+        ("hourly-broken.json", 0),
+        ("hourly-version-0.json", 0),
+        ("hourly-old.json", 0),
+    ] {
+        place_file(&folder, name);
+        crate::take_logged();
+        let loaded = disk.load(DENVER_TEXT, now, &reads_as);
+        assert_eq!(loaded.len(), used, "{name}");
+        assert!(loaded.iter().all(|c| c.url == HOURLY), "{name}");
+        let logged = crate::take_logged();
+        assert!(
+            logged.iter().all(|line| !line.contains("viewed-alerts")),
+            "{name}: {logged:?}"
+        );
+        assert_eq!(fs::read(&viewed_file).unwrap(), fs::read(&store).unwrap());
+    }
+    assert_eq!(crate::viewed::read(&folder), before);
+}
+
 // A folder in the cache folder, and a link named `nws-hourly.json` to a
 // copy of the good file outside it, are neither used nor removed: the link
 // is not followed, so no hourly answer comes from the disk, although the

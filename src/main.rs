@@ -24,6 +24,7 @@ mod testing;
 mod time;
 mod units;
 mod view;
+mod viewed;
 mod window;
 
 /// Prints one line to standard error, where the panel's session log

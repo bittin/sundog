@@ -5,7 +5,8 @@
 //! with the last answer of that kind that the provider marked for the disk.
 //! A file is a JSON object with a format mark, a version, the place it
 //! belongs to and the answer's body as it arrived. At start, a file is used
-//! only when every one of those still fits; any other file is removed. The
+//! only when every one of those still fits; any other file is removed,
+//! except the store of the alerts the user has read (`crate::viewed`). The
 //! disk is never needed for a round: a file that cannot be written gives
 //! one log line, and the applet goes on from memory.
 
@@ -195,6 +196,11 @@ impl DiskCache {
         let mut usable = Vec::new();
         for entry in entries.flatten() {
             if !entry.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            // The store of the alerts the user has read lives in the same
+            // folder, but it is no cache file and must survive the start.
+            if entry.file_name() == crate::viewed::FILE_NAME {
                 continue;
             }
             let path = entry.path();

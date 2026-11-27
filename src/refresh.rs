@@ -25,6 +25,7 @@ use crate::schedule::{Clocks, MAX_ERROR_WAIT_SECONDS, Outcome, Schedule};
 use crate::time::Time;
 use crate::units::Unit;
 use crate::view;
+use crate::viewed::Viewed;
 
 /// Work that touches the disk or the network, to run off the applet's
 /// update and view.
@@ -215,6 +216,12 @@ pub struct Refresh {
     running: Option<(u64, Arc<AtomicBool>)>,
     /// The number of the last job started.
     last_job: u64,
+    /// The alerts whose full statement the user opened, of every place.
+    viewed: Viewed,
+    /// The number of the last change of `viewed`, which the applet writes
+    /// to disk; it numbers the writes so that the latest set is written
+    /// last.
+    viewed_changes: u64,
 }
 
 impl Refresh {
@@ -235,6 +242,8 @@ impl Refresh {
             round_outcome: None,
             running: None,
             last_job: 0,
+            viewed: Viewed::default(),
+            viewed_changes: 0,
         }
     }
 
@@ -262,8 +271,57 @@ impl Refresh {
     /// round.
     #[cfg(test)]
     pub fn hold_alerts(&mut self, alerts: Option<AlertList>, error: Option<ProviderError>) {
-        self.alerts = alerts;
+        match alerts {
+            Some(list) => self.hold_list(list),
+            None => self.alerts = None,
+        }
         self.alert_error = error;
+    }
+
+    /// Holds a new alert list of the configured place, and drops from the
+    /// read alerts the IDs of this place that the list no longer holds.
+    fn hold_list(&mut self, list: AlertList) {
+        if let Some(place) = &self.place {
+            let ids: Vec<&str> = list.alerts.iter().map(|a| a.id.as_str()).collect();
+            if self.viewed.list(&place.text, &ids) {
+                self.viewed_changes += 1;
+            }
+        }
+        self.alerts = Some(list);
+    }
+
+    /// The alerts whose full statement the user opened.
+    pub fn viewed(&self) -> &Viewed {
+        &self.viewed
+    }
+
+    /// Takes the set read from disk at start, before any alert list is
+    /// held. It counts as no change, since the disk holds it already.
+    pub fn start_viewed(&mut self, viewed: Viewed) {
+        self.viewed = viewed;
+    }
+
+    /// The number of the last change of the read alerts; 0 before any.
+    pub fn viewed_changes(&self) -> u64 {
+        self.viewed_changes
+    }
+
+    /// The user opened the full statement of the alert `id`. Only an
+    /// alert that is active at `now` in the list of the configured place
+    /// counts; it is then read, kept with that place. Gives whether the
+    /// set changed.
+    pub fn statement_opened(&mut self, id: &str, now: Time) -> bool {
+        let (Some(place), Some(list)) = (&self.place, &self.alerts) else {
+            return false;
+        };
+        if !list.active(now).iter().any(|alert| alert.id == id) {
+            return false;
+        }
+        let changed = self.viewed.open(id, &place.text);
+        if changed {
+            self.viewed_changes += 1;
+        }
+        changed
     }
 
     /// The error of the last alert request, when it failed.
@@ -483,8 +541,8 @@ impl Refresh {
                     if model.is_some() {
                         self.model = model;
                     }
-                    if alerts.is_some() {
-                        self.alerts = alerts;
+                    if let Some(list) = alerts {
+                        self.hold_list(list);
                     }
                     self.schedule.start(now);
                 }
@@ -550,7 +608,7 @@ impl Refresh {
     fn alerts_ended(&mut self, result: Result<AlertList, ProviderError>, now: Clocks) {
         match result {
             Ok(list) => {
-                self.alerts = Some(list);
+                self.hold_list(list);
                 self.alert_error = None;
                 self.alert_wait_until = None;
             }

@@ -502,6 +502,93 @@ mod tests {
         )
     }
 
+    /// The read alerts of `refresh` as `(id, place)` pairs.
+    fn read_ids(refresh: &Refresh) -> Vec<(String, String)> {
+        refresh
+            .viewed()
+            .entries()
+            .iter()
+            .map(|e| (e.id.clone(), e.place.clone()))
+            .collect()
+    }
+
+    // With alerts `gale` and `frost` at here, opening the statement of the
+    // gale makes it read with the place here, once; an alert that is not in
+    // the list is not added. A restart whose set also holds an alert of
+    // here that has gone, and one of another place, drops the first when
+    // the list read from disk is held and keeps the gale and the other. A
+    // later alert answer that does not read, and a change of place, leave
+    // the set as it was; the empty list of the other place then drops only
+    // that place's alert. Back at here, the gale is still read; an answer
+    // of here with no alert drops it.
+    #[test]
+    fn read_alerts_change_only_by_an_opened_statement_and_a_list_of_their_place() {
+        let folder = scratch("second-provider-viewed");
+        let transport = Canned::new();
+        transport.answer(HOURLY_URL, HERE, "21.5 rain");
+        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        transport.answer(HOURLY_URL, THERE, "20.0 rain");
+        transport.answer(OUTLOOK_URL, THERE, "28.0");
+        let end = Time::from_unix(START + 86400);
+        let both = format!("frost minor {end}\ngale severe {end}");
+        transport.answer(WARNINGS_URL, HERE, &both);
+        transport.answer(WARNINGS_URL, THERE, &format!("storm severe {end}"));
+        let mut refresh = with_warnings(&transport, &folder);
+        let load = refresh.settings_changed(here(), at(0));
+        run(&mut refresh, &transport, load, 0);
+        assert_eq!(alert_ids(&refresh, 0), ["gale", "frost"]);
+        assert_eq!(refresh.viewed_changes(), 0);
+
+        let now = Time::from_unix(START);
+        assert!(!refresh.statement_opened("storm", now));
+        assert!(refresh.statement_opened("gale", now));
+        assert!(!refresh.statement_opened("gale", now));
+        let gale = vec![("gale".to_owned(), HERE.to_owned())];
+        assert_eq!(read_ids(&refresh), gale);
+        assert_eq!(refresh.viewed_changes(), 1);
+
+        let mut kept = refresh.viewed().clone();
+        kept.open("thaw", HERE);
+        kept.open("storm", THERE);
+        let mut refresh = with_warnings(&transport, &folder);
+        refresh.start_viewed(kept);
+        let load = refresh.settings_changed(here(), at(0)).unwrap();
+        let round = refresh.finished(load.run_at(Time::from_unix(START + 60)), at(0));
+        let both_read = vec![
+            ("gale".to_owned(), HERE.to_owned()),
+            ("storm".to_owned(), THERE.to_owned()),
+        ];
+        assert_eq!(read_ids(&refresh), both_read);
+        assert_eq!(refresh.viewed_changes(), 1);
+        run(&mut refresh, &transport, round, 60);
+
+        transport.answer(WARNINGS_URL, HERE, "gale not-a-level");
+        let round = refresh.poll(at(960));
+        run(&mut refresh, &transport, round, 960);
+        assert!(refresh.alert_error().is_some());
+        assert_eq!(read_ids(&refresh), both_read);
+
+        transport.answer(WARNINGS_URL, THERE, "");
+        let job = refresh.settings_changed(there(), at(1000));
+        run(&mut refresh, &transport, job, 1000);
+        assert!(alert_ids(&refresh, 1000).is_empty());
+        assert_eq!(read_ids(&refresh), gale);
+
+        transport.answer(WARNINGS_URL, HERE, &both);
+        let job = refresh.settings_changed(here(), at(1100));
+        run(&mut refresh, &transport, job, 1100);
+        assert_eq!(alert_ids(&refresh, 1100), ["gale", "frost"]);
+        assert_eq!(read_ids(&refresh), gale);
+        let changes = refresh.viewed_changes();
+
+        transport.answer(WARNINGS_URL, HERE, "");
+        let round = refresh.poll(at(2000));
+        run(&mut refresh, &transport, round, 2000);
+        assert!(alert_ids(&refresh, 2000).is_empty());
+        assert!(read_ids(&refresh).is_empty());
+        assert_eq!(refresh.viewed_changes(), changes + 1);
+    }
+
     fn alert_ids(refresh: &Refresh, second: i64) -> Vec<String> {
         refresh
             .active_alerts(Time::from_unix(START + second))

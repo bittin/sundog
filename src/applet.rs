@@ -28,6 +28,7 @@ use crate::settings::{self as page, SettingsPage, SettingsView};
 use crate::time::Time;
 use crate::units::Unit;
 use crate::view::{self, MarkColor};
+use crate::viewed::{self, Viewed};
 use crate::window::{self as applet_window, Layout, POPUP_MAX_HEIGHT, SPACING};
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
@@ -176,6 +177,12 @@ pub struct Sundog {
     /// The order of the forecast page's body as last logged, while the
     /// popup is open, so that each change is logged once.
     logged_body: Option<String>,
+    /// Where the alerts that the user has read are kept across a restart;
+    /// none with no cache folder, and then they live in memory only.
+    viewed_store: Option<viewed::Store>,
+    /// The number of the last change of the read alerts that was handed to
+    /// a write.
+    viewed_sent: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -184,6 +191,9 @@ pub enum Message {
     Bounds(Option<Size>),
     /// The settings were read at start.
     Settings(Settings),
+    /// The settings and the alerts that the user has read were read at
+    /// start, the second before any alert list is held.
+    Started(Settings, Viewed),
     /// The watch of the settings read them after a change of their files.
     Watched(Settings),
     /// The quiet time after change `n` that the watch saw has passed.
@@ -230,6 +240,13 @@ pub enum Message {
     /// The button of the alert row with this ID was pressed: its full text
     /// is shown when it was hidden, and hidden when it was shown.
     ToggleText(String),
+    /// The user opened the full statement of the alert with this ID. It is
+    /// the only thing that makes an alert count as read and stops its
+    /// blink; opening the popup or showing the tooltip does not. The alert
+    /// cards of the popup are to send it once they can show a statement;
+    /// until then only the tests do.
+    #[cfg_attr(not(test), allow(dead_code))]
+    StatementOpened(String),
     /// A popup to open or close, passed on to libcosmic.
     Surface(cosmic::surface::Action<Message>),
 }
@@ -250,19 +267,34 @@ impl cosmic::Application for Sundog {
 
     fn init(core: Core, start: Self::Flags) -> (Self, Task<Message>) {
         let provider = crate::provider::provider();
-        let disk = disk_cache::account_folder().map(|f| DiskCache::new(f, provider.identity()));
+        let folder = disk_cache::account_folder();
+        let disk = folder
+            .clone()
+            .map(|f| DiskCache::new(f, provider.identity()));
         if disk.is_none() {
             crate::log("no cache folder: neither XDG_CACHE_HOME nor HOME is an absolute path");
         }
         let (mut applet, resizable) = Self::new(core, start.panel, Refresh::new(provider, disk));
         applet.open_at_start = start.open;
         applet.system_zone = start.system_zone;
+        applet.viewed_store = folder.map(viewed::Store::new);
         // The settings are read once here rather than taken only from the
         // watcher, which sends nothing when it cannot start. The reading
-        // is on a thread of its own, like every other use of the disk.
-        let settings = cosmic::task::future(async {
-            let settings = tokio::task::spawn_blocking(crate::config::read_at_start).await;
-            Message::Settings(settings.unwrap_or_default())
+        // is on a thread of its own, like every other use of the disk. The
+        // read alerts come with them, whether or not a place is set, so
+        // that they are known before the read of the disk cache, which
+        // waits for the settings, shows the first alert.
+        let store = applet.viewed_store.clone();
+        let settings = cosmic::task::future(async move {
+            let read = tokio::task::spawn_blocking(move || {
+                let viewed = store.map_or_else(Viewed::default, |s| viewed::read(s.folder()));
+                (crate::config::read_at_start(), viewed)
+            })
+            .await;
+            match read {
+                Ok((settings, viewed)) => Message::Started(settings, viewed),
+                Err(_) => Message::Settings(Settings::default()),
+            }
         });
         (applet, cosmic::task::batch([resizable, settings]))
     }
@@ -272,7 +304,10 @@ impl cosmic::Application for Sundog {
     // of a round, a change of the settings), so that no future message can
     // leave a stale page on the screen. It costs a few dozen short texts.
     fn update(&mut self, message: Message) -> Task<Message> {
-        let task = self.handle(message);
+        let mut task = self.handle(message);
+        if let Some(written) = self.write_viewed() {
+            task = cosmic::task::batch([task, written]);
+        }
         self.forecast_page = self.popup.map(|_| self.forecast_view());
         // An alert whose row is gone, because it ended or a new list left
         // it out, is forgotten: should it come back, its row starts closed.
@@ -405,6 +440,8 @@ impl Sundog {
             last_watched: 0,
             expanded_alerts: BTreeSet::new(),
             logged_body: None,
+            viewed_store: None,
+            viewed_sent: 0,
         };
         (applet, task)
     }
@@ -415,6 +452,11 @@ impl Sundog {
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Settings(settings) => {
+                let job = self.apply_settings(settings);
+                return self.after(job);
+            }
+            Message::Started(settings, viewed) => {
+                self.refresh.start_viewed(viewed);
                 let job = self.apply_settings(settings);
                 return self.after(job);
             }
@@ -580,6 +622,9 @@ impl Sundog {
                     self.expanded_alerts.insert(id);
                 }
             }
+            Message::StatementOpened(id) => {
+                self.refresh.statement_opened(&id, (self.wall)());
+            }
             Message::Surface(action) => {
                 return surface_task(action);
             }
@@ -651,6 +696,25 @@ impl Sundog {
     /// Fills the coordinates field with the configured place.
     fn fill_coordinates(&mut self) {
         self.settings_page.fill_coordinates(self.refresh.place());
+    }
+
+    /// The write of the read alerts after their last change, when that
+    /// change has not been handed to a write yet. It runs on a blocking
+    /// thread; the store's numbers keep an older set from landing last.
+    fn write_viewed(&mut self) -> Option<Task<Message>> {
+        let change = self.refresh.viewed_changes();
+        if change <= self.viewed_sent {
+            return None;
+        }
+        self.viewed_sent = change;
+        let store = self.viewed_store.clone()?;
+        let viewed = self.refresh.viewed().clone();
+        Some(
+            cosmic::Task::future(async move {
+                let _ = tokio::task::spawn_blocking(move || store.write(change, &viewed)).await;
+            })
+            .discard(),
+        )
     }
 
     /// Runs a write of the settings on a blocking thread, since it touches
@@ -2574,6 +2638,43 @@ mod tests {
         assert!(applet.refresh.model().is_some());
         assert_eq!(applet.refresh.running_job(), None);
         (applet, provider)
+    }
+
+    // With the Dallas Freeze Warning held at the Denver place, opening the
+    // popup, opening the row of the warning and closing the popup leave the
+    // read alerts empty, so a glance silences nothing. The event of its
+    // opened statement makes the warning read, kept with the place, and
+    // hands one write to the store; a second event changes nothing, and
+    // neither does the event of an alert that is not in the list.
+    #[test]
+    fn only_the_event_of_an_opened_statement_makes_an_alert_read() {
+        let (mut applet, _) = denver_applet();
+        let fetched = at("2026-11-24T20:36:49Z");
+        set_wall(fetched);
+        let alerts = crate::provider::sample_alerts("alerts/live/dallas-one.json", fetched);
+        let id = alerts.alerts[0].id.clone();
+        applet.refresh.hold_alerts(Some(alerts), None);
+        applet.viewed_store = Some(viewed::Store::new(
+            crate::testing::scratch("applet-viewed").join("cache"),
+        ));
+        let changes = applet.refresh.viewed_changes();
+
+        let _ = applet.update(Message::Pressed(button()));
+        let _ = applet.update(Message::ToggleText(id.clone()));
+        let _ = applet.update(Message::Pressed(button()));
+        let _ = applet.view();
+        assert_eq!(applet.refresh.viewed(), &Viewed::default());
+        assert_eq!(applet.refresh.viewed_changes(), changes);
+        assert!(applet.write_viewed().is_none());
+
+        let _ = applet.update(Message::StatementOpened(id.clone()));
+        assert!(applet.refresh.viewed().contains(&id));
+        assert_eq!(applet.refresh.viewed().entries()[0].place, "39.74,-104.99");
+        assert_eq!(applet.viewed_sent, changes + 1);
+        let _ = applet.update(Message::StatementOpened(id.clone()));
+        let _ = applet.update(Message::StatementOpened("urn:oid:no-such-alert".to_owned()));
+        assert_eq!(applet.refresh.viewed().entries().len(), 1);
+        assert_eq!(applet.viewed_sent, changes + 1);
     }
 
     /// The weather icon that the panel draws now: the one its view gives.
