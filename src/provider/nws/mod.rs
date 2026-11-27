@@ -103,12 +103,24 @@ pub fn leadville_model() -> super::Forecast {
 /// as if it had arrived at `fetched_at`.
 #[cfg(test)]
 pub fn recorded_alerts(file: &str, fetched_at: Time) -> AlertList {
+    recorded_alerts_at(&crate::testing::data(file), fetched_at)
+}
+
+/// The same for a test of version 0.2, which reads the answer through the
+/// overlay of the test data.
+#[cfg(test)]
+pub fn recorded_alerts_v02(file: &str, fetched_at: Time) -> AlertList {
+    recorded_alerts_at(&crate::testing::overlay(file), fetched_at)
+}
+
+#[cfg(test)]
+fn recorded_alerts_at(file: &std::path::Path, fetched_at: Time) -> AlertList {
     let answer = super::Answer {
-        body: std::fs::read(crate::testing::data(file)).unwrap(),
+        body: std::fs::read(file).unwrap(),
         fetched_at,
         fresh_until: fetched_at.plus(60),
     };
-    alerts::read(&answer).unwrap_or_else(|e| panic!("{file}: {e:?}"))
+    alerts::read(&answer).unwrap_or_else(|e| panic!("{}: {e:?}", file.display()))
 }
 
 #[cfg(test)]

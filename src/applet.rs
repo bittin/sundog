@@ -22,12 +22,13 @@ use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
 use crate::panel::{Metrics, PanelInputs, TextStyle};
 use crate::popup::{self, CurrentView, DayView, ForecastView, HourView, Page};
+use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::settings::{self as page, SettingsPage, SettingsView};
 use crate::time::Time;
 use crate::units::Unit;
-use crate::view::{self, MarkColor};
+use crate::view::{self, Frames};
 use crate::viewed::{self, Viewed};
 use crate::window::{self as applet_window, Layout, POPUP_MAX_HEIGHT, SPACING};
 
@@ -180,6 +181,21 @@ pub struct Sundog {
     /// Where the alerts that the user has read are kept across a restart;
     /// none with no cache folder, and then they live in memory only.
     viewed_store: Option<viewed::Store>,
+    /// The moment the alert mark began to blink, while it blinks. The
+    /// badged frame shows in the first 5 s from then, the plain one in the
+    /// next 5 s, and so on, so that a new alert shows its "!" at once and
+    /// a change of the icon or the level keeps the cycle where it is.
+    blink_since: Option<Time>,
+    /// The badged frame of the icon as last made, so that it is made again
+    /// only when its file, its level or the panel's colour changes, not at
+    /// each blink.
+    badged: std::cell::RefCell<Option<Badged>>,
+    /// The frame that the button showed last, and how many times the
+    /// badged frame was made, so that a test can tell.
+    #[cfg(test)]
+    shown_frame: std::cell::Cell<Option<Frame>>,
+    #[cfg(test)]
+    badged_made: std::cell::Cell<u32>,
     /// The number of the last change of the read alerts that was handed to
     /// a write.
     viewed_sent: u64,
@@ -249,6 +265,41 @@ pub enum Message {
     StatementOpened(String),
     /// A popup to open or close, passed on to libcosmic.
     Surface(cosmic::surface::Action<Message>),
+    /// The 5 s of one frame of the blinking alert mark have passed. It
+    /// only makes a new view, which shows the other frame.
+    Blink,
+}
+
+/// How long each frame of the blinking alert mark shows.
+const BLINK_SECONDS: i64 = 5;
+
+/// The timer of the blinking alert mark.
+const BLINK: Duration = Duration::from_secs(BLINK_SECONDS as u64);
+
+/// Which of the two frames of the icon the button shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Frame {
+    /// The weather icon as it is.
+    Plain,
+    /// The weather icon with the alert badge.
+    Badged,
+}
+
+/// The badged frame of the icon, kept as one handle, with what it was made
+/// from. The toolkit knows an icon by its handle, so a handle kept across
+/// views is drawn from the toolkit's cache rather than parsed again.
+struct Badged {
+    file: &'static str,
+    level: Level,
+    ring: String,
+    handle: widget::icon::Handle,
+}
+
+/// The background colour of `theme` as `#RRGGBB`, which rings the badge so
+/// that it stands out of the icon as if cut out of it.
+fn ring_colour(theme: &cosmic::Theme) -> String {
+    let base = theme.cosmic().bg_color();
+    crate::icons::hex_colour(base.red, base.green, base.blue)
 }
 
 impl cosmic::Application for Sundog {
@@ -308,6 +359,15 @@ impl cosmic::Application for Sundog {
         if let Some(written) = self.write_viewed() {
             task = cosmic::task::batch([task, written]);
         }
+        // The blink starts with the badged frame at the moment the mark
+        // begins to blink, and ends, with its timer, when it no longer does.
+        let now = (self.wall)();
+        let blinking = self.mark_frames(now) == Some(Frames::Blink);
+        match (blinking, self.blink_since) {
+            (true, None) => self.blink_since = Some(now),
+            (false, Some(_)) => self.blink_since = None,
+            _ => {}
+        }
         self.forecast_page = self.popup.map(|_| self.forecast_view());
         // An alert whose row is gone, because it ended or a new list left
         // it out, is forgotten: should it come back, its row starts closed.
@@ -335,13 +395,19 @@ impl cosmic::Application for Sundog {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        Subscription::batch([
+        let mut subscriptions = vec![
             event::listen_with(window_events),
             self.core
                 .watch_config::<Settings>(APP_ID)
                 .map(|update| Message::Watched(update.config)),
             cosmic::iced::time::every(TICK).map(|_| Message::Tick),
-        ])
+        ];
+        // The timer of the blink exists only while the mark blinks, so that
+        // the applet is not woken every 5 s with nothing to blink.
+        if self.blink_since.is_some() {
+            subscriptions.push(cosmic::iced::time::every(BLINK).map(|_| Message::Blink));
+        }
+        Subscription::batch(subscriptions)
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -349,13 +415,25 @@ impl cosmic::Application for Sundog {
         let metrics = self.panel.size.metrics();
         // The age and the icon's time of day are worked out again at each
         // view; the tick every 30 s makes a view even while no round ends.
-        let shown = view::panel(&self.refresh.view_state(), (self.wall)());
+        let now = (self.wall)();
+        let shown = view::panel(&self.refresh.view_state(), now);
         // One line each time the weather icon changes, since the log is the
         // only way to see which icon a headless panel shows.
         if self.shown_icon.replace(Some(shown.icon)) != Some(shown.icon) {
             crate::log(&format!("panel icon: {}", shown.icon.describe()));
         }
-        let content = button_content(applet_window::layout(anchor), metrics, &shown);
+        let frame = self.frame(shown.mark.as_ref(), now);
+        #[cfg(test)]
+        self.shown_frame.set(Some(frame));
+        let badged = match (frame, &shown.mark) {
+            (Frame::Badged, Some(mark)) => Some(self.badged_handle(
+                view::badged_file(shown.icon),
+                mark.level,
+                ring_colour(&cosmic::theme::active()),
+            )),
+            _ => None,
+        };
+        let content = button_content(applet_window::layout(anchor), metrics, &shown, badged);
         let (horizontal, vertical) = applet_window::button_padding(anchor, metrics);
         let button = widget::button::custom(
             widget::container(content)
@@ -442,6 +520,12 @@ impl Sundog {
             logged_body: None,
             viewed_store: None,
             viewed_sent: 0,
+            blink_since: None,
+            badged: std::cell::RefCell::new(None),
+            #[cfg(test)]
+            shown_frame: std::cell::Cell::new(None),
+            #[cfg(test)]
+            badged_made: std::cell::Cell::new(0),
         };
         (applet, task)
     }
@@ -548,9 +632,10 @@ impl Sundog {
                     // as a mark whether or not there is a forecast.
                     crate::log(&match shown.mark {
                         Some(mark) => format!(
-                            "at start the panel shows the alert mark: {}, {}",
+                            "at start the panel shows the alert mark: {}, {}, {}",
                             mark.level.name(),
-                            mark.color.name()
+                            mark.badge,
+                            mark.frames.name()
                         ),
                         None => "at start the panel shows no alert mark".to_owned(),
                     });
@@ -625,6 +710,7 @@ impl Sundog {
             Message::StatementOpened(id) => {
                 self.refresh.statement_opened(&id, (self.wall)());
             }
+            Message::Blink => {}
             Message::Surface(action) => {
                 return surface_task(action);
             }
@@ -696,6 +782,66 @@ impl Sundog {
     /// Fills the coordinates field with the configured place.
     fn fill_coordinates(&mut self) {
         self.settings_page.fill_coordinates(self.refresh.place());
+    }
+
+    /// Which frames the alert mark shows at `now`; none with no active
+    /// alert.
+    fn mark_frames(&self, now: Time) -> Option<Frames> {
+        let state = self.refresh.view_state();
+        let active = state.alerts.map_or_else(Vec::new, |list| list.active(now));
+        view::mark(&state, &active).map(|mark| mark.frames)
+    }
+
+    /// The frame that the button shows at `now` for `mark`. While it
+    /// blinks, the badged frame comes first: in the first 5 s from the
+    /// start of the blink, then every other 5 s.
+    fn frame(&self, mark: Option<&view::Mark>, now: Time) -> Frame {
+        match mark.map(|mark| mark.frames) {
+            None | Some(Frames::Plain) => Frame::Plain,
+            Some(Frames::Steady) => Frame::Badged,
+            Some(Frames::Blink) => {
+                let since = self.blink_since.unwrap_or(now);
+                let periods = now.seconds_since(since).div_euclid(BLINK_SECONDS);
+                if periods.rem_euclid(2) == 0 {
+                    Frame::Badged
+                } else {
+                    Frame::Plain
+                }
+            }
+        }
+    }
+
+    /// The badged frame of the icon file `file` for an alert of `level`,
+    /// ringed in `ring`: the kept one when it was made from the same three,
+    /// else a new one, which is then kept.
+    fn badged_handle(
+        &self,
+        file: &'static str,
+        level: Level,
+        ring: String,
+    ) -> widget::icon::Handle {
+        let mut kept = self.badged.borrow_mut();
+        if let Some(badged) = kept.as_ref()
+            && badged.file == file
+            && badged.level == level
+            && badged.ring == ring
+        {
+            return badged.handle.clone();
+        }
+        // Every file the view names is built in, which a test checks; an
+        // empty image is still better than a panic in the panel.
+        let bytes = crate::icons::bytes(file).unwrap_or_default();
+        let bytes = crate::icons::badged(bytes, crate::icons::badge_fill(level), &ring);
+        let handle = widget::icon::from_svg_bytes(bytes);
+        #[cfg(test)]
+        self.badged_made.set(self.badged_made.get() + 1);
+        *kept = Some(Badged {
+            file,
+            level,
+            ring,
+            handle: handle.clone(),
+        });
+        handle
     }
 
     /// The write of the read alerts after their last change, when that
@@ -1379,50 +1525,40 @@ fn window_events(event: Event, _status: event::Status, window: window::Id) -> Op
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ButtonPart {
     WeatherIcon,
-    Mark(view::Mark),
     Text,
 }
 
 /// The parts of the panel button in the order they are drawn: the weather
-/// icon, the alert mark while an alert is active, and the text. The mark
-/// comes after the weather icon, so that it never moves that icon. The
-/// order is worked out here rather than in the layout because the two icons
-/// have the same size, and their positions alone cannot tell them apart.
-fn button_parts(shown: &view::Panel) -> Vec<ButtonPart> {
-    let mut parts = Vec::with_capacity(3);
-    parts.push(ButtonPart::WeatherIcon);
-    if let Some(mark) = shown.mark {
-        parts.push(ButtonPart::Mark(mark));
-    }
-    parts.push(ButtonPart::Text);
-    parts
+/// icon and the text. An active alert adds no part: it is a badge on the
+/// weather icon, so the button keeps its size and its layout.
+fn button_parts(_shown: &view::Panel) -> Vec<ButtonPart> {
+    vec![ButtonPart::WeatherIcon, ButtonPart::Text]
 }
 
 /// What the panel button holds: its parts, 4 px apart. On a panel along the
 /// top or bottom they stand in a row; on a panel at the side, in a column,
-/// each under the one before. The mark has the weather icon's size.
+/// each under the one before. With `badged`, the weather icon is drawn from
+/// that handle, its frame with the alert badge, at the same size.
 fn button_content(
     layout: Layout,
     metrics: Metrics,
     shown: &view::Panel,
+    badged: Option<widget::icon::Handle>,
 ) -> Element<'static, Message> {
-    let icon = |name: &'static str, class: theme::Svg| {
-        widget::icon::from_name(name)
+    let weather_icon = || match (&badged, shown.icon) {
+        (Some(handle), _) => widget::icon::icon(handle.clone()).size(metrics.icon).into(),
+        (None, view::Icon::File(name)) => file_icon(name, metrics.icon),
+        (None, view::Icon::Theme(name)) => widget::icon::from_name(name)
             .symbolic(true)
             .size(metrics.icon)
             .icon()
-            .class(class)
-            .into()
-    };
-    let weather_icon = || match shown.icon {
-        view::Icon::File(name) => file_icon(name, metrics.icon),
-        view::Icon::Theme(name) => icon(name, on_background_icon()),
+            .class(on_background_icon())
+            .into(),
     };
     let items: Vec<Element<'static, Message>> = button_parts(shown)
         .into_iter()
         .map(|part| match part {
             ButtonPart::WeatherIcon => weather_icon(),
-            ButtonPart::Mark(mark) => icon(mark.icon, mark_icon(mark.color)),
             ButtonPart::Text => styled_text(metrics.text, shown.text.clone()).into(),
         })
         .collect();
@@ -1474,26 +1610,6 @@ fn on_background_icon() -> theme::Svg {
 /// text and icons are drawn in.
 fn on_background(theme: &cosmic::Theme) -> Color {
     theme.cosmic().background(theme.transparent).on.into()
-}
-
-/// The alert mark takes its colour from the theme, as the other icons do,
-/// so that it fits a dark or light panel and a user's own accent colours.
-fn mark_icon(color: MarkColor) -> theme::Svg {
-    theme::Svg::Custom(Rc::new(move |theme: &cosmic::Theme| {
-        cosmic::iced::widget::svg::Style {
-            color: Some(mark_colour(theme, color)),
-        }
-    }))
-}
-
-/// The colour of the theme that the alert mark is drawn in: the colour for
-/// danger, the warning colour, or that of the button's other icons.
-fn mark_colour(theme: &cosmic::Theme, color: MarkColor) -> Color {
-    match color {
-        MarkColor::Destructive => theme.cosmic().destructive_color().into(),
-        MarkColor::Warning => theme.cosmic().warning_color().into(),
-        MarkColor::Default => on_background(theme),
-    }
 }
 
 #[cfg(test)]
@@ -2317,6 +2433,8 @@ mod tests {
                     refresh_minutes: 15,
                     alerts: Some(&alerts),
                     place: Some((39.74, -104.99)),
+                    viewed: None,
+                    alert_mark: crate::config::AlertMark::SlowBlink,
                 };
                 view::panel(&state, fetched)
             })
@@ -2327,71 +2445,58 @@ mod tests {
     /// are drawn, laid out for `layout` at the panel size `size`.
     fn laid_out_parts(layout: Layout, size: PanelSize, shown: &view::Panel) -> Vec<Rectangle> {
         leaves(&layout_in(
-            button_content(layout, size.metrics(), shown),
+            button_content(layout, size.metrics(), shown, None),
             f32::INFINITY,
         ))
     }
 
-    // On a top panel the mark stands in the row right after the weather
-    // icon and before the text, 4 px from each and as large as the icon,
-    // centred on the same line; on a left panel it stands in the column
-    // under the icon and over the text, 4 px from each and centred on the
-    // same axis. That holds with a forecast, with no forecast after a
-    // failed round, where the weather icon is the warning icon too, and
-    // with a forecast after a failed round. Adding the mark leaves the
-    // weather icon exactly where it was and the text at its size.
+    /// The bounds of the parts of the button's content with the weather
+    /// icon drawn in its badged frame.
+    fn laid_out_badged(layout: Layout, size: PanelSize, shown: &view::Panel) -> Vec<Rectangle> {
+        let file = view::badged_file(shown.icon);
+        let bytes = crate::icons::badged(crate::icons::bytes(file).unwrap(), "#E5484D", "#1B1B1B");
+        let handle = widget::icon::from_svg_bytes(bytes);
+        leaves(&layout_in(
+            button_content(layout, size.metrics(), shown, Some(handle)),
+            f32::INFINITY,
+        ))
+    }
+
+    // With the Dallas Freeze Warning active, the panel button holds the
+    // weather icon and the text only, on a top panel in a row and on a left
+    // panel in a column: with a forecast, with no forecast after a failed
+    // round (where the weather icon is the theme's warning icon), and with
+    // a forecast after a failed round. No second icon stands beside the
+    // weather icon, in either frame: the badged frame takes the icon's
+    // place at its size, and the parts sit where they sit with no alert.
     #[test]
-    fn the_mark_stands_between_the_weather_icon_and_the_text() {
-        let gap = f32::from(SPACING);
+    fn with_an_active_alert_the_button_holds_one_icon_and_the_text() {
         let panels = alert_panels();
         assert_eq!(panels[1].icon, view::Icon::Theme("dialog-warning-symbolic"));
         for shown in &panels {
-            let mark = shown.mark.expect("an active alert");
-            let unmarked = view::Panel {
-                mark: None,
-                ..shown.clone()
-            };
+            assert!(shown.mark.is_some(), "an active alert");
             assert_eq!(
                 button_parts(shown),
-                [
-                    ButtonPart::WeatherIcon,
-                    ButtonPart::Mark(mark),
-                    ButtonPart::Text
-                ]
-            );
-            assert_eq!(
-                button_parts(&unmarked),
                 [ButtonPart::WeatherIcon, ButtonPart::Text]
             );
         }
-        for size in [PanelSize::S, PanelSize::XL] {
-            let side = f32::from(size.metrics().icon);
-            for shown in &panels {
-                let unmarked = view::Panel {
-                    mark: None,
-                    ..shown.clone()
-                };
-                for layout in [Layout::Row, Layout::Column] {
-                    let parts = laid_out_parts(layout, size, shown);
+        for anchor in [Anchor::Top, Anchor::Left] {
+            let layout = applet_window::layout(anchor);
+            for size in [PanelSize::S, PanelSize::XL] {
+                let side = f32::from(size.metrics().icon);
+                for shown in &panels {
+                    let unmarked = view::Panel {
+                        mark: None,
+                        ..shown.clone()
+                    };
                     let before = laid_out_parts(layout, size, &unmarked);
-                    assert_eq!(parts.len(), 3, "{layout:?} {shown:?}");
-                    assert_eq!(before.len(), 2, "{layout:?} {shown:?}");
-                    let (icon, mark, text) = (parts[0], parts[1], parts[2]);
-                    assert_eq!(icon, before[0], "{layout:?} {shown:?}");
-                    assert_eq!(text.size(), before[1].size(), "{layout:?} {shown:?}");
-                    assert_eq!((icon.width, icon.height), (side, side));
-                    assert_eq!((mark.width, mark.height), (side, side));
-                    match layout {
-                        Layout::Row => {
-                            assert_eq!(mark.x, icon.x + icon.width + gap);
-                            assert_eq!(text.x, mark.x + mark.width + gap);
-                            assert_eq!(mark.center_y(), icon.center_y());
-                        }
-                        Layout::Column => {
-                            assert_eq!(mark.y, icon.y + icon.height + gap);
-                            assert_eq!(text.y, mark.y + mark.height + gap);
-                            assert_eq!(mark.center_x(), icon.center_x());
-                        }
+                    for parts in [
+                        laid_out_parts(layout, size, shown),
+                        laid_out_badged(layout, size, shown),
+                    ] {
+                        assert_eq!(parts.len(), 2, "{anchor:?} {shown:?}");
+                        assert_eq!(parts, before, "{anchor:?} {shown:?}");
+                        assert_eq!((parts[0].width, parts[0].height), (side, side));
                     }
                 }
             }
@@ -2400,32 +2505,177 @@ mod tests {
         assert_eq!(applet_window::layout(Anchor::Left), Layout::Column);
     }
 
-    // The mark is drawn in the theme's colour for danger, its warning
-    // colour, or the colour of the button's other icons, which is the
-    // theme's colour for content on the background, in a dark and a light
-    // theme alike.
+    // A symbolic icon of the button, such as the theme's warning icon of a
+    // panel with no forecast, is drawn in the theme's colour for content on
+    // the background, in a dark and a light theme alike.
     #[test]
-    fn the_mark_takes_its_colours_from_the_theme() {
+    fn a_symbolic_icon_takes_the_colour_for_content_of_the_theme() {
         for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
-            let colours = theme.cosmic();
-            let drawn = |class: theme::Svg| match class {
+            let drawn = match on_background_icon() {
                 theme::Svg::Custom(style) => style(&theme).color,
                 theme::Svg::Default => None,
             };
-            let table = [
-                (MarkColor::Destructive, colours.destructive_color().into()),
-                (MarkColor::Warning, colours.warning_color().into()),
-                (MarkColor::Default, drawn(on_background_icon()).unwrap()),
-            ];
-            for (color, expected) in table {
-                assert_eq!(drawn(mark_icon(color)), Some(expected), "{color:?}");
-            }
             assert_eq!(
-                drawn(on_background_icon()),
+                drawn,
                 Some(theme.cosmic().background(theme.transparent).on.into())
             );
-            assert_ne!(table[0].1, table[1].1);
-            assert_ne!(table[0].1, table[2].1);
+        }
+    }
+
+    /// The badged frame as last made: its file, level and ring.
+    fn kept_badge(applet: &Sundog) -> Option<(&'static str, Level, String)> {
+        let kept = applet.badged.borrow();
+        kept.as_ref().map(|b| (b.file, b.level, b.ring.clone()))
+    }
+
+    /// The frame that the button draws now.
+    fn drawn_frame(applet: &Sundog) -> Frame {
+        let _ = applet.view();
+        applet.shown_frame.get().expect("the view sets the frame")
+    }
+
+    // With the Dallas Freeze Warning active and the clear Denver forecast,
+    // the badged frame is made once from the icon file, the level and the
+    // theme's background, and not again over 30 s of blinking frames. It
+    // is made again only when one of the three changes: another ring,
+    // another level, another file. With no forecast after a failed round,
+    // whose weather icon is the theme's warning icon, the badged frame is
+    // the file for nothing to show with the badge.
+    #[test]
+    fn the_badged_frame_is_made_once_for_each_file_level_and_ring() {
+        let (mut applet, _) = denver_applet();
+        let fetched = at("2026-11-24T20:36:49Z");
+        set_wall(fetched);
+        let alerts = crate::provider::sample_alerts("alerts/live/dallas-one.json", fetched);
+        applet.refresh.hold_alerts(Some(alerts.clone()), None);
+        let _ = applet.update(Message::Blink);
+        assert_eq!(drawn_frame(&applet), Frame::Badged);
+        let view::Icon::File(file) = drawn_icon(&applet) else {
+            panic!("a theme icon with a forecast");
+        };
+        let ring = ring_colour(&cosmic::theme::active());
+        assert_eq!(
+            kept_badge(&applet),
+            Some((file, Level::Severe, ring.clone()))
+        );
+        assert_eq!(applet.badged_made.get(), 1);
+        let mut frames = BTreeSet::new();
+        for second in 1..=30 {
+            set_wall(fetched.plus(second));
+            let _ = applet.update(Message::Blink);
+            frames.insert(format!("{:?}", drawn_frame(&applet)));
+        }
+        assert_eq!(frames.len(), 2);
+        assert_eq!(applet.badged_made.get(), 1);
+
+        let _ = applet.badged_handle(file, Level::Severe, "#E9E9E9".to_owned());
+        assert_eq!(applet.badged_made.get(), 2);
+        let _ = applet.badged_handle(file, Level::Severe, "#E9E9E9".to_owned());
+        let _ = applet.badged_handle(file, Level::Moderate, "#E9E9E9".to_owned());
+        assert_eq!(applet.badged_made.get(), 3);
+        let _ = applet.badged_handle("snow.svg", Level::Moderate, "#E9E9E9".to_owned());
+        assert_eq!(applet.badged_made.get(), 4);
+
+        let (mut failed, _) = failed_applet();
+        set_wall(fetched);
+        failed.refresh.hold_alerts(Some(alerts), None);
+        let _ = failed.update(Message::Blink);
+        assert_eq!(
+            drawn_icon(&failed),
+            view::Icon::Theme("dialog-warning-symbolic")
+        );
+        assert_eq!(drawn_frame(&failed), Frame::Badged);
+        assert_eq!(
+            kept_badge(&failed),
+            Some(("unknown.svg", Level::Severe, ring))
+        );
+    }
+
+    /// How many subscriptions the applet holds now.
+    fn subscriptions(applet: &Sundog) -> usize {
+        cosmic::iced::advanced::subscription::into_recipes(applet.subscription()).len()
+    }
+
+    // With the Dallas Freeze Warning not read and the setting `SlowBlink`,
+    // the button shows the badged frame from the moment the alert comes,
+    // the plain one 5 s later and the badged one 10 s later, on a test
+    // clock, with the timer of the blink as one more subscription. A new
+    // level keeps the cycle where it is. Opening the popup and the
+    // warning's row leaves it unread and blinking; the event of its opened
+    // statement makes it read, and the badge then stays with no timer. An
+    // update of the warning, with a new ID, blinks again from the badged
+    // frame; the settings `Steady` and `Off`, applied with no restart, show
+    // the badge alone or the plain icon, with no timer.
+    #[test]
+    fn the_mark_blinks_from_the_badged_frame_only_while_an_alert_is_unread() {
+        let (mut applet, _) = denver_applet();
+        let without = subscriptions(&applet);
+        let t0 = at("2026-11-24T20:36:49Z");
+        set_wall(t0);
+        let _ = applet.update(Message::Blink);
+        assert_eq!(drawn_frame(&applet), Frame::Plain);
+        assert_eq!(subscriptions(&applet), without);
+
+        let alerts = crate::provider::sample_alerts("alerts/live/dallas-one.json", t0);
+        let id = alerts.alerts[0].id.clone();
+        applet.refresh.hold_alerts(Some(alerts.clone()), None);
+        let _ = applet.update(Message::Blink);
+        assert_eq!(subscriptions(&applet), without + 1);
+        let at_second = |applet: &mut Sundog, second: i64| {
+            set_wall(t0.plus(second));
+            let _ = applet.update(Message::Blink);
+            drawn_frame(applet)
+        };
+        assert_eq!(at_second(&mut applet, 0), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 4), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 5), Frame::Plain);
+        assert_eq!(at_second(&mut applet, 9), Frame::Plain);
+        assert_eq!(at_second(&mut applet, 10), Frame::Badged);
+
+        let mut moderate = alerts.clone();
+        moderate.alerts[0].level = Level::Moderate;
+        set_wall(t0.plus(15));
+        applet.refresh.hold_alerts(Some(moderate.clone()), None);
+        let _ = applet.update(Message::Blink);
+        assert_eq!(drawn_frame(&applet), Frame::Plain);
+        assert_eq!(at_second(&mut applet, 20), Frame::Badged);
+
+        let _ = applet.update(Message::Pressed(button()));
+        let _ = applet.update(Message::ToggleText(id.clone()));
+        assert_eq!(at_second(&mut applet, 25), Frame::Plain);
+        assert_eq!(subscriptions(&applet), without + 1);
+        let _ = applet.update(Message::StatementOpened(id.clone()));
+        assert!(applet.refresh.viewed().contains(&id));
+        assert_eq!(subscriptions(&applet), without);
+        assert_eq!(at_second(&mut applet, 26), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 31), Frame::Badged);
+        let _ = applet.update(Message::Pressed(button()));
+
+        let mut update = moderate;
+        update.alerts[0].id = format!("{id}.update");
+        set_wall(t0.plus(33));
+        applet.refresh.hold_alerts(Some(update), None);
+        let _ = applet.update(Message::Blink);
+        assert!(!applet.refresh.viewed().contains(&id));
+        assert_eq!(subscriptions(&applet), without + 1);
+        assert_eq!(at_second(&mut applet, 33), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 38), Frame::Plain);
+
+        for (mark, frame) in [
+            (crate::config::AlertMark::Steady, Frame::Badged),
+            (crate::config::AlertMark::Off, Frame::Plain),
+        ] {
+            let settings = Settings {
+                alert_mark: mark,
+                ..crate::refresh::tests::denver_settings()
+            };
+            let _ = applet.update(Message::Watched(settings));
+            let _ = applet.update(Message::Settled(applet.last_watched));
+            assert_eq!(applet.refresh.settings().unwrap().alert_mark, mark);
+            assert_eq!(subscriptions(&applet), without, "{mark:?}");
+            for second in [40, 43, 46] {
+                assert_eq!(at_second(&mut applet, second), frame, "{mark:?}");
+            }
         }
     }
 
@@ -2675,6 +2925,35 @@ mod tests {
         let _ = applet.update(Message::StatementOpened("urn:oid:no-such-alert".to_owned()));
         assert_eq!(applet.refresh.viewed().entries().len(), 1);
         assert_eq!(applet.viewed_sent, changes + 1);
+    }
+
+    /// An applet at the Denver place whose first round failed on the
+    /// network, with no forecast to show, and the test's wall clock.
+    fn failed_applet() -> (Sundog, Arc<crate::refresh::tests::Counting>) {
+        let model = crate::provider::sample_model();
+        let provider = Arc::new(crate::refresh::tests::Counting {
+            rounds: std::sync::Mutex::new(0),
+            results: vec![Err(crate::provider::ProviderError::Network)],
+            model: model.clone(),
+        });
+        let mut core = Core::default();
+        core.set_main_window_id(Some(window::Id::unique()));
+        let refresh = Refresh::new(provider.clone(), None);
+        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        applet.wall = test_wall;
+        set_wall(model.now);
+        let load = applet
+            .refresh
+            .settings_changed(crate::refresh::tests::denver_settings(), Clocks::read())
+            .unwrap();
+        let round = applet
+            .refresh
+            .finished(load.run_at(model.now), Clocks::read())
+            .expect("the first round follows the read of the disk");
+        let _ = applet.update(Message::Done(Box::new(round.run_at(model.now))));
+        assert!(applet.refresh.model().is_none());
+        assert!(applet.refresh.error().is_some());
+        (applet, provider)
     }
 
     /// The weather icon that the panel draws now: the one its view gives.

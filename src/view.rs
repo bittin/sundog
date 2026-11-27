@@ -1,5 +1,6 @@
 //! What the panel button shows: one of sundog's weather icons, a short text
-//! beside it, a mark while a weather alert is active, and a tooltip, all
+//! beside it, a badge on the icon while a weather alert is active, and a
+//! tooltip, all
 //! worked out from the forecast, the alerts, the place and the state of
 //! their refresh.
 //!
@@ -10,6 +11,7 @@
 //! clock, not from the model, so that the icon follows sunrise and sunset
 //! between two rounds.
 
+use crate::config::AlertMark;
 use crate::icons;
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{AlertList, Current, Forecast, ProviderError};
@@ -17,17 +19,12 @@ use crate::schedule;
 use crate::sky;
 use crate::time::Time;
 use crate::units::{Unit, temperature_text};
+use crate::viewed::Viewed;
 
 /// The icon of the theme when a round has failed and there is no earlier
 /// forecast to show instead. It is the only theme icon the panel uses for
 /// the weather part, because it tells of a problem, not of the weather.
 pub const ERROR_ICON: &str = "dialog-warning-symbolic";
-
-/// The icon of the mark that tells of an active weather alert. It is the
-/// same warning icon as the one for a failed round with no forecast; the
-/// two stand in different places on the button, so with no forecast and
-/// an active alert the button shows it twice, each with its own meaning.
-pub const ALERT_ICON: &str = "dialog-warning-symbolic";
 
 /// The tooltip before the first forecast arrives.
 pub const WAITING: &str = "Waiting for the forecast";
@@ -59,6 +56,11 @@ pub struct State<'a> {
     /// at each view, so that an alert leaves the panel when it ends even
     /// though no new answer came.
     pub alerts: Option<&'a AlertList>,
+    /// The alerts whose full statement the user opened; none counts as
+    /// none read.
+    pub viewed: Option<&'a Viewed>,
+    /// How the panel tells of an active alert.
+    pub alert_mark: AlertMark,
 }
 
 /// The weather icon of the panel button.
@@ -89,8 +91,8 @@ pub struct Panel {
     /// The text beside the icon: the temperature, and the age of the data
     /// when it is too old.
     pub text: String,
-    /// The second icon, drawn between the weather icon and the text while
-    /// at least one alert is active; none otherwise.
+    /// The badge that the weather icon takes while at least one alert is
+    /// active; none otherwise. It adds nothing beside the icon.
     pub mark: Option<Mark>,
     /// The tooltip, one line each: the name of a town near the place when
     /// the forecast gives one, then what state the data is in, then the
@@ -98,65 +100,92 @@ pub struct Panel {
     pub tooltip: Vec<String>,
 }
 
-/// The mark of the active alerts: an icon of the theme, coloured by the
-/// most serious of them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The mark of the active alerts. The button shows one icon in one of two
+/// frames: the weather icon as it is, or the same icon with a "!" badge in
+/// its corner in the colour of the most serious alert. Which of the two
+/// shows, and when, is `frames`.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
-    /// The name of a symbolic icon of the theme.
-    pub icon: &'static str,
-    /// The highest level among the active alerts.
+    /// The highest level among the active alerts, which is the level of
+    /// the first of them in the order they are shown.
     pub level: Level,
-    pub color: MarkColor,
+    /// The colour of the badge's disc, `#RRGGBB`.
+    pub badge: &'static str,
+    pub frames: Frames,
+    /// The ID of each active alert whose statement the user has not
+    /// opened, in the order the alerts are shown.
+    pub unviewed: Vec<String>,
 }
 
-/// Which colour of the theme the mark is drawn in.
+/// Which frames of the icon the button shows while an alert is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MarkColor {
-    /// The theme's colour for danger, for an extreme or severe alert.
-    Destructive,
-    /// The theme's warning colour, for a moderate alert.
-    Warning,
-    /// The colour of the panel's other icons, for a minor alert or one of
-    /// no known level, so that it does not look more urgent than it is.
-    Default,
+pub enum Frames {
+    /// The badged frame and the plain one in turn, 5 s each, so that a new
+    /// alert catches the eye.
+    Blink,
+    /// The badged frame alone.
+    Steady,
+    /// The plain frame alone: the user turned the mark off.
+    Plain,
 }
 
-impl MarkColor {
-    /// The name of the colour, for the log.
+impl Frames {
+    /// The name of the frames, for the log.
     pub fn name(self) -> &'static str {
         match self {
-            MarkColor::Destructive => "destructive",
-            MarkColor::Warning => "warning",
-            MarkColor::Default => "default",
+            Frames::Blink => "blink",
+            Frames::Steady => "steady",
+            Frames::Plain => "plain",
         }
     }
 }
 
 /// The content of the panel button at `now`. The alerts add to what the
 /// forecast part shows and change none of it, in every state of the panel:
-/// the weather icon and the text stay as they are.
+/// the weather icon and the text stay as they are, and the mark is a badge
+/// on that icon, not a second icon.
 pub fn panel(state: &State, now: Time) -> Panel {
     let mut shown = forecast_panel(state, now);
     let active = state.alerts.map_or_else(Vec::new, |list| list.active(now));
+    shown.mark = mark(state, &active);
     if let Some(first) = active.first() {
-        shown.mark = Some(mark(first.level));
         shown.tooltip.push(alert_line(first, active.len() - 1));
     }
     shown
 }
 
-/// The mark for alerts whose highest level is `level`. Only the levels that
-/// call for action get a colour of their own.
-pub fn mark(level: Level) -> Mark {
-    let color = match level {
-        Level::Extreme | Level::Severe => MarkColor::Destructive,
-        Level::Moderate => MarkColor::Warning,
-        Level::Minor | Level::Unknown => MarkColor::Default,
+/// The mark of the alerts `active` at the moment, in the order they are
+/// shown, or none when no alert is active. With `SlowBlink` the badge
+/// blinks while one of them is not read and stays once all are, so that
+/// it still says that an alert is active.
+pub fn mark(state: &State, active: &[&Alert]) -> Option<Mark> {
+    let first = active.first()?;
+    let unviewed: Vec<String> = active
+        .iter()
+        .filter(|alert| !state.viewed.is_some_and(|v| v.contains(&alert.id)))
+        .map(|alert| alert.id.clone())
+        .collect();
+    let frames = match state.alert_mark {
+        AlertMark::Off => Frames::Plain,
+        AlertMark::Steady => Frames::Steady,
+        AlertMark::SlowBlink if unviewed.is_empty() => Frames::Steady,
+        AlertMark::SlowBlink => Frames::Blink,
     };
-    Mark {
-        icon: ALERT_ICON,
-        level,
-        color,
+    Some(Mark {
+        level: first.level,
+        badge: icons::badge_fill(first.level),
+        frames,
+        unviewed,
+    })
+}
+
+/// The icon file that the badge is drawn on: that of the weather icon, or,
+/// when the weather icon is a theme icon because no forecast could be had,
+/// the file for nothing to show, which has bytes of sundog's own to badge.
+pub fn badged_file(icon: Icon) -> &'static str {
+    match icon {
+        Icon::File(name) => name,
+        Icon::Theme(_) => icons::UNKNOWN,
     }
 }
 
@@ -359,6 +388,8 @@ mod tests {
             refresh_minutes: 15,
             alerts: None,
             place: Some(DENVER),
+            viewed: None,
+            alert_mark: AlertMark::SlowBlink,
         }
     }
 
@@ -620,6 +651,20 @@ mod tests {
         parse_iso(text).unwrap().time
     }
 
+    /// The 21 view cases of the alerts in their 0.2 form, each with its file
+    /// name, read through the overlay.
+    pub(crate) fn alert_cases_v02() -> Vec<(String, Value)> {
+        let names = crate::testing::overlay_names("expected/alerts/view");
+        assert_eq!(names.len(), 21);
+        names
+            .into_iter()
+            .map(|name| {
+                let case = v02::expected(&format!("expected/alerts/view/{name}"));
+                (name, case)
+            })
+            .collect()
+    }
+
     /// The alert list of a case, read from its answer as it arrived at its
     /// `fetched_at`; none when the case has no answer.
     fn case_alerts(input: &Value) -> Option<AlertList> {
@@ -627,10 +672,25 @@ mod tests {
         Some(sample_alerts(file, time(input["fetched_at"].as_str()?)))
     }
 
-    /// The mark as a case writes it, or null for no mark.
-    fn mark_value(mark: Option<Mark>) -> Value {
+    /// The same for a case in its 0.2 form, whose answer is read through
+    /// the overlay.
+    pub(crate) fn case_alerts_v02(input: &Value) -> Option<AlertList> {
+        let file = input["answer"].as_str()?;
+        Some(crate::provider::sample_alerts_v02(
+            file,
+            time(input["fetched_at"].as_str()?),
+        ))
+    }
+
+    /// The mark as the expected table writes it, or null for no mark.
+    fn mark_value(mark: Option<&Mark>) -> Value {
         mark.map_or(Value::Null, |mark| {
-            json!({"icon": mark.icon, "level": mark.level.name(), "color": mark.color.name()})
+            json!({
+                "level": mark.level.name(),
+                "badge": mark.badge,
+                "frames": mark.frames.name(),
+                "unviewed": mark.unviewed,
+            })
         })
     }
 
@@ -640,17 +700,26 @@ mod tests {
     /// with none after a failed round, with the recorded Denver forecast
     /// (which is too old at the case's now, so its age shows), and with
     /// that forecast after a failed round.
-    fn each_case_and_state(mut check: impl FnMut(&str, &Value, &Panel, &Panel)) {
+    fn each_case_and_state(check: impl FnMut(&str, &Value, &Panel, &Panel)) {
+        each_case_and_state_of(alert_cases(), case_alerts, check);
+    }
+
+    /// The same for the given cases, whose alert lists `read` gives.
+    fn each_case_and_state_of(
+        cases: Vec<(String, Value)>,
+        read: fn(&Value) -> Option<AlertList>,
+        mut check: impl FnMut(&str, &Value, &Panel, &Panel),
+    ) {
         let model = denver();
         let errors = [
             ProviderError::Network,
             ProviderError::Data("cut".to_owned()),
         ];
-        for (name, case) in alert_cases() {
+        for (name, case) in cases {
             let input = &case["input"];
             let now = time(input["now"].as_str().unwrap());
             assert!(too_old(&model, now, 15), "{name}");
-            let list = case_alerts(input);
+            let list = read(input);
             let states = if input["place"].is_null() {
                 vec![State {
                     no_place: true,
@@ -676,48 +745,104 @@ mod tests {
         }
     }
 
-    // Each of the 17 view cases, in every state of the panel, has the mark
-    // of its expected file: the warning icon in the colour of the highest
-    // level among the alerts active at the case's now, which is the level
-    // of the first of them in their order, and no mark when none is active.
-    // The mark is the only change: the weather icon and the text are those
-    // of the same panel without alerts.
+    // Each of the 21 view cases in their 0.2 form, in every state of the
+    // panel, has a mark of the level of the case: that of its first alert
+    // card, which is the first active alert in the order they are shown,
+    // and no mark with no card. The mark changes neither the weather icon
+    // nor the text of the same panel without alerts.
     #[test]
-    fn each_view_case_has_its_mark_in_every_state_of_the_panel() {
+    fn each_view_case_marks_the_level_of_its_first_card_in_every_state() {
         let mut marked = 0;
-        each_case_and_state(|name, expected, shown, without| {
-            assert_eq!(mark_value(shown.mark), expected["mark"], "{name}");
+        let mut expected_marked = 0;
+        let cases = alert_cases_v02();
+        for (_, case) in &cases {
+            let first = &case["alerts"]["cards"][0];
+            let level = first["level"].as_str().map(str::to_lowercase);
+            assert_eq!(
+                case["panel"]["mark_level"].as_str(),
+                level.as_deref(),
+                "{case}"
+            );
+            expected_marked += usize::from(level.is_some());
+        }
+        each_case_and_state_of(cases, case_alerts_v02, |name, expected, shown, without| {
+            let level = shown.mark.as_ref().map(|mark| mark.level.name());
+            assert_eq!(level, expected["mark_level"].as_str(), "{name}");
             assert_eq!(shown.icon, without.icon, "{name}");
             assert_eq!(shown.text, without.text, "{name}");
             assert_eq!(without.mark, None, "{name}");
             marked += usize::from(shown.mark.is_some());
         });
-        // Eight cases have an active alert, each in four states.
-        assert_eq!(marked, 8 * 4);
+        // Twelve cases have an active alert, each in four states.
+        assert_eq!(expected_marked, 12);
+        assert_eq!(marked, expected_marked * 4);
     }
 
-    // Each level gives its colour to the mark: the destructive colour for
-    // the two highest levels, the warning colour for `moderate`, and the
-    // colour of the panel's other icons below that.
+    /// An active alert with no times, of the ID and level that the
+    /// expected mark table gives.
+    fn active_alert(id: &str, level: Level) -> Alert {
+        Alert {
+            id: id.to_owned(),
+            title: id.to_owned(),
+            level,
+            start: None,
+            end: None,
+            expires: None,
+            sent: None,
+            headline: None,
+            description: Vec::new(),
+            instruction: Vec::new(),
+            area: None,
+            sender: None,
+        }
+    }
+
+    // Each case of the expected mark table, with its setting, its active
+    // alerts in the order they are shown and its read alerts, gives its
+    // mark: the level and the badge colour of the first alert, the frames
+    // of the setting (a blink only while an alert is not read), and the
+    // alerts not read in order; and no mark with no active alert.
     #[test]
-    fn each_level_gives_the_mark_its_colour() {
-        let table = [
-            (Level::Extreme, MarkColor::Destructive),
-            (Level::Severe, MarkColor::Destructive),
-            (Level::Moderate, MarkColor::Warning),
-            (Level::Minor, MarkColor::Default),
-            (Level::Unknown, MarkColor::Default),
-        ];
-        assert_eq!(table.len(), Level::ALL.len());
-        for (level, color) in table {
-            assert_eq!(
-                mark(level),
-                Mark {
-                    icon: "dialog-warning-symbolic",
-                    level,
-                    color
-                }
-            );
+    fn each_case_of_the_mark_table_gives_its_mark() {
+        let rows = v02::read_tsv("expected/panel/mark.tsv");
+        assert_eq!(rows.len(), 15);
+        let now = time("2026-11-24T20:36:49Z");
+        let model = denver();
+        for row in &rows {
+            let case = &row["case"];
+            let active: Value = serde_json::from_str(&row["active"]).unwrap();
+            let alerts: Vec<Alert> = active
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pair| {
+                    let level = Level::from_name(pair[1].as_str().unwrap()).unwrap();
+                    active_alert(pair[0].as_str().unwrap(), level)
+                })
+                .collect();
+            let list = AlertList {
+                fetched_at: now,
+                fresh_until: now.plus(60),
+                alerts,
+            };
+            let shown_order: Vec<&str> = list.active(now).iter().map(|a| a.id.as_str()).collect();
+            let given: Vec<&str> = list.alerts.iter().map(|a| a.id.as_str()).collect();
+            assert_eq!(shown_order, given, "{case}");
+            let mut viewed = Viewed::default();
+            let ids: Value = serde_json::from_str(&row["viewed"]).unwrap();
+            for id in ids.as_array().unwrap() {
+                viewed.open(id.as_str().unwrap(), "39.74,-104.99");
+            }
+            let alert_mark = ron::from_str(&row["setting"]).unwrap();
+            let state = State {
+                alerts: Some(&list),
+                viewed: Some(&viewed),
+                alert_mark,
+                ..state(Some(&model), None)
+            };
+            let expected: Value = serde_json::from_str(&row["mark"]).unwrap();
+            let shown = panel(&state, now);
+            assert_eq!(mark_value(shown.mark.as_ref()), expected, "{case}");
         }
     }
 

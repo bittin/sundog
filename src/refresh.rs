@@ -393,6 +393,11 @@ impl Refresh {
                 }),
             alerts: self.alerts(),
             place: self.settings.as_ref().and_then(Settings::coordinates),
+            viewed: Some(&self.viewed),
+            alert_mark: self
+                .settings
+                .as_ref()
+                .map_or_else(Default::default, |s| s.alert_mark),
         }
     }
 

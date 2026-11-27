@@ -386,6 +386,13 @@ pub fn sample_alerts(file: &str, fetched_at: Time) -> AlertList {
     nws::recorded_alerts(file, fetched_at)
 }
 
+/// The same for a test of version 0.2, read through the overlay of the
+/// test data.
+#[cfg(test)]
+pub fn sample_alerts_v02(file: &str, fetched_at: Time) -> AlertList {
+    nws::recorded_alerts_v02(file, fetched_at)
+}
+
 /// Fetches the model of a place. The cache first forgets the answers of any
 /// other place, so that a provider never reads an answer of the wrong one.
 pub fn fetch(
