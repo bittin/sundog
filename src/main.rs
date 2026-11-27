@@ -10,6 +10,8 @@ mod disk_cache;
 mod geocoder;
 mod http;
 mod icons;
+#[cfg(test)]
+mod install_tests;
 mod panel;
 mod popup;
 mod provider;

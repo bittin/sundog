@@ -1,7 +1,7 @@
 //! Checks of the build setup: the package, the libcosmic pin, the toolchain,
-//! the desktop entry and the stages of `make check`. A wrong value in any of
-//! these builds fine on one machine and breaks the panel or a clean clone on
-//! another, so the tests pin each one.
+//! the desktop entry, the metainfo file and the stages of `make check`. A
+//! wrong value in any of these builds fine on one machine and breaks the
+//! panel or a clean clone on another, so the tests pin each one.
 
 use std::path::Path;
 use std::process::Command;
@@ -182,8 +182,10 @@ fn toolchain_names_its_version_and_components() {
 }
 
 // The desktop entry holds exactly the keys that make COSMIC Settings list
-// the applet and the panel start it, and nothing else, such as the key that
-// would hand the applet the host's display.
+// the applet under the name sundog with its own icon, and the panel start
+// it, and nothing else, such as the key that would hand the applet the
+// host's display. The word "weather" stays findable by the comment and the
+// keywords.
 #[test]
 fn desktop_entry_has_exactly_its_keys() {
     let entry = read("data/io.github.elalonde.sundog.desktop");
@@ -192,14 +194,14 @@ fn desktop_entry_has_exactly_its_keys() {
     let mut keys: Vec<&str> = lines.collect();
     keys.sort_unstable();
     let mut expected = vec![
-        "Name=Weather",
-        "Comment=Weather in the panel",
+        "Name=sundog",
+        "Comment=Weather and alerts in the panel",
         "Type=Application",
         "Exec=cosmic-applet-sundog",
         "Terminal=false",
         "Categories=COSMIC;",
-        "Keywords=COSMIC;Applet;Weather;",
-        "Icon=weather-few-clouds-symbolic",
+        "Keywords=COSMIC;Applet;Weather;Forecast;Alerts;",
+        "Icon=io.github.elalonde.sundog",
         "NoDisplay=true",
         "X-CosmicApplet=true",
         "X-CosmicShrinkable=true",
@@ -207,6 +209,66 @@ fn desktop_entry_has_exactly_its_keys() {
     ];
     expected.sort_unstable();
     assert_eq!(keys, expected);
+}
+
+/// The metainfo file of a version that is still in development. The
+/// `provides` element with the COSMIC applet's id is how COSMIC's store
+/// tells an applet from an app.
+const METAINFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.elalonde.sundog</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>sundog</name>
+  <summary>Weather and alerts in the panel</summary>
+  <description>
+    <p>sundog is a weather applet for the COSMIC panel. It shows the current temperature and weather of a place in the United States, the next hours and days, and the active alerts of the US National Weather Service, which is the source of the data and does not endorse the applet.</p>
+  </description>
+  <launchable type="desktop-id">io.github.elalonde.sundog.desktop</launchable>
+  <icon type="stock">io.github.elalonde.sundog</icon>
+  <url type="homepage">https://github.com/elalonde/sundog</url>
+  <url type="bugtracker">https://github.com/elalonde/sundog/issues</url>
+  <url type="vcs-browser">https://github.com/elalonde/sundog</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <id>com.system76.CosmicApplet</id>
+    <binary>cosmic-applet-sundog</binary>
+  </provides>
+</component>
+"#;
+
+/// True when `date` has the form `YYYY-MM-DD`.
+fn is_date(date: &str) -> bool {
+    let parts: Vec<&str> = date.split('-').collect();
+    parts.len() == 3
+        && [4, 2, 2]
+            .iter()
+            .zip(&parts)
+            .all(|(len, part)| part.len() == *len && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// The metainfo file holds exactly the text of a development version while
+// VERSION carries a label such as -dev. A release version adds one
+// `releases` element with that version and its date before the end of the
+// component, and nothing else.
+#[test]
+fn metainfo_holds_exactly_its_text() {
+    let metainfo = read("data/io.github.elalonde.sundog.metainfo.xml");
+    let version = read("VERSION").trim().to_string();
+    if version.contains('-') {
+        assert_eq!(metainfo, METAINFO);
+        return;
+    }
+    let head = METAINFO.strip_suffix("</component>\n").unwrap();
+    let rest = metainfo
+        .strip_prefix(head)
+        .unwrap_or_else(|| panic!("the metainfo file differs before its releases:\n{metainfo}"));
+    let opening = format!("  <releases>\n    <release version=\"{version}\" date=\"");
+    let date = rest
+        .strip_prefix(&opening)
+        .and_then(|rest| rest.strip_suffix("\"/>\n  </releases>\n</component>\n"))
+        .unwrap_or_else(|| panic!("the releases element of {version} is not as expected:\n{rest}"));
+    assert!(is_date(date), "{date}");
 }
 
 // A dry run of `make check` lists the commands of its stages in the order

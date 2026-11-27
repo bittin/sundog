@@ -1,12 +1,12 @@
 [Desktop Entry]
-Name=Weather
-Comment=Weather in the panel
+Name=sundog
+Comment=Weather and alerts in the panel
 Type=Application
 Exec=cosmic-applet-sundog
 Terminal=false
 Categories=COSMIC;
-Keywords=COSMIC;Applet;Weather;
-Icon=weather-few-clouds-symbolic
+Keywords=COSMIC;Applet;Weather;Forecast;Alerts;
+Icon=io.github.elalonde.sundog
 NoDisplay=true
 X-CosmicApplet=true
 X-CosmicShrinkable=true
