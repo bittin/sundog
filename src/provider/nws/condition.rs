@@ -48,11 +48,21 @@ pub fn from_icon(link: &str) -> Option<(Condition, bool)> {
 /// phrase that occurs in the lower-cased text wins. The order matters where
 /// one text matches two rules: `snow showers` is snow, not showers, and
 /// `freezing rain` is sleet, not rain.
-const TEXT_RULES: [(&[&str], Condition); 10] = [
+///
+/// NWS has no icon code for graupel, so a forecast gives it by its text
+/// alone. Its rule comes after the storm rules, so that a thunderstorm or a
+/// tornado with small hail stays what it is, and before the sleet and snow
+/// rules, since `snow pellets` holds `snow` and `rain and snow pellets`
+/// holds `rain and snow`.
+const TEXT_RULES: [(&[&str], Condition); 11] = [
     (&["thunder"], Condition::Thunderstorm),
     (
         &["tornado", "hurricane", "tropical storm"],
         Condition::Severe,
+    ),
+    (
+        &["graupel", "snow pellets", "small hail"],
+        Condition::Graupel,
     ),
     (
         &[
@@ -101,16 +111,21 @@ pub fn condition(icon: Option<&str>, text: Option<&str>) -> (Condition, Option<b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{ELEVEN_CONDITIONS, read_tsv, recorded};
+    use crate::testing::TWELVE_CONDITIONS;
+    use crate::testing::v02::{read_tsv, recorded};
     use serde_json::Value;
 
     // Each link and text of the expected condition table gives its
     // condition, and a link gives its day or night; a link of another form
-    // gives nothing.
+    // gives nothing. The table holds the texts of graupel, alone, with rain
+    // and with a thunderstorm or a tornado, so that the place of its rule
+    // among the others is checked too.
     #[test]
     fn each_link_and_text_gives_its_condition_and_day() {
         let rows = read_tsv("expected/conditions.tsv");
         assert!(rows.len() >= 120);
+        let graupel = rows.iter().filter(|r| r["condition"] == "graupel").count();
+        assert!(graupel >= 3, "{graupel} graupel rows");
         for row in rows {
             let value = &row["value"];
             match row["input"].as_str() {
@@ -132,9 +147,10 @@ mod tests {
 
     // Every code of the NWS icon list, by day and by night, every link and
     // text of the recorded forecasts and observations, and every row of the
-    // condition table give one of the eleven conditions.
+    // condition table give one of the twelve conditions, and graupel is
+    // among those given.
     #[test]
-    fn every_condition_the_provider_gives_is_one_of_the_eleven() {
+    fn every_condition_the_provider_gives_is_one_of_the_twelve() {
         let mut given = Vec::new();
         let icons: Value = serde_json::from_slice(&recorded("nws/docs/icons").body).unwrap();
         let codes = icons["icons"].as_object().unwrap();
@@ -167,10 +183,11 @@ mod tests {
             };
             given.push((value.to_owned(), got));
         }
+        assert!(given.iter().any(|(_, c)| *c == Condition::Graupel));
         for (input, condition) in given {
             let json = serde_json::to_value(condition).unwrap();
             let name = json.as_str().unwrap();
-            assert!(ELEVEN_CONDITIONS.contains(&name), "{input}: {name}");
+            assert!(TWELVE_CONDITIONS.contains(&name), "{input}: {name}");
         }
     }
 

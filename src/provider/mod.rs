@@ -122,7 +122,7 @@ pub struct DailyEntry {
 }
 
 /// The kind of weather, which together with day or night picks the icon.
-/// A provider maps its own codes to these eleven; nothing else reaches the
+/// A provider maps its own codes to these twelve; nothing else reaches the
 /// view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -135,6 +135,9 @@ pub enum Condition {
     Rain,
     Snow,
     Sleet,
+    /// Soft pellets of snow, also called snow pellets or small hail. Hail
+    /// itself is no condition of its own.
+    Graupel,
     Thunderstorm,
     Severe,
     Unknown,
@@ -144,7 +147,7 @@ pub enum Condition {
 // the expected files by name.
 #[cfg(test)]
 impl Condition {
-    pub const ALL: [Condition; 11] = [
+    pub const ALL: [Condition; 12] = [
         Condition::Clear,
         Condition::PartlyCloudy,
         Condition::Cloudy,
@@ -153,6 +156,7 @@ impl Condition {
         Condition::Rain,
         Condition::Snow,
         Condition::Sleet,
+        Condition::Graupel,
         Condition::Thunderstorm,
         Condition::Severe,
         Condition::Unknown,
@@ -169,6 +173,7 @@ impl Condition {
             Condition::Rain => "rain",
             Condition::Snow => "snow",
             Condition::Sleet => "sleet",
+            Condition::Graupel => "graupel",
             Condition::Thunderstorm => "thunderstorm",
             Condition::Severe => "severe",
             Condition::Unknown => "unknown",
@@ -421,11 +426,13 @@ mod tests {
         }
     }
 
-    // The condition set has exactly the eleven names, each once.
+    // The condition set has exactly the twelve names, each once, graupel
+    // among them.
     #[test]
-    fn the_condition_set_has_exactly_eleven_values() {
+    fn the_condition_set_has_exactly_twelve_values() {
         let names: Vec<&str> = Condition::ALL.iter().map(|c| c.name()).collect();
-        assert_eq!(names, testing::ELEVEN_CONDITIONS);
+        assert_eq!(names, testing::TWELVE_CONDITIONS);
+        assert!(names.contains(&"graupel"));
         for condition in Condition::ALL {
             let json = serde_json::to_value(condition).unwrap();
             assert_eq!(json, condition.name());

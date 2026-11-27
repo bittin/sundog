@@ -228,7 +228,8 @@ pub fn condition_icon(condition: Condition, day: bool) -> &'static str {
         Condition::Fog => "weather-fog-symbolic",
         Condition::Showers => "weather-showers-scattered-symbolic",
         Condition::Rain => "weather-showers-symbolic",
-        Condition::Snow | Condition::Sleet => "weather-snow-symbolic",
+        // The theme has no icon for graupel, and snow is the nearest.
+        Condition::Snow | Condition::Sleet | Condition::Graupel => "weather-snow-symbolic",
         Condition::Thunderstorm => "weather-storm-symbolic",
         Condition::Severe => "weather-severe-alert-symbolic",
         Condition::Unknown => NO_DATA_ICON,
@@ -374,6 +375,7 @@ mod tests {
             ),
             ("snow", "weather-snow-symbolic", "weather-snow-symbolic"),
             ("sleet", "weather-snow-symbolic", "weather-snow-symbolic"),
+            ("graupel", "weather-snow-symbolic", "weather-snow-symbolic"),
             (
                 "thunderstorm",
                 "weather-storm-symbolic",

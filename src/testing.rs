@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// The eleven conditions that may reach the view, written out here rather
-/// than taken from the code, so that a twelfth value in the code fails the
-/// tests instead of joining the list.
-pub const ELEVEN_CONDITIONS: [&str; 11] = [
+/// The twelve conditions that may reach the view, written out here rather
+/// than taken from the code, so that a thirteenth value in the code fails
+/// the tests instead of joining the list.
+pub const TWELVE_CONDITIONS: [&str; 12] = [
     "clear",
     "partly_cloudy",
     "cloudy",
@@ -25,6 +25,7 @@ pub const ELEVEN_CONDITIONS: [&str; 11] = [
     "rain",
     "snow",
     "sleet",
+    "graupel",
     "thunderstorm",
     "severe",
     "unknown",
@@ -36,6 +37,42 @@ pub fn data(name: &str) -> PathBuf {
         .join("tests/data")
         .join(name)
 }
+
+/// The folder under `tests/data/` that holds the files whose form changed
+/// in version 0.2, at the same paths as their earlier form.
+const OVERLAY: &str = "0.2";
+
+/// The path of a file under `tests/data/` as a test of version 0.2 reads
+/// it: the file of the same path under `tests/data/0.2/` when there is
+/// one, else the file itself. The earlier forms stay at their own paths
+/// for the tests that still compare them, so a test of 0.2 that read the
+/// path directly would compare the wrong form.
+pub fn overlay(name: &str) -> PathBuf {
+    let newer = data(&format!("{OVERLAY}/{name}"));
+    if newer.exists() { newer } else { data(name) }
+}
+
+/// The names in a folder under `tests/data/` as a test of version 0.2
+/// lists it: the names in the folder and in the same folder under
+/// `tests/data/0.2/`, each once and in order. A name in both is read from
+/// the overlay by `overlay`. A folder that is in neither place gives no
+/// names.
+pub fn overlay_names(folder: &str) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for place in [data(folder), data(&format!("{OVERLAY}/{folder}"))] {
+        let Ok(entries) = std::fs::read_dir(&place) else {
+            continue;
+        };
+        for entry in entries {
+            names.insert(entry.unwrap().file_name().into_string().unwrap());
+        }
+    }
+    names.into_iter().collect()
+}
+
+/// How a test finds a file under `tests/data/` by its name: `data` for the
+/// tests of version 0.1, `overlay` for those of 0.2.
+type Resolve = fn(&str) -> PathBuf;
 
 /// A new, empty folder for one test, under the build's `target/tmp/`, so
 /// that a test never writes the config or cache folders of the account. The
@@ -52,14 +89,18 @@ pub fn scratch(name: &str) -> PathBuf {
     folder
 }
 
-fn read(name: &str) -> Vec<u8> {
-    std::fs::read(data(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+fn read(resolve: Resolve, name: &str) -> Vec<u8> {
+    std::fs::read(resolve(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 /// The rows of a tab-separated file with a header line, each as a map from
 /// column name to text. An empty last column is kept as an empty text.
 pub fn read_tsv(name: &str) -> Vec<BTreeMap<String, String>> {
-    let text = String::from_utf8(read(name)).unwrap();
+    read_tsv_in(data, name)
+}
+
+fn read_tsv_in(resolve: Resolve, name: &str) -> Vec<BTreeMap<String, String>> {
+    let text = String::from_utf8(read(resolve, name)).unwrap();
     let mut lines = text.lines();
     let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
     lines
@@ -98,8 +139,12 @@ pub struct Recorded {
 
 /// Reads the recorded answer `<name>.json` and `<name>.meta`.
 pub fn recorded(name: &str) -> Recorded {
-    let body = read(&format!("{name}.json"));
-    let meta = String::from_utf8(read(&format!("{name}.meta"))).unwrap();
+    recorded_in(data, name)
+}
+
+fn recorded_in(resolve: Resolve, name: &str) -> Recorded {
+    let body = read(resolve, &format!("{name}.json"));
+    let meta = String::from_utf8(read(resolve, &format!("{name}.meta"))).unwrap();
     let meta = meta
         .lines()
         .filter_map(|line| line.split_once(": "))
@@ -111,14 +156,14 @@ pub fn recorded(name: &str) -> Recorded {
 /// The lifetime in seconds of a recorded answer, from the expected
 /// freshness table of its folder: the alert answers have a table of their
 /// own.
-fn lifetime(name: &str) -> i64 {
+fn lifetime(resolve: Resolve, name: &str) -> i64 {
     let file = format!("{name}.json");
     let table = if name.starts_with("alerts/") {
         "expected/alerts/freshness.tsv"
     } else {
         "expected/freshness.tsv"
     };
-    read_tsv(table)
+    read_tsv_in(resolve, table)
         .into_iter()
         .find(|row| row["file"] == file)
         .unwrap_or_else(|| panic!("no lifetime for {file}"))["lifetime_s"]
@@ -130,18 +175,26 @@ fn lifetime(name: &str) -> i64 {
 /// time of its `Date` header, and fresh until then plus its lifetime, but
 /// for at least a minute.
 pub fn answer(name: &str) -> Answer {
-    let recorded = recorded(name);
+    answer_in(data, name)
+}
+
+fn answer_in(resolve: Resolve, name: &str) -> Answer {
+    let recorded = recorded_in(resolve, name);
     let fetched_at: Time = parse_http_date(&recorded.meta["date"]).unwrap();
     Answer {
         body: recorded.body,
         fetched_at,
-        fresh_until: fetched_at.plus(lifetime(name).max(60)),
+        fresh_until: fetched_at.plus(lifetime(resolve, name).max(60)),
     }
 }
 
 /// An expected result file, as JSON.
 pub fn expected(name: &str) -> Value {
-    serde_json::from_slice(&read(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+    expected_in(data, name)
+}
+
+fn expected_in(resolve: Resolve, name: &str) -> Value {
+    serde_json::from_slice(&read(resolve, name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 /// A part of the model in the form of the expected files.
@@ -209,7 +262,11 @@ pub fn assert_matches_expected(got: &Value, expected: &Value) {
 /// error answer, so that time is never read; a fixed time keeps the test
 /// away from the local clock all the same.
 pub fn response(name: &str) -> Option<Response> {
-    let recorded = recorded(name);
+    response_in(data, name)
+}
+
+fn response_in(resolve: Resolve, name: &str) -> Option<Response> {
+    let recorded = recorded_in(resolve, name);
     let status = recorded.meta["status"].parse().ok()?;
     let headers = KEPT_HEADERS
         .iter()
@@ -251,16 +308,22 @@ pub const TOO_LARGE: &str = "<a body too large to read>";
 pub struct Scenario {
     pairs: Vec<(String, String)>,
     asked: Mutex<Vec<Asked>>,
+    resolve: Resolve,
 }
 
 impl Scenario {
     pub fn new(pairs: &[(&str, &str)]) -> Scenario {
+        Scenario::with(data, pairs)
+    }
+
+    fn with(resolve: Resolve, pairs: &[(&str, &str)]) -> Scenario {
         Scenario {
             pairs: pairs
                 .iter()
                 .map(|(url, file)| (url.to_string(), file.to_string()))
                 .collect(),
             asked: Mutex::new(Vec::new()),
+            resolve,
         }
     }
 
@@ -290,7 +353,23 @@ impl Transport for Scenario {
         if file == TOO_LARGE {
             return Err(TransportError::TooLarge);
         }
-        response(file).ok_or_else(|| TransportError::Network(format!("{file}: timeout")))
+        response_in(self.resolve, file)
+            .ok_or_else(|| TransportError::Network(format!("{file}: timeout")))
+    }
+}
+
+/// The same helpers for the tests of version 0.2, which read every file
+/// under `tests/data/` through `overlay`, so that they compare the 0.2 form
+/// of a file wherever it has one.
+pub mod v02 {
+    use super::*;
+
+    pub fn read_tsv(name: &str) -> Vec<BTreeMap<String, String>> {
+        read_tsv_in(overlay, name)
+    }
+
+    pub fn recorded(name: &str) -> Recorded {
+        recorded_in(overlay, name)
     }
 }
 
@@ -298,6 +377,38 @@ impl Transport for Scenario {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // A file with a 0.2 form is read from the overlay, and one without from
+    // its own path; the earlier form stays readable at its path. A listing
+    // holds the names of the folder and of the same folder in the overlay,
+    // each once, and a folder in neither place lists nothing.
+    #[test]
+    fn the_overlay_gives_the_newer_form_where_there_is_one() {
+        let model = "expected/denver/model.json";
+        assert_eq!(overlay(model), data("0.2/expected/denver/model.json"));
+        assert_ne!(
+            std::fs::read(overlay(model)).unwrap(),
+            std::fs::read(data(model)).unwrap()
+        );
+        let freshness = "expected/freshness.tsv";
+        assert!(data(freshness).exists());
+        assert!(!data(&format!("0.2/{freshness}")).exists());
+        assert_eq!(overlay(freshness), data(freshness));
+
+        let names = overlay_names("alerts/derived");
+        let own: Vec<String> = std::fs::read_dir(data("alerts/derived"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert!(!own.contains(&"what-line.json".to_owned()));
+        assert!(names.contains(&"what-line.json".to_owned()));
+        assert!(own.iter().all(|name| names.contains(name)));
+        let mut sorted = names.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(names, sorted);
+        assert!(overlay_names("no-such-folder").is_empty());
+    }
 
     // A difference of 1e-9 times the size of the expected value, or 1e-9
     // below a size of 1, passes; twice that fails, whatever the sign.
