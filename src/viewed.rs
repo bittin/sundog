@@ -150,6 +150,14 @@ pub fn read(folder: &Path) -> Viewed {
     }
 }
 
+/// The read alerts at start: those of the store's file, or an empty set
+/// with no log line when there is no cache folder and so no store. Then no
+/// file is read at all, since any other folder could hold a file that is
+/// not the account's.
+pub fn read_at_start(store: Option<&Store>) -> Viewed {
+    store.map_or_else(Viewed::default, |s| read(s.folder()))
+}
+
 enum Problem {
     Missing,
     Refused(String),
@@ -368,6 +376,23 @@ mod tests {
         }
         assert_eq!(outcomes["used"], 5);
         assert_eq!(outcomes["refused"], 17);
+    }
+
+    // With no cache folder there is no store, and the start gives an empty
+    // set with nothing in the log. With a store whose folder holds a good
+    // file, the start gives that file's entries.
+    #[test]
+    fn a_start_with_no_cache_folder_reads_no_file() {
+        crate::take_logged();
+        assert_eq!(read_at_start(None), Viewed::default());
+        assert!(crate::take_logged().is_empty());
+
+        let good = fs::read(crate::testing::overlay("expected/viewed/good.json")).unwrap();
+        let folder = folder_with("viewed-at-start", &good);
+        let started = read_at_start(Some(&Store::new(folder.clone())));
+        assert!(!started.entries().is_empty());
+        assert_eq!(started, read(&folder));
+        assert!(crate::take_logged().is_empty());
     }
 
     // A file that is well formed but for one byte 0xFF inside an ID is not

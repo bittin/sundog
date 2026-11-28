@@ -352,7 +352,7 @@ impl cosmic::Application for Sundog {
         let store = applet.viewed_store.clone();
         let settings = cosmic::task::future(async move {
             let read = tokio::task::spawn_blocking(move || {
-                let viewed = store.map_or_else(Viewed::default, |s| viewed::read(s.folder()));
+                let viewed = viewed::read_at_start(store.as_ref());
                 (crate::config::read_at_start(), viewed)
             })
             .await;
@@ -3024,6 +3024,29 @@ mod tests {
         let _ = applet.update(Message::StatementOpened("urn:oid:no-such-alert".to_owned()));
         assert_eq!(applet.refresh.viewed().entries().len(), 1);
         assert_eq!(applet.viewed_sent, changes + 1);
+    }
+
+    // With no cache folder the applet has no store: the event of an opened
+    // statement still makes the alert read in memory, but hands no write
+    // to the disk.
+    #[test]
+    fn with_no_cache_folder_a_read_alert_starts_no_write() {
+        let (mut applet, _) = denver_applet();
+        let fetched = at("2026-11-24T20:36:49Z");
+        set_wall(fetched);
+        let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
+        let id = alerts.alerts[0].id.clone();
+        applet.refresh.hold_alerts(Some(alerts), None);
+        applet.viewed_store = None;
+        let changes = applet.refresh.viewed_changes();
+
+        let _ = applet.update(Message::Pressed(button()));
+        // `handle` rather than `update`, which would hand the change to the
+        // write itself before the test could look.
+        let _ = applet.handle(Message::StatementOpened(id.clone()));
+        assert!(applet.refresh.viewed().contains(&id));
+        assert_eq!(applet.refresh.viewed_changes(), changes + 1);
+        assert!(applet.write_viewed().is_none());
     }
 
     /// An applet at the Denver place whose first round failed on the
