@@ -170,10 +170,10 @@ pub struct Sundog {
     watched: Option<Settings>,
     /// The number of the last change that the watch saw.
     last_watched: u64,
-    /// The IDs of the alerts whose full text the user opened in the popup
-    /// that is open now. Only alerts that are still shown are kept, and the
-    /// set is emptied when the popup opens, so that each opening starts with
-    /// every row closed.
+    /// The IDs of the alerts whose card the user expanded, to show its full
+    /// statement, in the popup that is open now. Only alerts whose card is
+    /// still drawn are kept, and the set is emptied when the popup opens,
+    /// so that each opening starts with every card collapsed.
     expanded_alerts: BTreeSet<String>,
     /// Whether the line that stands for the alert cards after the second
     /// was pressed in the popup that is open now. It holds through every
@@ -195,13 +195,14 @@ pub struct Sundog {
     /// only when its file, its level or the panel's colour changes, not at
     /// each blink.
     badged: std::cell::RefCell<Option<Badged>>,
-    /// The frame that the button showed last, and how many times the
-    /// badged frame was made, so that a test can tell.
+    /// The frame that the button showed last, so that a test can tell.
     #[cfg(test)]
     shown_frame: std::cell::Cell<Option<Frame>>,
     /// The tooltip text of the last view, so that a test can tell.
     #[cfg(test)]
     shown_tooltip: std::cell::RefCell<String>,
+    /// How many times the badged frame was made, so that a test can tell
+    /// that a blink reuses the kept one.
     #[cfg(test)]
     badged_made: std::cell::Cell<u32>,
     /// The number of the last change of the read alerts that was handed to
@@ -213,7 +214,8 @@ pub struct Sundog {
 pub enum Message {
     /// The panel suggested a new largest size for the window.
     Bounds(Option<Size>),
-    /// The settings were read at start.
+    /// The settings to use when the read at start gave no answer, because
+    /// the thread that read them failed: the defaults.
     Settings(Settings),
     /// The settings and the alerts that the user has read were read at
     /// start, the second before any alert list is held.
@@ -1193,7 +1195,7 @@ fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
 /// One part of the forecast page's body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BodyPart {
-    /// The alert section, under its heading.
+    /// The block of alert cards, which has no heading of its own.
     Alerts,
     /// The text that says why there is no forecast.
     Message,

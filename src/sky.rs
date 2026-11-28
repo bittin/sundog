@@ -44,7 +44,7 @@ pub enum SunDay {
 }
 
 impl SunDay {
-    /// The name of the state, as the tests and the log write it.
+    /// The name of the state, as the expected tables of the tests write it.
     #[cfg(test)]
     pub fn name(self) -> &'static str {
         match self {
