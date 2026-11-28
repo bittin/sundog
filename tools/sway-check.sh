@@ -10,12 +10,13 @@
 # one new folder in ~/.cache/jig/sundog/, so the run leaves nothing behind
 # and the applet sees no config: with no place set, it makes no request.
 #
-# The applet runs three times in the same sway, one after the other: as it
-# starts in the panel, then with SUNDOG_OPEN=popup and then with
-# SUNDOG_OPEN=settings, which open the popup by themselves since a headless
-# sway has no pointer to press the button with. sway's window tree does not
-# list popups, so those two runs pass only when the applet logs that the
-# popup reached the screen on the page that was asked for. A command that
+# The applet runs four times in the same sway, one after the other: as it
+# starts in the panel, then with SUNDOG_OPEN=popup, SUNDOG_OPEN=settings and
+# SUNDOG_OPEN=about, which open the popup by themselves on the forecast, the
+# settings and the About page, since a headless sway has no pointer to press
+# the button with. sway's window tree does not list popups, so those three
+# runs pass only when the applet logs that the popup reached the screen on
+# the page that was asked for. A command that
 # starts with `flatpak run` gets the variable as its --env option, which
 # sets it inside the sandbox whatever the caller's environment holds, and
 # --die-with-parent, so that stopping one run also stops the applet inside
@@ -120,11 +121,36 @@ cleanup() {
 	local pid
 	for pid in "$applet_pid" "$sway_pid"; do
 		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-			kill "$pid" 2>/dev/null || true
-			wait "$pid" 2>/dev/null || true
+			stop "$pid"
 		fi
 	done
 	rm -rf -- "$base"
+}
+
+# Whether the process runs still: an ended child that has not been waited
+# for yet stays in the process table, and kill -0 still finds it there.
+running() {
+	local state
+	state=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
+	[[ "$state" != Z* ]]
+}
+
+# Stop a child process and wait for it. A sway that is still starting when
+# a run fails at once can miss the first signal and would keep a plain wait
+# here, and the whole check, waiting for ever; so the signal is sent again
+# every second, and after 10 s the process is killed.
+stop() {
+	local pid=$1 tenth
+	kill "$pid" 2>/dev/null || true
+	for tenth in $(seq 100); do
+		running "$pid" || break
+		[ $((tenth % 10)) -eq 0 ] && { kill "$pid" 2>/dev/null || true; }
+		sleep 0.1
+	done
+	if running "$pid"; then
+		kill -KILL "$pid" 2>/dev/null || true
+	fi
+	wait "$pid" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -279,8 +305,10 @@ for n in nodes(json.load(sys.stdin)):
 	# The popup is not in sway's tree, so the applet's own line tells that the
 	# compositor showed it, on the page that the option asked for.
 	if [ -n "$page" ]; then
-		local shown=forecast
-		[ "$page" = settings ] && shown=settings
+		# The option `popup` names the forecast page; the others name their
+		# page as the log line does.
+		local shown=$page
+		[ "$page" = popup ] && shown=forecast
 		if ! grep -q "popup shown: $shown\$" "$log"; then
 			lacking="the applet did not log that the popup was shown on the $shown page"
 			return 0
@@ -293,7 +321,7 @@ for n in nodes(json.load(sys.stdin)):
 	# shows, with where it comes from and, for a built-in file, the number of
 	# bytes the binary gives for it, which has to be the size of the file.
 	case "$name" in
-	plain | popup | settings)
+	plain | popup | settings | about)
 		if ! grep -q "panel icon: unknown.svg, built in, $(icon_size unknown.svg) bytes\$" "$log"; then
 			lacking="the panel did not show the built-in unknown.svg"
 			return 0
@@ -424,7 +452,7 @@ run() {
 	fail_if_exited "$name" "$log" "after its window and its log lines were complete"
 
 	case "$name" in
-	plain | popup | settings)
+	plain | popup | settings | about)
 		echo "sway-check: with no place the panel shows the built-in unknown.svg and no theme icon"
 		;;
 	from-disk)
@@ -438,8 +466,7 @@ run() {
 		;;
 	esac
 
-	kill "$applet_pid" 2>/dev/null || true
-	wait "$applet_pid" 2>/dev/null || true
+	stop "$applet_pid"
 	applet_pid=
 	echo "sway-check: run $name: the applet runs and shows its window with no frame ($app_id)"
 }
@@ -452,4 +479,5 @@ else
 	run plain ""
 	run popup popup
 	run settings settings
+	run about about
 fi

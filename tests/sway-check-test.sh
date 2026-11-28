@@ -7,7 +7,9 @@
 # with a forecast on disk, with a forecast on disk for an applet that does
 # not show it or that
 # does not show the saved alert, for an applet that ignores the start option
-# that opens the popup, and for one that exits after the popup opened.
+# that opens the popup, for one that exits after the popup opened, for one
+# that opens the settings page when asked for the About page, and for one
+# that exits after the About page opened.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -185,6 +187,33 @@ if reason=$("$check" sh -c "$exits" "$applet" 2>&1 >/dev/null); then
 	fail "the check passes for an applet that exits after the popup opens"
 elif ! grep -q '^sway-check: run popup: the applet exited' <<<"$reason"; then
 	fail "the check fails for an applet that exits after the popup opens, but not for that reason"
+fi
+
+# The real applet started with `SUNDOG_OPEN=about` turned into `settings`
+# shows its popup, but on the settings page, so the run with
+# SUNDOG_OPEN=about makes the check fail, and names that run; the three runs
+# before it still pass.
+about_as_settings='[ "${SUNDOG_OPEN:-}" = about ] && export SUNDOG_OPEN=settings
+exec "$0"'
+if reason=$("${broken_settle[@]}" "$check" sh -c "$about_as_settings" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet that opens the settings page for about"
+elif ! grep -q '^sway-check: run about: the applet did not log that the popup was shown on the about page' <<<"$reason"; then
+	fail "the check fails for an applet that opens the settings page for about, but not in the about run"
+fi
+
+# The real applet that is stopped a few seconds after the About page has
+# opened makes the check fail in the about run: the applet has to stay up
+# with that page open too.
+about_exits='[ "${SUNDOG_OPEN:-}" = about ] || exec "$0"
+"$0" & pid=$!
+sleep 4
+kill "$pid"
+wait "$pid"
+exit 0'
+if reason=$("$check" sh -c "$about_exits" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet that exits after the About page opens"
+elif ! grep -q '^sway-check: run about: the applet exited' <<<"$reason"; then
+	fail "the check fails for an applet that exits after the About page opens, but not for that reason"
 fi
 
 if [ "$failures" -ne 0 ]; then

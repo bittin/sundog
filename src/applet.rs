@@ -1644,6 +1644,29 @@ mod tests {
         applet
     }
 
+    // With the start option set to each of the three pages, the panel
+    // window's first showing opens the popup on that page, and the
+    // popup's own first showing logs one line with the page's name, which
+    // is all that the headless sway check can see of the popup.
+    #[test]
+    fn the_start_option_opens_its_page_and_logs_it_once_shown() {
+        for (page, line) in [
+            (Page::Forecast, "popup shown: forecast"),
+            (Page::Settings, "popup shown: settings"),
+            (Page::About, "popup shown: about"),
+        ] {
+            let mut started = idle_applet(Anchor::Top);
+            started.open_at_start = Some(page);
+            let main = started.core.main_window_id().unwrap();
+            let _ = started.update(Message::Opened(main, Size::new(40.0, 36.0)));
+            let open = started.popup.expect("the start option opens the popup");
+            assert_eq!(open.page, page);
+            let _ = crate::take_logged();
+            let _ = started.update(Message::Opened(open.id, Size::new(360.0, 400.0)));
+            assert_eq!(crate::take_logged(), [line]);
+        }
+    }
+
     /// Ends the surface `id` as the compositor does after a click outside
     /// the popup. The applet learns of it only when libcosmic asks it for
     /// the message of a closing surface, so the tests go the same way

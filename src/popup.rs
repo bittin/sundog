@@ -171,8 +171,9 @@ impl Page {
 }
 
 /// The environment variable that opens the popup by itself at start, on
-/// the forecast page (`popup`) or the settings page (`settings`). It is a
-/// test aid: a headless compositor has no pointer to press the button with.
+/// the forecast page (`popup`), the settings page (`settings`) or the About
+/// page (`about`). It is a test aid: a headless compositor has no pointer
+/// to press the button with.
 pub const OPEN_VARIABLE: &str = "SUNDOG_OPEN";
 
 /// The page that the start option asks for: none when the variable is
@@ -184,8 +185,9 @@ pub fn start_page(value: Option<&std::ffi::OsStr>) -> Result<Option<Page>, Strin
     match value.to_str() {
         Some("popup") => Ok(Some(Page::Forecast)),
         Some("settings") => Ok(Some(Page::Settings)),
+        Some("about") => Ok(Some(Page::About)),
         _ => Err(format!(
-            "{OPEN_VARIABLE} is neither popup nor settings and is ignored: {value:?}"
+            "{OPEN_VARIABLE} is not popup, settings or about and is ignored: {value:?}"
         )),
     }
 }
@@ -1997,24 +1999,26 @@ mod tests {
         assert_eq!(forecast_view(&nowhere).header.place, "No place set");
     }
 
-    // The start option opens the forecast page with `popup` and the settings
-    // page with `settings`; unset it opens nothing, and any other value is
-    // refused with a line that names the variable and the value.
+    // The start option opens the forecast page with `popup`, the settings
+    // page with `settings` and the About page with `about`; unset it opens
+    // nothing, and any other value is refused with a line that names the
+    // variable and the value. Each page logs itself under its own name,
+    // which the sway check waits for.
     #[test]
     fn the_start_option_names_a_page_or_is_ignored() {
         use std::ffi::OsStr;
         assert_eq!(start_page(None), Ok(None));
-        assert_eq!(
-            start_page(Some(OsStr::new("popup"))),
-            Ok(Some(Page::Forecast))
-        );
-        assert_eq!(
-            start_page(Some(OsStr::new("settings"))),
-            Ok(Some(Page::Settings))
-        );
-        for other in ["", "Popup", "forecast", "settings "] {
+        for (value, page, name) in [
+            ("popup", Page::Forecast, "forecast"),
+            ("settings", Page::Settings, "settings"),
+            ("about", Page::About, "about"),
+        ] {
+            assert_eq!(start_page(Some(OsStr::new(value))), Ok(Some(page)));
+            assert_eq!(page.name(), name);
+        }
+        for other in ["", "Popup", "forecast", "settings ", "About", "info"] {
             let line = start_page(Some(OsStr::new(other))).unwrap_err();
-            assert!(line.starts_with("SUNDOG_OPEN is neither"), "{line}");
+            assert!(line.starts_with("SUNDOG_OPEN is not popup"), "{line}");
             assert!(line.ends_with(&format!("{other:?}")), "{line}");
         }
     }
