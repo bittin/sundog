@@ -252,19 +252,25 @@ fn follow(transport: &dyn Transport, kind: Kind, first: &str) -> Result<Response
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Scenario, read_tsv, recorded, response};
+    use crate::testing::{Scenario, recorded, v02};
 
     // Each recorded answer, read with the kind of its request, has the
     // lifetime of the expected freshness table: no-cache gives 0, max-age
-    // wins over Expires, and s-maxage is not read.
+    // wins over Expires, and s-maxage is not read. The table and the
+    // answers are those of the revised test data, which add an observation
+    // with ice pellets.
     #[test]
     fn each_recorded_answer_has_its_expected_lifetime() {
-        let rows = read_tsv("expected/freshness.tsv");
-        assert!(rows.len() >= 27);
+        let rows = v02::read_tsv("expected/freshness.tsv");
+        assert!(rows.len() >= 28);
+        assert!(
+            rows.iter()
+                .any(|row| row["file"] == "nws/derived/observation-ice-pellets.json")
+        );
         for row in rows {
             let name = row["file"].strip_suffix(".json").unwrap();
             let kind = Kind::from_name(&row["kind"]).unwrap();
-            let answer = response(name).unwrap();
+            let answer = v02::response(name).unwrap();
             assert_eq!(answer.status.to_string(), row["status"], "{name}");
             assert_eq!(
                 lifetime(kind, &answer).to_string(),

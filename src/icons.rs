@@ -256,7 +256,9 @@ pub fn current(condition: Condition, time: TimeOfDay, phase: Phase) -> &'static 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{overlay, overlay_names, v02};
+    // These tests compare the icon set of 0.2 before its revision, which
+    // the files and the functions of this module still give.
+    use crate::testing::first::{overlay, overlay_names, read_tsv};
     use std::collections::BTreeSet;
 
     fn condition(name: &str) -> Condition {
@@ -288,8 +290,8 @@ mod tests {
     /// The files that the expected tables of the current conditions and of
     /// the entries name.
     fn named_in_tables() -> BTreeSet<String> {
-        let current = v02::read_tsv("expected/icons/current.tsv");
-        let hourly = v02::read_tsv("expected/icons/hourly.tsv");
+        let current = read_tsv("expected/icons/current.tsv");
+        let hourly = read_tsv("expected/icons/hourly.tsv");
         current
             .iter()
             .chain(hourly.iter())
@@ -345,7 +347,7 @@ mod tests {
     // table of the entries, for the strip of hours and the row of days.
     #[test]
     fn each_entry_gives_the_file_of_its_condition_by_day_or_night() {
-        let rows = v02::read_tsv("expected/icons/hourly.tsv");
+        let rows = read_tsv("expected/icons/hourly.tsv");
         assert_eq!(rows.len(), 2 * Condition::ALL.len());
         for row in rows {
             let is_day = row["is_day"] == "true";
@@ -363,7 +365,7 @@ mod tests {
     // gives the file of the expected table of the current conditions.
     #[test]
     fn each_current_condition_gives_its_file_by_time_of_day_and_moon() {
-        let rows = v02::read_tsv("expected/icons/current.tsv");
+        let rows = read_tsv("expected/icons/current.tsv");
         assert_eq!(rows.len(), Condition::ALL.len() * 4 * 8);
         for row in rows {
             assert_eq!(
@@ -389,7 +391,7 @@ mod tests {
     // `moderate`, amber for it, grey below.
     #[test]
     fn each_icon_with_the_badge_of_each_level_gives_its_file() {
-        let rows = v02::read_tsv("expected/icons/badges.tsv");
+        let rows = read_tsv("expected/icons/badges.tsv");
         assert_eq!(rows.len(), 30);
         let base = cosmic::Theme::dark().cosmic().bg_color();
         assert_eq!(hex_colour(base.red, base.green, base.blue), "#1B1B1B");

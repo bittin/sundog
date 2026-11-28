@@ -125,7 +125,8 @@ mod tests {
     };
     use super::*;
     use crate::provider::{Answer, Forecast, ProviderError, Source};
-    use crate::testing::v02::{answer, expected, recorded};
+    use crate::testing::first::expected;
+    use crate::testing::v02::{answer, recorded};
     use crate::testing::{assert_matches_expected, to_json};
     use crate::time::{Time, parse_http_date};
 

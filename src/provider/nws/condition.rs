@@ -112,7 +112,7 @@ pub fn condition(icon: Option<&str>, text: Option<&str>) -> (Condition, Option<b
 mod tests {
     use super::*;
     use crate::testing::TWELVE_CONDITIONS;
-    use crate::testing::v02::{read_tsv, recorded};
+    use crate::testing::first::{read_tsv, recorded};
     use serde_json::Value;
 
     // Each link and text of the expected condition table gives its

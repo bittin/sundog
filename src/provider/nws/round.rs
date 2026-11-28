@@ -101,9 +101,7 @@ pub(super) mod tests {
     use super::*;
     use crate::http::Transport;
     use crate::provider::Source;
-    use crate::testing::{
-        Scenario, TOO_LARGE, assert_matches_expected, read_tsv, recorded, to_json,
-    };
+    use crate::testing::{Scenario, TOO_LARGE, assert_matches_expected, recorded, to_json};
     use crate::time::parse_http_date;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -181,7 +179,7 @@ pub(super) mod tests {
                 POINTS, FORECAST, HOURLY, GRIDDATA, STATIONS, KBJC, KBKF, KAPA
             ]
         );
-        let want = v02::expected("expected/denver/model.json");
+        let want = crate::testing::first::expected("expected/denver/model.json");
         assert_matches_expected(&to_json(&model), &want);
 
         let again = v02::scenario(&DENVER);
@@ -610,14 +608,20 @@ pub(super) mod tests {
     // the kind of its request, gives the expected error kind and wait; a
     // redirect is followed to its expected target, where the Denver point
     // answers, and a redirect to another server gives a service error
-    // without asking its target.
+    // without asking its target. The table and the answers are those of the
+    // revised test data, which add an observation with ice pellets.
     #[test]
     fn each_error_answer_gives_its_expected_kind_wait_and_target() {
-        let rows = read_tsv("expected/errors.tsv");
-        assert!(rows.len() >= 13);
+        use crate::testing::v02;
+        let rows = v02::read_tsv("expected/errors.tsv");
+        assert!(rows.len() >= 14);
+        assert!(
+            rows.iter()
+                .any(|row| row["file"] == "nws/derived/observation-ice-pellets.json")
+        );
         for row in rows {
             let name = row["file"].strip_suffix(".json").unwrap();
-            let meta = recorded(name).meta;
+            let meta = v02::recorded(name).meta;
             let kind = Kind::from_name(&meta["kind"]).unwrap();
             let url = meta["url"].as_str();
             let target = row["redirect_to"].as_str();
@@ -625,7 +629,7 @@ pub(super) mod tests {
             if row["error"] == "redirect" {
                 pairs.push((target, "nws/denver/points"));
             }
-            let scenario = Scenario::new(&pairs);
+            let scenario = v02::scenario(&pairs);
             let mut cache = MemoryCache::new();
             let mut requests = Requests {
                 transport: Some(&scenario),

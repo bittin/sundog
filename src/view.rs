@@ -403,7 +403,9 @@ mod tests {
     /// The file that the expected table of the current conditions gives
     /// for a condition, a time of day and a phase of the moon.
     fn current_file(condition: &str, time_of_day: &str, phase: &str) -> String {
-        v02::read_tsv("expected/icons/current.tsv")
+        // The icon table of 0.2 before its revision, which the panel still
+        // gives.
+        crate::testing::first::read_tsv("expected/icons/current.tsv")
             .into_iter()
             .find(|row| {
                 row["condition"] == condition

@@ -38,28 +38,76 @@ pub fn data(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The folder under `tests/data/` that holds the files whose form changed
-/// in version 0.2, at the same paths as their earlier form.
-const OVERLAY: &str = "0.2";
+/// The folders under `tests/data/` that hold newer forms of its files, at
+/// the same paths as their earlier form, from the lowest to the highest:
+/// `0.2/` holds the forms of version 0.2, and `0.2r1/` the forms of its
+/// revision, which gives each weather code of the service a condition of
+/// its own and draws an icon for each.
+const LEVELS: [&str; 2] = ["0.2", "0.2r1"];
+
+/// The folder whose revised form is the whole folder at the highest level
+/// that has it, rather than a merge with the levels below: the revised
+/// icon set leaves out a file of the earlier set, which a merge would
+/// bring back.
+const WHOLE_FOLDER: &str = "icons/weather";
+
+/// Which forms a test of version 0.2 compares: `Revised`, the forms of the
+/// revision, which every test reads unless its code still gives the earlier
+/// forms; `First`, the forms of 0.2 before the revision, for the tests of
+/// the icon files and the sky until the code of the revised icons replaces
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forms {
+    First,
+    Revised,
+}
+
+impl Forms {
+    /// The levels that these forms read, from the lowest to the highest.
+    fn levels(self) -> &'static [&'static str] {
+        match self {
+            Forms::First => &LEVELS[..1],
+            Forms::Revised => &LEVELS[..],
+        }
+    }
+}
 
 /// The path of a file under `tests/data/` as a test of version 0.2 reads
-/// it: the file of the same path under `tests/data/0.2/` when there is
-/// one, else the file itself. The earlier forms stay at their own paths
-/// for the tests that still compare them, so a test of 0.2 that read the
-/// path directly would compare the wrong form.
-pub fn overlay(name: &str) -> PathBuf {
-    let newer = data(&format!("{OVERLAY}/{name}"));
-    if newer.exists() { newer } else { data(name) }
+/// it in the forms `forms`: the file of the same path at the highest level
+/// of those forms that has it, else the file itself. The earlier forms stay
+/// at their own paths for the tests that still compare them, so a test that
+/// read the path directly, or a level above its forms, would compare the
+/// wrong form.
+pub fn overlay_in(forms: Forms, name: &str) -> PathBuf {
+    forms
+        .levels()
+        .iter()
+        .rev()
+        .map(|level| data(&format!("{level}/{name}")))
+        .find(|newer| newer.exists())
+        .unwrap_or_else(|| data(name))
 }
 
 /// The names in a folder under `tests/data/` as a test of version 0.2
-/// lists it: the names in the folder and in the same folder under
-/// `tests/data/0.2/`, each once and in order. A name in both is read from
-/// the overlay by `overlay`. A folder that is in neither place gives no
-/// names.
-pub fn overlay_names(folder: &str) -> Vec<String> {
+/// lists it in the forms `forms`: the names in the folder and in the same
+/// folder at each level of those forms, each once and in order. A name in
+/// several places is read from the highest by `overlay_in`. The icon folder
+/// lists the highest place that has it, alone. A folder that is in no
+/// place gives no names.
+pub fn overlay_names_in(forms: Forms, folder: &str) -> Vec<String> {
+    let mut places = vec![data(folder)];
+    places.extend(
+        forms
+            .levels()
+            .iter()
+            .map(|level| data(&format!("{level}/{folder}"))),
+    );
+    if folder.trim_end_matches('/') == WHOLE_FOLDER {
+        places.retain(|place| place.is_dir());
+        places.drain(..places.len().saturating_sub(1));
+    }
     let mut names = std::collections::BTreeSet::new();
-    for place in [data(folder), data(&format!("{OVERLAY}/{folder}"))] {
+    for place in places {
         let Ok(entries) = std::fs::read_dir(&place) else {
             continue;
         };
@@ -71,21 +119,41 @@ pub fn overlay_names(folder: &str) -> Vec<String> {
 }
 
 /// Every file under a folder of `tests/data/` with the extension
-/// `extension`, as a test of version 0.2 lists it: each name relative to
-/// `tests/data/`, from the folder and its subfolders merged with the same
-/// folders under `tests/data/0.2/`, in name order. Each name is read with
-/// `overlay`.
-pub fn overlay_files(folder: &str, extension: &str) -> Vec<String> {
+/// `extension`, as a test of version 0.2 lists it in the forms `forms`:
+/// each name relative to `tests/data/`, from the folder and its subfolders
+/// merged with the same folders at the levels of those forms, in name
+/// order. Each name is read with `overlay_in`.
+pub fn overlay_files_in(forms: Forms, folder: &str, extension: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for name in overlay_names(folder) {
+    for name in overlay_names_in(forms, folder) {
         let path = format!("{folder}/{name}");
-        if overlay(&path).is_dir() {
-            out.extend(overlay_files(&path, extension));
+        if overlay_in(forms, &path).is_dir() {
+            out.extend(overlay_files_in(forms, &path, extension));
         } else if name.ends_with(&format!(".{extension}")) {
             out.push(path);
         }
     }
     out
+}
+
+/// `overlay_in` for the revised forms, which most tests of 0.2 compare.
+pub fn overlay(name: &str) -> PathBuf {
+    overlay_in(Forms::Revised, name)
+}
+
+/// `overlay_names_in` for the revised forms.
+pub fn overlay_names(folder: &str) -> Vec<String> {
+    overlay_names_in(Forms::Revised, folder)
+}
+
+/// `overlay_files_in` for the revised forms.
+pub fn overlay_files(folder: &str, extension: &str) -> Vec<String> {
+    overlay_files_in(Forms::Revised, folder, extension)
+}
+
+/// `overlay_in` for the first forms of 0.2.
+fn first_overlay(name: &str) -> PathBuf {
+    overlay_in(Forms::First, name)
 }
 
 /// How a test finds a file under `tests/data/` by its name: `data` for the
@@ -372,9 +440,36 @@ impl Transport for Scenario {
     }
 }
 
+/// The same helpers for the tests of version 0.2 that compare the first
+/// forms of 0.2, which read every file under `tests/data/` through
+/// `overlay_in` with `Forms::First`.
+pub mod first {
+    use super::*;
+
+    pub fn overlay(name: &str) -> PathBuf {
+        first_overlay(name)
+    }
+
+    pub fn overlay_names(folder: &str) -> Vec<String> {
+        overlay_names_in(Forms::First, folder)
+    }
+
+    pub fn read_tsv(name: &str) -> Vec<BTreeMap<String, String>> {
+        read_tsv_in(first_overlay, name)
+    }
+
+    pub fn recorded(name: &str) -> Recorded {
+        recorded_in(first_overlay, name)
+    }
+
+    pub fn expected(name: &str) -> Value {
+        expected_in(first_overlay, name)
+    }
+}
+
 /// The same helpers for the tests of version 0.2, which read every file
-/// under `tests/data/` through `overlay`, so that they compare the 0.2 form
-/// of a file wherever it has one.
+/// under `tests/data/` through `overlay`, so that they compare the revised
+/// form of a file wherever it has one, else its 0.2 form.
 pub mod v02 {
     use super::*;
 
@@ -409,25 +504,117 @@ pub mod v02 {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::collections::BTreeSet;
 
-    // A file with a 0.2 form is read from the overlay, and one without from
-    // its own path; the earlier form stays readable at its path. A listing
-    // holds the names of the folder and of the same folder in the overlay,
-    // each once, and a folder in neither place lists nothing. A listing of
-    // files goes down into the subfolders of both places.
+    // A file is read from the highest level that has it: the revised form,
+    // else the 0.2 form, else the file at its own path, for a file at each
+    // of the three levels and for files that skip a level. Asked for the
+    // first forms, the same paths stop at the 0.2 level, so a file that only
+    // the revision has does not exist for them. The earlier forms stay
+    // readable at their own paths.
+    #[test]
+    fn the_overlay_reads_the_highest_level_of_its_forms() {
+        let at = |level: &str, name: &str| data(&format!("{level}/{name}"));
+
+        let model = "expected/denver/model.json";
+        assert_eq!(overlay(model), at("0.2r1", model));
+        assert_eq!(first::overlay(model), at("0.2", model));
+        let forms: BTreeSet<Vec<u8>> = [data(model), at("0.2", model), at("0.2r1", model)]
+            .iter()
+            .map(|path| std::fs::read(path).unwrap())
+            .collect();
+        assert_eq!(
+            forms.len(),
+            3,
+            "the three forms of the model are not all different"
+        );
+
+        let alert_view = "expected/alerts/view/one.json";
+        assert!(data(alert_view).exists() && !at("0.2r1", alert_view).exists());
+        assert_eq!(overlay(alert_view), at("0.2", alert_view));
+        assert_eq!(first::overlay(alert_view), at("0.2", alert_view));
+
+        let only_02 = "alerts/derived/what-line.json";
+        assert!(!data(only_02).exists());
+        assert_eq!(overlay(only_02), at("0.2", only_02));
+
+        let base = "expected/coordinates.tsv";
+        assert!(!at("0.2", base).exists() && !at("0.2r1", base).exists());
+        assert_eq!(overlay(base), data(base));
+        assert_eq!(first::overlay(base), data(base));
+
+        let no_text = "expected/denver/daily-no-text.json";
+        assert!(!at("0.2", no_text).exists());
+        assert_eq!(overlay(no_text), at("0.2r1", no_text));
+        assert_eq!(first::overlay(no_text), data(no_text));
+
+        let moon = "expected/sky/moon-altitude.tsv";
+        assert_eq!(overlay(moon), at("0.2r1", moon));
+        assert!(!first::overlay(moon).exists());
+    }
+
+    // A listing holds the names of the folder at every level of its forms,
+    // each once and in order, and each name reads from the highest level
+    // that has it. The icon folder of the revision is listed alone, so the
+    // file that the revised set leaves out stays out; the first forms list
+    // the icon set of 0.2, with that file. The first forms also leave out a
+    // file that only the revision adds.
+    #[test]
+    fn the_overlay_lists_a_folder_by_its_levels() {
+        let names = overlay_names("expected/denver");
+        for name in ["model.json", "daily-no-text.json", "daily-legacy.json"] {
+            assert!(names.contains(&name.to_owned()), "{name}");
+            let path = format!("expected/denver/{name}");
+            let highest = ["0.2r1", "0.2"]
+                .iter()
+                .map(|level| data(&format!("{level}/{path}")))
+                .find(|p| p.exists())
+                .unwrap_or_else(|| data(&path));
+            assert_eq!(overlay(&path), highest, "{name}");
+        }
+
+        let sky = overlay_names("expected/sky");
+        assert_eq!(
+            sky,
+            ["moon-altitude.tsv", "moon.tsv", "sun.tsv", "versions.tsv"]
+        );
+        assert_eq!(
+            overlay("expected/sky/versions.tsv"),
+            data("0.2r1/expected/sky/versions.tsv")
+        );
+        assert_eq!(
+            first::overlay_names("expected/sky"),
+            ["moon.tsv", "sun.tsv", "versions.tsv"]
+        );
+
+        let folder = |path: &str| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(data(path))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        let revised_icons = overlay_names("icons/weather");
+        assert_eq!(revised_icons, folder("0.2r1/icons/weather"));
+        assert_eq!(revised_icons.len(), 203);
+        assert!(!revised_icons.contains(&"sleet.svg".to_owned()));
+        assert_eq!(overlay_names("icons/weather/"), revised_icons);
+        let first_icons = first::overlay_names("icons/weather");
+        assert_eq!(first_icons, folder("icons/weather"));
+        assert_eq!(first_icons.len(), 43);
+        assert!(first_icons.contains(&"sleet.svg".to_owned()));
+        for name in &first_icons {
+            let path = format!("icons/weather/{name}");
+            assert_eq!(first::overlay(&path), data(&path), "{name}");
+        }
+    }
+
+    // The earlier listing rules hold at the levels of 0.2: a name only in
+    // the 0.2 level and a name only at its own path are both listed, and a
+    // listing of files goes down into the subfolders of every level.
     #[test]
     fn the_overlay_gives_the_newer_form_where_there_is_one() {
-        let model = "expected/denver/model.json";
-        assert_eq!(overlay(model), data("0.2/expected/denver/model.json"));
-        assert_ne!(
-            std::fs::read(overlay(model)).unwrap(),
-            std::fs::read(data(model)).unwrap()
-        );
-        let freshness = "expected/freshness.tsv";
-        assert!(data(freshness).exists());
-        assert!(!data(&format!("0.2/{freshness}")).exists());
-        assert_eq!(overlay(freshness), data(freshness));
-
         // The answer of one line under the title is only in the overlay,
         // the answer of an ended alert only at its own path.
         let names = overlay_names("alerts/derived");

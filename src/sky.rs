@@ -237,7 +237,9 @@ pub fn phase_seen(moment: Time, latitude: f64) -> Phase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{close, v02};
+    // These tests compare the sky tables of 0.2 before its revision, which
+    // this module still gives.
+    use crate::testing::{close, first};
     use crate::time::parse_iso;
 
     fn moment(text: &str) -> Time {
@@ -266,7 +268,7 @@ mod tests {
     // year are among the dates, and so are a polar night and a polar day.
     #[test]
     fn each_date_has_its_sunrise_and_sunset() {
-        let rows = v02::read_tsv("expected/sky/sun.tsv");
+        let rows = first::read_tsv("expected/sky/sun.tsv");
         assert!(rows.len() >= 20);
         for row in rows {
             let case = format!("{} {}", row["place"], row["date"]);
@@ -314,7 +316,7 @@ mod tests {
     // as that place sees it: mirrored at Pago Pago, south of the equator.
     #[test]
     fn each_moment_has_its_time_of_day_and_the_phase_seen_there() {
-        let rows = v02::read_tsv("expected/sky/versions.tsv");
+        let rows = first::read_tsv("expected/sky/versions.tsv");
         assert!(rows.len() >= 200);
         let mut mirrored = 0;
         for row in rows {
@@ -340,7 +342,7 @@ mod tests {
     // of the moon within the bound of the expected files and its phase.
     #[test]
     fn each_moment_has_its_moon_age_and_phase() {
-        let rows = v02::read_tsv("expected/sky/moon.tsv");
+        let rows = first::read_tsv("expected/sky/moon.tsv");
         assert!(rows.len() >= 50);
         for row in rows {
             let at = moment(&row["moment"]);

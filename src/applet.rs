@@ -3039,7 +3039,7 @@ mod tests {
     /// The file that the expected table gives clear current conditions at a
     /// time of day and a phase of the moon.
     fn clear_file(time_of_day: &str, phase: &str) -> String {
-        crate::testing::v02::read_tsv("expected/icons/current.tsv")
+        crate::testing::first::read_tsv("expected/icons/current.tsv")
             .into_iter()
             .find(|row| {
                 row["condition"] == "clear"
@@ -3059,7 +3059,7 @@ mod tests {
     #[test]
     fn the_panel_shows_the_sun_and_moon_of_the_moment_at_the_place() {
         let (mut applet, provider) = denver_applet();
-        let rows: Vec<_> = crate::testing::v02::read_tsv("expected/sky/versions.tsv")
+        let rows: Vec<_> = crate::testing::first::read_tsv("expected/sky/versions.tsv")
             .into_iter()
             .filter(|row| row["place"] == "denver")
             .collect();
