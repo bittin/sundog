@@ -383,12 +383,18 @@ impl cosmic::Application for Sundog {
             _ => {}
         }
         self.forecast_page = self.popup.map(|_| self.forecast_view());
-        // An alert whose row is gone, because it ended or a new list left
-        // it out, is forgotten: should it come back, its row starts closed.
+        // An alert whose card is gone, because it ended or a new list left
+        // it out, is forgotten: should it come back, its card starts
+        // collapsed. So is one whose card a new list moved behind the line
+        // of the others, since a hidden card is never expanded: a press on
+        // the line then shows it collapsed, and opens no statement.
         match &self.forecast_page {
-            Some(page) => self
-                .expanded_alerts
-                .retain(|id| page.alerts.cards.iter().any(|card| card.id == *id)),
+            Some(page) => self.expanded_alerts.retain(|id| {
+                page.alerts
+                    .cards
+                    .iter()
+                    .any(|card| card.id == *id && !card.hidden)
+            }),
             None => self.expanded_alerts.clear(),
         }
         self.log_body();

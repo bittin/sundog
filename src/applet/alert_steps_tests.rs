@@ -471,3 +471,31 @@ fn the_settings_page_draws_the_alert_block_first_with_the_same_cards() {
     // The page itself, then the press on it.
     assert_eq!(on_settings, 2);
 }
+
+// A card that was expanded and that a new list then moved behind the line
+// of the others: the test sets up that state by marking the first hidden
+// card as expanded. The next update forgets it, and the press on the line
+// then shows that card collapsed and opens no statement.
+#[test]
+fn a_card_moved_behind_the_line_shows_collapsed_with_the_others() {
+    let mut applet = applet_with_case("several", "moved-behind-the-line");
+    let _ = send(&mut applet, Message::Pressed(button()));
+    let hidden = page_of(&applet)
+        .alerts
+        .cards
+        .into_iter()
+        .find(|card| card.hidden)
+        .expect("the case has hidden cards")
+        .id;
+    applet.expanded_alerts.insert(hidden.clone());
+
+    assert!(send(&mut applet, Message::Tick).is_empty());
+    assert!(!applet.expanded_alerts.contains(&hidden));
+    let opened = send(&mut applet, Message::ShowAllAlerts);
+    let card = drawn_cards(&applet)
+        .into_iter()
+        .find(|card| card.id == hidden)
+        .expect("the line shows every card");
+    assert!(!card.expanded);
+    assert!(opened.is_empty());
+}

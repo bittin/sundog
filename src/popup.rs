@@ -1750,21 +1750,24 @@ mod tests {
         );
     }
 
-    // With the line of the others pressed, every card of the Ocean Shores
-    // case is shown in the same order and the line goes; an open card among
-    // the ones that were hidden is then expanded. With two active alerts or
-    // fewer the line is never shown, and with three it counts one alert.
+    // A card behind the line of the others is not expanded, even when its
+    // id is among the open ones. With the line pressed, every card of the
+    // Ocean Shores case is shown in the same order and the line goes. With
+    // two active alerts or fewer the line is never shown, and with three it
+    // counts one alert.
     #[test]
     fn the_line_of_the_others_hides_every_card_after_the_second() {
         let case = v02::expected("expected/alerts/view/several.json");
         let ids = card_ids(&case);
         let open = BTreeSet::from([ids[3].clone()]);
-        let page = alert_page(&case["input"], None, &open, true);
+        let page = alert_page(&case["input"], None, &open, false);
+        assert!(page.alerts.cards[3].hidden);
+        assert!(!page.alerts.cards[3].expanded);
+        let page = alert_page(&case["input"], None, &BTreeSet::new(), true);
         let got: Vec<&str> = page.alerts.cards.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(got, ids);
         assert!(page.alerts.cards.iter().all(|card| !card.hidden));
         assert_eq!(page.alerts.more, None);
-        assert!(page.alerts.cards[3].expanded);
 
         for (name, case) in alert_cases() {
             let cards = card_ids(&case).len();
