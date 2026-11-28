@@ -2,9 +2,9 @@
 //! alert block when it is shown, then the groups of the page, each a title
 //! over a card of rows.
 
+use cosmic::iced::font::Weight;
 use cosmic::iced::widget::container;
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
-use cosmic::iced::font::Weight;
 use cosmic::widget;
 use cosmic::widget::text_input;
 use cosmic::{Element, theme};

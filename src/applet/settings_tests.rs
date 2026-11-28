@@ -12,20 +12,20 @@ use super::tests::{
 use crate::config::{CurrentWrite, PlaceEntry};
 use crate::refresh::tests::{Counting, denver_settings};
 use crate::test_provider::Silent;
-use crate::testing::{Scenario, expected};
 use cosmic::Application;
 use std::time::Instant;
 
 /// The URL of the search that a recorded answer answers.
 fn search_url(file: &str) -> String {
-    crate::testing::recorded(file).meta["url"].clone()
+    crate::testing::v02::recorded(file).meta["url"].clone()
 }
 
 /// The applet with the Denver place applied and no job running, whose
-/// rounds are counted, and whose geocoder serves `pairs`.
+/// rounds are counted, and whose geocoder serves `pairs`, read through the
+/// overlay of 0.2.
 fn applet_with(settings: Settings, pairs: &[(&str, &str)]) -> Sundog {
     let mut applet = applet_showing(crate::provider::sample_model(), settings);
-    applet.geocoder = geocoder::recorded(Box::new(Scenario::new(pairs)));
+    applet.geocoder = geocoder::recorded(Box::new(crate::testing::v02::scenario(pairs)));
     applet
 }
 
@@ -199,7 +199,7 @@ fn a_chosen_result_becomes_the_place_with_its_name() {
     );
     let _ = applet.update(search.run());
 
-    let want = expected("expected/geo/outcomes/denver.json");
+    let want = crate::testing::v02::expected("expected/geo/outcomes/denver.json");
     let want: Vec<(String, String)> = want["results"]
         .as_array()
         .unwrap()
@@ -538,40 +538,31 @@ fn named_denver() -> Settings {
 }
 
 /// What an action on My places did: the keys it writes in its one
-/// transaction, whether it changed the place, which is a new place text
-/// or no place where there was one, and whether it started a round, with
-/// the task that writes the keys and runs the round, as the update
-/// returns it.
+/// transaction and whether it started a round, with the task that writes
+/// the keys and runs the round, as the update returns it.
 struct Acted {
     keys: Vec<&'static str>,
-    place_changed: bool,
     round: bool,
     task: Task<Message>,
 }
 
-/// The place text of the applet's place, when one is set.
+/// The place text of the applet's place, when one is set. A change of it,
+/// or no place where there was one, is a change of place.
 fn place_text(applet: &Sundog) -> Option<String> {
     applet.refresh.place().map(|p| p.text.clone())
 }
 
 /// Does an action on the applet and hands what it applied to the task
-/// that the update would return for it, after noting its keys, its change
-/// of place and its round.
+/// that the update would return for it, after noting its keys and its
+/// round.
 fn acted(
     applet: &mut Sundog,
     action: impl FnOnce(&mut Sundog) -> Option<Applied>,
 ) -> Option<Acted> {
-    let before = place_text(applet);
     let (write, job) = action(applet)?;
     let (keys, round) = (write.keys(), job.is_some());
-    let place_changed = place_text(applet) != before;
     let task = applet.write_places(Some((write, job)));
-    Some(Acted {
-        keys,
-        place_changed,
-        round,
-        task,
-    })
+    Some(Acted { keys, round, task })
 }
 
 /// Types `typed` in the coordinates field and adds it, as `Add` does.
@@ -950,10 +941,10 @@ fn snow_tile(applet: &Sundog) -> String {
 // order, the first saying what the system gives, and the row's entry as
 // chosen, and the value that applies is the row's. Each configured value
 // of the table of intervals gives its list in `Refresh every`. A choice
-// of the clock and of the decimal mark then writes its key with its value
-// and changes the times and the snow amount of the forecast page and the
-// tooltip's sunrise at once, with no round; so does a choice of interval
-// on the page.
+// of the unit, of the clock and of the decimal mark then writes its key
+// with its value and changes the times and the snow amount of the
+// forecast page and the tooltip's sunrise at once, with no round; so does
+// a choice of interval on the page.
 #[test]
 fn each_choice_shows_its_entries_and_applies_at_once() {
     let (model, settings) = clear_denver();
@@ -1056,6 +1047,7 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
     assert_eq!(snow_tile(&applet), "0.6 in");
 
     let steps = [
+        (Message::Unit(page::UNIT_SETTINGS[2]), "unit", "Celsius"),
         (
             Message::Clock(ClockSetting::TwentyFourHour),
             "clock",
@@ -1078,11 +1070,12 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
     let shown = applet.settings_view();
     assert_eq!(
         (
+            shown.unit.shown,
             shown.clock.shown,
             shown.decimal_mark.shown,
             shown.refresh_shown
         ),
-        (2, 2, 30)
+        (2, 2, 2, 30)
     );
     let times = hour_times(&applet);
     assert_eq!(times.len(), twelve.0.len());
@@ -1092,7 +1085,7 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
             .all(|time| time.len() == 5 && time.as_bytes()[2] == b':'),
         "{times:?}"
     );
-    assert_eq!(snow_tile(&applet), "0,6 in");
+    assert_eq!(snow_tile(&applet), "1,5 cm");
     let tooltip = applet.panel_view(now).tooltip;
     assert_ne!(tooltip, twelve.1);
 }
@@ -1345,7 +1338,9 @@ fn the_page_has_the_alert_block_then_its_groups_and_an_empty_field() {
 fn the_fields_and_their_buttons_have_the_look_of_the_page() {
     for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
         let colours = theme.cosmic();
-        let component = cosmic::iced::Background::Color(colours.primary(theme.transparent).component.base.into());
+        let component = cosmic::iced::Background::Color(
+            colours.primary(theme.transparent).component.base.into(),
+        );
         let round: cosmic::iced::border::Radius = colours.corner_radii.radius_xl.into();
         for focused in [false, true] {
             let look = settings_ui::field_appearance(&theme, focused);
@@ -1366,7 +1361,11 @@ fn the_fields_and_their_buttons_have_the_look_of_the_page() {
     let group = layout_in(settings_ui::add_place(&shown), CONTENT_WIDTH);
     let rows = group.children();
     let (search, coordinates) = (leaves(&rows[0]), leaves(rows.last().unwrap()));
-    assert_eq!(search.len(), coordinates.len() + 1, "{search:?} {coordinates:?}");
+    assert_eq!(
+        search.len(),
+        coordinates.len() + 1,
+        "{search:?} {coordinates:?}"
+    );
     // The field lays out its text before its glyph, so the glyph is found
     // by its size, and drawn left of the text.
     let glyphs: Vec<_> = search
@@ -1376,7 +1375,9 @@ fn the_fields_and_their_buttons_have_the_look_of_the_page() {
     assert_eq!(glyphs.len(), 1, "{search:?}");
     assert!(glyphs[0].x < search[0].x, "{search:?}");
     assert!(
-        coordinates.iter().all(|leaf| (leaf.width, leaf.height) != (16.0, 16.0)),
+        coordinates
+            .iter()
+            .all(|leaf| (leaf.width, leaf.height) != (16.0, 16.0)),
         "{coordinates:?}"
     );
 
@@ -1476,10 +1477,52 @@ fn each_sequence_reads_its_list_and_shows_its_rows() {
     }
 }
 
-/// Does one step of a sequence of My places on the open page, as the
-/// update does it, and gives what it did.
-fn step(applet: &mut Sundog, step: &serde_json::Value) -> Option<Acted> {
+/// What one step of a sequence of My places did: the keys whose files its
+/// task wrote, in the order of a write, whether the place changed, and
+/// whether a round ran.
+struct Stepped {
+    keys: Vec<&'static str>,
+    place_changed: bool,
+    round: bool,
+}
+
+/// The keys that an action on My places can write, in the order of a
+/// write.
+const PLACE_KEYS: [&str; 4] = ["places", "latitude", "longitude", "place_name"];
+
+/// Does one step of a sequence of My places on the open page. A press on
+/// a result, on `Add`, on a row or on a delete button is sent through the
+/// update as its message, and the task that the update returns is run to
+/// its end, as the toolkit would. The applet's settings folder is emptied
+/// first, so that the files there afterwards are the keys that the step
+/// wrote, even a key written with the value it already had.
+fn step(applet: &mut Sundog, step: &serde_json::Value) -> Stepped {
+    let folder = settings_files(applet);
+    if let Ok(entries) = std::fs::read_dir(&folder) {
+        for entry in entries {
+            std::fs::remove_file(entry.unwrap().path()).unwrap();
+        }
+    }
+    let before = place_text(applet);
+    let task = step_task(applet, step);
+    let place_changed = place_text(applet) != before;
+    let sent = run_task(task);
+    Stepped {
+        keys: PLACE_KEYS
+            .into_iter()
+            .filter(|key| folder.join(key).exists())
+            .collect(),
+        place_changed,
+        round: rounds_in(&sent) > 0,
+    }
+}
+
+/// The task that the update returns for one step of a sequence of My
+/// places. A name from the place nearby comes with a forecast, not a
+/// press, so that step does what the update does when one arrives.
+fn step_task(applet: &mut Sundog, step: &serde_json::Value) -> Task<Message> {
     let arg = step["arg"].clone();
+    let index = || arg.as_u64().unwrap() as usize;
     match step["action"].as_str().unwrap() {
         "add_result" => {
             let label = arg["label"].as_str().unwrap().to_owned();
@@ -1496,23 +1539,27 @@ fn step(applet: &mut Sundog, step: &serde_json::Value) -> Option<Acted> {
                 place: String::new(),
             };
             applet.settings_page.show_results(vec![result]);
-            acted(applet, |a| a.add_result(0))
+            applet.update(Message::Choose(0))
         }
-        "add_typed" => add_typed(applet, arg.as_str().unwrap()),
-        "choose" => acted(applet, |a| a.choose_place(arg.as_u64().unwrap() as usize)),
-        "remove" => acted(applet, |a| a.remove_place(arg.as_u64().unwrap() as usize)),
+        "add_typed" => {
+            let typed = arg.as_str().unwrap().to_owned();
+            let _ = applet.update(Message::CoordinatesInput(typed));
+            applet.update(Message::AddCoordinates)
+        }
+        "choose" => applet.update(Message::ChoosePlace(index())),
+        "remove" => applet.update(Message::RemovePlace(index())),
         "nearby" => {
             let nearby = arg.as_str().unwrap().to_owned();
-            acted(applet, |a| {
-                a.act_on_places(crate::places::Action::Nearby(nearby))
-            })
+            let applied = applet.act_on_places(crate::places::Action::Nearby(nearby));
+            applet.write_places(applied)
         }
         other => panic!("unknown action {other}"),
     }
 }
 
-// Each step of each sequence of My places, from the files of its start:
-// the keys that the step writes, all in one transaction, a round started
+// Each step of each sequence of My places, from the files of its start,
+// with each press sent through the update and its task run: the keys
+// whose files the step writes, all in one transaction, a round started
 // exactly when the place changed, the message under the coordinates
 // field, and after it the list, the current place and the rows. The keys
 // written reach the files as the step leaves them. A press on a result
@@ -1530,14 +1577,13 @@ fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
         for (index, want) in case["steps"].as_array().unwrap().iter().enumerate() {
             let label = format!("{name} step {index} {}", want["action"]);
             let done = step(&mut applet, want);
-            let keys = done.as_ref().map(|d| d.keys.clone()).unwrap_or_default();
+            let keys = done.keys;
             assert_eq!(serde_json::json!(keys), want["written"], "{label}");
-            let changed = done.as_ref().is_some_and(|d| d.place_changed);
+            let changed = done.place_changed;
             assert_eq!(serde_json::json!(changed), want["place_changed"], "{label}");
             // A new place starts its round at once; no place starts none.
-            let round = done.as_ref().is_some_and(|d| d.round);
             assert_eq!(
-                round,
+                done.round,
                 changed && applet.refresh.place().is_some(),
                 "{label}"
             );
@@ -1570,23 +1616,20 @@ fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
             );
 
             // The files of the keys written hold the state after the step.
-            if let Some(done) = done {
-                let _ = run_task(done.task);
-                let files = written(&applet);
-                if keys.contains(&"places") {
-                    crate::testing::assert_matches_expected(
-                        &list_value(&files.places),
-                        &after["places"],
-                    );
-                }
-                if keys.contains(&"latitude") {
-                    let read = serde_json::json!({
-                        "latitude": files.latitude,
-                        "longitude": files.longitude,
-                        "place_name": files.place_name,
-                    });
-                    crate::testing::assert_matches_expected(&read, &want_current);
-                }
+            let files = written(&applet);
+            if keys.contains(&"places") {
+                crate::testing::assert_matches_expected(
+                    &list_value(&files.places),
+                    &after["places"],
+                );
+            }
+            if keys.contains(&"latitude") {
+                let read = serde_json::json!({
+                    "latitude": files.latitude,
+                    "longitude": files.longitude,
+                    "place_name": files.place_name,
+                });
+                crate::testing::assert_matches_expected(&read, &want_current);
             }
         }
         println!("{name}");
