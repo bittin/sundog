@@ -1881,3 +1881,126 @@ fn a_forecast_names_a_typed_place_after_the_place_nearby() {
     assert_eq!(written(&applet).places, settings.places);
     assert!(applet.name_from_nearby().is_none());
 }
+
+// In libcosmic's dark theme, where the texts of a card and the texts of
+// the background differ in colour, each page is drawn and the colour of
+// each muted text and glyph is read back. Inside a card the muted style is
+// the card's text colour at alpha 0.7: the forecast cards with their
+// headings, tiles, lows and day texts, the rows of My places with their
+// delete glyph, the note under the units, the attribution of the search,
+// the labels of the About cards, and the lines of a plain alert card.
+// Outside every card, and in a tinted alert card, whose text is the
+// background's, it is the background's text colour at alpha 0.7: the
+// glyphs of the menu, the summary of the About page, the error line under
+// the alert cards. The glyph of a search result takes the result's text
+// colour.
+#[test]
+fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
+    use crate::applet::tests::{colours_in, denver_page, page_with_alerts};
+
+    let theme = cosmic::Theme::dark();
+    let on_card = on_card(&theme);
+    let in_card = Color { a: 0.7, ..on_card };
+    let on_page = Color {
+        a: 0.7,
+        ..on_background(&theme)
+    };
+    assert_ne!(
+        in_card, on_page,
+        "the dark theme no longer tells them apart"
+    );
+    let muted_of = |texts: &[(String, Color)]| -> BTreeSet<String> {
+        texts
+            .iter()
+            .filter(|(_, colour)| colour.a == 0.7)
+            .map(|(_, colour)| format!("{colour:?}"))
+            .collect()
+    };
+    let colour_of = |texts: &[(String, Color)], words: &str| -> Color {
+        texts
+            .iter()
+            .find(|(drawn, _)| drawn == words)
+            .unwrap_or_else(|| panic!("{words:?} is not drawn in {texts:?}"))
+            .1
+    };
+    let only = |colour: Color| BTreeSet::from([format!("{colour:?}")]);
+
+    let mut shown = denver_page();
+    shown.menu = true;
+    for (current, daily) in [(false, false), (true, true)] {
+        shown.current_expanded = current;
+        shown.daily_expanded = daily;
+        let (texts, glyphs) = colours_in(
+            forecast::forecast_page(shown.clone()),
+            CONTENT_WIDTH,
+            &theme,
+        );
+        assert_eq!(muted_of(&texts), only(in_card), "{texts:?}");
+        let heading = popup::DAYS_TITLE.to_uppercase();
+        assert_eq!(colour_of(&texts, &heading), in_card);
+        assert!(glyphs.contains(&in_card), "no tile glyph: {glyphs:?}");
+        assert!(glyphs.contains(&on_page), "no menu glyph: {glyphs:?}");
+    }
+
+    let listed = |name: &str, latitude, longitude| PlaceEntry {
+        name: Some(name.to_owned()),
+        latitude,
+        longitude,
+    };
+    let applet = applet_with(
+        Settings {
+            places: vec![
+                listed("Denver", 39.7392, -104.9903),
+                listed("Leadville", 39.2508, -106.2925),
+            ],
+            ..denver_settings()
+        },
+        &[],
+    );
+    let settings = applet.settings_view();
+    let attribution = settings.attribution;
+    let subtitle = settings.places[1].subtitle.clone();
+    let (texts, glyphs) = colours_in(
+        settings_page(settings, &popup::AlertsView::default()),
+        CONTENT_WIDTH,
+        &theme,
+    );
+    assert_eq!(muted_of(&texts), only(in_card), "{texts:?}");
+    assert_eq!(colour_of(&texts, &subtitle), in_card);
+    assert_eq!(colour_of(&texts, page::FOLLOWS_SYSTEM), in_card);
+    assert_eq!(colour_of(&texts, attribution), in_card);
+    assert!(glyphs.contains(&in_card), "no delete glyph: {glyphs:?}");
+    assert!(!glyphs.contains(&on_page), "{glyphs:?}");
+
+    let result = settings_ui::result_button(0, "Leadville", "Colorado,United States");
+    let (texts, glyphs) = colours_in(result, CONTENT_WIDTH, &theme);
+    assert_eq!(colour_of(&texts, "Colorado, United States"), in_card);
+    assert_eq!(glyphs, [on_card]);
+
+    let about = applet.about_view();
+    let (summary, label) = (about.summary, about.facts[0].0);
+    let (texts, _) = colours_in(
+        about_ui::about_body(about, &popup::AlertsView::default()).into(),
+        CONTENT_WIDTH,
+        &theme,
+    );
+    assert_eq!(colour_of(&texts, summary), on_page);
+    assert_eq!(colour_of(&texts, label), in_card);
+
+    let mut alerts = page_with_alerts(None).alerts;
+    for card in &mut alerts.cards {
+        card.expanded = true;
+        let (texts, _) = colours_in(alerts::alert_card(card), CONTENT_WIDTH, &theme);
+        let expected = match card.tint {
+            popup::Tint::Plain => in_card,
+            _ => on_page,
+        };
+        assert_eq!(muted_of(&texts), only(expected), "{:?}", card.tint);
+        assert_eq!(colour_of(&texts, &card.when), expected, "{:?}", card.tint);
+    }
+    assert!(alerts.cards.iter().any(|c| c.tint == popup::Tint::Plain));
+    alerts.cards.clear();
+    alerts.error = Some("Alerts could not be loaded.".to_owned());
+    let (texts, _) = colours_in(alerts::alert_block(&alerts), CONTENT_WIDTH, &theme);
+    assert_eq!(colour_of(&texts, "Alerts could not be loaded."), on_page);
+}

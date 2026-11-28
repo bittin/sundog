@@ -21,7 +21,9 @@ use cosmic::{Element, theme};
 use cosmic::iced::gradient::Linear;
 use cosmic::iced::{Degrees, Gradient};
 
-use super::{Message, POPUP_PADDING, alerts, file_icon, muted, muted_text, on_background};
+use super::{
+    Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon, muted, on_background,
+};
 use crate::icons::glyphs;
 use crate::popup::{
     self, Bar, CurrentView, DayText, DayView, ForecastCard, ForecastView, Header, HourView, Page,
@@ -369,7 +371,7 @@ pub(super) fn heading_line(
             widget::text::body(title.to_uppercase())
                 .size(HEADING_SIZE)
                 .font(cosmic::font::bold())
-                .class(theme::Text::Custom(muted_text)),
+                .class(theme::Text::Custom(card_muted_text)),
         )
         .push(widget::space::horizontal())
         .align_y(Alignment::Center);
@@ -459,7 +461,7 @@ pub(super) fn card_divider_style(theme: &cosmic::Theme) -> container::Style {
 fn muted_line(text: impl Into<String>, size: u16) -> Element<'static, Message> {
     widget::text::body(text.into())
         .size(size)
-        .class(theme::Text::Custom(muted_text))
+        .class(theme::Text::Custom(card_muted_text))
         .into()
 }
 
@@ -495,7 +497,7 @@ pub(super) fn conditions_card(
             widget::container(
                 widget::text::body(source.clone())
                     .size(SOURCE_SIZE)
-                    .class(theme::Text::Custom(muted_text)),
+                    .class(theme::Text::Custom(card_muted_text)),
             )
             .padding([SOURCE_ABOVE, 0.0, 0.0, 0.0]),
         );
@@ -589,7 +591,7 @@ fn range_line(line: &str) -> Element<'static, Message> {
         .push(
             widget::text::body(format!("{word} "))
                 .size(RANGE_SIZE)
-                .class(theme::Text::Custom(muted_text)),
+                .class(theme::Text::Custom(card_muted_text)),
         )
         .push(
             widget::text::body(value.to_owned())
@@ -623,11 +625,11 @@ fn tile_grid(tiles: &[Tile]) -> Element<'static, Message> {
 /// One tile: the glyph and the label, the value, and the second line.
 fn tile_view(tile: &Tile) -> Element<'static, Message> {
     let label = widget::row::with_capacity(2)
-        .push(named_glyph(tile.glyph, TILE_GLYPH, muted))
+        .push(named_glyph(tile.glyph, TILE_GLYPH, card_muted))
         .push(
             widget::text::body(tile.label)
                 .size(TILE_LABEL_SIZE)
-                .class(theme::Text::Custom(muted_text)),
+                .class(theme::Text::Custom(card_muted_text)),
         )
         .spacing(TILE_GLYPH_GAP)
         .align_y(Alignment::Center);
@@ -640,7 +642,7 @@ fn tile_view(tile: &Tile) -> Element<'static, Message> {
         column = column.push(
             widget::text::body(sub.clone())
                 .size(TILE_SUB_SIZE)
-                .class(theme::Text::Custom(muted_text)),
+                .class(theme::Text::Custom(card_muted_text)),
         );
     }
     widget::container(column)

@@ -16,7 +16,7 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
-use super::{Message, POPUP_SPACING, muted, muted_text, on_background};
+use super::{Message, POPUP_SPACING, card_muted, card_muted_text, muted_text, on_background};
 use crate::icons::glyphs;
 use crate::popup::{self, AlertCard, AlertsView, Statement, Tint};
 
@@ -98,11 +98,23 @@ pub(super) fn level_colour(theme: &cosmic::Theme, tint: Tint) -> Color {
 }
 
 /// The background of the level's chip: the level colour, or the muted
-/// colour on a plain card, so that a minor alert does not look urgent.
+/// colour of the card on a plain card, so that a minor alert does not look
+/// urgent.
 fn chip_colour(theme: &cosmic::Theme, tint: Tint) -> Color {
     match tint {
-        Tint::Plain => muted(theme),
+        Tint::Plain => card_muted(theme),
         _ => level_colour(theme, tint),
+    }
+}
+
+/// The muted style of the lines of a card of `tint`. A plain card is the
+/// popup's card and takes its muted style. A tinted card lays its tint
+/// over the page and draws its text in the background's colour, so its
+/// muted lines take the muted style of the page.
+fn muted_in(tint: Tint) -> theme::Text {
+    match tint {
+        Tint::Plain => theme::Text::Custom(card_muted_text),
+        Tint::Destructive | Tint::Warning => theme::Text::Custom(muted_text),
     }
 }
 
@@ -289,7 +301,7 @@ pub(super) fn alert_card(card: &AlertCard) -> Element<'static, Message> {
         widget::container(
             widget::text::body(card.when.clone())
                 .size(WHEN_SIZE)
-                .class(theme::Text::Custom(muted_text))
+                .class(muted_in(card.tint))
                 .width(Length::Fill),
         )
         .padding([when_above, 0.0, 0.0, 0.0]),
@@ -377,7 +389,7 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
         widget::text::body(text.to_uppercase())
             .size(LABEL_SIZE)
             .font(cosmic::font::bold())
-            .class(theme::Text::Custom(muted_text))
+            .class(muted_in(tint))
             .into()
     };
 
@@ -401,7 +413,7 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
         }
     }
     parts.push((LABEL, label(popup::WHEN)));
-    parts.push((TABLE, times_table(&statement.times)));
+    parts.push((TABLE, times_table(&statement.times, tint)));
     if let Some(area) = &statement.area {
         parts.push((LABEL, label(popup::AREA)));
         parts.push((PARAGRAPH, paragraph(area.clone())));
@@ -409,7 +421,7 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
     if let Some(issued_by) = &statement.issued_by {
         let line = widget::text::body(issued_by.clone())
             .size(ISSUED_SIZE)
-            .class(theme::Text::Custom(muted_text))
+            .class(muted_in(tint))
             .width(Length::Fill);
         parts.push((PARAGRAPH, line.into()));
     }
@@ -452,16 +464,16 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
     .into()
 }
 
-/// The table of times: the labels in the muted style in one column and the
-/// times in the next.
-fn times_table(times: &[(&'static str, String)]) -> Element<'static, Message> {
+/// The table of times of a card of `tint`: the labels in the muted style
+/// in one column and the times in the next.
+fn times_table(times: &[(&'static str, String)], tint: Tint) -> Element<'static, Message> {
     let mut labels = widget::column::with_capacity(times.len());
     let mut values = widget::column::with_capacity(times.len());
     for (name, time) in times {
         labels = labels.push(
             widget::text::body(*name)
                 .size(TIMES_SIZE)
-                .class(theme::Text::Custom(muted_text)),
+                .class(muted_in(tint)),
         );
         values = values.push(
             widget::text::body(time.clone())
@@ -552,7 +564,8 @@ pub(super) mod tests {
             assert_eq!(plain.border.color.a, 0.0);
             assert_eq!(plain.border.radius, radius);
             assert_eq!(level_colour(&theme, Tint::Plain), primary.on.into());
-            assert_eq!(chip_colour(&theme, Tint::Plain), muted(&theme));
+            let on: Color = primary.on.into();
+            assert_eq!(chip_colour(&theme, Tint::Plain), Color { a: 0.7, ..on });
         }
         assert_eq!(tint_alphas(Tint::Plain, true), None);
         assert_eq!(tint_alphas(Tint::Plain, false), None);

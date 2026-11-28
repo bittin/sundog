@@ -11,7 +11,7 @@ use cosmic::{Element, theme};
 
 use super::forecast::{CARD_SPACING, accent, accent_text, glyph};
 use super::settings_ui::{list_card, page_frame};
-use super::{Message, alerts, muted_text};
+use super::{Message, alerts, card_muted_text, muted_text};
 use crate::about::{AboutView, SourceRow};
 use crate::icons::glyphs;
 use crate::popup::{self, AlertsView};
@@ -143,11 +143,11 @@ fn card_title(title: &'static str) -> Element<'static, Message> {
     .into()
 }
 
-/// A label at the left of a row, in the muted style.
+/// A label at the left of a row, in the muted style of a card.
 fn label(text: &'static str) -> widget::Text<'static, cosmic::Theme> {
     widget::text(text)
         .size(LABEL_SIZE)
-        .class(theme::Text::Custom(muted_text))
+        .class(theme::Text::Custom(card_muted_text))
 }
 
 /// A row of facts: the label at the left, the value at the right.
@@ -185,7 +185,7 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
         .push(
             widget::text(source.attribution)
                 .size(CREDIT_SIZE)
-                .class(theme::Text::Custom(muted_text)),
+                .class(theme::Text::Custom(card_muted_text)),
         )
         .spacing(2.0)
         .align_x(Alignment::End);

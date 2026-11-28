@@ -10,7 +10,9 @@ use cosmic::widget::text_input;
 use cosmic::{Element, theme};
 
 use super::forecast::{TOP_ROW, card_divider_style, divider_style, glyph};
-use super::{Message, POPUP_PADDING, Page, alerts, muted, muted_text, on_background};
+use super::{
+    Message, POPUP_PADDING, Page, alerts, card_muted, card_muted_text, on_background, on_card,
+};
 use crate::icons::glyphs;
 use crate::places::Row;
 use crate::popup::{self, AlertsView};
@@ -234,7 +236,7 @@ fn group_style(theme: &cosmic::Theme) -> container::Style {
 fn small_text(text: &'static str) -> Element<'static, Message> {
     widget::text(text)
         .size(SMALL_TEXT)
-        .class(theme::Text::Custom(muted_text))
+        .class(theme::Text::Custom(card_muted_text))
         .into()
 }
 
@@ -243,7 +245,7 @@ fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
     if let Some(note) = shown.places_note {
         return vec![
             widget::text::body(note)
-                .class(theme::Text::Custom(muted_text))
+                .class(theme::Text::Custom(card_muted_text))
                 .into(),
         ];
     }
@@ -263,11 +265,11 @@ fn place_row(index: usize, row: &Row) -> Element<'static, Message> {
         .push(
             widget::text(row.subtitle.clone())
                 .size(PLACE_SUB_SIZE)
-                .class(theme::Text::Custom(muted_text)),
+                .class(theme::Text::Custom(card_muted_text)),
         )
         .width(Length::Fill);
     let delete = widget::button::custom(
-        widget::container(glyph(glyphs::DELETE, DELETE_GLYPH, muted))
+        widget::container(glyph(glyphs::DELETE, DELETE_GLYPH, card_muted))
             .center_x(Length::Fixed(DELETE_BUTTON))
             .center_y(Length::Fixed(DELETE_BUTTON)),
     )
@@ -311,7 +313,7 @@ fn mark(current: bool) -> Element<'static, Message> {
                 color: if current {
                     theme.cosmic().accent_color().into()
                 } else {
-                    muted(theme)
+                    card_muted(theme)
                 },
                 width: MARK_RING,
                 radius: (MARK / 2.0).into(),
@@ -328,7 +330,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     let search = widget::row::with_capacity(2)
         .push(
             widget::text_input(page::SEARCH_PLACEHOLDER, shown.search_field.clone())
-                .leading_icon(glyph(glyphs::SEARCH, FIELD_GLYPH, muted))
+                .leading_icon(glyph(glyphs::SEARCH, FIELD_GLYPH, card_muted))
                 .style(field_style())
                 .on_input(Message::SearchInput)
                 .on_submit(|_| Message::Search)
@@ -413,13 +415,15 @@ pub(super) fn field_appearance(theme: &cosmic::Theme, focused: bool) -> text_inp
 
 /// A result of the search: a row of the whole width with the glyph
 /// `list-add`, its label in bold and its coordinates, which adds the place
-/// when pressed.
+/// when pressed. The glyph takes the colour of the result's text, which is
+/// the card's.
 pub(super) fn result_button(index: usize, label: &str, place: &str) -> Element<'static, Message> {
     let content = widget::row::with_capacity(3)
-        .push(glyph(glyphs::LIST_ADD, BACK_GLYPH, on_background))
+        .push(glyph(glyphs::LIST_ADD, BACK_GLYPH, on_card))
         .push(widget::text::body(label.to_owned()).font(cosmic::font::bold()))
         .push(
-            widget::text::body(place.replacen(',', ", ", 1)).class(theme::Text::Custom(muted_text)),
+            widget::text::body(place.replacen(',', ", ", 1))
+                .class(theme::Text::Custom(card_muted_text)),
         )
         .spacing(RESULT_GAP)
         .align_y(Alignment::Center);

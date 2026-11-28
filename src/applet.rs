@@ -1356,8 +1356,10 @@ fn surface_task(action: cosmic::surface::Action<Message>) -> Task<Message> {
 /// from the texts they follow, high enough to stay readable.
 const MUTED_ALPHA: f32 = 0.7;
 
-/// The muted style: the theme's colour for text on the background at a
-/// reduced opacity, so that it follows a dark and a light theme.
+/// The muted style outside every card: the theme's colour for text on the
+/// background at a reduced opacity, so that it follows a dark and a light
+/// theme. Inside a card, whose texts take another colour, the muted style
+/// is `card_muted_text`.
 fn muted_text(theme: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
     cosmic::iced::widget::text::Style {
         color: Some(muted(theme)),
@@ -1370,6 +1372,30 @@ fn muted(theme: &cosmic::Theme) -> Color {
         a: MUTED_ALPHA,
         ..on_background(theme)
     }
+}
+
+/// The muted style inside a card: the colour of the card's own texts at
+/// the same reduced opacity. A card is libcosmic's primary container,
+/// whose texts are not in the background's text colour, and in a dark
+/// theme the two differ, so the background's colour would make a muted
+/// line of a card darker than the texts it stands beside.
+fn card_muted_text(theme: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
+    cosmic::iced::widget::text::Style {
+        color: Some(card_muted(theme)),
+        ..Default::default()
+    }
+}
+
+fn card_muted(theme: &cosmic::Theme) -> Color {
+    Color {
+        a: MUTED_ALPHA,
+        ..on_card(theme)
+    }
+}
+
+/// The colour of the texts of a card, libcosmic's primary container.
+fn on_card(theme: &cosmic::Theme) -> Color {
+    theme.cosmic().primary(theme.transparent).on.into()
 }
 
 /// Picks the events the applet acts on out of all window events: the
@@ -2213,6 +2239,70 @@ mod tests {
         element
             .as_widget_mut()
             .layout(&mut tree, &renderer, &limits)
+    }
+
+    /// What `element` draws in `theme`, laid out at most `width` wide and
+    /// drawn as the popup draws it, on the background's text colour: the
+    /// words and the colour of each text, and the colour of each symbolic
+    /// glyph, in the order they are drawn.
+    pub(super) fn colours_in(
+        element: Element<'_, Message>,
+        width: f32,
+        theme: &cosmic::Theme,
+    ) -> (Vec<(String, Color)>, Vec<Color>) {
+        use cosmic::iced::advanced::graphics::{image::Image, text::Text};
+        use cosmic::iced::core::widget::Tree;
+        use cosmic::iced::core::{Font, Pixels, layout::Layout, mouse, renderer};
+
+        let mut element = element;
+        let mut tree = Tree::new(element.as_widget());
+        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        let node = element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits);
+        let text = on_background(theme);
+        let style = renderer::Style {
+            icon_color: text,
+            text_color: text,
+            scale_factor: 1.0,
+        };
+        element.as_widget().draw(
+            &tree,
+            &mut renderer,
+            theme,
+            &style,
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(node.size()),
+        );
+
+        let (mut texts, mut glyphs) = (Vec::new(), Vec::new());
+        for layer in renderer.layers() {
+            for drawn in layer.text.iter().flat_map(|item| item.as_slice()) {
+                if let Text::Paragraph {
+                    paragraph, color, ..
+                } = drawn
+                {
+                    let words = paragraph
+                        .upgrade()
+                        .map(|p| {
+                            let lines = p.buffer().lines.iter().map(|line| line.text());
+                            lines.collect::<Vec<_>>().join("\n")
+                        })
+                        .unwrap_or_default();
+                    texts.push((words, *color));
+                }
+            }
+            for image in &layer.images {
+                if let Image::Vector { svg, .. } = image
+                    && let Some(color) = svg.color
+                {
+                    glyphs.push(color);
+                }
+            }
+        }
+        (texts, glyphs)
     }
 
     /// The bounds of the innermost parts of a layout, the texts and icons,
