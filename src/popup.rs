@@ -965,17 +965,12 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
         value,
         sub: None,
     };
-    let wind = Tile {
-        sub: current
-            .wind_speed_kmh
-            .and(current.wind_gust_kmh)
-            .map(|gust| format!("gusts {}", wind_text(gust, unit))),
-        ..tile(
-            "wind",
-            "Wind",
-            wind_value(current.wind_speed_kmh, current.wind_direction_deg, unit),
-        )
-    };
+    let wind = wind_tile(
+        current.wind_speed_kmh,
+        current.wind_direction_deg,
+        current.wind_gust_kmh,
+        unit,
+    );
     CurrentView {
         // The same file as the panel's at the same moment, so that the
         // popup and the panel never show two skies.
@@ -1052,6 +1047,25 @@ pub fn wind_value(speed_kmh: Option<f64>, direction: Option<f64>, unit: Unit) ->
             format!("{} {}", compass(direction), wind_text(speed, unit))
         }
         (Some(speed), None) => wind_text(speed, unit),
+    }
+}
+
+/// The wind's tile: its value, and the gust as the second line `gusts 45
+/// mph` when there is one. A gust with no speed has no line, since the
+/// tile then says `--` and a gust under it would read as the speed.
+fn wind_tile(
+    speed_kmh: Option<f64>,
+    direction: Option<f64>,
+    gust_kmh: Option<f64>,
+    unit: Unit,
+) -> Tile {
+    Tile {
+        glyph: "wind",
+        label: "Wind",
+        value: wind_value(speed_kmh, direction, unit),
+        sub: speed_kmh
+            .and(gust_kmh)
+            .map(|gust| format!("gusts {}", wind_text(gust, unit))),
     }
 }
 
@@ -2140,7 +2154,10 @@ mod tests {
     }
 
     // The wind's value with a direction, without one, and with no speed;
-    // and the text of each unknown value in both units: a temperature with
+    // the wind's tile with a gust under a speed, in mph and km/h, as its
+    // second line `gusts <speed>`, and with no such line without a gust or
+    // without a speed; and the text of each unknown value in both units: a
+    // temperature with
     // and without its unit, a percent, an amount of snow, and no chance at
     // all. No snow is `0.0`, so that the tile says that none is expected.
     #[test]
@@ -2152,6 +2169,16 @@ mod tests {
         assert_eq!(wind_value(Some(11.0), Some(45.0), c), "NE 11 km/h");
         assert_eq!(wind_value(Some(11.0), None, c), "11 km/h");
         assert_eq!(wind_value(None, Some(45.0), f), "--");
+        let gusty = wind_tile(Some(mph(20.0)), Some(20.0), Some(mph(45.0)), f);
+        assert_eq!(gusty.value, "NNE 20 mph");
+        assert_eq!(gusty.sub.as_deref(), Some("gusts 45 mph"));
+        let gusty = wind_tile(Some(11.0), None, Some(40.0), c);
+        assert_eq!(gusty.value, "11 km/h");
+        assert_eq!(gusty.sub.as_deref(), Some("gusts 40 km/h"));
+        let calm = wind_tile(Some(11.0), Some(45.0), None, c);
+        assert_eq!((calm.value.as_str(), calm.sub), ("NE 11 km/h", None));
+        let no_speed = wind_tile(None, Some(45.0), Some(40.0), f);
+        assert_eq!((no_speed.value.as_str(), no_speed.sub), ("--", None));
         assert_eq!(temperature(None, f), "--°F");
         assert_eq!(temperature(None, c), "--°C");
         assert_eq!(degrees(None, f), "--°");
