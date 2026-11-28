@@ -413,7 +413,8 @@ mod tests {
     // A file with a 0.2 form is read from the overlay, and one without from
     // its own path; the earlier form stays readable at its path. A listing
     // holds the names of the folder and of the same folder in the overlay,
-    // each once, and a folder in neither place lists nothing.
+    // each once, and a folder in neither place lists nothing. A listing of
+    // files goes down into the subfolders of both places.
     #[test]
     fn the_overlay_gives_the_newer_form_where_there_is_one() {
         let model = "expected/denver/model.json";
@@ -427,19 +428,30 @@ mod tests {
         assert!(!data(&format!("0.2/{freshness}")).exists());
         assert_eq!(overlay(freshness), data(freshness));
 
+        // The answer of one line under the title is only in the overlay,
+        // the answer of an ended alert only at its own path.
         let names = overlay_names("alerts/derived");
-        let own: Vec<String> = std::fs::read_dir(data("alerts/derived"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        assert!(!own.contains(&"what-line.json".to_owned()));
+        assert!(!data("alerts/derived/what-line.json").exists());
+        assert!(data("0.2/alerts/derived/what-line.json").exists());
         assert!(names.contains(&"what-line.json".to_owned()));
-        assert!(own.iter().all(|name| names.contains(name)));
+        assert!(data("alerts/derived/expired.json").exists());
+        assert!(!data("0.2/alerts/derived/expired.json").exists());
+        assert!(names.contains(&"expired.json".to_owned()));
         let mut sorted = names.clone();
         sorted.sort();
         sorted.dedup();
         assert_eq!(names, sorted);
         assert!(overlay_names("no-such-folder").is_empty());
+
+        let metas = overlay_files("alerts", "meta");
+        for name in [
+            "alerts/derived/what-line.meta",
+            "alerts/live/dallas-one.meta",
+        ] {
+            assert!(metas.contains(&name.to_owned()), "{name}");
+        }
+        assert!(metas.iter().all(|name| name.ends_with(".meta")));
+        assert!(overlay_files("no-such-folder", "meta").is_empty());
     }
 
     // A difference of 1e-9 times the size of the expected value, or 1e-9
