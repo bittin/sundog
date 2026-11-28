@@ -1,0 +1,9 @@
+status: 200
+source: derived: nws/denver/hourly.json with the startTime of its first period written with a lower-case t, 2026-11-23t18:00:00-07:00
+kind: hourly
+url: https://api.weather.gov/gridpoints/BOU/63,62/forecast/hourly
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:31:47 GMT
+last-modified: Tue, 24 Nov 2026 01:00:00 GMT
+cache-control: public, max-age=3600, s-maxage=3600
+expires: Tue, 24 Nov 2026 02:31:47 GMT

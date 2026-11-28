@@ -13,8 +13,13 @@ nws/derived/forecast-no-text.json	forecast	200	3600
 nws/derived/forecast-overnight.json	forecast	200	3600
 nws/derived/forecast-update-no-offset.json	forecast	200	3600
 nws/derived/griddata-list.json	griddata	200	788
+nws/derived/hourly-hour-24.json	hourly	200	3600
 nws/derived/hourly-humidity-gap.json	hourly	200	3600
+nws/derived/hourly-lower-t.json	hourly	200	3600
+nws/derived/hourly-lower-z.json	hourly	200	3600
 nws/derived/hourly-no-offset.json	hourly	200	3600
+nws/derived/hourly-offset-hours.json	hourly	200	3600
+nws/derived/hourly-second-60.json	hourly	200	3600
 nws/derived/observation-graupel-thunder.json	observation	200	136
 nws/derived/observation-graupel.json	observation	200	136
 nws/derived/observation-no-properties.json	observation	200	136

@@ -22,3 +22,5 @@ wmoUnit:degC	null	temperature	null
 wmoUnit:degC	"5"	temperature	null
 wmoUnit:percent	true	percent	null
 	5	speed	null
+wmoUnit:km_h-1	{"minValue": 9.26, "maxValue": 16.668}	speed	16.668
+wmoUnit:km_h-1	{"value": 11.124, "minValue": 9.26, "maxValue": null}	speed	null
