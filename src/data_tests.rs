@@ -188,8 +188,11 @@ fn the_written_form_finds_a_changed_space() {
 // form and in their revised form, the text table beside them, the four
 // tables of the settings, each sequence of My places, and each case of the
 // About page, each folder with no other file. Each is in the form in which
-// the test data is written, so a byte changed by hand in any of them fails
-// here, also in a file that no other test reads.
+// the test data is written, so a space, a line break or a quote changed by
+// hand fails here, also in a file that no other test reads. A changed value
+// in the written form fails in the test that reads the file; the 0.2 form
+// of a forecast page, which no page test reads, is compared with its
+// revised form below.
 #[test]
 fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
     let mut pages = forecast_files();
@@ -280,7 +283,7 @@ fn the_answer_at_the_ends_of_the_ranges_is_a_derived_search_answer() {
         .expect("a derived line");
     assert!(how.starts_with("geo/live/kremmling-co "), "{how}");
     assert_eq!(lines[2].1, "search");
-    let live = testing::recorded("geo/live/kremmling-co");
+    let live = testing::v02::recorded("geo/live/kremmling-co");
     assert_eq!(lines[3].1, live.meta["url"]);
 }
 
@@ -308,7 +311,10 @@ fn take_icons(page: &mut Value) -> Vec<String> {
 // The 0.2 form of each expected forecast page, which keeps its place for
 // the tests that still compare it, holds the same inputs and the same page
 // as its revised form apart from the icons, which the revision draws for
-// more conditions, and each of its icons names a file of an icon set.
+// more conditions, and each of its icons names a file of an icon set. The
+// two are compared exactly, so that a digit changed by hand anywhere in
+// the 0.2 form fails here; an icon of that form is checked only to name a
+// file of an icon set, since the revision chose other icons on purpose.
 #[test]
 fn the_earlier_form_of_each_forecast_page_differs_only_in_its_icons() {
     let mut sets = testing::overlay_names_in(Forms::First, "icons/weather");
@@ -326,5 +332,9 @@ fn the_earlier_form_of_each_forecast_page_differs_only_in_its_icons() {
         let mut out = Vec::new();
         testing::differences(&earlier, &revised, "$", &mut out);
         assert!(out.is_empty(), "{file}: {out:?}");
+        assert!(
+            earlier == revised,
+            "{file}: a value differs in a late digit"
+        );
     }
 }

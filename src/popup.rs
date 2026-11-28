@@ -1995,7 +1995,7 @@ mod tests {
         current.fetched_at = fetched;
         current.fresh_until = fetched.plus(3600);
         let mut rows = 0;
-        for row in read_tsv("expected/popup/texts.tsv") {
+        for row in v02::read_tsv("expected/popup/texts.tsv") {
             if row["rule"] != "age" {
                 continue;
             }
@@ -2262,7 +2262,7 @@ mod tests {
         }
         assert_eq!((rules.len(), rows), (9, 48));
         let mut clocks = 0;
-        for row in read_tsv("expected/popup/texts.tsv") {
+        for row in v02::read_tsv("expected/popup/texts.tsv") {
             if row["rule"] == "clock America/Denver" {
                 let at = time_of(&row["input"]);
                 assert_eq!(time_on(at, &denver, Clock::Twelve), row["text"]);
