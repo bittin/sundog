@@ -522,11 +522,14 @@ mod tests {
     }
 
     // Each row of the expected badge table: the icon file with the badge of
-    // its level, ringed in a dark and a light panel background, gives the
-    // expected file byte for byte, and the channels of the row give its
-    // ring text. The background of libcosmic's default dark theme gives the
-    // dark ring of the table. The levels share three fills: red above
-    // `moderate`, amber for it, grey below.
+    // its level, ringed in the background of libcosmic's default dark theme
+    // or in a sample light background, gives the expected file byte for
+    // byte, and the channels of the row give its ring text. The sample light
+    // background is not that of libcosmic's light theme: the ring takes the
+    // theme's background at run time, so any background gives its ring, and
+    // the dark default is the one checked against the theme itself. The
+    // levels share three fills: red above `moderate`, amber for it, grey
+    // below.
     #[test]
     fn each_icon_with_the_badge_of_each_level_gives_its_file() {
         let rows = read_tsv("expected/icons/badges.tsv");
