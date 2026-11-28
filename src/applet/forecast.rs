@@ -1,11 +1,14 @@
-//! The forecast page and the About page of the popup as they are drawn.
+//! The forecast page of the popup as it is drawn, with the card styles and
+//! the glyphs that the other pages share.
 //!
 //! The forecast page has a header with the place and at most one warning
 //! line, a body of cards that scrolls, and a menu at the bottom with the
 //! entries that show the other two pages. The header and the menu stay in
-//! view however long the body is. Every colour comes from the COSMIC theme,
+//! view however long the body is. The colours come from the COSMIC theme,
 //! so the popup follows a dark or a light theme and the user's accent and
-//! corners; the only fixed colours are those of the weather icons.
+//! corners. The only fixed colours are those of the weather icons, the
+//! blue of a chance of precipitation and the cold and warm ends of a day's
+//! bar, which keep their meaning in every theme.
 
 use std::rc::Rc;
 
@@ -328,11 +331,12 @@ pub(super) fn glyph_handle(bytes: &'static [u8]) -> widget::icon::Handle {
 }
 
 /// The glyph `bytes` at `size` in the colour that `colour` gives in the
-/// theme.
+/// theme. Every page draws its glyphs through this one function, so that
+/// none of them can be drawn other than as a symbolic icon.
 pub(super) fn glyph(
     bytes: &'static [u8],
     size: u16,
-    colour: fn(&cosmic::Theme) -> Color,
+    colour: impl Fn(&cosmic::Theme) -> Color + 'static,
 ) -> Element<'static, Message> {
     widget::icon(glyph_handle(bytes))
         .size(size)
@@ -1030,7 +1034,8 @@ mod tests {
     // each of the 17 glyph files under `data/icons/glyphs/` is built in
     // once, byte for byte equal to its file of the test data, with no
     // other file in the folder. Every glyph is drawn as a symbolic icon,
-    // so that it takes the colour of its style.
+    // so that it takes the colour of its style: `glyph`, which every page
+    // draws its glyphs with, makes the icon from `glyph_handle` alone.
     #[test]
     fn every_glyph_is_its_file_of_the_test_data_and_drawn_symbolic() {
         let names: BTreeSet<&str> = glyphs::ALL.iter().map(|(name, _)| *name).collect();
@@ -1061,8 +1066,9 @@ mod tests {
     // With the dark and the light theme of libcosmic, a card has the
     // background, the text colour and the small corner radius of the
     // theme's primary container, a 1 px border that is seen only under the
-    // pointer, in the container's divider colour; a tile and the track of
-    // a bar have the container's component colour and the same radius; the
+    // pointer, in the container's divider colour; a tile has the
+    // container's component colour and the small corner radius, and the
+    // track of a bar the same colour with the bar's own 2 px radius; the
     // warning line takes the theme's warning colour, a heading button its
     // accent colour, the divider over the menu the divider colour of the
     // background, and a menu entry the hover colour under the pointer. The
@@ -1093,6 +1099,9 @@ mod tests {
             assert_eq!(tile.background, Some(component));
             assert_eq!(tile.border.radius, radius);
             assert_ne!(tile.background, plain.background);
+            let track = track_style(&theme);
+            assert_eq!(track.background, Some(component));
+            assert_eq!(track.border.radius, BAR_RADIUS.into());
 
             let warning: Color = colours.warning_color().into();
             assert_eq!(warning_text(&theme).color, Some(warning));

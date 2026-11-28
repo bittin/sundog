@@ -1,6 +1,8 @@
-//! Tests of the settings page: its sections, the current place, the place
-//! search and the choice of a result, and how a new place is applied and
-//! written.
+//! Tests of the settings page: its groups and their look, My places and
+//! each action on it, the place search and the choice of a result, typed
+//! coordinates, the choices of units, formats, refresh and the alert mark,
+//! and how a new place or setting is applied, written and shown on the
+//! other pages.
 
 use super::*;
 

@@ -11,9 +11,7 @@
 //! button, so that a press while reading or scrolling the statement leaves
 //! it open.
 
-use std::rc::Rc;
-
-use cosmic::iced::widget::{container, svg, text};
+use cosmic::iced::widget::{container, text};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
@@ -184,12 +182,7 @@ fn plain_text(theme: &cosmic::Theme) -> text::Style {
 
 /// One of the small glyphs at `size`, in the level colour of `tint`.
 fn glyph(bytes: &'static [u8], size: u16, tint: Tint) -> Element<'static, Message> {
-    widget::icon(super::forecast::glyph_handle(bytes))
-        .size(size)
-        .class(theme::Svg::Custom(Rc::new(move |theme| svg::Style {
-            color: Some(level_colour(theme, tint)),
-        })))
-        .into()
+    super::forecast::glyph(bytes, size, move |theme| level_colour(theme, tint))
 }
 
 /// The alert block, with no heading: the cards that are not hidden, the
