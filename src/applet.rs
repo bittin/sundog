@@ -19,7 +19,7 @@ use cosmic::{Element, theme};
 use crate::about;
 use crate::config::{
     AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlacesWrite, Settings,
-    UnitSetting,
+    UnitSetting, WriteOrder,
 };
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
@@ -31,10 +31,6 @@ use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::settings::{self as page, SettingsPage, SettingsView};
-
-/// What an action on My places writes, with the job of the round of the
-/// new place when the place changed.
-type Applied = (PlacesWrite, Option<Job>);
 use crate::system::{PANEL_CLOCK_ID, PanelClock, System};
 use crate::time::Time;
 #[cfg(test)]
@@ -44,6 +40,10 @@ use crate::viewed::{self, Viewed};
 #[cfg(test)]
 use crate::window::POPUP_MAX_HEIGHT;
 use crate::window::{self as applet_window, Layout, SPACING};
+
+/// What an action on My places writes, with the job of the round of the
+/// new place when the place changed.
+type Applied = (PlacesWrite, Option<Job>);
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
 /// how the panel and the compositor know the window, and later as the name
@@ -194,6 +194,9 @@ pub struct Sundog {
     opener: links::Opener,
     /// Where a place chosen on the settings page is written.
     config_folder: Folder,
+    /// Keeps the writes of the settings, each on a thread of its own, in
+    /// the order they were asked for.
+    write_order: WriteOrder,
     /// What the watch of the settings read last, until it has seen no
     /// further change for `WATCH_QUIET`.
     watched: Option<Settings>,
@@ -618,6 +621,7 @@ impl Sundog {
             // never in the settings of the account that runs the tests.
             #[cfg(test)]
             config_folder: tests::scratch_folder(),
+            write_order: WriteOrder::default(),
             watched: None,
             last_watched: 0,
             expanded_alerts: BTreeSet::new(),
@@ -1148,7 +1152,8 @@ impl Sundog {
     fn write_places(&mut self, applied: Option<Applied>) -> Task<Message> {
         match applied {
             Some((write, job)) => {
-                let written = self.write(move |folder| write.run(folder));
+                let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
+                let written = self.write(move |folder| order.places(ticket, &write, folder));
                 cosmic::task::batch([written, self.after(job)])
             }
             None => Task::none(),
@@ -1160,7 +1165,8 @@ impl Sundog {
     fn choose_key(&mut self, write: KeyWrite) -> Task<Message> {
         self.settings_page.clear_message();
         let (write, job) = self.set_key(write);
-        let written = self.write(move |folder| write.run(folder));
+        let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
+        let written = self.write(move |folder| order.key(ticket, write, folder));
         cosmic::task::batch([written, self.after(job)])
     }
 

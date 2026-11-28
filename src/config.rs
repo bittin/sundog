@@ -506,6 +506,74 @@ impl Transactions for cosmic_config::Config {
     }
 }
 
+/// Keeps the writes of the settings in the order the applet asked for
+/// them. The applet runs each write on a thread of its own, so two writes
+/// asked for close together could otherwise land the wrong way round, and
+/// an older list of places or an older unit would stay in the files after
+/// the user chose a newer one. Each write takes a number when it is asked
+/// for; the writes then run one at a time, and a write leaves out every key
+/// that a write asked for later has written already. A write that is never
+/// run holds up no other.
+#[derive(Clone, Debug, Default)]
+pub struct WriteOrder(std::sync::Arc<Mutex<OrderState>>);
+
+#[derive(Debug, Default)]
+struct OrderState {
+    /// The number of the last write asked for.
+    asked: u64,
+    /// The number of the write that last wrote each key.
+    written: std::collections::HashMap<&'static str, u64>,
+}
+
+impl WriteOrder {
+    /// The number of a new write, called when the applet asks for it.
+    pub fn ticket(&self) -> u64 {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.asked += 1;
+        state.asked
+    }
+
+    /// Runs the write numbered `ticket` of `keys`, which `write` writes
+    /// given the keys it may still write; it is not called when none is
+    /// left.
+    fn run(&self, ticket: u64, keys: &[&'static str], write: impl FnOnce(&[&'static str])) {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let fresh: Vec<&'static str> = keys
+            .iter()
+            .copied()
+            .filter(|key| state.written.get(key).is_none_or(|&last| last < ticket))
+            .collect();
+        if fresh.is_empty() {
+            return;
+        }
+        for key in &fresh {
+            state.written.insert(key, ticket);
+        }
+        write(&fresh);
+    }
+
+    /// Writes `change` as the write numbered `ticket`. The three keys of
+    /// the current place go together, as in one change.
+    pub fn places(&self, ticket: u64, change: &PlacesWrite, folder: &Folder) {
+        self.run(ticket, &change.keys(), |fresh| {
+            let newer = PlacesWrite {
+                places: change.places.clone().filter(|_| fresh.contains(&"places")),
+                current: if fresh.contains(&"latitude") {
+                    change.current.clone()
+                } else {
+                    CurrentWrite::Kept
+                },
+            };
+            newer.run(folder);
+        });
+    }
+
+    /// Writes `change` as the write numbered `ticket`.
+    pub fn key(&self, ticket: u64, change: KeyWrite, folder: &Folder) {
+        self.run(ticket, &[change.key()], |_| change.run(folder));
+    }
+}
+
 /// A setting other than the place, to be written to the settings. Each is
 /// one key on its own, so it needs no transaction.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1048,6 +1116,70 @@ mod tests {
         assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(logged[0].starts_with("setting alert_mark:"), "{logged:?}");
+    }
+
+    // Two writes asked for one after the other, run the wrong way round, as
+    // two threads can run them: a list and its current place, then a new
+    // current place alone, and a unit, then another unit. The files end with
+    // the list of the first write, which the second left alone, and with the
+    // current place and the unit of the later writes. A write that runs
+    // after every key it holds was written later writes nothing.
+    #[test]
+    fn writes_that_land_out_of_order_keep_the_newest_value_of_each_key() {
+        let root = scratch("config-write-order");
+        let folder = Folder::Root(root.clone());
+        let order = WriteOrder::default();
+        let entry = |name: &str, latitude, longitude| PlaceEntry {
+            name: Some(name.to_owned()),
+            latitude,
+            longitude,
+        };
+        let denver = entry("Denver", 39.74, -104.99);
+        let leadville = entry("Leadville", 39.25, -106.29);
+        let both = PlacesWrite {
+            places: Some(vec![denver.clone(), leadville.clone()]),
+            current: CurrentWrite::Set(denver),
+        };
+        let (first, second) = (order.ticket(), order.ticket());
+        let chosen = PlacesWrite {
+            places: None,
+            current: CurrentWrite::Set(leadville.clone()),
+        };
+        order.places(second, &chosen, &folder);
+        order.places(first, &both, &folder);
+
+        let (celsius, fahrenheit) = (order.ticket(), order.ticket());
+        order.key(fahrenheit, KeyWrite::Unit(UnitSetting::Fahrenheit), &folder);
+        order.key(celsius, KeyWrite::Unit(UnitSetting::Celsius), &folder);
+
+        let config = config_in(&root);
+        let (settings, _) = Settings::read(folder_of(&config));
+        assert_eq!(settings.places.len(), 2);
+        assert_eq!(settings.latitude, Some(leadville.latitude));
+        assert_eq!(settings.longitude, Some(leadville.longitude));
+        assert_eq!(settings.place_name.as_deref(), Some("Leadville"));
+        assert_eq!(settings.unit, UnitSetting::Fahrenheit);
+
+        // Stale writes leave the files alone: a place written later is not
+        // undone by an older write of only that place.
+        let late = order.ticket();
+        order.places(
+            late,
+            &PlacesWrite {
+                places: Some(Vec::new()),
+                current: CurrentWrite::Cleared,
+            },
+            &folder,
+        );
+        order.places(first, &both, &folder);
+        let (settings, _) = Settings::read(folder_of(&config));
+        assert_eq!(settings.places, []);
+        assert_eq!(settings.place(), None);
+    }
+
+    /// The folder of the settings of `config`, which a test made.
+    fn folder_of(config: &cosmic_config::Config) -> &Path {
+        folder(config).unwrap()
     }
 
     // A changed key file is read again on its own: a new unit is reported
