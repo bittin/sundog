@@ -1040,7 +1040,14 @@ impl Sundog {
 
     /// Runs a write of the settings on a blocking thread, since it touches
     /// the disk and the update must return at once.
-    fn write(&self, write: impl FnOnce(&Folder) + Send + 'static) -> Task<Message> {
+    ///
+    /// A reading of the watch that still waits for its quiet time is
+    /// dropped: it was read before this change, and applying it would undo
+    /// the change. Normally the watch sees this write and reads again, but
+    /// when the write fails no new reading comes, and the old one would
+    /// then win.
+    fn write(&mut self, write: impl FnOnce(&Folder) + Send + 'static) -> Task<Message> {
+        self.watched = None;
         let folder = self.config_folder.clone();
         cosmic::Task::future(async move {
             let _ = tokio::task::spawn_blocking(move || write(&folder)).await;

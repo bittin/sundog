@@ -515,6 +515,35 @@ fn a_write_that_fails_keeps_the_applied_place() {
 
 /// Writes a named Denver to the applet's config folder as its earlier
 /// place and list, and gives the folder of the key files.
+// Another writer's change is read by the watch, and before its quiet time
+// ends the user picks a unit while the settings folder cannot be written.
+// The failed write brings no new reading, and the end of the quiet time
+// then applies nothing: the unit stays as the user picked it, since the
+// reading was taken before the pick and would undo it.
+#[test]
+fn a_reading_older_than_a_failed_write_does_not_undo_the_choice() {
+    let mut applet = applet_with(denver_settings(), &[]);
+    let folder = settings_files(&applet);
+    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    open_settings(&mut applet);
+    let unit = page::UNIT_SETTINGS[1];
+    assert_ne!(denver_settings().unit, unit);
+
+    let reading = Settings {
+        refresh_minutes: 30,
+        ..denver_settings()
+    };
+    let quiet = quiet_time_of(applet.update(Message::Watched(reading)));
+    let _ = run_task(applet.update(Message::Unit(unit)));
+    assert_eq!(std::fs::read(&folder).unwrap(), b"");
+    let _ = applet.update(quiet);
+
+    let settings = applet.refresh.settings().unwrap();
+    assert_eq!(settings.unit, unit);
+    assert_eq!(settings.refresh_minutes, denver_settings().refresh_minutes);
+}
+
 fn write_denver(applet: &Sundog) -> std::path::PathBuf {
     let denver = PlaceEntry {
         name: Some("Denver, Colorado, United States".to_owned()),
