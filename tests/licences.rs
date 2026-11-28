@@ -332,6 +332,26 @@ fn package_without_licence_needs_a_row() {
     assert!(text.contains("Repository licence."), "{text}");
 }
 
+// A row of the licence-files table that no shipped package needs fails the
+// tool and is named: one for a package that is not in the graph, and one
+// for a package that has a licence field of its own.
+#[test]
+fn a_row_that_no_package_needs_fails() {
+    let rows = "gone\tMIT\t../LICENSE\nfine\tMIT\t../LICENSE\n";
+    let graph = Graph::new("unneeded-row", &[package("fine", "MIT")], rows);
+    let output = graph.run(true);
+    assert!(!output.status.success());
+    let errors = stderr(&output);
+    assert!(
+        errors.contains("the row gone names no shipped package"),
+        "{errors}"
+    );
+    assert!(
+        errors.contains("the row fine names no shipped package"),
+        "{errors}"
+    );
+}
+
 // A package that cargo metadata lists but cargo tree does not, such as a dev
 // dependency or an optional one of a feature that is off, never reaches the
 // binary: its licence is not judged and it is not listed.

@@ -457,6 +457,14 @@ def main(argv):
     failures = []
     texts_of = {}
     licence_of = {}
+    # A row that no shipped package needs is refused, so the table never
+    # keeps a licence for a package that left the build, which a reader
+    # would take for one that is shipped.
+    unneeded = set(rows) - {package["name"] for package in packages
+                            if not package.get("license")}
+    for name in sorted(unneeded):
+        failures.append(f"tools/licence-files.tsv: the row {name} names no shipped "
+                        "package without a licence field; remove it")
     for package in packages:
         label = f"{package['name']} {package['version']}"
         expression = package.get("license")
