@@ -7,6 +7,7 @@ use super::*;
 use super::tests::{
     CONTENT_WIDTH, close_surface, layout_in, leaves, popup_layout, run_task, settings_files,
 };
+use crate::config::{CurrentWrite, PlaceEntry};
 use crate::refresh::tests::{Counting, denver_settings};
 use crate::test_provider::Silent;
 use crate::testing::{Scenario, expected};
@@ -64,16 +65,24 @@ fn search_for(applet: &mut Sundog, typed: &str) -> SearchJob {
     applet.search().expect("a search was sent")
 }
 
-// The button `Settings` shows the settings page with the sections Place,
-// Units and Refresh in order, and `Back` shows the forecast page. With a
-// named place the page shows its name and its place text (the place as
-// requests send it, such as `39.74,-104.99`), and the coordinates field
-// holds the place; with no place it shows `No place set` and an empty
-// field. The credit line of the search is shown on the page.
-// Typed texts and a search message are gone once the popup closes, by
-// Escape, by a press or by the compositor.
+/// The five groups of the settings page, in order.
+const GROUPS: [&str; 5] = [
+    "My places",
+    "Add a place",
+    "Units and formats",
+    "Refresh",
+    "Alerts",
+];
+
+// The menu entry `Settings` shows the settings page with its five groups
+// in order, and `Back` shows the forecast page. With a named place set,
+// My places has that place as its one row, marked as current, with its
+// coordinates and ` · current place` on its second line; with no place
+// no row is marked and the empty list shows its note. The credit line of
+// the search is shown on the page. Typed texts and a search message are
+// gone once the popup closes, by Escape, by a press or by the compositor.
 #[test]
-fn the_settings_page_shows_its_sections_and_the_current_place() {
+fn the_settings_page_shows_its_groups_and_marks_the_current_place() {
     let named = Settings {
         place_name: Some("Home".to_owned()),
         ..denver_settings()
@@ -81,9 +90,17 @@ fn the_settings_page_shows_its_sections_and_the_current_place() {
     let mut applet = applet_with(named, &[]);
     open_settings(&mut applet);
     let shown = applet.settings_view();
-    assert_eq!(shown.sections, ["Place", "Units", "Refresh"]);
-    assert_eq!(shown.place, ["Home", "39.74,-104.99"]);
-    assert_eq!(shown.coordinates_field, "39.74, -104.99");
+    assert_eq!(shown.groups, GROUPS);
+    assert_eq!(
+        shown.places,
+        [crate::places::Row {
+            title: "Home".to_owned(),
+            subtitle: "39.74, -104.99 \u{b7} current place".to_owned(),
+            current: true,
+        }]
+    );
+    assert_eq!(shown.places_note, None);
+    assert_eq!(shown.coordinates_field, "");
     assert_eq!(shown.attribution, applet.geocoder.attribution());
     assert!(shown.attribution.ends_with("(CC BY 4.0)"));
     assert_eq!(shown.search_message, None);
@@ -91,10 +108,27 @@ fn the_settings_page_shows_its_sections_and_the_current_place() {
     let _ = applet.update(Message::Show(Page::Forecast));
     assert_eq!(applet.popup.map(|p| p.page), Some(Page::Forecast));
 
-    let mut nowhere = applet_with(Settings::default(), &[]);
+    // A list whose places are all elsewhere marks none of them.
+    let listed = Settings {
+        places: vec![PlaceEntry {
+            name: Some("Leadville".to_owned()),
+            latitude: 39.25,
+            longitude: -106.29,
+        }],
+        ..Settings::default()
+    };
+    let mut nowhere = applet_with(listed, &[]);
     open_settings(&mut nowhere);
     let shown = nowhere.settings_view();
-    assert_eq!(shown.place, [view::NO_PLACE]);
+    assert_eq!(shown.places.len(), 1);
+    assert!(!shown.places[0].current);
+    assert_eq!(shown.places[0].subtitle, "39.25, -106.29");
+
+    let mut empty = applet_with(Settings::default(), &[]);
+    open_settings(&mut empty);
+    let shown = empty.settings_view();
+    assert_eq!(shown.places, []);
+    assert_eq!(shown.places_note, Some(crate::places::EMPTY));
     assert_eq!(shown.coordinates_field, "");
 
     // Typed texts and a message, then a close and a reopening, for each
@@ -115,7 +149,7 @@ fn the_settings_page_shows_its_sections_and_the_current_place() {
         let shown = applet.settings_view();
         assert_eq!(shown.search_field, "", "{close:?}");
         assert_eq!(shown.search_message, None, "{close:?}");
-        assert_eq!(shown.coordinates_field, "39.74, -104.99", "{close:?}");
+        assert_eq!(shown.coordinates_field, "", "{close:?}");
     }
 }
 
@@ -187,11 +221,11 @@ fn a_chosen_result_becomes_the_place_with_its_name() {
     assert_eq!(shown.results, []);
     assert_eq!(shown.search_field, "");
     assert_eq!(shown.search_message, None);
-    assert_eq!(
-        shown.place,
-        ["Denver, Colorado, United States", "39.74,-104.98"]
-    );
-    assert_eq!(shown.coordinates_field, "39.74, -104.98");
+    let current: Vec<_> = shown.places.iter().filter(|r| r.current).collect();
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0].title, "Denver, Colorado, United States");
+    assert_eq!(current[0].subtitle, "39.74, -104.98 \u{b7} current place");
+    assert_eq!(shown.coordinates_field, "");
     assert_eq!(
         applet.forecast_view().header.place,
         "Denver, Colorado, United States"
@@ -404,10 +438,14 @@ fn a_write_that_fails_keeps_the_applied_place() {
     // The log of a test is kept per thread, and the task wrote on a thread
     // of its own, so the same write runs once more here to count its lines.
     crate::take_logged();
-    PlaceWrite {
+    let chosen = PlaceEntry {
+        name: Some("Denver, Colorado, United States".to_owned()),
         latitude: 39.73915,
         longitude: -104.9847,
-        place_name: Some("Denver, Colorado, United States".to_owned()),
+    };
+    PlacesWrite {
+        places: Some(vec![chosen.clone()]),
+        current: CurrentWrite::Set(chosen),
     }
     .run(&applet.config_folder);
     let logged = crate::take_logged();
@@ -428,12 +466,16 @@ fn a_write_that_fails_keeps_the_applied_place() {
 }
 
 /// Writes a named Denver to the applet's config folder as its earlier
-/// place, and gives the folder of the key files.
+/// place and list, and gives the folder of the key files.
 fn write_denver(applet: &Sundog) -> std::path::PathBuf {
-    PlaceWrite {
+    let denver = PlaceEntry {
+        name: Some("Denver, Colorado, United States".to_owned()),
         latitude: 39.7392,
         longitude: -104.9903,
-        place_name: Some("Denver, Colorado, United States".to_owned()),
+    };
+    PlacesWrite {
+        places: Some(vec![denver.clone()]),
+        current: CurrentWrite::Set(denver),
     }
     .run(&applet.config_folder);
     settings_files(applet)
@@ -447,28 +489,80 @@ fn named_denver() -> Settings {
     }
 }
 
-// Coordinates of another place, typed with a Unicode minus sign, are
-// applied at once with no name and start one round: the page shows the
-// new place and fills the field from it. The task of `Use` writes the two
-// coordinates as typed and a name of `None`, which replaces the old name
-// in the files.
+/// What an action on My places did: the keys it writes in its one
+/// transaction, whether it changed the place, which is a new place text
+/// or no place where there was one, and whether it started a round, with
+/// the task that writes the keys and runs the round, as the update
+/// returns it.
+struct Acted {
+    keys: Vec<&'static str>,
+    place_changed: bool,
+    round: bool,
+    task: Task<Message>,
+}
+
+/// The place text of the applet's place, when one is set.
+fn place_text(applet: &Sundog) -> Option<String> {
+    applet.refresh.place().map(|p| p.text.clone())
+}
+
+/// Does an action on the applet and hands what it applied to the task
+/// that the update would return for it, after noting its keys, its change
+/// of place and its round.
+fn acted(
+    applet: &mut Sundog,
+    action: impl FnOnce(&mut Sundog) -> Option<Applied>,
+) -> Option<Acted> {
+    let before = place_text(applet);
+    let (write, job) = action(applet)?;
+    let (keys, round) = (write.keys(), job.is_some());
+    let place_changed = place_text(applet) != before;
+    let task = applet.write_places(Some((write, job)));
+    Some(Acted {
+        keys,
+        place_changed,
+        round,
+        task,
+    })
+}
+
+/// Types `typed` in the coordinates field and adds it, as `Add` does.
+fn add_typed(applet: &mut Sundog, typed: &str) -> Option<Acted> {
+    let _ = applet.update(Message::CoordinatesInput(typed.to_owned()));
+    acted(applet, Sundog::add_coordinates)
+}
+
+// Coordinates of another place, typed as a plain pair of decimals with a
+// Unicode minus sign, are added to My places with no name and made
+// current at once, with one round: one transaction writes the list, the
+// two coordinates as typed and a name of `None`, which replaces the old
+// name in the files. The field is then empty. A refused text, among them
+// an exponent and a longitude off the globe, shows its message under the
+// field and changes nothing; the next action clears the message. The
+// button is `Add`, and there is no `Use`.
 #[test]
-fn typed_coordinates_of_a_new_place_are_written_without_a_name() {
+fn typed_coordinates_are_added_as_a_place_and_empty_the_field() {
+    assert_eq!(page::ADD, "Add");
     let mut applet = applet_with(named_denver(), &[]);
     let files = write_denver(&applet);
     open_settings(&mut applet);
-    let _ = applet.update(Message::CoordinatesInput(
-        "39.2508, \u{2212}106.2925".to_owned(),
-    ));
-    let task = applet.update(Message::UseCoordinates);
-    assert!(!applet.refresh.idle(), "the new place started no round");
+    let added =
+        add_typed(&mut applet, "39.2508, \u{2212}106.2925").expect("a passing text adds its place");
+    assert!(added.round, "the new place started no round");
+    assert_eq!(
+        added.keys,
+        ["places", "latitude", "longitude", "place_name"]
+    );
+    let task = added.task;
     let settings = applet.refresh.settings().unwrap();
     assert_eq!(settings.latitude, Some(39.2508));
     assert_eq!(settings.longitude, Some(-106.2925));
     assert_eq!(settings.place_name, None);
     let shown = applet.settings_view();
-    assert_eq!(shown.place[1], "39.25,-106.29");
-    assert_eq!(shown.coordinates_field, "39.25, -106.29");
+    assert_eq!(shown.places.len(), 2);
+    assert_eq!(shown.places[1].title, "39.25, -106.29");
+    assert!(shown.places[1].current);
+    assert_eq!(shown.coordinates_field, "");
     assert_eq!(shown.coordinates_message, None);
 
     let sent = run_task(task);
@@ -477,44 +571,56 @@ fn typed_coordinates_of_a_new_place_are_written_without_a_name() {
     assert_eq!(read.latitude, Some(39.2508));
     assert_eq!(read.longitude, Some(-106.2925));
     assert_eq!(read.place_name, None);
+    assert_eq!(read.places.len(), 2);
     assert_eq!(
         std::fs::read_to_string(files.join("place_name")).unwrap(),
         "None"
     );
+
+    let before = applet.refresh.settings().cloned();
+    for (typed, message) in [
+        ("1e1, 2", page::COORDINATES_FORM),
+        ("39.74, 181", page::LONGITUDE_RANGE),
+    ] {
+        let _ = applet.update(Message::CoordinatesInput(typed.to_owned()));
+        assert!(applet.add_coordinates().is_none(), "{typed}");
+        let shown = applet.settings_view();
+        assert_eq!(shown.coordinates_message, Some(message), "{typed}");
+        assert_eq!(shown.coordinates_field, typed, "{typed}");
+        assert_eq!(applet.refresh.settings().cloned(), before, "{typed}");
+    }
+    let _ = applet.update(Message::ChoosePlace(1));
+    assert_eq!(applet.settings_view().coordinates_message, None);
 }
 
-// `Use` on the field as the page filled it, or on any text with the
-// current place text, changes nothing: no write, no round, and the name
-// found by the search stays. A refused text shows its message under the
-// field and changes nothing either; the next text that reads clears it.
+// The forms with N, S, E and W are added the same way: `48.26°N 113.91°W`
+// adds the place at latitude 48.26 and longitude -113.91 and empties the
+// field. `113.91W 48.26N`, whose letters are in the wrong order, is
+// refused with its message and changes nothing, so the longitude is never
+// taken for the latitude.
 #[test]
-fn coordinates_of_the_current_place_write_nothing() {
-    let mut applet = applet_with(named_denver(), &[]);
+fn coordinates_with_their_hemispheres_are_added_in_their_order() {
+    let mut applet = applet_with(Settings::default(), &[]);
     open_settings(&mut applet);
-    assert_eq!(applet.settings_view().coordinates_field, "39.74, -104.99");
-    assert!(applet.use_coordinates().is_none());
-    let sent = run_task(applet.update(Message::UseCoordinates));
-    assert_eq!(rounds_in(&sent), 0);
-    assert!(!settings_files(&applet).exists(), "`Use` wrote the files");
-
-    for typed in ["1e1, 2", "39.74, 181", "39.7449,-104.9851"] {
-        let _ = applet.update(Message::CoordinatesInput(typed.to_owned()));
-        assert!(applet.use_coordinates().is_none(), "{typed}");
-        assert_eq!(applet.refresh.settings(), Some(&named_denver()), "{typed}");
-        assert!(applet.refresh.idle(), "{typed}");
-    }
-    let _ = applet.update(Message::CoordinatesInput("1e1, 2".to_owned()));
-    let _ = applet.update(Message::UseCoordinates);
+    assert!(add_typed(&mut applet, "113.91W 48.26N").is_none());
     assert_eq!(
         applet.settings_view().coordinates_message,
-        Some(page::COORDINATES_FORM)
+        Some(page::HEMISPHERE_ORDER)
     );
-    let _ = applet.update(Message::CoordinatesInput("39.74,-104.99".to_owned()));
-    let _ = applet.update(Message::UseCoordinates);
+    assert_eq!(applet.refresh.place(), None);
+
+    assert!(add_typed(&mut applet, "48.26\u{b0}N 113.91\u{b0}W").is_some());
+    let settings = applet.refresh.settings().unwrap();
+    assert_eq!(settings.latitude, Some(48.26));
+    assert_eq!(settings.longitude, Some(-113.91));
     let shown = applet.settings_view();
+    assert_eq!(shown.coordinates_field, "");
     assert_eq!(shown.coordinates_message, None);
-    assert_eq!(shown.place[0], "Denver, Colorado, United States");
-    assert_eq!(applet.refresh.settings(), Some(&named_denver()));
+    assert_eq!(shown.places[0].title, "48.26, -113.91");
+    assert_eq!(
+        shown.places[0].subtitle,
+        "Typed coordinates \u{b7} current place"
+    );
 }
 
 // Each entry of the unit's list, the system's among them, is applied at
@@ -589,62 +695,131 @@ fn a_refresh_choice_is_written_and_shown() {
     assert_eq!(applet.settings_view().refresh_shown, 5);
 }
 
+/// Applies `settings` as a reading of the watch after its quiet time, as
+/// a change by another writer arrives.
+fn watched(applet: &mut Sundog, settings: Settings) {
+    let _ = applet.update(Message::Watched(settings));
+    let _ = applet.update(Message::Settled(applet.last_watched));
+}
+
 // While the settings page is shown with a typed search and its results,
-// another writer changes the place, its name, the unit and the interval.
-// After the watch's quiet time the page shows the new place, the field
-// holds its coordinates, and the unit and interval are the new ones; the
-// search field and the results stay. A later change of the unit alone
-// keeps a text typed in the coordinates field.
+// another writer changes the unit alone. After the watch's quiet time the
+// page shows the new unit, the search field and its results stay, and a
+// text typed in the coordinates field stays as typed.
 #[test]
-fn a_change_by_another_writer_updates_the_open_page() {
+fn a_change_of_the_unit_elsewhere_keeps_the_typed_coordinates() {
     let denver = search_url("geo/live/denver");
     let mut applet = applet_with(named_denver(), &[(denver.as_str(), "geo/live/denver")]);
     open_settings(&mut applet);
     let search = search_for(&mut applet, "Denver");
     let _ = applet.update(search.run());
-    assert_eq!(applet.settings_view().results.len(), 10);
+    let _ = applet.update(Message::CoordinatesInput("39.5, -106".to_owned()));
 
-    let leadville = Settings {
-        latitude: Some(39.2508),
-        longitude: Some(-106.2925),
+    let celsius = Settings {
         unit: UnitSetting::Celsius,
-        refresh_minutes: 60,
-        place_name: Some("Leadville, Colorado, United States".to_owned()),
-        ..Settings::default()
+        ..named_denver()
     };
-    let _ = applet.update(Message::Watched(leadville.clone()));
-    let _ = applet.update(Message::Settled(applet.last_watched));
+    watched(&mut applet, celsius);
     let shown = applet.settings_view();
-    assert_eq!(
-        shown.place,
-        ["Leadville, Colorado, United States", "39.25,-106.29"]
-    );
-    assert_eq!(shown.coordinates_field, "39.25, -106.29");
     assert_eq!(shown.unit.shown, 2);
-    assert_eq!(shown.refresh_shown, 60);
+    assert_eq!(shown.coordinates_field, "39.5, -106");
     assert_eq!(shown.search_field, "Denver");
     assert_eq!(shown.results.len(), 10);
     assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+}
 
-    let _ = applet.update(Message::CoordinatesInput("39.5, -106".to_owned()));
-    let fahrenheit = Settings {
-        unit: UnitSetting::Fahrenheit,
-        ..leadville
+// While the settings page is shown with a typed search, its results, a
+// text in the coordinates field and the message of a full list, another
+// writer changes the place, its name, the list of places and every
+// drop-down. After the watch's quiet time the rows of My places are the
+// new list with the new place marked, and each drop-down shows its new
+// value; both fields, the results and the message stay as they were.
+#[test]
+fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
+    let denver = search_url("geo/live/denver");
+    let full: Vec<PlaceEntry> = (0..10)
+        .map(|n| PlaceEntry {
+            name: Some(format!("Place {n}")),
+            latitude: 30.0 + f64::from(n),
+            longitude: -100.0,
+        })
+        .collect();
+    let start = Settings {
+        latitude: Some(30.0),
+        longitude: Some(-100.0),
+        place_name: Some("Place 0".to_owned()),
+        places: full,
+        ..Settings::default()
     };
-    let _ = applet.update(Message::Watched(fahrenheit));
-    let _ = applet.update(Message::Settled(applet.last_watched));
+    let mut applet = applet_with(start, &[(denver.as_str(), "geo/live/denver")]);
+    open_settings(&mut applet);
+    let search = search_for(&mut applet, "Denver");
+    let _ = applet.update(search.run());
+    let _ = applet.update(Message::Choose(0));
+    assert_eq!(
+        applet.settings_view().coordinates_message,
+        Some(crate::places::FULL)
+    );
+    let _ = applet.update(Message::CoordinatesInput("48.26N 113.91W".to_owned()));
+    let before = applet.settings_view();
+
+    let leadville = PlaceEntry {
+        name: Some("Leadville, Colorado, United States".to_owned()),
+        latitude: 39.25,
+        longitude: -106.29,
+    };
+    let elsewhere = Settings {
+        latitude: Some(leadville.latitude),
+        longitude: Some(leadville.longitude),
+        place_name: leadville.name.clone(),
+        places: vec![named_denver_entry(), leadville],
+        unit: UnitSetting::Celsius,
+        clock: ClockSetting::TwentyFourHour,
+        decimal_mark: DecimalMarkSetting::Comma,
+        refresh_minutes: 60,
+        alert_mark: AlertMark::Off,
+    };
+    watched(&mut applet, elsewhere);
     let shown = applet.settings_view();
-    assert_eq!(shown.unit.shown, 1);
-    assert_eq!(shown.coordinates_field, "39.5, -106");
+    let titles: Vec<_> = shown.places.iter().map(|r| r.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Denver, Colorado, United States",
+            "Leadville, Colorado, United States"
+        ]
+    );
+    assert!(!shown.places[0].current && shown.places[1].current);
+    assert_eq!(shown.unit.shown, 2);
+    assert_eq!(shown.clock.shown, 2);
+    assert_eq!(shown.decimal_mark.shown, 2);
+    assert_eq!(shown.refresh_shown, 60);
+    assert_eq!(shown.alert_mark.shown, 2);
+    assert_eq!(shown.search_field, before.search_field);
+    assert_eq!(shown.search_field, "Denver");
+    assert_eq!(shown.results, before.results);
+    assert_eq!(shown.coordinates_field, "48.26N 113.91W");
+    assert_eq!(shown.coordinates_message, Some(crate::places::FULL));
+    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+}
+
+/// Denver as an entry of My places, with the name the search gives it.
+fn named_denver_entry() -> PlaceEntry {
+    PlaceEntry {
+        name: Some("Denver, Colorado, United States".to_owned()),
+        latitude: 39.74,
+        longitude: -104.99,
+    }
 }
 
 // After a search for Denver the settings page is drawn with its 10
-// results. In the section Place each result is one button as wide as the
-// page, holding two lines, its label above its place text, between the
-// search row and the credit line of the search. In the popup the page
-// takes the popup's largest height: the top row with `Back` stays whole
-// at the top, and the list scrolls in the room below it, inside the
-// padding.
+// results. Each result is one button as wide as the page, holding its
+// glyph, its label and its coordinates on one line inside it. In the group
+// `Add a place` the results come after the search row, then the credit
+// line of the search, then the coordinates row, from top to bottom. In
+// the popup the page takes the popup's largest height: the top row with
+// `Back` and its divider stay whole at the top, and the list scrolls in
+// the room below them, inside the padding.
 #[test]
 fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
     let denver = search_url("geo/live/denver");
@@ -656,25 +831,30 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
     let shown = applet.settings_view();
     assert_eq!(shown.results.len(), 10);
 
-    let section = layout_in(place_section(&shown), CONTENT_WIDTH);
-    let parts = section.children();
-    let first = shown.place.len() + 1;
-    assert_eq!(parts.len(), first + shown.results.len() + 2);
-    for result in &parts[first..first + shown.results.len()] {
-        assert_eq!(result.bounds().width, CONTENT_WIDTH);
-        let lines = leaves(result);
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert!(lines[1].y >= lines[0].y + lines[0].height, "{lines:?}");
-        assert!(
-            lines
-                .iter()
-                .all(|line| line.x + line.width <= CONTENT_WIDTH)
+    for (index, (label, place)) in shown.results.iter().enumerate() {
+        let result = layout_in(
+            settings_ui::result_button(index, label, place),
+            CONTENT_WIDTH,
         );
+        assert_eq!(result.bounds().width, CONTENT_WIDTH);
+        let parts = leaves(&result);
+        assert_eq!(parts.len(), 3, "{parts:?}");
+        assert!(parts.iter().all(|p| p.x + p.width <= CONTENT_WIDTH));
+        assert!(parts.windows(2).all(|p| p[1].x >= p[0].x + p[0].width));
     }
+
+    let group = layout_in(settings_ui::add_place(&shown), CONTENT_WIDTH);
+    let rows = group.children();
+    assert_eq!(rows.len(), 1 + shown.results.len() + 2);
+    let attribution = &rows[1 + shown.results.len()];
+    let coordinates = &rows[2 + shown.results.len()];
+    assert!(attribution.bounds().y >= rows[shown.results.len()].bounds().y);
+    assert!(coordinates.bounds().y > attribution.bounds().y);
+    assert_eq!(leaves(attribution).len(), 1);
 
     let (size, list) = popup_layout(settings_page(shown, &popup::AlertsView::default()));
     assert_eq!(size.height, POPUP_MAX_HEIGHT);
-    assert_eq!(list.y, POPUP_PADDING + TOP_ROW + POPUP_SPACING);
+    assert_eq!(list.y, POPUP_PADDING + TOP_ROW + 1.0 + 2.0 * POPUP_SPACING);
     assert!(list.y + list.height <= POPUP_MAX_HEIGHT - POPUP_PADDING);
 }
 
@@ -1070,4 +1250,289 @@ fn the_alert_times_follow_the_clock_setting() {
         alert_block_differences(&applet, "several"),
         Vec::<String>::new()
     );
+}
+
+// With a severe alert active for the place, the settings page has the
+// alert block first, then its five groups in order, under the top row
+// with `Back`; without an alert the groups come first. The coordinates
+// field is empty each time the page is shown, after a text was typed and
+// the page left, and is emptied after a place that it adds; the search
+// field keeps its text when the page is shown again.
+#[test]
+fn the_page_has_the_alert_block_then_its_groups_and_an_empty_field() {
+    use settings_ui::SettingsPart;
+    let (mut applet, _) = ocean_shores_applet(ClockSetting::TwelveHour);
+    let _ = applet.update(Message::Show(Page::Settings));
+    let alerts = super::tests::page_of(&applet).alerts;
+    assert!(alerts.shown);
+    let parts = settings_ui::settings_parts(&applet.settings_view(), alerts.shown);
+    let mut want = vec![SettingsPart::Alerts];
+    want.extend(GROUPS.map(SettingsPart::Group));
+    assert_eq!(parts, want);
+    let (size, _) = popup_layout(settings_page(applet.settings_view(), &alerts));
+    assert!(size.height > 0.0);
+
+    let quiet = settings_ui::settings_parts(&applet.settings_view(), false);
+    assert_eq!(quiet, GROUPS.map(SettingsPart::Group));
+
+    let _ = applet.update(Message::SearchInput("Den".to_owned()));
+    let _ = applet.update(Message::CoordinatesInput("39.74, -104.99".to_owned()));
+    let _ = applet.update(Message::Show(Page::Forecast));
+    let _ = applet.update(Message::Show(Page::Settings));
+    let shown = applet.settings_view();
+    assert_eq!(shown.coordinates_field, "");
+    assert_eq!(shown.search_field, "Den");
+
+    assert!(add_typed(&mut applet, "39.74, -104.99").is_some());
+    assert_eq!(applet.settings_view().coordinates_field, "");
+}
+
+/// A place of the fixtures of My places: its name or `null`, and its
+/// coordinates.
+fn entry_value(entry: &PlaceEntry) -> serde_json::Value {
+    serde_json::json!({
+        "name": entry.name,
+        "latitude": entry.latitude,
+        "longitude": entry.longitude,
+    })
+}
+
+/// A list of places as the fixtures write it.
+fn list_value(list: &[PlaceEntry]) -> serde_json::Value {
+    serde_json::Value::Array(list.iter().map(entry_value).collect())
+}
+
+/// The names of the sequences of My places.
+const SEQUENCES: [&str; 7] = [
+    "from-0.1-config",
+    "no-place",
+    "three-places",
+    "full",
+    "broken-file",
+    "bad-entries",
+    "current-not-listed",
+];
+
+/// The settings at the start of a sequence: its files written in a test
+/// config folder, the `places` file as the sequence gives its text, then
+/// read as the applet reads them. Gives the problems of the reading too.
+fn start_of(name: &str, start: &serde_json::Value) -> (Settings, Vec<String>) {
+    let folder = crate::testing::scratch(&format!("places-start-{name}"));
+    if let Some(text) = start["places_file"].as_str() {
+        std::fs::write(folder.join("places"), text).unwrap();
+    }
+    for key in ["latitude", "longitude"] {
+        if let Some(value) = start[key].as_f64() {
+            std::fs::write(folder.join(key), ron::to_string(&Some(value)).unwrap()).unwrap();
+        }
+    }
+    if let Some(text) = start["place_name"].as_str() {
+        let value = ron::to_string(&Some(text)).unwrap();
+        std::fs::write(folder.join("place_name"), value).unwrap();
+    }
+    Settings::read(&folder)
+}
+
+// Each sequence of My places from its start files: the entries of the
+// `places` file as read (none for a missing or broken file, which takes
+// the empty list with one log line), then the list that the page shows,
+// with the current place first when no entry has its place text, entries
+// off the globe and second entries of a place text left out, and its
+// rows with their titles, second lines and the mark of the current place.
+// The empty list shows its note instead of rows.
+#[test]
+fn each_sequence_reads_its_list_and_shows_its_rows() {
+    for name in SEQUENCES {
+        let case = crate::testing::v02::expected(&format!("expected/settings/places/{name}.json"));
+        let (settings, problems) = start_of(name, &case["start"]);
+        let broken = problems.iter().any(|p| p.starts_with("setting places:"));
+        let mut read = case["read"].clone();
+        if read.is_null() {
+            assert!(settings.places.is_empty(), "{name}");
+            assert!(broken, "{name}: {problems:?}");
+        } else {
+            assert!(!broken, "{name}: {problems:?}");
+            // The read list of this sequence holds the name that a later
+            // step gives its third entry; the file of its start holds no
+            // name there, so that entry is compared with the file.
+            if name == "three-places" {
+                read[2]["name"] = serde_json::Value::Null;
+            }
+            crate::testing::assert_matches_expected(&list_value(&settings.places), &read);
+        }
+
+        let mut applet = applet_with(settings.clone(), &[]);
+        open_settings(&mut applet);
+        let initial = &case["initial"];
+        let list = crate::places::my_places(&settings);
+        crate::testing::assert_matches_expected(&list_value(&list), &initial["places"]);
+        let shown = applet.settings_view();
+        let rows = crate::testing::to_json(&shown.places);
+        assert_eq!(rows, initial["rows"], "{name}");
+        let empty = list.is_empty();
+        assert_eq!(shown.places_note.is_some(), empty, "{name}");
+        println!("{name}");
+    }
+}
+
+/// Does one step of a sequence of My places on the open page, as the
+/// update does it, and gives what it did.
+fn step(applet: &mut Sundog, step: &serde_json::Value) -> Option<Acted> {
+    let arg = step["arg"].clone();
+    match step["action"].as_str().unwrap() {
+        "add_result" => {
+            let label = arg["label"].as_str().unwrap().to_owned();
+            let result = geocoder::GeoResult {
+                id: None,
+                name: label.clone(),
+                latitude: arg["latitude"].as_f64().unwrap(),
+                longitude: arg["longitude"].as_f64().unwrap(),
+                admin1: None,
+                country: None,
+                country_code: None,
+                timezone: None,
+                label,
+                place: String::new(),
+            };
+            applet.settings_page.show_results(vec![result]);
+            acted(applet, |a| a.add_result(0))
+        }
+        "add_typed" => add_typed(applet, arg.as_str().unwrap()),
+        "choose" => acted(applet, |a| a.choose_place(arg.as_u64().unwrap() as usize)),
+        "remove" => acted(applet, |a| a.remove_place(arg.as_u64().unwrap() as usize)),
+        "nearby" => {
+            let nearby = arg.as_str().unwrap().to_owned();
+            acted(applet, |a| {
+                a.act_on_places(crate::places::Action::Nearby(nearby))
+            })
+        }
+        other => panic!("unknown action {other}"),
+    }
+}
+
+// Each step of each sequence of My places, from the files of its start:
+// the keys that the step writes, all in one transaction, a round started
+// exactly when the place changed, the message under the coordinates
+// field, and after it the list, the current place and the rows. The keys
+// written reach the files as the step leaves them. A press on a result
+// adds it with its label as its name; a place already listed is made
+// current and never added twice; a full list adds nothing and says so;
+// removing the current place leaves the first that remains current, or no
+// place when none remains.
+#[test]
+fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
+    for name in SEQUENCES {
+        let case = crate::testing::v02::expected(&format!("expected/settings/places/{name}.json"));
+        let (settings, _) = start_of(name, &case["start"]);
+        let mut applet = applet_with(settings, &[]);
+        open_settings(&mut applet);
+        for (index, want) in case["steps"].as_array().unwrap().iter().enumerate() {
+            let label = format!("{name} step {index} {}", want["action"]);
+            let done = step(&mut applet, want);
+            let keys = done.as_ref().map(|d| d.keys.clone()).unwrap_or_default();
+            assert_eq!(serde_json::json!(keys), want["written"], "{label}");
+            let changed = done.as_ref().is_some_and(|d| d.place_changed);
+            assert_eq!(serde_json::json!(changed), want["place_changed"], "{label}");
+            // A new place starts its round at once; no place starts none.
+            let round = done.as_ref().is_some_and(|d| d.round);
+            assert_eq!(
+                round,
+                changed && applet.refresh.place().is_some(),
+                "{label}"
+            );
+            let shown = applet.settings_view();
+            assert_eq!(
+                serde_json::json!(shown.coordinates_message),
+                want["message"],
+                "{label}"
+            );
+
+            let after = &want["after"];
+            let settings = applet.refresh.settings().unwrap().clone();
+            let list = crate::places::my_places(&settings);
+            crate::testing::assert_matches_expected(&list_value(&list), &after["places"]);
+            let current = serde_json::json!({
+                "latitude": settings.latitude,
+                "longitude": settings.longitude,
+                "place_name": settings.place_name,
+            });
+            let want_current = serde_json::json!({
+                "latitude": after["latitude"],
+                "longitude": after["longitude"],
+                "place_name": after["place_name"],
+            });
+            crate::testing::assert_matches_expected(&current, &want_current);
+            assert_eq!(
+                crate::testing::to_json(&shown.places),
+                after["rows"],
+                "{label}"
+            );
+
+            // The files of the keys written hold the state after the step.
+            if let Some(done) = done {
+                let _ = run_task(done.task);
+                let files = written(&applet);
+                if keys.contains(&"places") {
+                    crate::testing::assert_matches_expected(
+                        &list_value(&files.places),
+                        &after["places"],
+                    );
+                }
+                if keys.contains(&"latitude") {
+                    let read = serde_json::json!({
+                        "latitude": files.latitude,
+                        "longitude": files.longitude,
+                        "place_name": files.place_name,
+                    });
+                    crate::testing::assert_matches_expected(&read, &want_current);
+                }
+            }
+        }
+        println!("{name}");
+    }
+}
+
+// A forecast for a place added by its coordinates, with no name, arrives
+// with the name of a place nearby: the entry takes that name, the list is
+// written with it, and `place_name` stays `None`. A second forecast
+// changes nothing, since the entry has a name now.
+#[test]
+fn a_forecast_names_a_typed_place_after_the_place_nearby() {
+    let mut model = crate::provider::sample_model();
+    model.nearby = Some("West Glacier, MT".to_owned());
+    let provider = Arc::new(Counting {
+        rounds: std::sync::Mutex::new(0),
+        results: vec![Ok(()), Ok(())],
+        model: model.clone(),
+    });
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), Refresh::new(provider, None));
+    let typed = Settings {
+        latitude: Some(48.26),
+        longitude: Some(-113.91),
+        ..Settings::default()
+    };
+    let load = applet
+        .refresh
+        .settings_changed(typed, Clocks::read())
+        .unwrap();
+    let round = applet
+        .refresh
+        .finished(load.run_at(model.now), Clocks::read())
+        .expect("the first round follows the read of the disk");
+    let task = applet.update(Message::Done(Box::new(round.run_at(model.now))));
+    let settings = applet.refresh.settings().unwrap().clone();
+    assert_eq!(
+        settings.places,
+        [PlaceEntry {
+            name: Some("West Glacier, MT".to_owned()),
+            latitude: 48.26,
+            longitude: -113.91,
+        }]
+    );
+    assert_eq!(settings.place_name, None);
+    let _ = run_task(task);
+    assert_eq!(written(&applet).places, settings.places);
+    assert!(applet.name_from_nearby().is_none());
 }

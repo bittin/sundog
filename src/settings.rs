@@ -1,24 +1,35 @@
 //! The settings page of the popup, worked out without the toolkit.
 //!
 //! The page holds what the user is doing on it: the text of its two
-//! fields and the state of the last place search. `SettingsView` is the
-//! plain value the page is drawn from, so that the tests can compare its
-//! texts without drawing it. The page's state lives only while the popup
-//! is open; a closed popup forgets the typed texts, the results and the
-//! messages.
+//! fields, the state of the last place search and the message under the
+//! coordinates field. `SettingsView` is the plain value the page is drawn
+//! from, so that the tests can compare its texts without drawing it. The
+//! page's state lives only while the popup is open; a closed popup forgets
+//! the typed texts, the results and the messages.
 
 use serde::Serialize;
 
-use crate::config::{AlertMark, ClockSetting, DecimalMarkSetting, UnitSetting};
+use crate::config::{AlertMark, ClockSetting, DecimalMarkSetting, PlaceEntry, UnitSetting};
 use crate::geocoder::{self, GeoResult, Outcome};
+use crate::places::{self, Row};
 use crate::popup::{Clock, DecimalMark};
-use crate::provider::Place;
 use crate::schedule::bounded_minutes;
 use crate::system::System;
 use crate::units::Unit;
 
-/// The section titles of the page, from top to bottom.
-pub const SECTIONS: [&str; 3] = ["Place", "Units", "Refresh"];
+/// The titles of the groups of the page, from top to bottom: the user's
+/// places first, since choosing among them is what the page is used for
+/// most, and the settings that are seldom changed last.
+pub const GROUPS: [&str; 5] = [
+    "My places",
+    "Add a place",
+    "Units and formats",
+    "Refresh",
+    "Alerts",
+];
+
+/// The line under the items that can follow the system.
+pub const FOLLOWS_SYSTEM: &str = "Each follows COSMIC Settings until you choose a value.";
 
 /// The placeholder of the search field.
 pub const SEARCH_PLACEHOLDER: &str = "Search for a town or city";
@@ -26,11 +37,8 @@ pub const SEARCH_PLACEHOLDER: &str = "Search for a town or city";
 /// The label of the button that sends a search.
 pub const SEARCH: &str = "Search";
 
-/// The label of the button that applies typed coordinates.
-pub const USE: &str = "Use";
-
-/// The icon of the button that goes back to the forecast page.
-pub const BACK_ICON: &str = "go-previous-symbolic";
+/// The label of the button that adds typed coordinates to the places.
+pub const ADD: &str = "Add";
 
 /// The message of a search text too short to send.
 pub const TOO_SHORT: &str = "Type at least 2 letters";
@@ -50,19 +58,16 @@ pub fn search_text(typed: &str) -> Result<String, &'static str> {
     Ok(text.to_owned())
 }
 
-/// The coordinates field as it is filled from the configured place: the
-/// two coordinates as requests send them, `39.74, -104.99`, or empty with
-/// no place.
-pub fn coordinates_field(place: Option<&Place>) -> String {
-    place.map_or_else(String::new, |p| p.text.replacen(',', ", ", 1))
-}
-
 /// The placeholder of the coordinates field.
 pub const COORDINATES_PLACEHOLDER: &str = "Latitude, longitude";
 
-/// The message of typed coordinates that are not two plain numbers.
-pub const COORDINATES_FORM: &str =
-    "Write the latitude and the longitude as two numbers, such as 39.74, -104.99";
+/// The message of typed coordinates in neither of the two forms.
+pub const COORDINATES_FORM: &str = "Write the place as 39.74, -104.99 or as 39.74°N 104.99°W";
+
+/// The message of coordinates with N, S, E and W whose letters are in the
+/// wrong order or name the wrong axis.
+pub const HEMISPHERE_ORDER: &str =
+    "Write the latitude first, with N or S, then the longitude, with E or W";
 
 /// The message of a latitude off the globe.
 pub const LATITUDE_RANGE: &str = "The latitude is a number from -90 to 90";
@@ -70,21 +75,58 @@ pub const LATITUDE_RANGE: &str = "The latitude is a number from -90 to 90";
 /// The message of a longitude off the globe.
 pub const LONGITUDE_RANGE: &str = "The longitude is a number from -180 to 180";
 
+/// The degree sign, which may follow each number.
+const DEGREE: char = '\u{b0}';
+
+/// Whether a character is one of the blanks allowed around the numbers.
+fn blank(c: char) -> bool {
+    c == ' ' || c == '\t'
+}
+
 /// Reads the text of the coordinates field as a latitude and a longitude,
 /// or gives the message to show under the field.
 ///
-/// The text is two decimal numbers, each with an optional sign and an
-/// optional fraction, separated by a comma or by spaces or tabs, with
-/// spaces or tabs allowed around them. Forms that a float parser would
-/// take besides these (`1e1`, `.5`, `inf`) are refused, since a person
-/// does not type them for a place and they more likely mean a slip. The
-/// minus sign U+2212, which pages and word processors put in copied
-/// coordinates, counts as `-`. The range is checked on the values as
-/// read, before they are rounded for requests, so that `90.004` is
-/// refused rather than taken as 90.
+/// Two forms are read, latitude first in both. In the signed form each
+/// number has an optional sign: `39.74, -104.99`, `48.26°, -113.91°`. In
+/// the hemisphere form each number is unsigned and followed by a letter,
+/// N or S for the latitude and E or W for the longitude, in either case:
+/// `48.26°N 113.91°W`, `48.26° N, 113.91° W`; S and W make the value
+/// negative. A number is one or more digits with an optional fraction,
+/// and may be followed at once by the degree sign. The two halves are
+/// separated by a comma or by spaces or tabs, with spaces or tabs allowed
+/// around them. A form never mixes a letter and a sign, so that `-48.26N`
+/// cannot mean two things.
+///
+/// Forms that a float parser would take besides these (`1e1`, `.5`,
+/// `inf`) are refused, since a person does not type them for a place and
+/// they more likely mean a slip. The minus sign U+2212, which pages and
+/// word processors put in copied coordinates, counts as `-`. Letters in
+/// the wrong order (`113.91W 48.26N`) are refused with their own message
+/// rather than swapped, so that the latitude is never taken for the
+/// longitude. The range is checked on the values as read, before they are
+/// rounded for requests, so that `90.004` is refused rather than taken as
+/// 90.
 pub fn read_coordinates(typed: &str) -> Result<(f64, f64), &'static str> {
     let text = typed.replace('\u{2212}', "-");
-    let (latitude, longitude) = two_numbers(&text).ok_or(COORDINATES_FORM)?;
+    let text = text.trim_matches(blank);
+    let (latitude, longitude) = match signed_pair(text) {
+        Some(pair) => pair,
+        None => {
+            let ((first, first_letter), (second, second_letter)) =
+                hemisphere_pair(text).ok_or(COORDINATES_FORM)?;
+            let latitude = match first_letter {
+                'N' => first,
+                'S' => -first,
+                _ => return Err(HEMISPHERE_ORDER),
+            };
+            let longitude = match second_letter {
+                'E' => second,
+                'W' => -second,
+                _ => return Err(HEMISPHERE_ORDER),
+            };
+            (latitude, longitude)
+        }
+    };
     if !(-90.0..=90.0).contains(&latitude) {
         return Err(LATITUDE_RANGE);
     }
@@ -94,38 +136,65 @@ pub fn read_coordinates(typed: &str) -> Result<(f64, f64), &'static str> {
     Ok((latitude, longitude))
 }
 
-/// The two numbers of the text, each as the nearest double, when the text
-/// has the form that `read_coordinates` describes.
-fn two_numbers(text: &str) -> Option<(f64, f64)> {
-    let blank = |c: char| c == ' ' || c == '\t';
-    let text = text.trim_matches(blank);
-    let (first, rest) = leading_number(text)?;
-    let spaced = rest.trim_start_matches(blank);
-    let rest = match spaced.strip_prefix(',') {
-        Some(after) => after.trim_start_matches(blank),
-        // Without a comma, at least one space or tab must separate them.
-        None if spaced.len() < rest.len() => spaced,
-        None => return None,
-    };
-    let (second, rest) = leading_number(rest)?;
-    if !rest.is_empty() {
+/// The two numbers of a text in the signed form, each as the nearest
+/// double, when the whole text has that form.
+fn signed_pair(text: &str) -> Option<(f64, f64)> {
+    let (first, rest) = leading_number(text, true)?;
+    let rest = rest.strip_prefix(DEGREE).unwrap_or(rest);
+    let rest = separator(rest)?;
+    let (second, rest) = leading_number(rest, true)?;
+    let rest = rest.strip_prefix(DEGREE).unwrap_or(rest);
+    rest.is_empty()
+        .then_some((first.parse().ok()?, second.parse().ok()?))
+}
+
+/// The two unsigned numbers of a text in the hemisphere form, each with
+/// its letter in capitals, when the whole text has that form, whatever
+/// the letters are.
+fn hemisphere_pair(text: &str) -> Option<((f64, char), (f64, char))> {
+    let (first, rest) = lettered_number(text)?;
+    let rest = separator(rest)?;
+    let (second, rest) = lettered_number(rest)?;
+    rest.is_empty().then_some((first, second))
+}
+
+/// Splits off an unsigned number with its optional degree sign, optional
+/// blanks and its letter N, S, E or W.
+fn lettered_number(text: &str) -> Option<((f64, char), &str)> {
+    let (number, rest) = leading_number(text, false)?;
+    let rest = rest.strip_prefix(DEGREE).unwrap_or(rest);
+    let rest = rest.trim_start_matches(blank);
+    let letter = rest.chars().next()?.to_ascii_uppercase();
+    if !matches!(letter, 'N' | 'S' | 'E' | 'W') {
         return None;
     }
-    Some((first.parse().ok()?, second.parse().ok()?))
+    Some(((number.parse().ok()?, letter), &rest[1..]))
+}
+
+/// Skips the separator at the start of the text: a comma with optional
+/// blanks around it, or one or more blanks. Gives the rest, or nothing
+/// when the text does not start with a separator.
+fn separator(text: &str) -> Option<&str> {
+    let spaced = text.trim_start_matches(blank);
+    match spaced.strip_prefix(',') {
+        Some(after) => Some(after.trim_start_matches(blank)),
+        None if spaced.len() < text.len() => Some(spaced),
+        None => None,
+    }
 }
 
 /// Splits off the number at the start of the text: an optional `+` or
-/// `-`, one or more digits, and optionally `.` with one or more digits.
-/// Gives the number's text and the rest, or nothing when the text does
-/// not start with such a number.
-fn leading_number(text: &str) -> Option<(&str, &str)> {
+/// `-` when `signed`, one or more digits, and optionally `.` with one or
+/// more digits. Gives the number's text and the rest, or nothing when the
+/// text does not start with such a number.
+fn leading_number(text: &str, signed: bool) -> Option<(&str, &str)> {
     let bytes = text.as_bytes();
     let digits = |from: usize| {
         bytes
             .get(from..)
             .map_or(0, |b| b.iter().take_while(|c| c.is_ascii_digit()).count())
     };
-    let mut end = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let mut end = usize::from(signed && matches!(bytes.first(), Some(b'+' | b'-')));
     let whole = digits(end);
     if whole == 0 {
         return None;
@@ -331,11 +400,13 @@ enum Search {
 pub struct SettingsPage {
     /// The text of the search field, as typed.
     pub search_field: String,
-    /// The text of the coordinates field.
+    /// The text of the coordinates field, as typed. It is never filled
+    /// from the settings, so that nothing but the user changes it.
     pub coordinates_field: String,
-    /// Why the text of the coordinates field was refused, until the field
-    /// is used again or filled from the place.
-    coordinates_message: Option<&'static str>,
+    /// The message under the coordinates field, until the next action on
+    /// the page: why typed coordinates were refused, or why a place could
+    /// not be added.
+    message: Option<&'static str>,
     search: Search,
 }
 
@@ -370,53 +441,81 @@ impl SettingsPage {
         };
     }
 
-    /// Takes the result at `index` of the list, when there is one, and
-    /// clears the list, the message and the search field.
-    pub fn choose(&mut self, index: usize) -> Option<GeoResult> {
+    /// The place of the result at `index` of the list, when there is one,
+    /// with the result's label as its name and its coordinates as
+    /// received.
+    pub fn result(&self, index: usize) -> Option<PlaceEntry> {
         let Search::Results(results) = &self.search else {
             return None;
         };
-        let chosen = results.get(index)?.clone();
+        results.get(index).map(|r| PlaceEntry {
+            name: Some(r.label.clone()),
+            latitude: r.latitude,
+            longitude: r.longitude,
+        })
+    }
+
+    /// Clears the list, the message of the search and the search field,
+    /// once a result has been used.
+    pub fn clear_search(&mut self) {
         self.search = Search::None;
         self.search_field.clear();
-        Some(chosen)
     }
 
-    /// Fills the coordinates field from the place, which also drops the
-    /// message about an earlier text of the field.
-    pub fn fill_coordinates(&mut self, place: Option<&Place>) {
-        self.coordinates_field = coordinates_field(place);
-        self.coordinates_message = None;
-    }
-
-    /// Enter or `Use` on the coordinates field. A text that does not read
-    /// shows its message and gives nothing. A text that reads clears the
-    /// message, and gives its coordinates only when they are another place
-    /// than `current`: coordinates of the current place, as the field is
-    /// filled, would otherwise drop the name that the search found for it.
-    pub fn use_coordinates(&mut self, current: Option<&Place>) -> Option<(f64, f64)> {
+    /// The place of the text of the coordinates field, with no name, when
+    /// it reads; a text that does not read shows its message and gives
+    /// nothing.
+    pub fn typed_place(&mut self) -> Option<PlaceEntry> {
         match read_coordinates(&self.coordinates_field) {
             Err(message) => {
-                self.coordinates_message = Some(message);
+                self.message = Some(message);
                 None
             }
-            Ok((latitude, longitude)) => {
-                self.coordinates_message = None;
-                let text = Place::new(latitude, longitude).text;
-                (current.map(|p| &p.text) != Some(&text)).then_some((latitude, longitude))
-            }
+            Ok((latitude, longitude)) => Some(PlaceEntry {
+                name: None,
+                latitude,
+                longitude,
+            }),
         }
+    }
+
+    /// Drops the message under the coordinates field, as the next action
+    /// on the page does.
+    pub fn clear_message(&mut self) {
+        self.message = None;
+    }
+
+    /// Shows that the list of places is full under the coordinates field.
+    pub fn show_full(&mut self) {
+        self.message = Some(places::FULL);
+    }
+
+    /// The page is shown again: the coordinates field starts empty, since
+    /// it adds a place rather than showing the current one, and with it
+    /// goes the message about its earlier text.
+    pub fn shown(&mut self) {
+        self.coordinates_field.clear();
+        self.message = None;
+    }
+
+    /// Lists `results` as the answer of the last search, as a test needs
+    /// to press a result of its own.
+    #[cfg(test)]
+    pub fn show_results(&mut self, results: Vec<GeoResult>) {
+        self.search = Search::Results(results);
     }
 }
 
 /// The settings page as it is drawn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SettingsView {
-    /// The section titles, in order.
-    pub sections: Vec<&'static str>,
-    /// The current place: the place line of the forecast page and, with a
-    /// place set, its coordinates.
-    pub place: Vec<String>,
+    /// The group titles, in order.
+    pub groups: Vec<&'static str>,
+    /// The rows of My places, in the order of the list, with the current
+    /// place marked.
+    pub places: Vec<Row>,
+    /// The line shown in place of the rows when there are none.
+    pub places_note: Option<&'static str>,
     pub search_field: String,
     /// The message of the last search, when there is one.
     pub search_message: Option<String>,
@@ -427,7 +526,8 @@ pub struct SettingsView {
     /// The credit line of the place search.
     pub attribution: &'static str,
     pub coordinates_field: String,
-    /// Why the typed coordinates were refused, when they were.
+    /// The message under the coordinates field: why the typed coordinates
+    /// were refused, or why a place could not be added.
     pub coordinates_message: Option<&'static str>,
     /// The lists of the unit, the clock and the decimal mark, each with
     /// the configured value shown as chosen.
@@ -444,9 +544,6 @@ pub struct SettingsView {
 
 /// Everything besides the page's own state that the page shows.
 pub struct Inputs<'a> {
-    /// The place line, as the forecast page's header shows it.
-    pub place_line: String,
-    pub place: Option<&'a Place>,
     pub attribution: &'static str,
     /// The settings as configured, or their defaults before the first
     /// reading.
@@ -457,8 +554,7 @@ pub struct Inputs<'a> {
 
 /// The settings page from its state and the applet's.
 pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
-    let mut place = vec![inputs.place_line];
-    place.extend(inputs.place.map(|p| p.text.clone()));
+    let rows = places::rows(&places::my_places(inputs.settings), inputs.settings);
     let (search_message, results) = match &page.search {
         Search::None => (None, Vec::new()),
         Search::Running(_) => (Some(geocoder::SEARCHING.to_owned()), Vec::new()),
@@ -474,14 +570,15 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
     let settings = inputs.settings;
     let (refresh_choices, refresh_shown) = refresh_choices(settings.refresh_minutes);
     SettingsView {
-        sections: SECTIONS.to_vec(),
-        place,
+        groups: GROUPS.to_vec(),
+        places_note: rows.is_empty().then_some(places::EMPTY),
+        places: rows,
         search_field: page.search_field.clone(),
         search_message,
         results,
         attribution: inputs.attribution,
         coordinates_field: page.coordinates_field.clone(),
-        coordinates_message: page.coordinates_message,
+        coordinates_message: page.message,
         unit: unit_choice(settings.unit, inputs.system),
         clock: clock_choice(settings.clock, inputs.system),
         decimal_mark: decimal_mark_choice(settings.decimal_mark, inputs.system),
@@ -494,7 +591,9 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider::Place;
     use crate::testing::read_tsv;
+    use std::collections::BTreeMap;
 
     // The fixed texts of the settings page and of the buttons that move
     // between the two pages are the exact words the page is meant to show.
@@ -506,17 +605,34 @@ mod tests {
         let texts = [
             (crate::popup::SETTINGS, "Settings"),
             (crate::popup::BACK, "Back"),
-            (BACK_ICON, "go-previous-symbolic"),
             (SEARCH_PLACEHOLDER, "Search for a town or city"),
             (SEARCH, "Search"),
             (crate::geocoder::SEARCHING, "Searching\u{2026}"),
             (TOO_SHORT, "Type at least 2 letters"),
             (COORDINATES_PLACEHOLDER, "Latitude, longitude"),
-            (USE, "Use"),
+            (ADD, "Add"),
             (
                 COORDINATES_FORM,
-                "Write the latitude and the longitude as two numbers, such as 39.74, -104.99",
+                "Write the place as 39.74, -104.99 or as 39.74\u{b0}N 104.99\u{b0}W",
             ),
+            (
+                HEMISPHERE_ORDER,
+                "Write the latitude first, with N or S, then the longitude, with E or W",
+            ),
+            (
+                FOLLOWS_SYSTEM,
+                "Each follows COSMIC Settings until you choose a value.",
+            ),
+            (
+                places::FULL,
+                "My places holds 10 places: remove one to add another",
+            ),
+            (
+                places::EMPTY,
+                "No places yet: search for one or type its coordinates",
+            ),
+            (places::TYPED, "Typed coordinates"),
+            (places::CURRENT, " \u{b7} current place"),
             (LATITUDE_RANGE, "The latitude is a number from -90 to 90"),
             (
                 LONGITUDE_RANGE,
@@ -532,7 +648,6 @@ mod tests {
         for (constant, written) in texts {
             assert_eq!(constant, written);
         }
-        assert_eq!(SECTIONS, ["Place", "Units", "Refresh"]);
     }
 
     /// The system value of a row of the table of choices, for the setting
@@ -610,33 +725,77 @@ mod tests {
         }
     }
 
-    // Each typed text of the table of typed coordinates is read as the
-    // coordinates field reads it. A text that passes gives the table's
-    // latitude and longitude, each as the nearest double, and the place
-    // text that requests use; a text that fails gives the table's message.
-    // Among the rows are exponents and bare fractions, which are refused,
-    // and a pair with both values off the globe, which names the latitude.
-    #[test]
-    fn each_typed_text_reads_as_its_coordinates_or_its_message() {
-        let rows = read_tsv("expected/geo/coordinates-typed.tsv");
-        assert!(rows.len() >= 25);
-        for row in rows {
-            let typed: String = serde_json::from_str(&row["typed"]).unwrap();
-            match read_coordinates(&typed) {
-                Ok((latitude, longitude)) => {
-                    assert_eq!(row["result"], "ok", "{typed:?}");
-                    let expected = |column: &str| row[column].parse::<f64>().unwrap();
-                    assert_eq!(latitude, expected("latitude"), "{typed:?}");
-                    assert_eq!(longitude, expected("longitude"), "{typed:?}");
-                    let place = Place::new(latitude, longitude);
-                    assert_eq!(place.text, row["place"], "{typed:?}");
-                }
-                Err(message) => {
-                    assert_eq!(row["result"], "refused", "{typed:?}");
-                    assert_eq!(message, row["message"], "{typed:?}");
-                }
+    /// The rows of the table of typed coordinates of version 0.2.
+    fn typed_rows() -> Vec<BTreeMap<String, String>> {
+        crate::testing::v02::read_tsv("expected/settings/coordinates.tsv")
+    }
+
+    /// Reads the typed text of a row of the table and checks it against
+    /// the row: a text that passes gives the row's latitude and longitude,
+    /// each as the nearest double, and the place text that requests use;
+    /// a text that fails gives the row's message.
+    fn check_typed_row(row: &BTreeMap<String, String>) {
+        let typed: String = serde_json::from_str(&row["typed"]).unwrap();
+        match read_coordinates(&typed) {
+            Ok((latitude, longitude)) => {
+                assert_eq!(row["result"], "ok", "{typed:?}");
+                let expected = |column: &str| row[column].parse::<f64>().unwrap();
+                assert_eq!(latitude, expected("latitude"), "{typed:?}");
+                assert_eq!(longitude, expected("longitude"), "{typed:?}");
+                let place = Place::new(latitude, longitude);
+                assert_eq!(place.text, row["place"], "{typed:?}");
+            }
+            Err(message) => {
+                assert_eq!(row["result"], "refused", "{typed:?}");
+                assert_eq!(message, row["message"], "{typed:?}");
             }
         }
+    }
+
+    // Each typed text of the table of typed coordinates is read as the
+    // coordinates field reads it: the signed form, with or without degree
+    // signs, and the form with N, S, E and W in either case, with and
+    // without blanks and a comma between the halves. Letters in the wrong
+    // order or of the wrong axis give their own message instead of being
+    // swapped, a sign with a letter is refused, and S and W give negative
+    // values.
+    #[test]
+    fn each_typed_text_reads_as_its_coordinates_or_its_message() {
+        let rows = typed_rows();
+        assert_eq!(rows.len(), 32);
+        for row in &rows {
+            check_typed_row(row);
+        }
+        let swapped = rows
+            .iter()
+            .find(|r| r["typed"] == r#""113.91W 48.26N""#)
+            .unwrap();
+        assert_eq!(swapped["message"], HEMISPHERE_ORDER);
+    }
+
+    // The rows of the same table whose text is a plain pair of decimals,
+    // the form that the field has always read, give the values and the
+    // place text, or the message: an exponent is refused, and the
+    // latitude's range is checked before the longitude's.
+    #[test]
+    fn each_plain_pair_of_decimals_reads_as_before() {
+        let plain = |typed: &str| {
+            !typed
+                .chars()
+                .any(|c| c == DEGREE || c.is_ascii_alphabetic())
+                || typed.contains("e1")
+        };
+        let rows: Vec<_> = typed_rows()
+            .into_iter()
+            .filter(|r| plain(&serde_json::from_str::<String>(&r["typed"]).unwrap()))
+            .collect();
+        assert!(rows.len() >= 6, "{rows:?}");
+        assert!(rows.iter().any(|r| r["typed"] == r#""1e1, 2""#));
+        for row in &rows {
+            check_typed_row(row);
+        }
+        assert_eq!(read_coordinates("91, 181"), Err(LATITUDE_RANGE));
+        assert_eq!(read_coordinates("90, -180"), Ok((90.0, -180.0)));
     }
 
     // Each configured interval of the table of intervals, including values

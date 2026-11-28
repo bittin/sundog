@@ -27,7 +27,7 @@ pub const VERSION: u64 = 1;
 pub const DEFAULT_REFRESH_MINUTES: u32 = 15;
 
 /// The names of the keys, which are also the names of their files.
-pub const KEYS: [&str; 8] = [
+pub const KEYS: [&str; 9] = [
     "latitude",
     "longitude",
     "unit",
@@ -36,7 +36,31 @@ pub const KEYS: [&str; 8] = [
     "alert_mark",
     "clock",
     "decimal_mark",
+    "places",
 ];
+
+/// One place of the user's list of places, as the key `places` holds it:
+/// its name, or none for coordinates typed by hand, and its coordinates
+/// as they were chosen, with all their decimals.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PlaceEntry {
+    pub name: Option<String>,
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+impl PlaceEntry {
+    /// The place that requests use for this entry, when its coordinates
+    /// are finite and on the globe; an entry edited by hand off the globe
+    /// gives none and is not listed.
+    pub fn place(&self) -> Option<Place> {
+        let on_globe = self.latitude.is_finite()
+            && self.latitude.abs() <= 90.0
+            && self.longitude.is_finite()
+            && self.longitude.abs() <= 180.0;
+        on_globe.then(|| Place::new(self.latitude, self.longitude))
+    }
+}
 
 /// The units the user chose: those of the system's locale, or one of the
 /// two sets. Following the system is the default, so that a user who
@@ -139,6 +163,11 @@ pub struct Settings {
     pub alert_mark: AlertMark,
     pub clock: ClockSetting,
     pub decimal_mark: DecimalMarkSetting,
+    /// The user's list of places as the file holds it, before the entries
+    /// that cannot be listed are left out. The current place is not taken
+    /// from here: it stays in `latitude`, `longitude` and `place_name`,
+    /// which an older version reads too.
+    pub places: Vec<PlaceEntry>,
 }
 
 impl Default for Settings {
@@ -155,6 +184,7 @@ impl Default for Settings {
             alert_mark: AlertMark::default(),
             clock: ClockSetting::default(),
             decimal_mark: DecimalMarkSetting::default(),
+            places: Vec::new(),
         }
     }
 }
@@ -216,6 +246,7 @@ impl Settings {
                 "alert_mark" => self.alert_mark = ron::from_str(&text).map_err(problem)?,
                 "clock" => self.clock = ron::from_str(&text).map_err(problem)?,
                 "decimal_mark" => self.decimal_mark = ron::from_str(&text).map_err(problem)?,
+                "places" => self.places = ron::from_str(&text).map_err(problem)?,
                 _ => {}
             }
             Ok(())
@@ -230,6 +261,7 @@ impl Settings {
                 "alert_mark" => self.alert_mark = defaults.alert_mark,
                 "clock" => self.clock = defaults.clock,
                 "decimal_mark" => self.decimal_mark = defaults.decimal_mark,
+                "places" => self.places = defaults.places,
                 _ => {}
             }
         }
@@ -337,31 +369,80 @@ impl Folder {
     }
 }
 
-/// A new place, to be written to the settings. The three keys go in one
-/// transaction, so that the watcher of the settings, here or in another
-/// process, never reads the new latitude with the old longitude or the old
-/// name: those are places the user never chose.
+/// What a change of the list of places or of the current place does to
+/// the current place.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PlaceWrite {
-    pub latitude: f64,
-    pub longitude: f64,
-    /// The name of the place, or none for coordinates typed by hand. It is
-    /// written as `None` rather than left alone, since cosmic-config cannot
-    /// remove a key and an old name would stay with the new place.
-    pub place_name: Option<String>,
+pub enum CurrentWrite {
+    /// The current place stays as it is, and its keys are not written.
+    Kept,
+    /// This entry becomes the current place: its coordinates and its name.
+    /// The name is written as `None` rather than left alone when the entry
+    /// has none, since cosmic-config cannot remove a key and an old name
+    /// would stay with the new place.
+    Set(PlaceEntry),
+    /// No place is set any more: the three keys are written as `None`.
+    Cleared,
 }
 
-impl PlaceWrite {
-    /// Writes the place. This touches the disk, so the applet runs it off
+/// A change of the list of places, of the current place, or of both, to
+/// be written to the settings. Every key it changes goes in one
+/// transaction, so that the watcher of the settings, here or in another
+/// process, never reads the new latitude with the old longitude or the old
+/// name, or a list that disagrees with the current place: those are
+/// states the user never chose.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacesWrite {
+    /// The whole new list, or none when the list stays as it is.
+    pub places: Option<Vec<PlaceEntry>>,
+    pub current: CurrentWrite,
+}
+
+impl PlacesWrite {
+    /// The keys that the change writes, in the order it writes them.
+    pub fn keys(&self) -> Vec<&'static str> {
+        let mut keys = Vec::new();
+        if self.places.is_some() {
+            keys.push("places");
+        }
+        if self.current != CurrentWrite::Kept {
+            keys.extend(["latitude", "longitude", "place_name"]);
+        }
+        keys
+    }
+
+    /// The settings with the change made, as the applet applies them
+    /// before the files are written.
+    pub fn applied_to(&self, settings: &Settings) -> Settings {
+        let mut changed = settings.clone();
+        if let Some(places) = &self.places {
+            changed.places = places.clone();
+        }
+        match &self.current {
+            CurrentWrite::Kept => {}
+            CurrentWrite::Set(entry) => {
+                changed.latitude = Some(entry.latitude);
+                changed.longitude = Some(entry.longitude);
+                changed.place_name = entry.name.clone();
+            }
+            CurrentWrite::Cleared => {
+                changed.latitude = None;
+                changed.longitude = None;
+                changed.place_name = None;
+            }
+        }
+        changed
+    }
+
+    /// Writes the change. This touches the disk, so the applet runs it off
     /// its update. A write that fails leaves the files as they were and
-    /// gives one log line; the applet keeps the place it applied, and a
-    /// later start reads the old one from the files.
+    /// gives one log line; the applet keeps what it applied, and a later
+    /// start reads the old values from the files.
     pub fn run(&self, folder: &Folder) {
         self.write_to(folder.open());
     }
 
-    /// Writes the place to the settings that `opened` gives: three `set`
-    /// calls on one transaction, and one commit.
+    /// Writes the change to the settings that `opened` gives: one `set`
+    /// call for each of its keys on one transaction, and one commit.
     fn write_to(&self, opened: Result<impl Transactions, cosmic_config::Error>) {
         let written = opened.and_then(|config| {
             let transaction = config.transaction();
@@ -370,16 +451,30 @@ impl PlaceWrite {
         });
         if let Err(e) = written {
             crate::log(&format!(
-                "settings: the place was not saved; the transaction of latitude, longitude and place_name failed ({e})"
+                "settings: the change was not saved; the transaction of {} failed ({e})",
+                self.keys().join(", ")
             ));
         }
     }
 
-    /// The three `set` calls of the place, on one transaction.
+    /// The `set` calls of the change, on one transaction.
     fn set_keys(&self, transaction: &impl ConfigSet) -> Result<(), cosmic_config::Error> {
-        transaction.set("latitude", Some(self.latitude))?;
-        transaction.set("longitude", Some(self.longitude))?;
-        transaction.set("place_name", &self.place_name)
+        if let Some(places) = &self.places {
+            transaction.set("places", places)?;
+        }
+        match &self.current {
+            CurrentWrite::Kept => Ok(()),
+            CurrentWrite::Set(entry) => {
+                transaction.set("latitude", Some(entry.latitude))?;
+                transaction.set("longitude", Some(entry.longitude))?;
+                transaction.set("place_name", &entry.name)
+            }
+            CurrentWrite::Cleared => {
+                transaction.set("latitude", None::<f64>)?;
+                transaction.set("longitude", None::<f64>)?;
+                transaction.set("place_name", None::<String>)
+            }
+        }
     }
 }
 
@@ -472,6 +567,7 @@ impl CosmicConfigEntry for Settings {
         transaction.set("alert_mark", self.alert_mark)?;
         transaction.set("clock", self.clock)?;
         transaction.set("decimal_mark", self.decimal_mark)?;
+        transaction.set("places", &self.places)?;
         transaction.commit()
     }
 
@@ -546,7 +642,8 @@ mod tests {
         assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
         assert_eq!(settings.clock, ClockSetting::System);
         assert_eq!(settings.decimal_mark, DecimalMarkSetting::System);
-        assert_eq!(problems.len(), 8);
+        assert_eq!(settings.places, []);
+        assert_eq!(problems.len(), 9);
         assert_eq!(Settings::get_entry(&config).unwrap(), Settings::default());
     }
 
@@ -584,6 +681,18 @@ mod tests {
             alert_mark: AlertMark::Off,
             clock: ClockSetting::TwentyFourHour,
             decimal_mark: DecimalMarkSetting::Comma,
+            places: vec![
+                PlaceEntry {
+                    name: Some("Denver, Colorado, United States".to_owned()),
+                    latitude: 39.7392,
+                    longitude: -104.9903,
+                },
+                PlaceEntry {
+                    name: None,
+                    latitude: 32.78,
+                    longitude: -96.8,
+                },
+            ],
         };
         written.write_entry(&config).unwrap();
         let (settings, problems) = Settings::read(folder(&config).unwrap());
@@ -628,6 +737,7 @@ mod tests {
         std::fs::write(folder.join("alert_mark"), "Steady").unwrap();
         std::fs::write(folder.join("clock"), "24").unwrap();
         std::fs::write(folder.join("decimal_mark"), "Dot").unwrap();
+        std::fs::write(folder.join("places"), "[(name: None, latitude: 39.74").unwrap();
         let (settings, problems) = Settings::read(&folder);
         assert_eq!(settings.latitude, Some(39.74));
         assert_eq!(settings.longitude, None);
@@ -636,11 +746,13 @@ mod tests {
         assert_eq!(settings.alert_mark, AlertMark::Steady);
         assert_eq!(settings.clock, ClockSetting::System);
         assert_eq!(settings.decimal_mark, DecimalMarkSetting::System);
-        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert_eq!(settings.places, []);
+        assert_eq!(problems.len(), 5, "{problems:?}");
         assert!(problems[0].starts_with("setting unit:"), "{problems:?}");
         assert!(problems[1].starts_with("setting refresh_minutes:"));
         assert!(problems[2].starts_with("setting clock:"));
         assert!(problems[3].starts_with("setting decimal_mark:"));
+        assert!(problems[4].starts_with("setting places:"));
     }
 
     // The unit of an older version, which knew only `Fahrenheit` and
@@ -817,23 +929,34 @@ mod tests {
         }
     }
 
-    // A chosen place is written as one transaction with three `set` calls,
-    // the coordinates with all their decimals and the name, and one
-    // commit, with no key written on its own; written for real, the three
-    // files read back as that place and name.
+    // A place added to the list is written as one transaction with four
+    // `set` calls, the list, the coordinates with all their decimals and
+    // the name, and one commit, with no key written on its own; written for
+    // real, the files read back as that list, place and name. The removal
+    // of the last place writes the list and the three keys of the place as
+    // `None` in one transaction too, and the files then give no place.
     #[test]
-    fn a_new_place_is_three_keys_of_one_transaction() {
-        let write = PlaceWrite {
+    fn a_new_place_is_four_keys_of_one_transaction() {
+        let denver = PlaceEntry {
+            name: Some("Denver, Colorado, United States".to_owned()),
             latitude: 39.73915,
             longitude: -104.9847,
-            place_name: Some("Denver, Colorado, United States".to_owned()),
         };
+        let write = PlacesWrite {
+            places: Some(vec![denver.clone()]),
+            current: CurrentWrite::Set(denver.clone()),
+        };
+        assert_eq!(
+            write.keys(),
+            ["places", "latitude", "longitude", "place_name"]
+        );
         let recorded = Recorded::default();
         write.write_to(Ok(recorded.clone()));
         assert_eq!(
             *recorded.0.lock().unwrap(),
             [
                 "transaction",
+                r#"set places [(name:Some("Denver, Colorado, United States"),latitude:39.73915,longitude:-104.9847)]"#,
                 "set latitude Some(39.73915)",
                 "set longitude Some(-104.9847)",
                 r#"set place_name Some("Denver, Colorado, United States")"#,
@@ -845,12 +968,37 @@ mod tests {
         write.run(&Folder::Root(root.clone()));
         let config = config_in(&root);
         let (settings, _) = Settings::read(folder(&config).unwrap());
+        assert_eq!(settings.places, [denver]);
         assert_eq!(settings.latitude, Some(39.73915));
         assert_eq!(settings.longitude, Some(-104.9847));
         assert_eq!(
             settings.place_name(),
             Some("Denver, Colorado, United States")
         );
+
+        let cleared = PlacesWrite {
+            places: Some(Vec::new()),
+            current: CurrentWrite::Cleared,
+        };
+        let recorded = Recorded::default();
+        cleared.write_to(Ok(recorded.clone()));
+        assert_eq!(
+            *recorded.0.lock().unwrap(),
+            [
+                "transaction",
+                "set places []",
+                "set latitude None",
+                "set longitude None",
+                "set place_name None",
+                "commit",
+            ]
+        );
+        cleared.run(&Folder::Root(root.clone()));
+        let (settings, _) = Settings::read(folder(&config).unwrap());
+        assert_eq!(settings.places, []);
+        assert_eq!(settings.place(), None);
+        assert_eq!(settings.place_name, None);
+        assert_eq!(cleared.applied_to(&settings), settings);
     }
 
     // The key `alert_mark` lives in the applet's folder of version 1, which

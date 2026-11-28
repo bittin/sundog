@@ -17,24 +17,31 @@ use cosmic::widget::{self, autosize};
 use cosmic::{Element, theme};
 
 use crate::config::{
-    AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlaceWrite, Settings,
+    AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlacesWrite, Settings,
     UnitSetting,
 };
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
 use crate::panel::{Metrics, PanelInputs, TextStyle};
+use crate::places;
 use crate::popup::{self, ForecastView, Page};
 use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::settings::{self as page, SettingsPage, SettingsView};
+
+/// What an action on My places writes, with the job of the round of the
+/// new place when the place changed.
+type Applied = (PlacesWrite, Option<Job>);
 use crate::system::{PANEL_CLOCK_ID, PanelClock, System};
 use crate::time::Time;
 #[cfg(test)]
 use crate::units::Unit;
 use crate::view::{self, Frames};
 use crate::viewed::{self, Viewed};
-use crate::window::{self as applet_window, Layout, POPUP_MAX_HEIGHT, SPACING};
+#[cfg(test)]
+use crate::window::POPUP_MAX_HEIGHT;
+use crate::window::{self as applet_window, Layout, SPACING};
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
 /// how the panel and the compositor know the window, and later as the name
@@ -63,6 +70,7 @@ const POPUP_SPACING: f32 = 8.0;
 
 /// The height of the top row of the settings and the About page, which
 /// holds the way back and the title.
+#[cfg(test)]
 const TOP_ROW: f32 = forecast::TOP_ROW;
 
 /// What the applet learns at start, outside the toolkit.
@@ -233,12 +241,19 @@ pub enum Message {
     Search,
     /// The search of this number, for this text, ended.
     Found(u64, String, geocoder::Outcome),
-    /// A result of the list was pressed, by its place in the list.
+    /// A result of the list was pressed, by its place in the list: add it
+    /// to My places and make it current.
     Choose(usize),
     /// The text of the coordinates field changed.
     CoordinatesInput(String),
-    /// Enter in the coordinates field, or its button: use the coordinates.
-    UseCoordinates,
+    /// Enter in the coordinates field, or its button `Add`: add the typed
+    /// place to My places and make it current.
+    AddCoordinates,
+    /// A row of My places was pressed, by its place in the list: make it
+    /// the current place.
+    ChoosePlace(usize),
+    /// The delete button of a row of My places was pressed.
+    RemovePlace(usize),
     /// A unit, or the system's, was chosen on the settings page.
     Unit(UnitSetting),
     /// A clock, or the system's, was chosen on the settings page.
@@ -608,25 +623,17 @@ impl Sundog {
                 if change == self.last_watched
                     && let Some(settings) = self.watched.take()
                 {
-                    // New coordinates from another writer replace what is
-                    // in the coordinates field, even within the same place
-                    // text (the place as requests send it, such as
-                    // `39.74,-104.99`), so that the open page shows the
-                    // config. A change of another key leaves a half-typed
-                    // text alone.
-                    let moved = self.refresh.settings().is_none_or(|s| {
-                        (s.latitude, s.longitude) != (settings.latitude, settings.longitude)
-                    });
+                    // The open page then shows the new values in every
+                    // item, while what the user typed in its fields stays:
+                    // a change made elsewhere never wipes a half-typed text.
                     let job = self.apply_settings(settings);
-                    if moved {
-                        self.fill_coordinates();
-                    }
                     return self.after(job);
                 }
             }
             Message::SearchInput(text) => self.settings_page.search_field = text,
             Message::CoordinatesInput(text) => self.settings_page.coordinates_field = text,
             Message::Search => {
+                self.settings_page.clear_message();
                 if let Some(search) = self.search() {
                     // A search whose thread the runtime shut down ends as
                     // one that got no answer, so that the page does not
@@ -645,16 +652,20 @@ impl Sundog {
             }
             Message::Found(id, text, outcome) => self.settings_page.found(id, &text, outcome),
             Message::Choose(index) => {
-                if let Some((write, job)) = self.choose(index) {
-                    let written = self.write(move |folder| write.run(folder));
-                    return cosmic::task::batch([written, self.after(job)]);
-                }
+                let applied = self.add_result(index);
+                return self.write_places(applied);
             }
-            Message::UseCoordinates => {
-                if let Some((write, job)) = self.use_coordinates() {
-                    let written = self.write(move |folder| write.run(folder));
-                    return cosmic::task::batch([written, self.after(job)]);
-                }
+            Message::AddCoordinates => {
+                let applied = self.add_coordinates();
+                return self.write_places(applied);
+            }
+            Message::ChoosePlace(index) => {
+                let applied = self.choose_place(index);
+                return self.write_places(applied);
+            }
+            Message::RemovePlace(index) => {
+                let applied = self.remove_place(index);
+                return self.write_places(applied);
             }
             Message::Unit(unit) => return self.choose_key(KeyWrite::Unit(unit)),
             Message::Clock(clock) => return self.choose_key(KeyWrite::Clock(clock)),
@@ -673,6 +684,8 @@ impl Sundog {
             Message::Done(done) => {
                 let from_disk = done.is_load();
                 let job = self.refresh.finished(*done, Clocks::read());
+                let named = self.name_from_nearby();
+                let named = self.write_places(named);
                 // One line at start tells whether the panel could show the
                 // saved forecast before any request, which is otherwise
                 // hard to tell from a panel that shows data either way.
@@ -693,7 +706,7 @@ impl Sundog {
                         None => "at start the panel shows no alert mark".to_owned(),
                     });
                 }
-                return self.after(job);
+                return cosmic::task::batch([named, self.after(job)]);
             }
             Message::Lost(id) => {
                 let job = self.refresh.lost(id, Clocks::read());
@@ -751,7 +764,7 @@ impl Sundog {
                 if let Some(open) = self.popup.as_mut() {
                     open.page = page;
                     if page == Page::Settings {
-                        self.fill_coordinates();
+                        self.settings_page.shown();
                     }
                 }
             }
@@ -816,7 +829,7 @@ impl Sundog {
         self.expanded_alerts.clear();
         self.all_alerts = false;
         self.expansions = popup::Expansions::default();
-        self.fill_coordinates();
+        self.settings_page.shown();
         let Some(settings) = self.popup_settings() else {
             return Task::none();
         };
@@ -857,20 +870,9 @@ impl Sundog {
     }
 
     /// Applies settings read from the files or chosen on the settings page,
-    /// as one change. A change of place fills the coordinates field with
-    /// the new place.
+    /// as one change. The fields of the settings page are left as typed.
     fn apply_settings(&mut self, settings: Settings) -> Option<Job> {
-        let before = self.refresh.place().map(|p| p.text.clone());
-        let job = self.refresh.settings_changed(settings, Clocks::read());
-        if self.refresh.place().map(|p| &p.text) != before.as_ref() {
-            self.fill_coordinates();
-        }
-        job
-    }
-
-    /// Fills the coordinates field with the configured place.
-    fn fill_coordinates(&mut self) {
-        self.settings_page.fill_coordinates(self.refresh.place());
+        self.refresh.settings_changed(settings, Clocks::read())
     }
 
     /// What the panel button shows at `now`, with the system's zone for a
@@ -981,30 +983,103 @@ impl Sundog {
         settings
     }
 
-    /// Uses the text of the coordinates field. Coordinates of another
-    /// place are applied at once with no name, since a name found by the
-    /// search belongs to the old place, and handed back to be written; the
-    /// job is the round of the new place. A refused text, or one of the
-    /// current place, gives nothing to write.
-    fn use_coordinates(&mut self) -> Option<(PlaceWrite, Option<Job>)> {
-        let (latitude, longitude) = self.settings_page.use_coordinates(self.refresh.place())?;
-        let write = PlaceWrite {
-            latitude,
-            longitude,
-            place_name: None,
-        };
-        let settings = self.changed(|s| {
-            s.latitude = Some(latitude);
-            s.longitude = Some(longitude);
-            s.place_name = None;
-        });
-        let job = self.apply_settings(settings);
-        Some((write, job))
+    /// What an action on My places does to the settings as the applet
+    /// holds them.
+    fn places_outcome(&self, action: places::Action) -> places::Outcome {
+        places::act(&self.changed(|_| {}), action)
+    }
+
+    /// Applies the outcome of an action on My places at once, as one
+    /// change, and hands back what it writes, with the job of the round of
+    /// a new place. An outcome that changes no key gives nothing to write;
+    /// a full list shows its message instead.
+    fn apply_places(&mut self, outcome: places::Outcome) -> Option<Applied> {
+        match outcome {
+            places::Outcome::Write(write) => {
+                let settings = write.applied_to(&self.changed(|_| {}));
+                let job = self.apply_settings(settings);
+                Some((write, job))
+            }
+            places::Outcome::Nothing => None,
+            places::Outcome::Full => {
+                self.settings_page.show_full();
+                None
+            }
+        }
+    }
+
+    /// Does an action on My places, as `apply_places` says.
+    fn act_on_places(&mut self, action: places::Action) -> Option<Applied> {
+        let outcome = self.places_outcome(action);
+        self.apply_places(outcome)
+    }
+
+    /// A press on the result at `index` of the list: the place is added to
+    /// My places with its label as its name and made current. The list,
+    /// its message and the search field are cleared, except when the list
+    /// of places is full, where the results stay to be pressed again once
+    /// a place is removed.
+    fn add_result(&mut self, index: usize) -> Option<Applied> {
+        let entry = self.settings_page.result(index)?;
+        self.settings_page.clear_message();
+        let outcome = self.places_outcome(places::Action::Add(entry));
+        if outcome != places::Outcome::Full {
+            self.settings_page.clear_search();
+        }
+        self.apply_places(outcome)
+    }
+
+    /// Enter or `Add` on the coordinates field: a text that reads adds its
+    /// place to My places with no name and makes it current, and the field
+    /// is emptied; a refused text shows its message and changes nothing. A
+    /// text that could not be added since the list is full stays in the
+    /// field.
+    fn add_coordinates(&mut self) -> Option<Applied> {
+        self.settings_page.clear_message();
+        let entry = self.settings_page.typed_place()?;
+        let outcome = self.places_outcome(places::Action::Add(entry));
+        if outcome != places::Outcome::Full {
+            self.settings_page.coordinates_field.clear();
+        }
+        self.apply_places(outcome)
+    }
+
+    /// A press on the row at `index` of My places makes its place current.
+    fn choose_place(&mut self, index: usize) -> Option<Applied> {
+        self.settings_page.clear_message();
+        self.act_on_places(places::Action::Choose(index))
+    }
+
+    /// A press on the delete button of the row at `index` removes it.
+    fn remove_place(&mut self, index: usize) -> Option<Applied> {
+        self.settings_page.clear_message();
+        self.act_on_places(places::Action::Remove(index))
+    }
+
+    /// A place added by its coordinates takes the name of the place nearby
+    /// that its forecast gives, once a forecast of it has arrived, so that
+    /// the row reads as a place rather than as two numbers.
+    fn name_from_nearby(&mut self) -> Option<Applied> {
+        let nearby = self.refresh.model()?.nearby.clone()?;
+        self.act_on_places(places::Action::Nearby(nearby))
+    }
+
+    /// The task that writes what an action on My places changed, off the
+    /// update, with the round of a new place.
+    fn write_places(&mut self, applied: Option<Applied>) -> Task<Message> {
+        match applied {
+            Some((write, job)) => {
+                let written = self.write(move |folder| write.run(folder));
+                cosmic::task::batch([written, self.after(job)])
+            }
+            None => Task::none(),
+        }
     }
 
     /// Applies a setting chosen on the settings page and gives the task
     /// that writes its key, with the job that the change starts, if any.
     fn choose_key(&mut self, write: KeyWrite) -> Task<Message> {
+        self.settings_page.clear_message();
         let (write, job) = self.set_key(write);
         let written = self.write(move |folder| write.run(folder));
         cosmic::task::batch([written, self.after(job)])
@@ -1038,40 +1113,13 @@ impl Sundog {
         })
     }
 
-    /// Chooses the result at `index` of the list. The place and its name
-    /// are applied at once, as one change, and handed back to be written;
-    /// the job is the round of the new place.
-    fn choose(&mut self, index: usize) -> Option<(PlaceWrite, Option<Job>)> {
-        let chosen = self.settings_page.choose(index)?;
-        let write = PlaceWrite {
-            latitude: chosen.latitude,
-            longitude: chosen.longitude,
-            place_name: Some(chosen.label),
-        };
-        let settings = self.changed(|s| {
-            s.latitude = Some(write.latitude);
-            s.longitude = Some(write.longitude);
-            s.place_name = write.place_name.clone();
-        });
-        let job = self.apply_settings(settings);
-        Some((write, job))
-    }
-
     /// The settings page as it is drawn now, from memory only.
     fn settings_view(&self) -> SettingsView {
-        let settings = self.refresh.settings();
-        let place = self.refresh.place();
         page::settings_view(
             &self.settings_page,
             page::Inputs {
-                place_line: popup::place_line(
-                    settings.and_then(Settings::place_name),
-                    self.refresh.model(),
-                    place.map(|p| p.text.as_str()),
-                ),
-                place,
                 attribution: self.geocoder.attribution(),
-                settings: &settings.cloned().unwrap_or_default(),
+                settings: &self.changed(|_| {}),
                 system: self.refresh.system(),
             },
         )
@@ -1208,163 +1256,6 @@ fn muted(theme: &cosmic::Theme) -> Color {
     }
 }
 
-/// The settings page: a top row with the way back and the title, then the
-/// alert block of the open popup when it is shown, then the sections
-/// `Place`, `Units` and `Refresh`. Every change on the page
-/// applies at once; there is nothing to save.
-fn settings_page(shown: SettingsView, alerts: &popup::AlertsView) -> Element<'static, Message> {
-    let back = widget::button::text(popup::BACK)
-        .leading_icon(widget::icon::from_name(page::BACK_ICON))
-        .on_press(Message::Show(Page::Forecast));
-    let top = widget::row::with_capacity(2)
-        .push(back)
-        .push(widget::text::heading(popup::SETTINGS))
-        .spacing(POPUP_SPACING)
-        .height(Length::Fixed(TOP_ROW))
-        .align_y(Alignment::Center);
-
-    let mut body = widget::column::with_capacity(9).spacing(POPUP_SPACING);
-    // The alert cards come first here too, in the same state as on the
-    // forecast page, so that a warning never needs the way back to be read.
-    if alerts.shown {
-        body = body.push(alerts::alert_block(alerts));
-    }
-    let contents = [place_section, units_section, refresh_section];
-    for (heading, content) in shown.sections.iter().zip(contents) {
-        body = body.push(widget::text::heading(*heading));
-        body = body.push(content(&shown));
-    }
-    // As on the forecast page, a long list of results scrolls inside the
-    // popup's largest height, below the top row.
-    let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - TOP_ROW - POPUP_SPACING;
-    let body = widget::container(
-        widget::scrollable(body)
-            .height(Length::Shrink)
-            .width(Length::Fill),
-    )
-    .max_height(room);
-
-    widget::column::with_capacity(2)
-        .push(top)
-        .push(body)
-        .spacing(POPUP_SPACING)
-        .into()
-}
-
-/// The section `Place`: the current place, the search with its message or
-/// its results and the credit line of the search, then the coordinates.
-fn place_section(shown: &SettingsView) -> Element<'static, Message> {
-    let mut section = widget::column::with_capacity(8).spacing(SPACING);
-    for line in &shown.place {
-        section = section.push(widget::text::body(line.clone()));
-    }
-    let search = widget::row::with_capacity(2)
-        .push(
-            widget::text_input(page::SEARCH_PLACEHOLDER, shown.search_field.clone())
-                .on_input(Message::SearchInput)
-                .on_submit(|_| Message::Search)
-                .width(Length::Fill),
-        )
-        .push(widget::button::standard(page::SEARCH).on_press(Message::Search))
-        .spacing(SPACING)
-        .align_y(Alignment::Center);
-    section = section.push(search);
-    if let Some(message) = &shown.search_message {
-        section = section.push(widget::text::body(message.clone()));
-    }
-    for (index, (label, place)) in shown.results.iter().enumerate() {
-        let lines = widget::column::with_capacity(2)
-            .push(widget::text::body(label.clone()))
-            .push(widget::text::caption(place.clone()));
-        section = section.push(
-            widget::button::custom(lines)
-                .on_press(Message::Choose(index))
-                .class(theme::Button::MenuItem)
-                .width(Length::Fill),
-        );
-    }
-    section = section.push(widget::text::caption(shown.attribution));
-    let coordinates = widget::row::with_capacity(2)
-        .push(
-            widget::text_input(
-                page::COORDINATES_PLACEHOLDER,
-                shown.coordinates_field.clone(),
-            )
-            .on_input(Message::CoordinatesInput)
-            .on_submit(|_| Message::UseCoordinates)
-            .width(Length::Fill),
-        )
-        .push(widget::button::standard(page::USE).on_press(Message::UseCoordinates))
-        .spacing(SPACING)
-        .align_y(Alignment::Center);
-    section = section.push(coordinates);
-    if let Some(message) = shown.coordinates_message {
-        section = section.push(widget::text::body(message));
-    }
-    section.into()
-}
-
-/// One setting as a labelled drop-down list, whose entry at an index sends
-/// the message of the value at the same index.
-fn choice_item<T: Copy + Send + Sync + 'static>(
-    label: &'static str,
-    choice: &page::Choice,
-    values: &'static [T],
-    message: fn(T) -> Message,
-) -> Element<'static, Message> {
-    let list = widget::dropdown(choice.entries.clone(), Some(choice.shown), move |index| {
-        message(values[index])
-    });
-    widget::settings::item(label, list).into()
-}
-
-/// The section `Units`: the lists of the unit, the clock and the decimal
-/// mark, each of which can follow the system on its own.
-fn units_section(shown: &SettingsView) -> Element<'static, Message> {
-    widget::column::with_capacity(3)
-        .push(choice_item(
-            page::UNITS_ITEM,
-            &shown.unit,
-            &page::UNIT_SETTINGS,
-            Message::Unit,
-        ))
-        .push(choice_item(
-            page::CLOCK_ITEM,
-            &shown.clock,
-            &page::CLOCK_SETTINGS,
-            Message::Clock,
-        ))
-        .push(choice_item(
-            page::DECIMAL_MARK_ITEM,
-            &shown.decimal_mark,
-            &page::DECIMAL_MARK_SETTINGS,
-            Message::DecimalMark,
-        ))
-        .spacing(SPACING)
-        .into()
-}
-
-/// The section `Refresh`: the list of refresh intervals, with the one in
-/// use chosen, and the list of how the panel tells of an active alert.
-fn refresh_section(shown: &SettingsView) -> Element<'static, Message> {
-    let minutes = shown.refresh_choices.clone();
-    let texts: Vec<String> = minutes.iter().map(|m| page::minutes_text(*m)).collect();
-    let chosen = minutes.iter().position(|m| *m == shown.refresh_shown);
-    let list = widget::dropdown(texts, chosen, move |index| {
-        Message::RefreshMinutes(minutes[index])
-    });
-    widget::column::with_capacity(2)
-        .push(widget::settings::item(page::REFRESH_EVERY, list))
-        .push(choice_item(
-            page::ALERT_MARK_ITEM,
-            &shown.alert_mark,
-            &page::ALERT_MARKS,
-            Message::AlertMark,
-        ))
-        .spacing(SPACING)
-        .into()
-}
-
 /// Picks the events the applet acts on out of all window events: the
 /// panel's suggested size, which it sends as the bounds of a Wayland
 /// configure of the main window; the first showing of a window or popup;
@@ -1476,6 +1367,8 @@ fn on_background(theme: &cosmic::Theme) -> Color {
 
 mod alerts;
 mod forecast;
+mod settings_ui;
+use settings_ui::settings_page;
 
 #[cfg(test)]
 mod alert_steps_tests;

@@ -128,7 +128,7 @@ fn present(fields: &Map<String, Value>, key: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::geocoder::message;
-    use crate::testing::{Scenario, assert_matches_expected, expected, read_tsv, to_json};
+    use crate::testing::{Scenario, assert_matches_expected, read_tsv, to_json};
     use serde_json::json;
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::Arc;
@@ -152,14 +152,41 @@ mod tests {
         (OpenMeteo::new(Box::new(Shared(scenario.clone()))), scenario)
     }
 
+    /// The geocoder over a scenario whose answers are read as the tests of
+    /// version 0.2 read them, with the newer form of a file where there is
+    /// one.
+    fn geocoder_over_v02(pairs: &[(&str, &str)]) -> OpenMeteo {
+        let scenario = Arc::new(crate::testing::v02::scenario(pairs));
+        OpenMeteo::new(Box::new(Shared(scenario)))
+    }
+
     /// The folder under `tests/data/geo/` that holds the recorded answer of
-    /// an expected outcome.
+    /// an expected outcome, in the newer forms too.
     fn answer_file(name: &str) -> String {
         ["live", "hand", "derived"]
             .iter()
             .map(|folder| format!("geo/{folder}/{name}"))
-            .find(|file| crate::testing::data(&format!("{file}.meta")).exists())
+            .find(|file| crate::testing::overlay(&format!("{file}.meta")).exists())
             .unwrap_or_else(|| panic!("no recorded answer for {name}"))
+    }
+
+    /// The outcome of a search for `text` as the expected outcomes write
+    /// it: its kind, its status, the message of the settings page and the
+    /// results.
+    fn outcome_value(text: &str, outcome: &Outcome) -> Value {
+        let (kind, status) = match outcome {
+            Ok(_) => ("results", json!(200)),
+            Err(SearchError::Network) => ("network", json!(null)),
+            Err(SearchError::Service(status)) => ("service", json!(status)),
+            Err(SearchError::Data) => ("data", json!(200)),
+        };
+        json!({
+            "text": text,
+            "outcome": kind,
+            "status": status,
+            "message": message(text, outcome),
+            "results": to_json(&outcome.clone().unwrap_or_default()),
+        })
     }
 
     // Each typed text of the searches table is trimmed and checked as the
@@ -217,39 +244,49 @@ mod tests {
     // Every recorded search answer, served at the URL of the text it
     // answers, gives the expected outcome: its kind, its status, the
     // message of the settings page and each result field by field, the
-    // coordinates within the bound of the number comparison.
+    // coordinates within the bound of the number comparison. The answers
+    // and outcomes are listed and read with their newer forms, among them
+    // the answer whose results lie at the ends of both ranges.
     #[test]
     fn each_recorded_answer_gives_its_expected_outcome() {
-        let folder = crate::testing::data("expected/geo/outcomes");
-        let mut names: Vec<String> = std::fs::read_dir(folder)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
+        let names: Vec<String> = crate::testing::overlay_names("expected/geo/outcomes")
+            .into_iter()
             .filter_map(|f| f.strip_suffix(".json").map(str::to_owned))
             .collect();
-        names.sort();
-        assert_eq!(names.len(), 16, "{names:?}");
+        assert_eq!(names.len(), 17, "{names:?}");
+        assert!(names.iter().any(|n| n == "bounds"), "{names:?}");
         for name in names {
-            let want = expected(&format!("expected/geo/outcomes/{name}.json"));
+            let want = crate::testing::v02::expected(&format!("expected/geo/outcomes/{name}.json"));
             let text = want["text"].as_str().unwrap();
             let file = answer_file(&name);
-            let (geocoder, _) = geocoder_over(&[(url(text).as_str(), file.as_str())]);
+            let geocoder = geocoder_over_v02(&[(url(text).as_str(), file.as_str())]);
             let outcome = geocoder.search(text);
-            let (kind, status) = match &outcome {
-                Ok(_) => ("results", json!(200)),
-                Err(SearchError::Network) => ("network", json!(null)),
-                Err(SearchError::Service(status)) => ("service", json!(status)),
-                Err(SearchError::Data) => ("data", json!(200)),
-            };
-            let got = json!({
-                "text": text,
-                "outcome": kind,
-                "status": status,
-                "message": message(text, &outcome),
-                "results": to_json(&outcome.clone().unwrap_or_default()),
-            });
             println!("{name}");
-            assert_matches_expected(&got, &want);
+            assert_matches_expected(&outcome_value(text, &outcome), &want);
         }
+    }
+
+    // The answer with results at latitude 90 and -90 and at longitude 180
+    // and -180, besides one at latitude 90.0001 and one at longitude
+    // -180.0001, gives its expected outcome: the four at the ends of the
+    // ranges are kept, after the first result of the answer, and the two
+    // past them are left out.
+    #[test]
+    fn the_ends_of_both_ranges_are_kept_and_past_them_left_out() {
+        let want = crate::testing::v02::expected("expected/geo/outcomes/bounds.json");
+        let text = want["text"].as_str().unwrap();
+        let geocoder = geocoder_over_v02(&[(url(text).as_str(), "geo/derived/bounds")]);
+        let outcome = geocoder.search(text);
+        assert_matches_expected(&outcome_value(text, &outcome), &want);
+        let kept: Vec<(f64, f64)> = outcome
+            .unwrap()
+            .iter()
+            .map(|r| (r.latitude, r.longitude))
+            .collect();
+        assert_eq!(
+            kept[1..],
+            [(90.0, 0.0), (-90.0, 0.0), (0.0, 180.0), (0.0, -180.0)]
+        );
     }
 
     // A search for a URL that the scenario does not hold fails the test at
@@ -278,22 +315,22 @@ mod tests {
         );
     }
 
-    // Every recorded answer of the place search has the form of a recorded
-    // answer, in order, with the kind of a search and the URL of the search
-    // it answers; the handwritten and derived ones say so.
+    // Every recorded answer of the place search, in its newer form where
+    // it has one, has the form of a recorded answer, in order, with the
+    // kind of a search and the URL of the search it answers; the
+    // handwritten and derived ones say so.
     #[test]
     fn every_recorded_search_answer_has_the_recorded_form() {
         let mut checked = 0;
         for folder in ["live", "hand", "derived"] {
-            let path = crate::testing::data(&format!("geo/{folder}"));
-            for entry in std::fs::read_dir(path).unwrap() {
-                let file = entry.unwrap().file_name().into_string().unwrap();
+            for file in crate::testing::overlay_names(&format!("geo/{folder}")) {
                 let Some(name) = file.strip_suffix(".meta") else {
                     continue;
                 };
-                let meta =
-                    std::fs::read_to_string(crate::testing::data(&format!("geo/{folder}/{file}")))
-                        .unwrap();
+                let meta = std::fs::read_to_string(crate::testing::overlay(&format!(
+                    "geo/{folder}/{file}"
+                )))
+                .unwrap();
                 let keys: Vec<&str> = meta
                     .lines()
                     .map(|l| l.split_once(": ").unwrap().0)
@@ -305,7 +342,7 @@ mod tests {
                     .map(|k| order.iter().position(|h| h == k).expect(k))
                     .collect();
                 assert!(headers.is_sorted(), "{file}");
-                let recorded = crate::testing::recorded(&format!("geo/{folder}/{name}"));
+                let recorded = crate::testing::v02::recorded(&format!("geo/{folder}/{name}"));
                 assert_eq!(recorded.meta["kind"], "search", "{file}");
                 assert!(recorded.meta["url"].starts_with(SEARCH), "{file}");
                 let source = &recorded.meta["source"];
@@ -317,6 +354,6 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 16);
+        assert_eq!(checked, 17);
     }
 }

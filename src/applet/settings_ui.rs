@@ -1,0 +1,425 @@
+//! The settings page as it is drawn: the top row with the way back, the
+//! alert block when it is shown, then the groups of the page, each a title
+//! over a card of rows.
+
+use cosmic::iced::widget::container;
+use cosmic::iced::{Alignment, Background, Border, Color, Length};
+use cosmic::widget;
+use cosmic::{Element, theme};
+
+use super::forecast::{TOP_ROW, card_divider_style, divider_style, glyph};
+use super::{Message, POPUP_PADDING, Page, alerts, muted, muted_text, on_background};
+use crate::icons::glyphs;
+use crate::places::Row;
+use crate::popup::{self, AlertsView};
+use crate::settings::{self as page, SettingsView};
+use crate::window::POPUP_MAX_HEIGHT;
+
+/// The room between the parts of the top row, and under its divider.
+const TOP_GAP: f32 = 8.0;
+/// The size of the title `Settings`.
+const TITLE_SIZE: u16 = 15;
+/// The size of the glyph of `Back`.
+const BACK_GLYPH: u16 = 16;
+/// The size of a group's title, with the room above and under it.
+const GROUP_TITLE_SIZE: u16 = 13;
+const GROUP_TITLE_PADDING: [f32; 4] = [12.0, 0.0, 6.0, 0.0];
+/// The corner radius of a group's card of rows.
+const GROUP_RADIUS: f32 = 12.0;
+/// The padding of a row in a group's card, top and bottom, then the sides.
+const ROW_PADDING: [f32; 2] = [9.0, 12.0];
+/// The room between the parts of a row of My places.
+const PLACE_GAP: f32 = 10.0;
+/// The size of the round mark of a row of My places, and its ring.
+const MARK: f32 = 18.0;
+const MARK_RING: f32 = 2.0;
+/// The size of the second line of a row of My places.
+const PLACE_SUB_SIZE: u16 = 12;
+/// The size of the round delete button and of its glyph.
+const DELETE_BUTTON: f32 = 30.0;
+const DELETE_GLYPH: u16 = 16;
+/// The size of the small texts under the items: the attribution and the
+/// line about following the system.
+const SMALL_TEXT: u16 = 11;
+/// The size of the texts of the buttons `Search` and `Add`.
+const BUTTON_TEXT: u16 = 13;
+/// A result of the search: the room between its parts, its padding and
+/// its corner radius.
+const RESULT_GAP: f32 = 8.0;
+const RESULT_PADDING: [f32; 2] = [6.0, 8.0];
+const RESULT_RADIUS: f32 = 8.0;
+/// The alpha of the accent colour under a result with the pointer on it:
+/// stronger on a dark theme, where a soft accent is harder to see.
+const RESULT_HOVER_DARK: f32 = 0.16;
+const RESULT_HOVER_LIGHT: f32 = 0.10;
+/// The room between the rows of the group `Add a place`.
+const ADD_GAP: f32 = 8.0;
+
+/// A part of the body of the settings page, from top to bottom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SettingsPart {
+    /// The alert block of the open popup.
+    Alerts,
+    /// A group, by its title.
+    Group(&'static str),
+}
+
+/// The parts of the body: the alert block first when it is shown, so that
+/// a warning never needs the way back to be read, then the groups in the
+/// order of the page.
+pub(super) fn settings_parts(shown: &SettingsView, alerts_shown: bool) -> Vec<SettingsPart> {
+    let mut parts = Vec::with_capacity(1 + shown.groups.len());
+    if alerts_shown {
+        parts.push(SettingsPart::Alerts);
+    }
+    parts.extend(shown.groups.iter().map(|title| SettingsPart::Group(title)));
+    parts
+}
+
+/// The settings page: a top row with the way back and the title over a
+/// divider, then the parts of `settings_parts`. Every change on the page
+/// applies at once; there is nothing to save.
+pub(super) fn settings_page(shown: SettingsView, alerts: &AlertsView) -> Element<'static, Message> {
+    let back = widget::button::custom(
+        widget::row::with_capacity(2)
+            .push(glyph(glyphs::GO_PREVIOUS, BACK_GLYPH, on_background))
+            .push(widget::text::body(popup::BACK))
+            .spacing(TOP_GAP / 2.0)
+            .align_y(Alignment::Center),
+    )
+    .class(theme::Button::Text)
+    .on_press(Message::Show(Page::Forecast));
+    let top = widget::row::with_capacity(2)
+        .push(back)
+        .push(
+            widget::text(popup::SETTINGS)
+                .size(TITLE_SIZE)
+                .font(cosmic::font::bold()),
+        )
+        .spacing(TOP_GAP)
+        .height(Length::Fixed(TOP_ROW))
+        .align_y(Alignment::Center);
+    let divider = widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
+        .width(Length::Fill)
+        .height(Length::Fixed(1.0))
+        .class(theme::Container::custom(divider_style));
+
+    let mut body = widget::column::with_capacity(11);
+    for part in settings_parts(&shown, alerts.shown) {
+        body = match part {
+            SettingsPart::Alerts => body.push(alerts::alert_block(alerts)),
+            SettingsPart::Group(title) => body
+                .push(
+                    widget::container(
+                        widget::text(title)
+                            .size(GROUP_TITLE_SIZE)
+                            .font(cosmic::font::bold()),
+                    )
+                    .padding(GROUP_TITLE_PADDING),
+                )
+                .push(group_card(group_rows(title, &shown))),
+        };
+    }
+    // As on the forecast page, a long list scrolls inside the popup's
+    // largest height, below the top row.
+    let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - TOP_ROW - 1.0 - 2.0 * TOP_GAP;
+    let body = widget::container(
+        widget::scrollable(body.width(Length::Fill))
+            .height(Length::Shrink)
+            .width(Length::Fill),
+    )
+    .max_height(room);
+
+    widget::column::with_capacity(3)
+        .push(top)
+        .push(divider)
+        .push(body)
+        .spacing(TOP_GAP)
+        .into()
+}
+
+/// The rows of the group `title`.
+fn group_rows(title: &str, shown: &SettingsView) -> Vec<Element<'static, Message>> {
+    match title {
+        "My places" => place_rows(shown),
+        "Add a place" => vec![add_place(shown)],
+        "Units and formats" => vec![
+            choice_item(
+                page::UNITS_ITEM,
+                &shown.unit,
+                &page::UNIT_SETTINGS,
+                Message::Unit,
+            ),
+            choice_item(
+                page::CLOCK_ITEM,
+                &shown.clock,
+                &page::CLOCK_SETTINGS,
+                Message::Clock,
+            ),
+            choice_item(
+                page::DECIMAL_MARK_ITEM,
+                &shown.decimal_mark,
+                &page::DECIMAL_MARK_SETTINGS,
+                Message::DecimalMark,
+            ),
+            small_text(page::FOLLOWS_SYSTEM),
+        ],
+        "Refresh" => vec![refresh_item(shown)],
+        "Alerts" => vec![choice_item(
+            page::ALERT_MARK_ITEM,
+            &shown.alert_mark,
+            &page::ALERT_MARKS,
+            Message::AlertMark,
+        )],
+        _ => Vec::new(),
+    }
+}
+
+/// A group's card: its rows, each padded, with a divider between two rows.
+fn group_card(rows: Vec<Element<'static, Message>>) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(2 * rows.len());
+    for (index, row) in rows.into_iter().enumerate() {
+        if index > 0 {
+            column = column.push(
+                widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
+                    .width(Length::Fill)
+                    .height(Length::Fixed(1.0))
+                    .class(theme::Container::custom(card_divider_style)),
+            );
+        }
+        column = column.push(
+            widget::container(row)
+                .padding(ROW_PADDING)
+                .width(Length::Fill),
+        );
+    }
+    widget::container(column)
+        .width(Length::Fill)
+        .class(theme::Container::custom(group_style))
+        .into()
+}
+
+/// The style of a group's card: libcosmic's primary container of the
+/// theme, as the cards of the forecast page, with a larger radius.
+fn group_style(theme: &cosmic::Theme) -> container::Style {
+    let mut style = theme::Container::primary(theme.cosmic(), theme.transparent);
+    style.border = Border {
+        radius: GROUP_RADIUS.into(),
+        ..Default::default()
+    };
+    style
+}
+
+/// A small text in the muted style.
+fn small_text(text: &'static str) -> Element<'static, Message> {
+    widget::text(text)
+        .size(SMALL_TEXT)
+        .class(theme::Text::Custom(muted_text))
+        .into()
+}
+
+/// The rows of My places, or the one line of an empty list.
+fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
+    if let Some(note) = shown.places_note {
+        return vec![
+            widget::text::body(note)
+                .class(theme::Text::Custom(muted_text))
+                .into(),
+        ];
+    }
+    shown
+        .places
+        .iter()
+        .enumerate()
+        .map(|(index, row)| place_row(index, row))
+        .collect()
+}
+
+/// One row of My places: the round mark, the title over its second line,
+/// and the delete button. A press on the row makes its place current.
+fn place_row(index: usize, row: &Row) -> Element<'static, Message> {
+    let lines = widget::column::with_capacity(2)
+        .push(widget::text::body(row.title.clone()).font(cosmic::font::semibold()))
+        .push(
+            widget::text(row.subtitle.clone())
+                .size(PLACE_SUB_SIZE)
+                .class(theme::Text::Custom(muted_text)),
+        )
+        .width(Length::Fill);
+    let delete = widget::button::custom(
+        widget::container(glyph(glyphs::DELETE, DELETE_GLYPH, muted))
+            .center_x(Length::Fixed(DELETE_BUTTON))
+            .center_y(Length::Fixed(DELETE_BUTTON)),
+    )
+    .padding(0)
+    .class(theme::Button::Icon)
+    .on_press(Message::RemovePlace(index));
+    let content = widget::row::with_capacity(3)
+        .push(mark(row.current))
+        .push(lines)
+        .push(delete)
+        .spacing(PLACE_GAP)
+        .align_y(Alignment::Center);
+    widget::button::custom(content)
+        .padding(0)
+        .width(Length::Fill)
+        .class(theme::Button::Transparent)
+        .on_press(Message::ChoosePlace(index))
+        .into()
+}
+
+/// The round mark of a row: a ring in the muted style, or for the current
+/// place a dot in the accent colour inside a ring of the card's colour.
+fn mark(current: bool) -> Element<'static, Message> {
+    let inner = MARK - 2.0 * (MARK_RING + 2.0);
+    let dot = widget::container(widget::space::vertical().height(Length::Fixed(inner)))
+        .width(Length::Fixed(inner))
+        .height(Length::Fixed(inner))
+        .class(theme::Container::custom(move |theme| container::Style {
+            background: current.then(|| Background::Color(theme.cosmic().accent_color().into())),
+            border: Border {
+                radius: (inner / 2.0).into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }));
+    widget::container(dot)
+        .center_x(Length::Fixed(MARK))
+        .center_y(Length::Fixed(MARK))
+        .class(theme::Container::custom(move |theme| container::Style {
+            border: Border {
+                color: if current {
+                    theme.cosmic().accent_color().into()
+                } else {
+                    muted(theme)
+                },
+                width: MARK_RING,
+                radius: (MARK / 2.0).into(),
+            },
+            ..Default::default()
+        }))
+        .into()
+}
+
+/// The group `Add a place`: the search with its message or its results
+/// and the attribution, then the coordinates with their message.
+pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(8).spacing(ADD_GAP);
+    let search = widget::row::with_capacity(2)
+        .push(
+            widget::text_input(page::SEARCH_PLACEHOLDER, shown.search_field.clone())
+                .on_input(Message::SearchInput)
+                .on_submit(|_| Message::Search)
+                .width(Length::Fill),
+        )
+        .push(
+            widget::button::standard(page::SEARCH)
+                .font_size(BUTTON_TEXT)
+                .on_press(Message::Search),
+        )
+        .spacing(ADD_GAP)
+        .align_y(Alignment::Center);
+    column = column.push(search);
+    if let Some(message) = &shown.search_message {
+        column = column.push(widget::text::body(message.clone()));
+    }
+    for (index, (label, place)) in shown.results.iter().enumerate() {
+        column = column.push(result_button(index, label, place));
+    }
+    column = column.push(small_text(shown.attribution));
+    let coordinates = widget::row::with_capacity(2)
+        .push(
+            widget::text_input(
+                page::COORDINATES_PLACEHOLDER,
+                shown.coordinates_field.clone(),
+            )
+            .on_input(Message::CoordinatesInput)
+            .on_submit(|_| Message::AddCoordinates)
+            .width(Length::Fill),
+        )
+        .push(
+            widget::button::suggested(page::ADD)
+                .font_size(BUTTON_TEXT)
+                .on_press(Message::AddCoordinates),
+        )
+        .spacing(ADD_GAP)
+        .align_y(Alignment::Center);
+    column = column.push(coordinates);
+    if let Some(message) = shown.coordinates_message {
+        column = column.push(widget::text::body(message));
+    }
+    column.into()
+}
+
+/// A result of the search: a row of the whole width with the glyph
+/// `list-add`, its label in bold and its coordinates, which adds the place
+/// when pressed.
+pub(super) fn result_button(index: usize, label: &str, place: &str) -> Element<'static, Message> {
+    let content = widget::row::with_capacity(3)
+        .push(glyph(glyphs::LIST_ADD, BACK_GLYPH, on_background))
+        .push(widget::text::body(label.to_owned()).font(cosmic::font::bold()))
+        .push(
+            widget::text::body(place.replacen(',', ", ", 1)).class(theme::Text::Custom(muted_text)),
+        )
+        .spacing(RESULT_GAP)
+        .align_y(Alignment::Center);
+    widget::button::custom(content)
+        .padding(RESULT_PADDING)
+        .width(Length::Fill)
+        .class(theme::Button::Custom {
+            active: Box::new(|_, theme| result_style(theme, false)),
+            disabled: Box::new(|theme| result_style(theme, false)),
+            hovered: Box::new(|_, theme| result_style(theme, true)),
+            pressed: Box::new(|_, theme| result_style(theme, true)),
+        })
+        .on_press(Message::Choose(index))
+        .into()
+}
+
+/// The style of a result: the soft accent colour under the pointer, and
+/// the text in the colour of the card's texts.
+fn result_style(theme: &cosmic::Theme, hovered: bool) -> widget::button::Style {
+    let colours = theme.cosmic();
+    let text: Color = colours.primary(theme.transparent).on.into();
+    let alpha = if colours.is_dark {
+        RESULT_HOVER_DARK
+    } else {
+        RESULT_HOVER_LIGHT
+    };
+    widget::button::Style {
+        background: hovered.then(|| {
+            let accent: Color = colours.accent_color().into();
+            Background::Color(Color { a: alpha, ..accent })
+        }),
+        border_radius: RESULT_RADIUS.into(),
+        text_color: Some(text),
+        icon_color: Some(text),
+        ..widget::button::Style::new()
+    }
+}
+
+/// One setting as a labelled drop-down list, whose entry at an index sends
+/// the message of the value at the same index.
+fn choice_item<T: Copy + Send + Sync + 'static>(
+    label: &'static str,
+    choice: &page::Choice,
+    values: &'static [T],
+    message: fn(T) -> Message,
+) -> Element<'static, Message> {
+    let list = widget::dropdown(choice.entries.clone(), Some(choice.shown), move |index| {
+        message(values[index])
+    });
+    widget::settings::item(label, list).into()
+}
+
+/// The item `Refresh every`: the list of refresh intervals, with the one
+/// in use chosen.
+fn refresh_item(shown: &SettingsView) -> Element<'static, Message> {
+    let minutes = shown.refresh_choices.clone();
+    let texts: Vec<String> = minutes.iter().map(|m| page::minutes_text(*m)).collect();
+    let chosen = minutes.iter().position(|m| *m == shown.refresh_shown);
+    let list = widget::dropdown(texts, chosen, move |index| {
+        Message::RefreshMinutes(minutes[index])
+    });
+    widget::settings::item(page::REFRESH_EVERY, list).into()
+}

@@ -165,6 +165,10 @@ pub mod glyphs {
     pub const GEAR: &[u8] = glyph!("gear");
     /// The menu entry that shows the About page.
     pub const INFO: &[u8] = glyph!("info");
+    /// The button that removes a place from the user's list.
+    pub const DELETE: &[u8] = glyph!("delete");
+    /// A result of the place search, which adds the place when pressed.
+    pub const LIST_ADD: &[u8] = glyph!("list-add");
 
     /// Every glyph by the name that the view state gives it, which is the
     /// file name without `-symbolic.svg`. The glyphs that no page draws
@@ -182,8 +186,8 @@ pub mod glyphs {
         ("go-previous", GO_PREVIOUS),
         ("gear", GEAR),
         ("info", INFO),
-        ("delete", glyph!("delete")),
-        ("list-add", glyph!("list-add")),
+        ("delete", DELETE),
+        ("list-add", LIST_ADD),
         ("search", glyph!("search")),
         ("external-link", glyph!("external-link")),
         ("copy", glyph!("copy")),

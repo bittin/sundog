@@ -14,6 +14,7 @@ mod icons;
 mod install_tests;
 mod package;
 mod panel;
+mod places;
 mod popup;
 mod provider;
 mod refresh;

@@ -450,8 +450,9 @@ fn the_settings_page_draws_the_alert_block_first_with_the_same_cards() {
                 CONTENT_WIDTH,
             ));
             assert_eq!(page.len(), without.len() + block.len());
-            // The top row holds the way back, its icon and the title.
-            let top = 3;
+            // The top row holds the way back, its glyph and the title, and
+            // the divider under it follows.
+            let top = 4;
             assert_eq!(page[..top], without[..top]);
             let first = page[top];
             assert!(first.y >= without[top - 1].y + without[top - 1].height);
