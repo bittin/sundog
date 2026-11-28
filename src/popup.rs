@@ -1617,6 +1617,61 @@ mod tests {
         assert_eq!(alone, 6);
     }
 
+    // Each card of each alert case has the tint of the case, and the tint
+    // follows the level alone: red for an extreme or severe alert, the
+    // warning colour for a moderate one, and none below that. The cases
+    // hold all three tints.
+    #[test]
+    fn each_card_of_each_case_has_the_tint_of_its_level() {
+        let mut seen = BTreeSet::new();
+        for (name, case) in alert_cases() {
+            let page = alert_page(&case["input"], None, &BTreeSet::new(), false);
+            let expected = case["alerts"]["cards"].as_array().unwrap();
+            assert_eq!(page.alerts.cards.len(), expected.len(), "{name}");
+            for (card, want) in page.alerts.cards.iter().zip(expected) {
+                assert_eq!(to_json(&card.tint), want["tint"], "{name} {}", card.id);
+                let by_level = match card.level {
+                    "Extreme" | "Severe" => Tint::Destructive,
+                    "Moderate" => Tint::Warning,
+                    _ => Tint::Plain,
+                };
+                assert_eq!(card.tint, by_level, "{name} {}", card.id);
+                seen.insert(format!("{:?}", card.tint));
+            }
+        }
+        assert_eq!(seen.len(), 3);
+    }
+
+    // Each alert case has the line of the others and the hidden cards of
+    // the case: the first two cards shown and every later one hidden behind
+    // `and <n> more alerts`, or `and 1 more alert` for one, and no line
+    // with two cards or fewer.
+    #[test]
+    fn each_case_has_its_line_of_the_others_and_its_hidden_cards() {
+        let mut with_line = 0;
+        for (name, case) in alert_cases() {
+            let page = alert_page(&case["input"], None, &BTreeSet::new(), false);
+            assert_eq!(to_json(&page.alerts.more), case["alerts"]["more"], "{name}");
+            let hidden: Vec<bool> = page.alerts.cards.iter().map(|card| card.hidden).collect();
+            let want: Vec<bool> = case["alerts"]["cards"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|card| card["hidden"].as_bool().unwrap())
+                .collect();
+            assert_eq!(hidden, want, "{name}");
+            let shown = hidden.iter().filter(|hidden| !**hidden).count();
+            assert_eq!(shown, hidden.len().min(CARDS_BEFORE_MORE), "{name}");
+            if let Some(more) = &page.alerts.more {
+                assert_eq!(*more, more_line(hidden.len() - shown), "{name}");
+                with_line += 1;
+            }
+        }
+        assert!(with_line > 0);
+        assert_eq!(more_line(1), "and 1 more alert");
+        assert_eq!(more_line(3), "and 3 more alerts");
+    }
+
     /// The IDs of the cards of an expected view case, in order.
     fn card_ids(case: &Value) -> Vec<String> {
         case["alerts"]["cards"]

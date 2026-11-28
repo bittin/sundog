@@ -655,7 +655,7 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
         );
     }
 
-    let (size, list) = popup_layout(settings_page(shown));
+    let (size, list) = popup_layout(settings_page(shown, &popup::AlertsView::default()));
     assert_eq!(size.height, POPUP_MAX_HEIGHT);
     assert_eq!(list.y, POPUP_PADDING + BOTTOM_ROW + POPUP_SPACING);
     assert!(list.y + list.height <= POPUP_MAX_HEIGHT - POPUP_PADDING);

@@ -117,6 +117,31 @@ pub fn bytes(name: &str) -> Option<&'static [u8]> {
         .map(|(_, bytes)| *bytes)
 }
 
+/// The small glyphs of the popup: one-colour SVG files of 24 by 24 in
+/// `data/icons/glyphs/`, drawn with `currentColor` so that the view gives
+/// them the colour of the text around them. They are built in for the same
+/// reason as the weather icons: a theme's named icons differ from one icon
+/// theme to the next.
+pub mod glyphs {
+    macro_rules! glyph {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/data/icons/glyphs/",
+                $name,
+                "-symbolic.svg"
+            ))
+        };
+    }
+
+    /// The warning triangle at the start of an alert card's top line.
+    pub const WARNING: &[u8] = glyph!("warning");
+    /// The chevron after a text that opens something below it.
+    pub const CHEVRON_DOWN: &[u8] = glyph!("chevron-down");
+    /// The chevron after a text that closes what is open above it.
+    pub const CHEVRON_UP: &[u8] = glyph!("chevron-up");
+}
+
 /// The "!" badge that marks an active weather alert on the panel's icon: a
 /// disc in the bottom right corner of the 64 by 64 box, with a white stroke
 /// and dot drawn as shapes, so that no font is needed. `FILL` is the colour
