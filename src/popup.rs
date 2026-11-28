@@ -1541,8 +1541,12 @@ mod tests {
     // The bars are worked out from the forecast's values in °C, so each
     // case has the same bars in both units. A day without its high has no
     // bar, while its low still counts for the scale of the others: with
-    // lows of 0, -10 and 5 and highs of 10, none and 20, the scale runs from
-    // -10 to 20. With every value the same, each bar spans the whole track.
+    // lows of 0.25, -10 and 5 and highs of 10, none and 20, the scale runs
+    // from -10 to 20, and the first bar starts 10.25 thirtieths along it.
+    // A low of 0.25 °C is 32.45 °F, so a bar placed by rounded °F values
+    // would start elsewhere; the recorded forecasts cannot show that, since
+    // their °C values all come from whole °F. With every value the same,
+    // each bar spans the whole track.
     #[test]
     fn the_bars_follow_the_values_in_celsius() {
         for case in FORECAST_CASES {
@@ -1555,7 +1559,7 @@ mod tests {
         let mut days: Vec<DailyEntry> = model.daily.entries[..3].to_vec();
         for (day, (high, low)) in
             days.iter_mut()
-                .zip([(Some(10.0), 0.0), (None, -10.0), (Some(20.0), 5.0)])
+                .zip([(Some(10.0), 0.25), (None, -10.0), (Some(20.0), 5.0)])
         {
             day.temp_high_c = high;
             day.temp_low_c = Some(low);
@@ -1568,7 +1572,7 @@ mod tests {
         assert_eq!(ends[1], None);
         let (left, right) = ends[0].unwrap();
         assert!(
-            close(left, 1.0 / 3.0) && close(right, 1.0 / 3.0),
+            close(left, 10.25 / 30.0) && close(right, 1.0 / 3.0),
             "{ends:?}"
         );
         let (left, right) = ends[2].unwrap();
