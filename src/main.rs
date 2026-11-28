@@ -7,6 +7,8 @@ mod about;
 mod applet;
 mod cache;
 mod config;
+#[cfg(test)]
+mod data_tests;
 mod disk_cache;
 mod geocoder;
 mod http;
