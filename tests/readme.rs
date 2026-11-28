@@ -148,19 +148,80 @@ fn readme_sends_the_settings_to_the_page_and_keeps_the_files() {
     );
 }
 
-// The testing section names the start option that opens the popup, with both
-// of its values, and says what `make sway-check` runs: three runs of the
-// applet, one with no option and one with each value.
+// The testing section names the start option that opens the popup, with its
+// three values, and says what `make sway-check` runs: four runs of the
+// applet, one with no option and one with each value, each page named.
 #[test]
 fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
     let testing = flowed(&has_section(&readme(), "Testing"));
     let part = "the testing section";
     assert_says(&testing, part, "`make sway-check`");
-    assert_says(&testing, part, "three times");
-    assert_says(&testing, part, "`SUNDOG_OPEN=popup`");
-    assert_says(&testing, part, "`SUNDOG_OPEN=settings`");
+    assert_says(&testing, part, "runs the applet in it four times");
+    for value in ["popup", "settings", "about"] {
+        assert_says(&testing, part, &format!("`SUNDOG_OPEN={value}`"));
+        assert_says(&testing, part, &format!("`{value}`"));
+    }
+    assert_says(
+        &testing,
+        part,
+        "on the forecast page, the settings page and the About page",
+    );
     assert_says(&testing, part, "`SUNDOG_OPEN` is a test aid");
     assert_says(&testing, part, "`make flatpak`");
+    assert!(
+        !testing.contains("three times"),
+        "{part} still says that the applet runs three times"
+    );
+}
+
+// The settings section of 0.2 names every key of the config in its table,
+// `unit` with the value `System`, and says what each key of the system
+// follows: the units the measurement locale, the clock the panel clock's
+// switch, the decimal mark the numeric locale. It says that the page holds
+// My places and that each item of `Units and formats` follows COSMIC
+// Settings until a value is chosen, and keeps the files as the way without
+// the page.
+#[test]
+fn readme_names_the_keys_of_0_2_and_where_the_system_values_come_from() {
+    let settings = flowed(&has_section(&readme(), "Set the place and the unit"));
+    let part = "the settings section";
+    for key in [
+        "latitude",
+        "longitude",
+        "place_name",
+        "places",
+        "unit",
+        "clock",
+        "decimal_mark",
+        "refresh_minutes",
+        "alert_mark",
+    ] {
+        assert_says(&settings, part, &format!("| `{key}` |"));
+    }
+    assert_says(
+        &settings,
+        part,
+        "| `unit` | `System`, `Celsius` or `Fahrenheit` |",
+    );
+    assert_says(&settings, part, "`TwelveHour` or `TwentyFourHour`");
+    assert_says(&settings, part, "`Point` or `Comma`");
+    assert_says(&settings, part, "`SlowBlink`, `Steady` or `Off`");
+    assert_says(&settings, part, "`My places`");
+    assert_says(&settings, part, "`places` holds My places");
+    assert_says(&settings, part, "`Units and formats`");
+    assert_says(
+        &settings,
+        part,
+        "Each follows COSMIC Settings until you choose a value",
+    );
+    assert_says(&settings, part, "the measurement locale of the session");
+    assert_says(&settings, part, "\"24-hour time\" of COSMIC's panel clock");
+    assert_says(&settings, part, "the numeric locale of the session");
+    assert_says(&settings, part, "Without the page");
+    assert!(
+        !settings.contains("press `Use`"),
+        "{part} still names the button `Use` of 0.1"
+    );
 }
 
 // The alerts section says that the applet shows the service's active alerts

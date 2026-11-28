@@ -3,8 +3,8 @@
 A weather applet for the COSMIC panel. It shows the current temperature and
 an icon for the current weather of one place, and a tooltip with the age of
 the data. A click on it opens a popup with the active weather alerts, the
-current conditions, the next 24 hours and the next 7 days, and a settings
-page.
+current conditions, the next 24 hours and the days ahead, a settings page and
+an About page.
 
 The forecast and the alerts come from the US National Weather Service
 (api.weather.gov), so the applet works for places in the United States.
@@ -66,15 +66,20 @@ The place, the unit and the refresh interval are set in the settings page of
 the popup: click the applet in the panel, then press `Settings`. Each change
 applies at once, with no button to save and no restart.
 
-- `Place`: type a place name and press `Search`, then pick one of the
+- `My places`: the list of your places, up to 10, with the current place
+  marked. Press a place to make it the current one, or its bin to remove it.
+- `Add a place`: type a place name and press `Search`, then pick one of the
   results; or type the coordinates as latitude and longitude, such as
-  `39.74, -104.99`, and press `Use`.
-- `Units`: the units, the clock and the decimal mark of snow amounts, each
-  `System settings` (what the desktop uses, named in the entry) or a fixed
-  choice: `°F, mph, in` or `°C, km/h, cm`; 12-hour or 24-hour; `0.6` or
-  `0,6`.
-- `Refresh`: how often the forecast is read again, in `Refresh every`, and
-  how the panel marks an active alert, in `Alert mark on the panel`.
+  `39.74, -104.99` or `39.74°N 104.99°W`, and press `Add`. Either way the
+  place joins My places and becomes the current place.
+- `Units and formats`: the units, the clock and the decimal mark of snow
+  amounts, each `System settings` or a fixed choice: `°F, mph, in` or
+  `°C, km/h, cm`; 12-hour or 24-hour; `0.6` or `0,6`. Each follows COSMIC
+  Settings until you choose a value, and the entry `System settings` names
+  what the desktop gives now.
+- `Refresh`: how often the forecast is read again, in `Refresh every`.
+- `Alerts`: how the panel marks an active alert, in `Alert mark on the
+  panel`.
 
 Without the page, for example on a machine set up by a script, the same
 settings are files in `~/.config/cosmic/io.github.elalonde.sundog/v1/`, one
@@ -90,13 +95,15 @@ in degrees Celsius:
 
 | File | Value | Default |
 | --- | --- | --- |
-| `latitude` | `Some(<degrees>)`, from -90 to 90, north positive | none |
-| `longitude` | `Some(<degrees>)`, from -180 to 180, east positive | none |
+| `latitude` | `Some(<degrees>)`, from -90 to 90, north positive: the current place | none |
+| `longitude` | `Some(<degrees>)`, from -180 to 180, east positive: the current place | none |
+| `place_name` | `Some("<name>")` or `None`: the name shown for the current place | none |
+| `places` | the list of My places, such as `[(name: Some("Denver, CO"), latitude: 39.74, longitude: -104.99)]` | `[]` |
 | `unit` | `System`, `Celsius` or `Fahrenheit` | `System` |
 | `clock` | `System`, `TwelveHour` or `TwentyFourHour` | `System` |
 | `decimal_mark` | `System`, `Point` or `Comma` | `System` |
 | `refresh_minutes` | minutes between two updates, such as `15` | `15` |
-| `place_name` | `Some("<name>")` or `None`: the name shown for the place | none |
+| `alert_mark` | `SlowBlink`, `Steady` or `Off`: how the panel marks an active alert | `SlowBlink` |
 
 The place is set only when both coordinates are there and in range; with no
 place, the applet makes no request. A file that is missing or does not read
@@ -105,11 +112,17 @@ found to `place_name`; typed coordinates write `None`, and the popup then
 names the place by the nearest town that the forecast gives. `place_name` is
 not read when no place is set.
 
-`System` follows the desktop: the unit takes the measurement locale of the
-session (°F for the territory `US` or a locale with none, else °C), the
-clock takes the switch "24-hour time" of COSMIC's panel clock at once, and
-the decimal mark takes the numeric locale. A new locale applies after the
-next login.
+`places` holds My places, each with an optional name and its coordinates;
+the current place stays in `latitude`, `longitude` and `place_name`. When the
+current place is not in the list, as in a setup without `places`, the page
+shows it as the first row.
+
+`System` follows the desktop, as set in COSMIC Settings: the unit takes the
+measurement locale of the session from Region & Language (°F for the
+territory `US` or a locale with none, else °C), the clock takes the switch
+"24-hour time" of COSMIC's panel clock at once, and the decimal mark takes
+the numeric locale of the session. A new locale applies after the next
+login.
 
 ## Alerts
 
@@ -130,7 +143,8 @@ forecast: its title, its level, one line that says what it is, and when it
 ends. A press on the card opens the complete NWS statement in place, in the
 card: the headline, what NWS says, what to do, the times, the area and the
 office that issued it. The cards are also at the top of the settings page,
-and a statement opens from there too.
+and a statement opens from there too; the About page shows them at its top
+in the same way.
 
 The blink stops for an alert once its statement has been opened; the "!"
 stays while the alert is active. When NWS updates an alert, the update is a
@@ -144,31 +158,33 @@ not be updated, the popup says so under the alerts it still shows.
 
 ## Testing
 
-`make sway-check` starts a headless sway and runs the applet in it three
+`make sway-check` starts a headless sway and runs the applet in it four
 times, for at least 10 s each: as it starts in the panel, with
-`SUNDOG_OPEN=popup` and with `SUNDOG_OPEN=settings`. Every run has to keep the
-applet running and show its window without a frame; after the first 10 s the
-check looks again every 0.2 s, for up to 30 s more, so that a slow machine
-does not fail an applet that works. The last two runs also have to log that
-the popup reached the screen,
-on the forecast page and on the settings page. A fourth run starts with the
-Denver place and a saved forecast, and has to show the saved temperature
-before any request. A fifth run starts with a place in Dallas and a saved
-severe alert, opens the popup, and has to show the alert mark on the panel
-and the alert first in the popup. Every run uses new, empty folders, so the
-check reads no settings of yours and makes no request to the weather
-service. Last, it tests
-the check itself: the check has to fail for an applet that exits at start,
-never shows a window, has a frame around its window, does not show the saved
-forecast, ignores `SUNDOG_OPEN`, or exits after the popup opened.
+`SUNDOG_OPEN=popup`, with `SUNDOG_OPEN=settings` and with `SUNDOG_OPEN=about`.
+Every run has to keep the applet running and show its window without a
+frame; after the first 10 s the check looks again every 0.2 s, for up to 30 s
+more, so that a slow machine does not fail an applet that works. The last
+three of these four runs also have to log that the popup reached the screen,
+on the forecast page, the settings page and the About page. Two more runs
+follow. One starts with the Denver place and a saved forecast, and has to
+show the saved temperature before any request. The other starts with a place
+in Dallas and a saved severe alert, opens the popup, and has to show the
+alert mark on the panel and the alert first in the popup. Every run uses new,
+empty folders, so the check reads no settings of yours and makes no request
+to the weather service. Last, it tests the check itself: the check has to
+fail for an applet that exits at start, never shows a window, has a frame
+around its window, does not show the saved forecast, ignores `SUNDOG_OPEN`,
+exits after the popup opened, opens the settings page when asked for the
+About page, or exits after the About page opened.
 
 `make flatpak` runs the same applet runs through `flatpak run`, which gets
 `SUNDOG_OPEN` as its `--env=` option.
 
-`SUNDOG_OPEN` is a test aid. Set to `popup` or `settings` when the applet
-starts, it opens the popup on that page by itself once the panel window is
-shown, since a headless sway has no pointer to click the applet with. Any
-other value is ignored.
+`SUNDOG_OPEN` is a test aid. Set to `popup`, `settings` or `about` when the
+applet starts, it opens the popup by itself on the forecast page, the
+settings page or the About page, once the panel window is shown, since a
+headless sway has no pointer to click the applet with. Any other value is
+ignored.
 
 ## Credits
 
@@ -176,7 +192,9 @@ The place search uses the
 [Open-Meteo geocoding API](https://open-meteo.com/), with location data from
 [GeoNames](https://www.geonames.org/), under the licence
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The settings page
-shows the same credit, as plain text, under the search field.
+shows the same credit, as plain text, under the search field, and the About
+page names both sources of data, the forecast's and the place search's, with
+the state of each.
 
 ## Licence
 
