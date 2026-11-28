@@ -1333,6 +1333,65 @@ fn the_page_has_the_alert_block_then_its_groups_and_an_empty_field() {
     assert_eq!(applet.settings_view().coordinates_field, "");
 }
 
+// With the dark and the light theme of libcosmic, the search and the
+// coordinates field are rounded fully, in the component colour of the
+// card, with no border until they have the keyboard and then a 1 px border
+// in the accent colour. The search field starts with the glyph `search`,
+// which the coordinates field does not have, and the texts of `Search` and
+// `Add` are drawn at 13 px semibold.
+#[test]
+fn the_fields_and_their_buttons_have_the_look_of_the_page() {
+    for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
+        let colours = theme.cosmic();
+        let component = cosmic::iced::Background::Color(colours.primary(theme.transparent).component.base.into());
+        let round: cosmic::iced::border::Radius = colours.corner_radii.radius_xl.into();
+        for focused in [false, true] {
+            let look = settings_ui::field_appearance(&theme, focused);
+            assert_eq!(look.background, component, "{focused}");
+            assert_eq!(look.border_radius, round, "{focused}");
+        }
+        let plain = settings_ui::field_appearance(&theme, false);
+        assert_eq!(plain.border_width, 0.0);
+        let focused = settings_ui::field_appearance(&theme, true);
+        assert_eq!(focused.border_width, settings_ui::FIELD_BORDER);
+        assert_eq!(focused.border_width, 1.0);
+        assert_eq!(focused.border_color, Color::from(colours.accent_color()));
+    }
+
+    let mut applet = applet_with(denver_settings(), &[]);
+    open_settings(&mut applet);
+    let shown = applet.settings_view();
+    let group = layout_in(settings_ui::add_place(&shown), CONTENT_WIDTH);
+    let rows = group.children();
+    let (search, coordinates) = (leaves(&rows[0]), leaves(rows.last().unwrap()));
+    assert_eq!(search.len(), coordinates.len() + 1, "{search:?} {coordinates:?}");
+    // The field lays out its text before its glyph, so the glyph is found
+    // by its size, and drawn left of the text.
+    let glyphs: Vec<_> = search
+        .iter()
+        .filter(|leaf| (leaf.width, leaf.height) == (16.0, 16.0))
+        .collect();
+    assert_eq!(glyphs.len(), 1, "{search:?}");
+    assert!(glyphs[0].x < search[0].x, "{search:?}");
+    assert!(
+        coordinates.iter().all(|leaf| (leaf.width, leaf.height) != (16.0, 16.0)),
+        "{coordinates:?}"
+    );
+
+    let semibold = cosmic::iced::Font {
+        weight: settings_ui::BUTTON_WEIGHT,
+        ..cosmic::font::default()
+    };
+    assert_eq!(semibold, cosmic::font::semibold());
+    let drawn = super::alerts::tests::texts_in(settings_ui::add_place(&shown), CONTENT_WIDTH);
+    for label in [crate::settings::SEARCH, crate::settings::ADD] {
+        let found: Vec<_> = drawn.iter().filter(|d| d.content == label).collect();
+        assert_eq!(found.len(), 1, "{label}");
+        assert_eq!(found[0].size, 13.0, "{label}");
+        assert_eq!(found[0].font, semibold, "{label}");
+    }
+}
+
 /// A place of the fixtures of My places: its name or `null`, and its
 /// coordinates.
 fn entry_value(entry: &PlaceEntry) -> serde_json::Value {

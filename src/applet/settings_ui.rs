@@ -4,7 +4,9 @@
 
 use cosmic::iced::widget::container;
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
+use cosmic::iced::font::Weight;
 use cosmic::widget;
+use cosmic::widget::text_input;
 use cosmic::{Element, theme};
 
 use super::forecast::{TOP_ROW, card_divider_style, divider_style, glyph};
@@ -41,8 +43,13 @@ const DELETE_GLYPH: u16 = 16;
 /// The size of the small texts under the items: the attribution and the
 /// line about following the system.
 const SMALL_TEXT: u16 = 11;
-/// The size of the texts of the buttons `Search` and `Add`.
+/// The size and the weight of the texts of the buttons `Search` and `Add`.
 const BUTTON_TEXT: u16 = 13;
+pub(super) const BUTTON_WEIGHT: Weight = Weight::Semibold;
+/// The size of the glyph at the start of the search field.
+const FIELD_GLYPH: u16 = 16;
+/// The width of the border of a field that has the keyboard.
+pub(super) const FIELD_BORDER: f32 = 1.0;
 /// A result of the search: the room between its parts, its padding and
 /// its corner radius.
 const RESULT_GAP: f32 = 8.0;
@@ -321,6 +328,8 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     let search = widget::row::with_capacity(2)
         .push(
             widget::text_input(page::SEARCH_PLACEHOLDER, shown.search_field.clone())
+                .leading_icon(glyph(glyphs::SEARCH, FIELD_GLYPH, muted))
+                .style(field_style())
                 .on_input(Message::SearchInput)
                 .on_submit(|_| Message::Search)
                 .width(Length::Fill),
@@ -328,6 +337,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
         .push(
             widget::button::standard(page::SEARCH)
                 .font_size(BUTTON_TEXT)
+                .font_weight(BUTTON_WEIGHT)
                 .on_press(Message::Search),
         )
         .spacing(ADD_GAP)
@@ -346,6 +356,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
                 page::COORDINATES_PLACEHOLDER,
                 shown.coordinates_field.clone(),
             )
+            .style(field_style())
             .on_input(Message::CoordinatesInput)
             .on_submit(|_| Message::AddCoordinates)
             .width(Length::Fill),
@@ -353,6 +364,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
         .push(
             widget::button::suggested(page::ADD)
                 .font_size(BUTTON_TEXT)
+                .font_weight(BUTTON_WEIGHT)
                 .on_press(Message::AddCoordinates),
         )
         .spacing(ADD_GAP)
@@ -362,6 +374,41 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
         column = column.push(widget::text::body(message));
     }
     column.into()
+}
+
+/// The look of the search and the coordinates field: rounded fully, in
+/// the component colour of the card they sit on, with no border until the
+/// field has the keyboard and then a thin one in the accent colour. The
+/// toolkit's own field has a small radius, a pale background and a border
+/// that is always there, which reads as a different control from the
+/// rest of the page.
+fn field_style() -> theme::TextInput {
+    theme::TextInput::Custom {
+        active: Box::new(|theme| field_appearance(theme, false)),
+        error: Box::new(|theme| field_appearance(theme, false)),
+        hovered: Box::new(|theme| field_appearance(theme, false)),
+        focused: Box::new(|theme| field_appearance(theme, true)),
+        disabled: Box::new(|theme| field_appearance(theme, false)),
+    }
+}
+
+/// The look of a field, with the keyboard or without. The colours of the
+/// text, the placeholder and the selection stay the toolkit's.
+pub(super) fn field_appearance(theme: &cosmic::Theme, focused: bool) -> text_input::Appearance {
+    let plain = <cosmic::Theme as text_input::StyleSheet>::active(theme, &Default::default());
+    let colours = theme.cosmic();
+    text_input::Appearance {
+        background: Background::Color(colours.primary(theme.transparent).component.base.into()),
+        border_radius: colours.corner_radii.radius_xl.into(),
+        border_offset: None,
+        border_width: if focused { FIELD_BORDER } else { 0.0 },
+        border_color: if focused {
+            colours.accent_color().into()
+        } else {
+            Color::TRANSPARENT
+        },
+        ..plain
+    }
 }
 
 /// A result of the search: a row of the whole width with the glyph

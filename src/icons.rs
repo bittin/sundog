@@ -169,15 +169,17 @@ pub mod glyphs {
     pub const DELETE: &[u8] = glyph!("delete");
     /// A result of the place search, which adds the place when pressed.
     pub const LIST_ADD: &[u8] = glyph!("list-add");
+    /// The start of the place search field.
+    pub const SEARCH: &[u8] = glyph!("search");
     /// The end of a link that opens in the browser.
     pub const EXTERNAL_LINK: &[u8] = glyph!("external-link");
     /// The button that copies text to the clipboard.
     pub const COPY: &[u8] = glyph!("copy");
 
     /// Every glyph by the name that the view state gives it, which is the
-    /// file name without `-symbolic.svg`. The glyphs that no page draws
-    /// yet are here as well, so that every file of the folder is built in
-    /// and checked against its source.
+    /// file name without `-symbolic.svg`. The glyphs that a page draws by
+    /// their own constant are here as well, so that every file of the
+    /// folder is built in and checked against its source.
     pub const ALL: [(&str, &[u8]); 17] = [
         ("thermometer", glyph!("thermometer")),
         ("wind", glyph!("wind")),
@@ -192,7 +194,7 @@ pub mod glyphs {
         ("info", INFO),
         ("delete", DELETE),
         ("list-add", LIST_ADD),
-        ("search", glyph!("search")),
+        ("search", SEARCH),
         ("external-link", EXTERNAL_LINK),
         ("copy", COPY),
         ("warning", WARNING),
