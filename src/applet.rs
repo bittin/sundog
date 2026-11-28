@@ -2711,13 +2711,16 @@ mod tests {
 
         let mut update = moderate;
         update.alerts[0].id = format!("{id}.update");
-        set_wall(t0.plus(33));
+        // The new blink starts at second 36, when a cycle kept from second
+        // 0 would show the plain frame, so only a new cycle shows the
+        // badged frame there and the plain one 5 s later.
+        set_wall(t0.plus(36));
         applet.refresh.hold_alerts(Some(update), None);
         let _ = applet.update(Message::Blink);
         assert!(!applet.refresh.viewed().contains(&id));
         assert_eq!(subscriptions(&applet), without + 1);
-        assert_eq!(at_second(&mut applet, 33), Frame::Badged);
-        assert_eq!(at_second(&mut applet, 38), Frame::Plain);
+        assert_eq!(at_second(&mut applet, 36), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 41), Frame::Plain);
 
         for (mark, frame) in [
             (crate::config::AlertMark::Steady, Frame::Badged),
