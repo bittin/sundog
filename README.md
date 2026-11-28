@@ -14,8 +14,10 @@ endorsed by the National Weather Service.
 ## Build
 
 The build needs Rust (the version in `rust-toolchain.toml`, which rustup
-installs on its own), git, python3, pkg-config and the development files of
-xkbcommon. On Debian: `apt install git python3 pkg-config libxkbcommon-dev`.
+installs on its own), git, python3, pkg-config, the development files of
+xkbcommon, and `appstreamcli`, with which the tests check the AppStream
+file of the app. On Debian: `apt install git python3 pkg-config
+libxkbcommon-dev appstream`.
 
     make check        # format, lints, tests, licence check
     make sway-check   # start the applet in a headless sway and check it stays up
