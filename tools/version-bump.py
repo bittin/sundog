@@ -8,28 +8,41 @@ VERSION, which release tooling reads without running cargo. A build with
 change together or not at all. The User-Agent of every request is built from
 the package version, so it follows without a change of its own.
 
+A release also writes the AppStream metainfo file, which a software centre
+reads to show the version and the day it came out. For a version with no
+pre-release label the file gets one releases element with that version and
+the UTC date of the run, in place of the one it had, so that a bump run
+twice still leaves a single element. A version with a label, such as
+0.2.0-dev, is no release, and the metainfo file stays as it is.
+
 usage: version-bump.py <version> [--root DIR]
 
 The version is three numbers, such as 0.1.0, and may end in a pre-release
 label after a hyphen, such as 0.2.0-dev. --root names the tree to change; the
 default is the tree this tool is in, and the tests use a copy.
 
-Exit 0 when the three files hold the version, also when they already did;
-1 with the reason when the version has another form or a file lacks the line
-to change, and then no file is changed.
+Exit 0 when the files hold the version, also when they already did; 1 with
+the reason when the version has another form or a file lacks the part to
+change, and then no file is changed.
 """
 
 import argparse
+import datetime
 import pathlib
 import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+METAINFO = pathlib.Path("data/io.github.elalonde.sundog.metainfo.xml")
 
 VERSION_FORM = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?")
 SECTION = re.compile(r"^\[.*\]\s*$")
 VERSION_LINE = re.compile(r'^version = "[^"]*"$')
 NAME_LINE = re.compile(r'^name = "([^"]*)"$')
+COMPONENT_START = re.compile(r"^<component\b")
+COMPONENT_END = "</component>"
+RELEASES_START = "<releases>"
+RELEASES_END = "</releases>"
 
 
 class BumpError(Exception):
@@ -87,6 +100,46 @@ def bump_lock(text, name, version):
     return "\n[[package]]\n".join(blocks)
 
 
+def bump_metainfo(text, version, date):
+    """Return the new text of the metainfo file, with one releases element.
+
+    The file is read line by line rather than as XML, so that every other
+    line keeps its bytes. A releases element that is there is taken out
+    first, which is how a second bump replaces it instead of adding one.
+    The new element goes right before the end of the component, indented as
+    the first child of the component is.
+    """
+    lines = text.split("\n")
+    opened = [i for i, line in enumerate(lines) if "<releases" in line]
+    closed = [i for i, line in enumerate(lines) if RELEASES_END in line]
+    if len(opened) > 1 or len(opened) != len(closed):
+        raise BumpError("the metainfo file does not have at most one releases element "
+                        "with an opening and a closing line")
+    if opened:
+        start, end = opened[0], closed[0]
+        if (end <= start or lines[start].strip() != RELEASES_START
+                or lines[end].strip() != RELEASES_END):
+            raise BumpError("the releases element of the metainfo file does not have "
+                            "its own opening and closing lines")
+        del lines[start:end + 1]
+    starts = [i for i, line in enumerate(lines) if COMPONENT_START.match(line)]
+    ends = [i for i, line in enumerate(lines) if line.strip() == COMPONENT_END]
+    if len(starts) != 1 or len(ends) != 1 or ends[0] <= starts[0] + 1:
+        raise BumpError("the metainfo file does not have one component with its "
+                        "children on lines of their own")
+    child = lines[starts[0] + 1]
+    indent = child[:len(child) - len(child.lstrip())]
+    if not indent:
+        raise BumpError("the first child of the component in the metainfo file is "
+                        "not indented")
+    lines[ends[0]:ends[0]] = [
+        f"{indent}{RELEASES_START}",
+        f'{indent * 2}<release version="{version}" date="{date}"/>',
+        f"{indent}{RELEASES_END}",
+    ]
+    return "\n".join(lines)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="version-bump.py")
     parser.add_argument("version")
@@ -97,20 +150,35 @@ def main(argv):
               "(make version-bump VERSION=X.Y.Z)", file=sys.stderr)
         return 1
     root = pathlib.Path(args.root)
+    release = "-" not in args.version
+    new_metainfo = None
     try:
         manifest = (root / "Cargo.toml").read_text(encoding="utf-8")
         lock = (root / "Cargo.lock").read_text(encoding="utf-8")
         name, new_manifest = bump_manifest(manifest, args.version)
         new_lock = bump_lock(lock, name, args.version)
+        if release:
+            metainfo = (root / METAINFO).read_text(encoding="utf-8")
+            today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+            new_metainfo = bump_metainfo(metainfo, args.version, today)
     except (OSError, BumpError) as error:
-        print(f"version-bump: {getattr(error, 'strerror', None) or error}", file=sys.stderr)
+        reason = getattr(error, "strerror", None)
+        if reason and getattr(error, "filename", None):
+            reason = f"{error.filename}: {reason}"
+        print(f"version-bump: {reason or error}", file=sys.stderr)
         return 1
     # Every new text is made before the first write, so a file that cannot be
     # changed leaves the others as they were.
     (root / "Cargo.toml").write_text(new_manifest, encoding="utf-8")
     (root / "Cargo.lock").write_text(new_lock, encoding="utf-8")
     (root / "VERSION").write_text(args.version + "\n", encoding="utf-8")
-    print(f"version-bump: Cargo.toml, Cargo.lock and VERSION hold {args.version}")
+    if new_metainfo is not None:
+        (root / METAINFO).write_text(new_metainfo, encoding="utf-8")
+        print(f"version-bump: Cargo.toml, Cargo.lock, VERSION and {METAINFO} hold "
+              f"{args.version}")
+    else:
+        print(f"version-bump: Cargo.toml, Cargo.lock and VERSION hold {args.version}; "
+              f"{METAINFO} is left as it is for a version with a label")
     return 0
 
 
