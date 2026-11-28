@@ -227,6 +227,13 @@ impl<'a> Cursor<'a> {
         Some(value)
     }
 
+    /// Skips the ASCII digits at the start and says how many there were.
+    fn skip_digits(&mut self) -> usize {
+        let count = self.rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        self.rest = &self.rest[count..];
+        count
+    }
+
     fn byte(&mut self, expected: u8) -> Option<()> {
         match self.rest.split_first() {
             Some((&b, rest)) if b == expected => {
@@ -282,7 +289,12 @@ pub fn parse_iso(text: &str) -> Option<OffsetTime> {
     let second = c.digits(2)?;
     if c.peek() == Some(b'.') {
         c.byte(b'.')?;
-        c.number()?;
+        // The fraction may have any number of digits; none of them changes
+        // the whole second that the model keeps, so they are only skipped.
+        // Reading them as a number would overflow on a long fraction.
+        if c.skip_digits() == 0 {
+            return None;
+        }
     }
     let offset_seconds = match c.peek()? {
         b'Z' => {
@@ -415,6 +427,19 @@ mod tests {
                 .to_string(),
             "2026-11-24T01:10:00Z"
         );
+    }
+
+    // A fraction of a second may have any number of digits: with thirteen
+    // or with forty, the time reads as the same whole second, and the
+    // fraction is dropped. A point with no digit after it is not a fraction.
+    #[test]
+    fn a_fraction_of_any_length_is_read_and_dropped() {
+        let long = parse_iso("2026-11-23T18:00:00.1234567890123-07:00").unwrap();
+        assert_eq!(long.time.to_string(), "2026-11-24T01:00:00Z");
+        assert_eq!(long.offset_seconds, -7 * 3600);
+        let longer = format!("2026-11-24T01:00:00.{}Z", "9".repeat(40));
+        assert_eq!(parse_iso(&longer).unwrap().time, long.time);
+        assert_eq!(parse_iso("2026-11-24T01:00:00.Z"), None);
     }
 
     // A time without an offset, or one that is not a real time, is refused

@@ -295,6 +295,18 @@ fn each_time_of_the_table_reads_as_expected() {
     assert_eq!(alert_time(&json!(1_795_483_945)), None);
 }
 
+// An alert time with a fraction of thirteen digits reads as the same whole
+// second as without it, since the fraction may have any number of digits
+// and is dropped.
+#[test]
+fn an_alert_time_with_a_long_fraction_reads() {
+    let got = alert_time(&json!("2026-11-24T23:00:00.1234567890123-06:00"));
+    assert_eq!(
+        got.map(|t| t.to_string()).as_deref(),
+        Some("2026-11-25T05:00:00Z")
+    );
+}
+
 // Each severity of the expected table gives its level: the four named
 // levels in any letter case and with spaces around them, and `unknown` for
 // anything else.
