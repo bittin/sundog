@@ -544,3 +544,37 @@ fn observed(
         snow_mm: from_hour(|h| h.snow_mm),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::present_graupel;
+    use serde_json::json;
+
+    // The present weather of an observation comes from the network, so
+    // any value can stand there. A value that is not a list, an empty
+    // list, and items that are not objects or whose `weather` is not a
+    // text say nothing, and none of them makes the check panic; the one
+    // item with `snow_pellets` beside them still gives graupel.
+    #[test]
+    fn present_weather_of_any_type_gives_graupel_only_from_snow_pellets() {
+        for value in [
+            json!(null),
+            json!("snow_pellets"),
+            json!({"weather": "snow_pellets"}),
+            json!([]),
+            json!([7, "snow_pellets", null, {"weather": 7}, {"intensity": "light"}]),
+        ] {
+            assert!(!present_graupel(&value), "{value}");
+        }
+        assert!(present_graupel(&json!([
+            7,
+            "snow_pellets",
+            {"weather": 7},
+            {"weather": "snow_pellets"},
+        ])));
+        assert!(!present_graupel(&json!([
+            {"weather": "snow_pellets"},
+            {"weather": "thunderstorms"},
+        ])));
+    }
+}
