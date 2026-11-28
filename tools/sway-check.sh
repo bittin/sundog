@@ -59,6 +59,13 @@ app_id=io.github.elalonde.sundog
 wait_seconds=10
 settle_seconds=${SWAY_CHECK_SETTLE_SECONDS:-30}
 here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+# The weather icons that the binary holds, as files of the source tree.
+weather_icons="$here/../data/icons/weather"
+
+# The size in bytes of the weather icon file $1.
+icon_size() {
+	stat -c %s -- "$weather_icons/$1"
+}
 
 from_disk=
 own_home=
@@ -257,10 +264,11 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 	# With no config there is no place and no forecast, so the panel has to
 	# show sundog's own icon for nothing to show, drawn from the bytes in the
 	# binary, and never an icon of the theme. The applet logs each icon it
-	# shows, with where it comes from.
+	# shows, with where it comes from and, for a built-in file, the number of
+	# bytes the binary gives for it, which has to be the size of the file.
 	case "$name" in
 	plain | popup | settings)
-		if ! grep -q 'panel icon: unknown.svg, built in$' "$log"; then
+		if ! grep -q "panel icon: unknown.svg, built in, $(icon_size unknown.svg) bytes\$" "$log"; then
 			lacking="the panel did not show the built-in unknown.svg"
 			return 0
 		fi
@@ -285,6 +293,18 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 			shown && /round failed: network$/ { found = 1 }
 			END { exit !found }' "$log"; then
 			lacking="no round failed on the closed proxy port after the start"
+			return 0
+		fi
+		# The saved forecast gives a weather icon, which depends on the time
+		# of day, so any built-in weather file but the one for nothing to
+		# show will do, with the bytes of that file.
+		local icon file
+		icon=$(grep -o 'panel icon: [a-z0-9-]*\.svg, built in, [0-9]* bytes$' "$log" |
+			grep -v 'panel icon: unknown\.svg' | tail -n 1 || true)
+		file=$(sed -E 's/^panel icon: ([^,]*),.*/\1/' <<<"$icon")
+		if [ -z "$icon" ] || [ ! -f "$weather_icons/$file" ] ||
+			[ "$icon" != "panel icon: $file, built in, $(icon_size "$file") bytes" ]; then
+			lacking="the panel did not show a built-in weather file for the saved forecast"
 			return 0
 		fi
 		# The saved Denver alert answer holds no alert.
@@ -383,6 +403,7 @@ run() {
 		;;
 	from-disk)
 		echo "sway-check: the applet shows the saved temperature at start, before any request"
+		echo "sway-check: the panel shows a built-in weather file for the saved forecast"
 		echo "sway-check: with no saved alert the panel shows no alert mark"
 		;;
 	from-disk-alert)

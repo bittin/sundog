@@ -3,7 +3,9 @@
 # writing outside its own folder, also when the window shows only after the
 # first 10 s, and it fails for an applet that exits at
 # start, for one that stays up but never shows a window, for a window with a
-# frame, with a forecast on disk for an applet that does not show it or that
+# frame, for a panel icon that the binary does not hold, with no place and
+# with a forecast on disk, with a forecast on disk for an applet that does
+# not show it or that
 # does not show the saved alert, for an applet that ignores the start option
 # that opens the popup, and for one that exits after the popup opened.
 #
@@ -102,6 +104,22 @@ swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)" \
 wait'
 if "${broken_settle[@]}" "$check" sh -c "$framed" "$applet" 2>/dev/null; then
 	fail "the check passes for an applet window with a frame"
+fi
+
+# The real applet whose log says that each icon file it shows is not built
+# in, as it would for a name that the binary holds no bytes for, makes the
+# check fail: with no place, for want of the built-in unknown.svg, and with a
+# forecast on disk, for want of a built-in weather file. Each names its run.
+not_built_in='"$0" 2>&1 | sed -u "s/, built in, [0-9]* bytes\$/, not built in/"'
+if reason=$("${broken_settle[@]}" "$check" sh -c "$not_built_in" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet whose panel icon is not built in"
+elif ! grep -q '^sway-check: run plain: the panel did not show the built-in unknown.svg' <<<"$reason"; then
+	fail "the check fails for an applet whose panel icon is not built in, but not for that reason"
+fi
+if reason=$("${broken_settle[@]}" "$check" --from-disk sh -c "$not_built_in" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet whose weather icon is not built in"
+elif ! grep -q '^sway-check: run from-disk: the panel did not show a built-in weather file' <<<"$reason"; then
+	fail "the check fails for an applet whose weather icon is not built in, but not for that reason"
 fi
 
 # The real applet that starts only 11 s after the check started it shows its

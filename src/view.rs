@@ -86,11 +86,16 @@ pub enum Icon {
 }
 
 impl Icon {
-    /// The icon as the log writes it: the file's name, or the theme
-    /// icon's name with where it comes from.
+    /// The icon as the log writes it: the name with where it comes from.
+    /// A file is said to be built in only when the binary holds its bytes,
+    /// so that the log of a headless panel shows a name the view chose but
+    /// that would draw nothing.
     pub fn describe(self) -> String {
         match self {
-            Icon::File(name) => format!("{name}, built in"),
+            Icon::File(name) => match icons::bytes(name) {
+                Some(bytes) => format!("{name}, built in, {} bytes", bytes.len()),
+                None => format!("{name}, not built in"),
+            },
             Icon::Theme(name) => format!("{name}, from the theme"),
         }
     }
@@ -604,6 +609,31 @@ mod tests {
         let shown = panel(&state(Some(&no_current), None), now);
         assert_eq!(shown.icon, Icon::File("unknown.svg"));
         assert_eq!(shown.text, "--°F");
+    }
+
+    // The log line of an icon file gives the number of bytes the binary
+    // holds for it, which is the size of the file in the source tree; a
+    // name with no file says that it is not built in, and a theme icon says
+    // where it comes from.
+    #[test]
+    fn the_log_says_where_each_icon_comes_from() {
+        let size = std::fs::metadata(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/icons/weather/rain.svg"),
+        )
+        .unwrap()
+        .len();
+        assert_eq!(
+            Icon::File("rain.svg").describe(),
+            format!("rain.svg, built in, {size} bytes")
+        );
+        assert_eq!(
+            Icon::File("no-such-icon.svg").describe(),
+            "no-such-icon.svg, not built in"
+        );
+        assert_eq!(
+            Icon::Theme("weather-clear-symbolic").describe(),
+            "weather-clear-symbolic, from the theme"
+        );
     }
 
     /// The name of the icon file that the panel shows; a theme icon fails
