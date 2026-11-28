@@ -26,7 +26,7 @@ const FORECAST_CASES: [&str; 11] = [
 ];
 
 /// The sequences of My places.
-const SEQUENCES: [&str; 7] = [
+const SEQUENCES: [&str; 8] = [
     "from-0.1-config",
     "no-place",
     "three-places",
@@ -34,6 +34,7 @@ const SEQUENCES: [&str; 7] = [
     "broken-file",
     "bad-entries",
     "current-not-listed",
+    "current-not-listed-add",
 ];
 
 /// The cases of the About page.

@@ -1440,7 +1440,7 @@ fn list_value(list: &[PlaceEntry]) -> serde_json::Value {
 }
 
 /// The names of the sequences of My places.
-const SEQUENCES: [&str; 7] = [
+const SEQUENCES: [&str; 8] = [
     "from-0.1-config",
     "no-place",
     "three-places",
@@ -1448,6 +1448,7 @@ const SEQUENCES: [&str; 7] = [
     "broken-file",
     "bad-entries",
     "current-not-listed",
+    "current-not-listed-add",
 ];
 
 /// The settings at the start of a sequence: its files written in a test
