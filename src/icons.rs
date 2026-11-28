@@ -159,6 +159,44 @@ pub mod glyphs {
     pub const CHEVRON_DOWN: &[u8] = glyph!("chevron-down");
     /// The chevron after a text that closes what is open above it.
     pub const CHEVRON_UP: &[u8] = glyph!("chevron-up");
+    /// The arrow of the button that goes back to the forecast page.
+    pub const GO_PREVIOUS: &[u8] = glyph!("go-previous");
+    /// The menu entry that shows the settings page.
+    pub const GEAR: &[u8] = glyph!("gear");
+    /// The menu entry that shows the About page.
+    pub const INFO: &[u8] = glyph!("info");
+
+    /// Every glyph by the name that the view state gives it, which is the
+    /// file name without `-symbolic.svg`. The glyphs that no page draws
+    /// yet are here as well, so that every file of the folder is built in
+    /// and checked against its source.
+    pub const ALL: [(&str, &[u8]); 17] = [
+        ("thermometer", glyph!("thermometer")),
+        ("wind", glyph!("wind")),
+        ("drop", glyph!("drop")),
+        ("umbrella", glyph!("umbrella")),
+        ("snowflake", glyph!("snowflake")),
+        ("clock", glyph!("clock")),
+        ("chevron-down", CHEVRON_DOWN),
+        ("chevron-up", CHEVRON_UP),
+        ("go-previous", GO_PREVIOUS),
+        ("gear", GEAR),
+        ("info", INFO),
+        ("delete", glyph!("delete")),
+        ("list-add", glyph!("list-add")),
+        ("search", glyph!("search")),
+        ("external-link", glyph!("external-link")),
+        ("copy", glyph!("copy")),
+        ("warning", WARNING),
+    ];
+
+    /// The bytes of the glyph `name`, or none for a name that is not one
+    /// of the glyphs.
+    pub fn bytes(name: &str) -> Option<&'static [u8]> {
+        ALL.iter()
+            .find(|(glyph, _)| *glyph == name)
+            .map(|(_, bytes)| *bytes)
+    }
 }
 
 /// The "!" badge that marks an active weather alert on the panel's icon: a

@@ -1,12 +1,14 @@
 //! What the popup shows, worked out from the forecast without the toolkit.
 //!
-//! The popup opens from the panel button and has two pages: the forecast
-//! page and the settings page. The forecast page is drawn from a plain value,
-//! `ForecastView`, which this module computes from memory only: the forecast
-//! (when there is one), the clock, the user's settings, the last error, the
-//! time zone of the place, and the alerts with the cards the user opened. Keeping it apart from the drawing lets the
-//! tests compare every text with the expected files, and keeps the work of
-//! drawing small enough that it never makes the panel wait.
+//! The popup opens from the panel button and has three pages: the forecast
+//! page, the settings page and the About page. The forecast page is drawn
+//! from a plain value, `ForecastView`, which this module computes from
+//! memory only: the forecast (when there is one), the clock, the user's
+//! settings, the last error, the time zone and the coordinates of the
+//! place, and the alerts with the cards the user opened. Keeping it apart
+//! from the drawing lets the tests compare every text with the expected
+//! files, and keeps the work of drawing small enough that it never makes
+//! the panel wait.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -15,21 +17,22 @@ use jiff::Timestamp;
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 use serde::Serialize;
 
+use crate::icons;
 use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{
-    BroadCondition, Condition, Current, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
+    BroadCondition, Condition, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
 };
 use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
 use crate::view;
 
-/// The headings of the forecast page's body, from top to bottom: the
-/// current conditions, the hours ahead and the days ahead.
-pub const SECTIONS: [&str; 3] = ["Now", "Next 24 hours", "Next 7 days"];
-
 /// The text in place of the condition when the forecast has no current
 /// conditions.
 pub const NO_CURRENT: &str = "No current conditions";
+
+/// The title of the card of the days ahead. The heading line of a card
+/// draws its title in capitals.
+pub const DAYS_TITLE: &str = "5 days";
 
 /// The body of the forecast page when no place is set.
 pub const CHOOSE_PLACE: &str = "Choose a place in the settings";
@@ -107,11 +110,25 @@ pub const SETTINGS: &str = "Settings";
 /// The label of the button that goes back to the forecast page.
 pub const BACK: &str = "Back";
 
-/// The two pages of the popup.
+/// The menu entry that shows the About page.
+pub const ABOUT: &str = "About sundog";
+
+/// The title of the About page, in its top row beside `Back`.
+pub const ABOUT_TITLE: &str = "About";
+
+/// The entries of the menu at the bottom of the forecast page, from top to
+/// bottom: each label, the glyph before it, and the page it shows.
+pub const MENU: [(&str, &str, Page); 2] = [
+    (SETTINGS, "gear", Page::Settings),
+    (ABOUT, "info", Page::About),
+];
+
+/// The three pages of the popup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Forecast,
     Settings,
+    About,
 }
 
 impl Page {
@@ -120,6 +137,7 @@ impl Page {
         match self {
             Page::Forecast => "forecast",
             Page::Settings => "settings",
+            Page::About => "about",
         }
     }
 }
@@ -174,8 +192,41 @@ pub struct Inputs<'a> {
     /// Whether the user pressed the line that stands for the alerts after
     /// the first two, which then shows every card, while the popup is open.
     pub all_alerts: bool,
-    /// The clock that the times of the alerts are written on.
+    /// The clock that the times of the page are written on.
     pub clock: Clock,
+    /// The mark between the whole part and the decimals of a snow amount.
+    pub decimal_mark: DecimalMark,
+    /// The latitude and the longitude of the place, from which the icon of
+    /// the current conditions draws the sun and the moon where they stand.
+    pub coordinates: Option<(f64, f64)>,
+    /// Which of the two forecast cards the user has opened while the popup
+    /// is open.
+    pub expansions: Expansions,
+}
+
+/// Which of the forecast cards are expanded. Both start collapsed at each
+/// opening of the popup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Expansions {
+    /// The card of the current conditions, which then shows the hours
+    /// ahead.
+    pub current: bool,
+    /// The card of the days ahead.
+    pub daily: bool,
+}
+
+/// The mark between the whole part and the decimals of an amount of snow.
+/// Only snow amounts take it: coordinates keep the point everywhere, since
+/// they are typed and read back in that form.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DecimalMark {
+    /// `0.6 in`.
+    #[default]
+    Point,
+    /// `0,6 in`. No setting picks this mark yet, so only the tests
+    /// construct it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Comma,
 }
 
 /// The clock that a time of day is written on.
@@ -197,10 +248,7 @@ pub struct ForecastView {
     /// The alert section, which comes before the rest of the body whether
     /// there is a forecast or not.
     pub alerts: AlertsView,
-    /// The headings of the body in order. They are shown only with a
-    /// forecast; without one the body says why there is none.
-    pub sections: Vec<&'static str>,
-    /// The current conditions, with a forecast.
+    /// The card of the current conditions, with a forecast.
     pub current: Option<CurrentView>,
     /// The hours ahead, the hour under way first.
     pub hourly: Vec<HourView>,
@@ -210,12 +258,17 @@ pub struct ForecastView {
     pub daily: Vec<DayView>,
     /// With a forecast that has no day left ahead, the note that says so.
     pub daily_note: Option<&'static str>,
-    /// Without a forecast, the one text of the body: why there is none.
+    /// Without a forecast, the text of the one card of the body: why there
+    /// is none.
     pub message: Option<String>,
-    /// Whether the bottom row has the button to the settings page. Every
+    /// Whether the menu with the entries of `MENU` ends the page. Every
     /// forecast page has it, so that a user with no place set, or whose
     /// forecast fails, can always reach the place to fix it.
-    pub settings_button: bool,
+    pub menu: bool,
+    /// Whether the card of the current conditions is expanded.
+    pub current_expanded: bool,
+    /// Whether the card of the days ahead is expanded.
+    pub daily_expanded: bool,
 }
 
 /// One hour of the section `Next 24 hours`, its texts in the order shown.
@@ -249,31 +302,52 @@ pub struct DayView {
     pub snow: String,
 }
 
-/// The top of the forecast page: which place, and how current the data is.
+/// The top of the forecast page: which place, and whether its data needs a
+/// warning.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Header {
     pub place: String,
-    /// With a forecast: its age, and the error of the last round when that
-    /// round failed. Without one: nothing.
-    pub status: Vec<String>,
+    /// With a forecast whose last round failed or whose data is too old,
+    /// the one line that says so. Fresh data, and a page with no forecast,
+    /// have none: the age is in the tile `Updated`, and the card of a page
+    /// with no forecast says why.
+    pub warning: Option<String>,
 }
 
-/// The texts of the current conditions. A forecast with no current
-/// conditions shows only an icon, an unknown temperature and a note, and
-/// leaves every other line out.
+/// The card of the current conditions: the large icon with the temperature
+/// and the condition, today's high and low, the tiles of the values and
+/// the line that says where the values come from. A forecast with no
+/// current conditions has the icon of an unknown condition, an unknown
+/// temperature, a note in place of the condition and the tile `Updated`
+/// alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CurrentView {
+    /// The icon file of the conditions at now, with the sun and the moon
+    /// where they stand at the place.
     pub icon: &'static str,
     pub temperature: String,
     pub condition: String,
-    pub feels_like: Option<String>,
-    pub wind: Option<String>,
-    pub humidity: Option<String>,
-    pub precipitation: Option<String>,
-    pub snow: Option<String>,
+    /// `High 52°` and `Low 26°`, from the forecast of today at the place.
+    /// In the evening the first day of the forecast is tomorrow, and both
+    /// are left out, so that tomorrow's values never read as today's.
+    pub high: Option<String>,
+    pub low: Option<String>,
+    pub tiles: Vec<Tile>,
     /// Where the values come from: a station's measurement or the forecast
     /// of the hour, with its time.
     pub source: Option<String>,
+}
+
+/// One tile of the card of the current conditions: a small glyph and a
+/// label over the value, and a second line under it where there is one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Tile {
+    /// The name of the glyph, as `icons::glyphs::bytes` takes it.
+    pub glyph: &'static str,
+    pub label: &'static str,
+    pub value: String,
+    /// The gust under the wind's speed.
+    pub sub: Option<String>,
 }
 
 /// The alert block, first in the body of the forecast page. It has no
@@ -362,31 +436,30 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             ForecastView {
                 header,
                 alerts,
-                sections: SECTIONS.to_vec(),
-                current: Some(current_view(
-                    model.current.as_ref(),
-                    inputs.unit,
-                    inputs.zone,
-                )),
+                current: Some(current_view(model, inputs)),
                 hourly_note: hourly.is_empty().then_some(NO_HOURLY),
                 hourly,
                 daily_note: daily.is_empty().then_some(NO_DAILY),
                 daily,
                 message: None,
-                settings_button: true,
+                menu: true,
+                current_expanded: inputs.expansions.current,
+                daily_expanded: inputs.expansions.daily,
             }
         }
+        // The card of the page with no forecast does not expand.
         None => ForecastView {
             header,
             alerts,
-            sections: Vec::new(),
             current: None,
             hourly: Vec::new(),
             hourly_note: None,
             daily: Vec::new(),
             daily_note: None,
             message: Some(no_forecast_message(inputs)),
-            settings_button: true,
+            menu: true,
+            current_expanded: false,
+            daily_expanded: false,
         },
     }
 }
@@ -670,20 +743,24 @@ pub fn date_in(time: Time, zone: &TimeZone) -> Option<Date> {
 }
 
 /// The header. The place line prefers the name the user chose, then the
-/// town the forecast names, then the bare coordinates.
+/// town the forecast names, then the bare coordinates. The warning line
+/// joins a failed round and data too old into one line, so that the header
+/// never grows by more than one line.
 fn header(inputs: &Inputs) -> Header {
     let place = place_line(inputs.place_name, inputs.model, inputs.place);
-    let mut status = Vec::with_capacity(2);
-    if let Some(model) = inputs.model {
-        status.push(updated_line(
-            model.age_seconds(inputs.now),
-            view::too_old(model, inputs.now, inputs.refresh_minutes),
-        ));
-        if let Some(error) = inputs.error {
-            status.push(view::error_message(error));
+    let warning = inputs.model.and_then(|model| {
+        let too_old = view::too_old(model, inputs.now, inputs.refresh_minutes);
+        match (inputs.error, too_old) {
+            (Some(error), true) => Some(format!("Out of date: {}", view::error_message(error))),
+            (Some(error), false) => Some(view::error_message(error)),
+            (None, true) => Some(format!(
+                "Out of date, updated {}",
+                age_words(model.age_seconds(inputs.now))
+            )),
+            (None, false) => None,
         }
-    }
-    Header { place, status }
+    });
+    Header { place, warning }
 }
 
 /// The line that names the place, on the forecast page and the settings
@@ -701,20 +778,10 @@ pub fn place_line(
         .unwrap_or_else(|| view::NO_PLACE.to_owned())
 }
 
-/// The first status line: `Updated 12 min ago`, or `Out of date, updated 12
-/// min ago` when the data is too old by the panel's rule.
-pub fn updated_line(age_seconds: i64, too_old: bool) -> String {
-    if too_old {
-        format!("Out of date, updated {}", age_words(age_seconds))
-    } else {
-        format!("Updated {}", age_words(age_seconds))
-    }
-}
-
-/// The age after the word "updated": `just now` under a minute, else
-/// `12 min ago`, `5 h ago` or `3 d ago`, so that the line never reads
-/// "just now ago".
-fn age_words(seconds: i64) -> String {
+/// The age of the data with the word that follows it: `just now` under a
+/// minute, else `12 min ago`, `5 h ago` or `3 d ago`, so that no text
+/// reads "just now ago".
+pub fn age_words(seconds: i64) -> String {
     if seconds < 60 {
         "just now".to_owned()
     } else {
@@ -722,22 +789,28 @@ fn age_words(seconds: i64) -> String {
     }
 }
 
-/// The current conditions as the section `Now` shows them.
-fn current_view(current: Option<&Current>, unit: Unit, zone: &TimeZone) -> CurrentView {
-    let Some(current) = current else {
+/// The card of the current conditions of `model` at the inputs' now.
+fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
+    let unit = inputs.unit;
+    let (high, low) = todays_range(model, inputs);
+    let updated = Tile {
+        glyph: "clock",
+        label: "Updated",
+        value: age_words(model.age_seconds(inputs.now)),
+        sub: None,
+    };
+    let Some(current) = model.current.as_ref() else {
         return CurrentView {
-            icon: NO_DATA_ICON,
+            icon: icons::UNKNOWN,
             temperature: temperature(None, unit),
             condition: NO_CURRENT.to_owned(),
-            feels_like: None,
-            wind: None,
-            humidity: None,
-            precipitation: None,
-            snow: None,
+            high,
+            low,
+            tiles: vec![updated],
             source: None,
         };
     };
-    let time = clock(current.time, zone);
+    let time = time_on(current.time, inputs.zone, inputs.clock);
     let source = match (current.source, &current.station) {
         (Source::Observation, Some(station)) => format!("Measured at {station} at {time}"),
         // A measurement always names its station; without one, the time is
@@ -745,21 +818,127 @@ fn current_view(current: Option<&Current>, unit: Unit, zone: &TimeZone) -> Curre
         (Source::Observation, None) => format!("Measured at {time}"),
         (Source::Forecast, _) => format!("From the forecast for {time}"),
     };
+    let tile = |glyph, label, value| Tile {
+        glyph,
+        label,
+        value,
+        sub: None,
+    };
+    let wind = Tile {
+        sub: current
+            .wind_speed_kmh
+            .and(current.wind_gust_kmh)
+            .map(|gust| format!("gusts {}", wind_text(gust, unit))),
+        ..tile(
+            "wind",
+            "Wind",
+            wind_value(current.wind_speed_kmh, current.wind_direction_deg, unit),
+        )
+    };
     CurrentView {
-        icon: theme_icon(current.condition, current.is_day),
+        // The same file as the panel's at the same moment, so that the
+        // popup and the panel never show two skies.
+        icon: view::current_file(current, inputs.coordinates, inputs.now),
         temperature: temperature(current.temperature_c, unit),
-        condition: condition_text(current.condition).to_owned(),
-        feels_like: Some(feels_like(current.feels_like_c, unit)),
-        wind: Some(wind(
-            current.wind_speed_kmh,
-            current.wind_direction_deg,
-            current.wind_gust_kmh,
-            unit,
-        )),
-        humidity: Some(labelled_percent("Humidity", current.humidity_pct)),
-        precipitation: Some(labelled_percent("Precipitation", current.precip_chance_pct)),
-        snow: Some(snow(current.snow_mm, unit)),
+        // The tooltip's words for the condition, without the moon's phase
+        // or the sunrise that the tooltip adds: the icon beside it shows
+        // those.
+        condition: current.condition.text().to_owned(),
+        high,
+        low,
+        tiles: vec![
+            tile(
+                "thermometer",
+                "Feels like",
+                temperature(current.feels_like_c, unit),
+            ),
+            wind,
+            tile("drop", "Humidity", percent_value(current.humidity_pct)),
+            tile(
+                "umbrella",
+                "Precipitation",
+                percent_value(current.precip_chance_pct),
+            ),
+            tile(
+                "snowflake",
+                "Snow",
+                snow_value(current.snow_mm, unit, inputs.decimal_mark),
+            ),
+            updated,
+        ],
         source: Some(source),
+    }
+}
+
+/// `High <t>` and `Low <t>` of the day of the forecast whose date is today
+/// at the place, or neither when the forecast has no such day.
+fn todays_range(model: &Forecast, inputs: &Inputs) -> (Option<String>, Option<String>) {
+    let today = date_in(inputs.now, inputs.zone);
+    let Some(day) = model
+        .daily
+        .entries
+        .iter()
+        .find(|day| Some(day.date) == today)
+    else {
+        return (None, None);
+    };
+    (
+        Some(format!("High {}", degrees(day.temp_high_c, inputs.unit))),
+        Some(format!("Low {}", degrees(day.temp_low_c, inputs.unit))),
+    )
+}
+
+/// A temperature in °C in the user's unit without the unit's letter, for
+/// the places where the unit is plain from the large temperature: `22°`,
+/// `-3°`, or `--°` when the forecast has none.
+pub fn degrees(celsius: Option<f64>, unit: Unit) -> String {
+    match celsius {
+        Some(celsius) => {
+            let text = temperature_text(celsius, unit);
+            text.trim_end_matches(['C', 'F']).to_owned()
+        }
+        None => "--°".to_owned(),
+    }
+}
+
+/// The value of the wind's tile: the compass point and a space when the
+/// direction is known, then the speed, as `NNE 24 mph`; `--` with no
+/// speed, since a direction alone says little.
+pub fn wind_value(speed_kmh: Option<f64>, direction: Option<f64>, unit: Unit) -> String {
+    match (speed_kmh, direction) {
+        (None, _) => "--".to_owned(),
+        (Some(speed), Some(direction)) => {
+            format!("{} {}", compass(direction), wind_text(speed, unit))
+        }
+        (Some(speed), None) => wind_text(speed, unit),
+    }
+}
+
+/// A whole percent as a tile shows it, `88%`, or `--` when unknown.
+pub fn percent_value(value: Option<f64>) -> String {
+    value.map_or_else(|| "--".to_owned(), percent)
+}
+
+/// The chance of precipitation in the hours and the days ahead: `90%`, or
+/// no text for a chance that rounds to 0 or is unknown, so that a dry row
+/// stays calm. Only the tests call it until the rows of the hours and the
+/// days ahead show their chance.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn chance(value: Option<f64>) -> Option<String> {
+    value.map(percent).filter(|text| text != "0%")
+}
+
+/// An amount of snow in mm as a tile shows it, in the user's unit with the
+/// user's decimal mark: `0.6 in`, `1,5 cm`, or `--` when unknown. No snow
+/// is `0.0 in`, so that the tile says that none is expected.
+pub fn snow_value(mm: Option<f64>, unit: Unit, mark: DecimalMark) -> String {
+    let Some(mm) = mm else {
+        return "--".to_owned();
+    };
+    let text = snow_text(mm, unit);
+    match mark {
+        DecimalMark::Point => text,
+        DecimalMark::Comma => text.replacen('.', ",", 1),
     }
 }
 
@@ -1004,6 +1183,9 @@ mod tests {
             expanded: &BTreeSet::new(),
             all_alerts: false,
             clock: Clock::Twelve,
+            decimal_mark: DecimalMark::Point,
+            coordinates: None,
+            expansions: Expansions::default(),
         };
         (forecast_view(&inputs), file["view"].clone())
     }
@@ -1018,21 +1200,120 @@ mod tests {
         "denver-week-later",
     ];
 
-    // For each recorded case in both units, the header and the current
-    // conditions of the forecast page equal the expected file text for
-    // text, with `null` for each line that a forecast with no current
-    // conditions leaves out; and the body has its three headings in order.
-    #[test]
-    fn header_and_current_conditions_match_the_expected_popup() {
-        for case in CASES {
+    /// The cases of the expected forecast pages of version 0.2.
+    const FORECAST_CASES: [&str; 10] = [
+        "denver",
+        "leadville",
+        "denver-named",
+        "denver-later",
+        "denver-later-interval-120",
+        "denver-no-current",
+        "denver-week-later",
+        "denver-24h-comma",
+        "denver-morning",
+        "denver-morning-failed",
+    ];
+
+    /// The forecast page of one expected forecast file of version 0.2, in
+    /// its revised form, from its inputs, with the expected file.
+    fn forecast_of(case: &str) -> (ForecastView, Value) {
+        let file = v02::expected(&format!("expected/forecast/{case}.json"));
+        let input = &file["input"];
+        let model = input["model"].as_str().map(model_of);
+        let error = error_of(&input["last_error"]);
+        let zone = place_zone(model.as_ref().and_then(|m| m.time_zone.as_deref()), None);
+        let inputs = Inputs {
+            model: model.as_ref(),
+            now: time_of(input["now"].as_str().unwrap()),
+            unit: match input["unit"].as_str().unwrap() {
+                "celsius" => Unit::Celsius,
+                _ => Unit::Fahrenheit,
+            },
+            refresh_minutes: input["refresh_minutes"].as_u64().unwrap() as u32,
+            place_name: input["place_name"].as_str(),
+            place: input["place"].as_str(),
+            error: error.as_ref(),
+            zone: &zone,
+            alerts: None,
+            alert_error: None,
+            expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: match input["clock"].as_str().unwrap() {
+                "24" => Clock::TwentyFour,
+                _ => Clock::Twelve,
+            },
+            decimal_mark: match input["decimal_mark"].as_str().unwrap() {
+                "comma" => DecimalMark::Comma,
+                _ => DecimalMark::Point,
+            },
+            coordinates: Some((
+                input["latitude"].as_f64().unwrap(),
+                input["longitude"].as_f64().unwrap(),
+            )),
+            expansions: Expansions::default(),
+        };
+        (forecast_view(&inputs), file["view"].clone())
+    }
+
+    /// Each case of the expected forecast pages in both units, by its file
+    /// name.
+    fn each_forecast_case(cases: &[&str], mut check: impl FnMut(&str, ForecastView, Value)) {
+        for case in cases {
             for unit in ["fahrenheit", "celsius"] {
                 let name = format!("{case}-{unit}");
-                let (view, expected) = view_of(&name);
-                assert_eq!(to_json(&view.header), expected["header"], "{name}");
-                assert_eq!(to_json(&view.current), expected["current"], "{name}");
-                assert_eq!(view.sections, ["Now", "Next 24 hours", "Next 7 days"]);
+                let (view, expected) = forecast_of(&name);
+                check(&name, view, expected);
             }
         }
+    }
+
+    // For the recorded Denver and Leadville forecasts, a chosen name and a
+    // forecast with no current conditions, in both units, the header and
+    // the card of the current conditions equal the expected pages of 0.2:
+    // the place line takes the chosen name before the town of the
+    // forecast, and the tiles hold the values of the current conditions,
+    // not those of the hour under way.
+    #[test]
+    fn the_header_and_the_conditions_card_match_the_expected_forecast() {
+        let cases = ["denver", "leadville", "denver-named", "denver-no-current"];
+        each_forecast_case(&cases, |name, view, expected| {
+            assert_eq!(to_json(&view.header), expected["header"], "{name}");
+            assert_eq!(to_json(&view.current), expected["current"], "{name}");
+            assert!(view.menu, "{name}");
+        });
+    }
+
+    // For every case of the expected pages of 0.2 in both units, the
+    // header has the place line and the one warning line of the case, or
+    // none: none for fresh data, the error alone after a failed round,
+    // `Out of date, updated ...` for old data, and `Out of date: <error>`
+    // when both hold.
+    #[test]
+    fn every_header_has_its_place_and_its_warning_or_none() {
+        let mut warnings = BTreeSet::new();
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            assert_eq!(view.header.place, expected["header"]["place"], "{name}");
+            assert_eq!(
+                to_json(&view.header.warning),
+                expected["header"]["warning"],
+                "{name}"
+            );
+            warnings.insert(view.header.warning.is_some());
+        });
+        assert_eq!(warnings.len(), 2, "both a warning and none occur");
+    }
+
+    // For every case of the expected pages of 0.2 in both units, the card
+    // of the current conditions equals the expected one: the icon of the
+    // sky of now at the place (a full moon in the evening, the sunrise in
+    // the morning, a moon below the horizon a week later), the texts, the
+    // high and low of today or none in the evening, the six tiles in order
+    // with glyph, label, value and second line, and the source line.
+    #[test]
+    fn every_conditions_card_matches_the_expected_forecast() {
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            assert_eq!(to_json(&view.current), expected["current"], "{name}");
+        });
     }
 
     // For each recorded case in both units, the hourly rows and the note
@@ -1176,16 +1457,20 @@ mod tests {
             expanded: &BTreeSet::new(),
             all_alerts: false,
             clock: Clock::Twelve,
+            decimal_mark: DecimalMark::Point,
+            coordinates: None,
+            expansions: Expansions::default(),
         })
     }
 
-    // With no forecast, the body is one text: no place set asks for one
-    // (even after a failed round), a place waiting for its first answer
-    // says it waits, and a place whose round failed names the error's
-    // kind. The header has its place line and no status line, no section
-    // is shown, and the button to the settings is there in every case.
+    // With no forecast, the body is one card with one text: no place set
+    // asks for one (even after a failed round), a place waiting for its
+    // first answer says it waits, and a place whose round failed names the
+    // error's kind. The header has its place line and no warning line,
+    // there is no card of the conditions, so no tile and no source line,
+    // and the menu is there in every case.
     #[test]
-    fn with_no_forecast_the_body_says_why_beside_the_settings_button() {
+    fn with_no_forecast_the_one_card_says_why_above_the_menu() {
         let place = Some("39.74,-104.99");
         let cases = [
             (None, None, "No place set", "Choose a place in the settings"),
@@ -1228,33 +1513,38 @@ mod tests {
             let view = without_forecast(place, error.as_ref());
             assert_eq!(view.message.as_deref(), Some(message), "{error:?}");
             assert_eq!(view.header.place, place_line);
-            assert!(view.header.status.is_empty(), "{error:?}");
-            assert!(view.sections.is_empty());
+            assert_eq!(view.header.warning, None, "{error:?}");
             assert_eq!(view.current, None);
             assert!(view.hourly.is_empty());
             assert_eq!(view.hourly_note, None);
-            assert!(view.settings_button);
+            assert!(view.daily.is_empty());
+            assert!(view.menu, "{error:?}");
+            assert!(!view.current_expanded && !view.daily_expanded);
         }
     }
 
     // A forecast fetched hours or a week ago, with a failed round or none,
-    // keeps its header of the expected files: the age, `Out of date` once
-    // past the limit of the interval, and the error's line.
+    // has the warning line of the expected pages of 0.2 in both units: the
+    // error alone while the data is not too old for an interval of 120
+    // min, `Out of date: <error>` past the limit of 15 min, and `Out of
+    // date, updated 8 d ago` a week later with no error. No other card
+    // takes the place of the forecast.
     #[test]
-    fn the_header_of_old_data_and_of_failed_rounds_matches_the_expected_popup() {
-        for case in [
+    fn the_warning_of_old_data_and_of_failed_rounds_matches_the_expected_forecast() {
+        let cases = [
             "denver-later",
             "denver-later-interval-120",
             "denver-week-later",
-        ] {
-            for unit in ["fahrenheit", "celsius"] {
-                let name = format!("{case}-{unit}");
-                let (view, expected) = view_of(&name);
-                assert_eq!(to_json(&view.header), expected["header"], "{name}");
-                assert_eq!(view.message, None, "{name}");
-                assert!(view.settings_button, "{name}");
-            }
-        }
+        ];
+        each_forecast_case(&cases, |name, view, expected| {
+            assert_eq!(
+                to_json(&view.header.warning),
+                expected["header"]["warning"],
+                "{name}"
+            );
+            assert_eq!(view.message, None, "{name}");
+            assert!(view.menu, "{name}");
+        });
     }
 
     // Data fresh for two hours after its fetch is not out of date 2.5 hours
@@ -1284,20 +1574,27 @@ mod tests {
                 expanded: &BTreeSet::new(),
                 all_alerts: false,
                 clock: Clock::Twelve,
+                decimal_mark: DecimalMark::Point,
+                coordinates: None,
+                expansions: Expansions::default(),
             };
-            forecast_view(&inputs).header.status
+            forecast_view(&inputs).header.warning
         };
-        assert_eq!(at(150 * 60), ["Updated 2 h ago"]);
-        assert_eq!(at(181 * 60), ["Out of date, updated 3 h ago"]);
+        assert_eq!(at(150 * 60), None);
+        assert_eq!(
+            at(181 * 60).as_deref(),
+            Some("Out of date, updated 3 h ago")
+        );
     }
 
-    // Each age row of the expected texts is the popup's status line, and
-    // the tooltip's state line, for data of that age: under a minute both
-    // read `Updated just now`, never "just now ago". The tooltip never says
-    // `Out of date`, even for data days old. With no alert the state line
-    // is the tooltip's last.
+    // Each age row of the expected texts is the tooltip's state line for
+    // data of that age: under a minute it reads `Updated just now`, never
+    // "just now ago". The tooltip never says `Out of date`, even for data
+    // days old. With no alert the state line is the tooltip's last. Data
+    // too old 30 s after its fetch has the warning `Out of date, updated
+    // just now`.
     #[test]
-    fn age_texts_of_the_popup_and_the_tooltip_match_the_expected_texts() {
+    fn age_texts_of_the_tooltip_match_the_expected_texts() {
         let fetched = Time::from_unix(1_800_000_000);
         let mut model = sample_model();
         let current = model.current.as_mut().unwrap();
@@ -1309,7 +1606,6 @@ mod tests {
                 continue;
             }
             let age: i64 = row["input"].parse().unwrap();
-            assert_eq!(updated_line(age, false), row["text"], "{age}");
             let state = view::State {
                 model: Some(&model),
                 error: None,
@@ -1344,12 +1640,40 @@ mod tests {
         let tooltip = view::panel(&state, fetched.plus(30)).tooltip;
         assert_eq!(tooltip.first().map(String::as_str), Some("Denver, CO"));
         assert_eq!(tooltip.last().map(String::as_str), Some("Updated just now"));
-        assert_eq!(updated_line(30, true), "Out of date, updated just now");
+        let mut old = model.clone();
+        let current = old.current.as_mut().unwrap();
+        current.fresh_until = fetched.plus(-3 * 3600);
+        old.hourly.fresh_until = current.fresh_until;
+        old.daily.fresh_until = current.fresh_until;
+        let zone = TimeZone::UTC;
+        let page = forecast_view(&Inputs {
+            model: Some(&old),
+            now: fetched.plus(30),
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: None,
+            place: Some("39.74,-104.99"),
+            error: None,
+            zone: &zone,
+            alerts: None,
+            alert_error: None,
+            expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: Clock::Twelve,
+            decimal_mark: DecimalMark::Point,
+            coordinates: None,
+            expansions: Expansions::default(),
+        });
+        assert_eq!(
+            page.header.warning.as_deref(),
+            Some("Out of date, updated just now")
+        );
     }
 
     // A chosen name comes before the town of the forecast, which comes
     // before the coordinates; with no place at all the line says so, and
-    // with no forecast there is no status line and no heading.
+    // with no forecast there is no warning line and no card of the
+    // conditions.
     #[test]
     fn the_place_line_prefers_the_chosen_name() {
         let model = sample_model();
@@ -1369,6 +1693,9 @@ mod tests {
             expanded: &BTreeSet::new(),
             all_alerts: false,
             clock: Clock::Twelve,
+            decimal_mark: DecimalMark::Point,
+            coordinates: None,
+            expansions: Expansions::default(),
         };
         assert_eq!(forecast_view(&inputs).header.place, "Home");
         let unnamed = Inputs {
@@ -1382,8 +1709,7 @@ mod tests {
         };
         let view = forecast_view(&no_model);
         assert_eq!(view.header.place, "39.74,-104.99");
-        assert!(view.header.status.is_empty());
-        assert!(view.sections.is_empty());
+        assert_eq!(view.header.warning, None);
         assert_eq!(view.current, None);
         let nowhere = Inputs {
             place: None,
@@ -1532,6 +1858,174 @@ mod tests {
         assert_eq!((clocks, zones), (6, 7));
     }
 
+    /// A number of the expected texts, where `null` stands for none.
+    fn number(text: &str) -> Option<f64> {
+        (text != "null").then(|| text.parse().unwrap())
+    }
+
+    // Each row of the expected texts of 0.2 is the text of its value: a
+    // time in Denver on the 24-hour clock with two digits of the hour also
+    // in the morning, a temperature without its unit in both units, a
+    // chance that is no text when it rounds to 0, snow in both units with
+    // the point and with the comma, and the age of the tile `Updated`.
+    // Each clock row of the texts of 0.1 still holds on the 12-hour clock.
+    #[test]
+    fn value_texts_and_both_clocks_match_the_expected_texts() {
+        let denver = place_zone(Some("America/Denver"), None);
+        let mut rules = BTreeSet::new();
+        let mut rows = 0;
+        for row in v02::read_tsv("expected/forecast/texts.tsv") {
+            let (rule, input) = (row["rule"].as_str(), row["input"].as_str());
+            let got = match rule.split(' ').collect::<Vec<_>>()[..] {
+                ["clock24", "America/Denver"] => {
+                    Some(time_on(time_of(input), &denver, Clock::TwentyFour))
+                }
+                ["degrees", unit] => Some(degrees(number(input), unit_named(unit))),
+                ["chance"] => chance(number(input)),
+                ["snow", unit, mark] => Some(snow_value(
+                    number(input),
+                    unit_named(unit),
+                    match mark {
+                        "comma" => DecimalMark::Comma,
+                        _ => DecimalMark::Point,
+                    },
+                )),
+                ["updated"] => Some(age_words(input.parse().unwrap())),
+                _ => panic!("unknown rule {rule}"),
+            };
+            let want = (row["text"] != "null").then(|| row["text"].clone());
+            assert_eq!(got, want, "{rule} {input}");
+            rules.insert(rule.to_owned());
+            rows += 1;
+        }
+        assert_eq!((rules.len(), rows), (9, 48));
+        let mut clocks = 0;
+        for row in read_tsv("expected/popup/texts.tsv") {
+            if row["rule"] == "clock America/Denver" {
+                let at = time_of(&row["input"]);
+                assert_eq!(time_on(at, &denver, Clock::Twelve), row["text"]);
+                clocks += 1;
+            }
+        }
+        assert_eq!(clocks, 6);
+    }
+
+    fn unit_named(name: &str) -> Unit {
+        match name {
+            "celsius" => Unit::Celsius,
+            "fahrenheit" => Unit::Fahrenheit,
+            other => panic!("unknown unit {other}"),
+        }
+    }
+
+    // With the comma as the decimal mark, a page with no forecast and no
+    // chosen name shows the place's coordinates with the point, as they
+    // are typed and read back, and the snow of the recorded forecast with
+    // the comma.
+    #[test]
+    fn coordinates_keep_the_point_with_the_comma_mark() {
+        let model = Forecast {
+            nearby: None,
+            ..sample_model()
+        };
+        let zone = place_zone(model.time_zone.as_deref(), None);
+        let inputs = Inputs {
+            model: Some(&model),
+            now: model.now,
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: None,
+            place: Some("39.74,-104.99"),
+            error: None,
+            zone: &zone,
+            alerts: None,
+            alert_error: None,
+            expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: Clock::Twelve,
+            decimal_mark: DecimalMark::Comma,
+            coordinates: Some((39.74, -104.99)),
+            expansions: Expansions::default(),
+        };
+        let page = forecast_view(&inputs);
+        assert_eq!(page.header.place, "39.74,-104.99");
+        let snow = &page.current.unwrap().tiles[4];
+        assert_eq!((snow.label, snow.value.as_str()), ("Snow", "0,0 in"));
+        let page = forecast_view(&Inputs {
+            model: None,
+            ..inputs
+        });
+        assert_eq!(page.header.place, "39.74,-104.99");
+    }
+
+    // For every case of the revised expected pages in both units, the
+    // large icon is the file of the sky of now that the panel shows, and
+    // the condition is the tooltip's words alone, with no moon phase or
+    // sunrise after them. For each of the 37 conditions, by day and at a
+    // night with the moon up, the card's words are those of the tooltip's
+    // condition line, which may add the phase after a comma.
+    #[test]
+    fn the_large_icon_and_the_condition_are_those_of_the_panel() {
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            let current = view.current.unwrap();
+            assert_eq!(current.icon, expected["current"]["icon"], "{name}");
+            assert_eq!(
+                current.condition, expected["current"]["condition"],
+                "{name}"
+            );
+        });
+        let zone = place_zone(Some("America/Denver"), None);
+        // Noon and the evening of the recorded forecast, in Denver, with a
+        // full moon above the horizon in the evening.
+        let base = sample_model();
+        for now in [time_of("2026-11-24T19:00:00Z"), base.now] {
+            for condition in Condition::ALL {
+                let mut model = base.clone();
+                model.current.as_mut().unwrap().condition = condition;
+                let page = forecast_view(&Inputs {
+                    model: Some(&model),
+                    now,
+                    unit: Unit::Fahrenheit,
+                    refresh_minutes: 15,
+                    place_name: None,
+                    place: Some("39.74,-104.99"),
+                    error: None,
+                    zone: &zone,
+                    alerts: None,
+                    alert_error: None,
+                    expanded: &BTreeSet::new(),
+                    all_alerts: false,
+                    clock: Clock::Twelve,
+                    decimal_mark: DecimalMark::Point,
+                    coordinates: Some((39.74, -104.99)),
+                    expansions: Expansions::default(),
+                });
+                let words = page.current.unwrap().condition;
+                assert_eq!(words, condition.text(), "{condition:?}");
+                let state = view::State {
+                    model: Some(&model),
+                    error: None,
+                    no_place: false,
+                    unit: Unit::Fahrenheit,
+                    refresh_minutes: 15,
+                    alerts: None,
+                    place: Some((39.74, -104.99)),
+                    viewed: None,
+                    alert_mark: Default::default(),
+                    clock: Clock::Twelve,
+                    system_zone: None,
+                };
+                let tooltip = view::panel(&state, now).tooltip;
+                assert!(
+                    tooltip
+                        .iter()
+                        .any(|line| *line == words || line.starts_with(&format!("{words}, "))),
+                    "{condition:?}: {tooltip:?}"
+                );
+            }
+        }
+    }
+
     /// A zone name of the expected texts, where `-` stands for none.
     fn present(name: &str) -> Option<&str> {
         (name != "-").then_some(name)
@@ -1588,6 +2082,9 @@ mod tests {
             expanded,
             all_alerts,
             clock: clock_of(input),
+            decimal_mark: DecimalMark::Point,
+            coordinates: None,
+            expansions: Expansions::default(),
         })
     }
 
@@ -1637,6 +2134,9 @@ mod tests {
                     expanded: &BTreeSet::new(),
                     all_alerts: false,
                     clock: clock_of(input),
+                    decimal_mark: DecimalMark::Point,
+                    coordinates: None,
+                    expansions: Expansions::default(),
                 });
                 assert_eq!(without.alerts, AlertsView::default(), "{name}");
                 assert_eq!(
@@ -1833,6 +2333,9 @@ mod tests {
                 expanded: &BTreeSet::new(),
                 all_alerts: false,
                 clock: Clock::Twelve,
+                decimal_mark: DecimalMark::Point,
+                coordinates: None,
+                expansions: Expansions::default(),
             });
             page.alerts.cards[0].when.clone()
         };

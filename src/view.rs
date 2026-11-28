@@ -343,6 +343,12 @@ fn current_shown(current: &Current, place: Option<(f64, f64)>, now: Time) -> Cur
     }
 }
 
+/// The icon file of the current conditions at `now`, the same as the
+/// panel's, for the popup's card of the current conditions.
+pub fn current_file(current: &Current, place: Option<(f64, f64)>, now: Time) -> &'static str {
+    current_shown(current, place, now).file
+}
+
 /// The tooltip's words for what the icon shows: the words of the
 /// condition, then the moon in its phase when the file draws it, or the
 /// time of the sunrise or the sunset when the file puts the sun on the

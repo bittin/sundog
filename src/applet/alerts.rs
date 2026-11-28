@@ -184,7 +184,7 @@ fn plain_text(theme: &cosmic::Theme) -> text::Style {
 
 /// One of the small glyphs at `size`, in the level colour of `tint`.
 fn glyph(bytes: &'static [u8], size: u16, tint: Tint) -> Element<'static, Message> {
-    widget::icon(widget::icon::from_svg_bytes(bytes).symbolic(true))
+    widget::icon(super::forecast::glyph_handle(bytes))
         .size(size)
         .class(theme::Svg::Custom(Rc::new(move |theme| svg::Style {
             color: Some(level_colour(theme, tint)),
@@ -485,7 +485,7 @@ fn times_table(times: &[(&'static str, String)]) -> Element<'static, Message> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::applet::tests::{layout_in, leaves, page_with_alerts};
     use cosmic::iced::{Font, Rectangle, Size};
@@ -584,11 +584,11 @@ mod tests {
 
     /// A text as the layout left it: its content, its size, its font, and
     /// the room it needs on its own.
-    struct Drawn {
-        content: String,
-        size: f32,
-        font: Font,
-        needs: Size,
+    pub(in crate::applet) struct Drawn {
+        pub(in crate::applet) content: String,
+        pub(in crate::applet) size: f32,
+        pub(in crate::applet) font: Font,
+        pub(in crate::applet) needs: Size,
     }
 
     /// The texts of `element` after a layout at most `width` wide, in the
@@ -597,7 +597,7 @@ mod tests {
     /// The bounds of a text that fills its width say nothing of its size,
     /// and libcosmic gives every body text the same line height, so the
     /// tests read the size and font from the text's own layout state.
-    fn texts_in(element: Element<'_, Message>, width: f32) -> Vec<Drawn> {
+    pub(in crate::applet) fn texts_in(element: Element<'_, Message>, width: f32) -> Vec<Drawn> {
         use cosmic::iced::core::widget::{Tree, text::State, tree};
         use cosmic::iced::core::{Pixels, layout::Limits};
         type Paragraph = <cosmic::Renderer as cosmic::iced::core::text::Renderer>::Paragraph;

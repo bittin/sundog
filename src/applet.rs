@@ -9,7 +9,7 @@ use cosmic::app::{Core, Task};
 use cosmic::iced::event::{self, PlatformSpecific, wayland};
 use cosmic::iced::keyboard::{self, key::Named};
 use cosmic::iced::runtime::platform_specific::wayland::popup::SctkPopupSettings;
-use cosmic::iced::widget::text::{LineHeight, Wrapping};
+use cosmic::iced::widget::text::Wrapping;
 use cosmic::iced::{
     Alignment, Color, Event, Length, Limits, Rectangle, Size, Subscription, window,
 };
@@ -21,7 +21,7 @@ use crate::config::{Folder, KeyWrite, PlaceWrite, Settings};
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
 use crate::panel::{Metrics, PanelInputs, TextStyle};
-use crate::popup::{self, CurrentView, DayView, ForecastView, HourView, Page};
+use crate::popup::{self, DayView, ForecastView, HourView, Page};
 use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
@@ -57,15 +57,9 @@ const POPUP_PADDING: f32 = 12.0;
 /// The space between the parts of the popup, in logical pixels.
 const POPUP_SPACING: f32 = 8.0;
 
-/// The line height of the popup's header texts, in logical pixels: a
-/// header text that wraps takes this much for each of its lines.
-const HEADER_LINE: f32 = 24.0;
-
-/// The height of the popup's bottom row, which holds one button.
-const BOTTOM_ROW: f32 = 40.0;
-
-/// The size of the icon of the current conditions, larger than the panel's.
-const CURRENT_ICON: u16 = 48;
+/// The height of the top row of the settings and the About page, which
+/// holds the way back and the title.
+const TOP_ROW: f32 = forecast::TOP_ROW;
 
 /// The size of the weather icon in an hourly or a daily row, in logical
 /// pixels.
@@ -180,6 +174,10 @@ pub struct Sundog {
     /// new computation and change of page, and the popup opens again with
     /// the line in place.
     all_alerts: bool,
+    /// Which forecast cards are expanded in the popup that is open now.
+    /// They hold through every new computation and change of page, and
+    /// each opening starts with both collapsed.
+    expansions: popup::Expansions,
     /// The order of the forecast page's body as last logged, while the
     /// popup is open, so that each change is logged once.
     logged_body: Option<String>,
@@ -541,6 +539,7 @@ impl Sundog {
             last_watched: 0,
             expanded_alerts: BTreeSet::new(),
             all_alerts: false,
+            expansions: popup::Expansions::default(),
             logged_body: None,
             viewed_store: None,
             viewed_sent: 0,
@@ -774,6 +773,7 @@ impl Sundog {
         });
         self.expanded_alerts.clear();
         self.all_alerts = false;
+        self.expansions = popup::Expansions::default();
         self.fill_coordinates();
         let Some(settings) = self.popup_settings() else {
             return Task::none();
@@ -1045,10 +1045,13 @@ impl Sundog {
             alert_error: self.refresh.alert_error(),
             expanded: &self.expanded_alerts,
             all_alerts: self.all_alerts,
-            // There is no setting for the clock yet; the times of the
-            // alerts are on the 12-hour clock, as every other time of the
-            // popup.
+            // There are no settings for the clock and the decimal mark
+            // yet; every time of the popup is on the 12-hour clock, and
+            // snow takes the point.
             clock: popup::Clock::Twelve,
+            decimal_mark: popup::DecimalMark::Point,
+            coordinates: state.place,
+            expansions: self.expansions,
         })
     }
 
@@ -1057,7 +1060,7 @@ impl Sundog {
     /// these lines to see that the alert section comes first, since it
     /// cannot look into the popup.
     fn log_body(&mut self) {
-        let body = self.forecast_page.as_ref().map(body_line);
+        let body = self.forecast_page.as_ref().map(forecast::body_line);
         if body != self.logged_body {
             if let Some(line) = &body {
                 crate::log(&format!("popup body: {line}"));
@@ -1075,8 +1078,9 @@ impl Sundog {
             .clone()
             .unwrap_or_else(|| self.forecast_view());
         match page {
-            Page::Forecast => forecast_page(forecast),
+            Page::Forecast => forecast::forecast_page(forecast),
             Page::Settings => settings_page(self.settings_view(), &forecast.alerts),
+            Page::About => forecast::about_page(&forecast.alerts),
         }
     }
 
@@ -1134,109 +1138,6 @@ fn surface_task(action: cosmic::surface::Action<Message>) -> Task<Message> {
     cosmic::task::message(cosmic::Action::Surface(action))
 }
 
-/// The forecast page: the header, the body, and a bottom row with the
-/// button to the settings.
-fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
-    let header_lines = 1 + shown.header.status.len();
-    let mut header = widget::column::with_capacity(header_lines).push(
-        widget::text::heading(shown.header.place.clone())
-            .line_height(LineHeight::Absolute(HEADER_LINE.into())),
-    );
-    for line in &shown.header.status {
-        header = header.push(
-            widget::text::body(line.clone()).line_height(LineHeight::Absolute(HEADER_LINE.into())),
-        );
-    }
-
-    let parts = body_parts(&shown);
-    let mut body = widget::column::with_capacity(2 * parts.len()).spacing(POPUP_SPACING);
-    for part in parts {
-        match part {
-            BodyPart::Alerts => {
-                body = body.push(alerts::alert_block(&shown.alerts));
-            }
-            // Without a forecast the rest of the body is the one text that
-            // says why.
-            BodyPart::Message => {
-                if let Some(message) = &shown.message {
-                    body = body.push(widget::text::body(message.clone()));
-                }
-            }
-            BodyPart::Section(heading) => {
-                body = body.push(widget::text::heading(heading));
-                if heading == popup::SECTIONS[0]
-                    && let Some(current) = &shown.current
-                {
-                    body = body.push(current_section(current));
-                }
-                if heading == popup::SECTIONS[1] {
-                    body = body.push(hourly_section(&shown.hourly, shown.hourly_note));
-                }
-                if heading == popup::SECTIONS[2] {
-                    body = body.push(daily_section(&shown.daily, shown.daily_note));
-                }
-            }
-        }
-    }
-
-    let mut bottom = widget::row::with_capacity(2)
-        .push(widget::space::horizontal())
-        .align_y(Alignment::Center)
-        .height(Length::Fixed(BOTTOM_ROW));
-    if shown.settings_button {
-        bottom = bottom.push(
-            widget::button::standard(popup::SETTINGS).on_press(Message::Show(Page::Settings)),
-        );
-    }
-
-    forecast_layout(header.into(), body.into(), bottom.into())
-}
-
-/// One part of the forecast page's body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BodyPart {
-    /// The block of alert cards, which has no heading of its own.
-    Alerts,
-    /// The text that says why there is no forecast.
-    Message,
-    /// A section of the forecast, by its heading.
-    Section(&'static str),
-}
-
-/// The parts of the body in the order they are drawn. The alert section
-/// comes first, before the forecast or the text in its place, so that a
-/// warning is the first thing read and never needs a scroll to be found.
-fn body_parts(shown: &ForecastView) -> Vec<BodyPart> {
-    let mut parts = Vec::with_capacity(2 + shown.sections.len());
-    if shown.alerts.shown {
-        parts.push(BodyPart::Alerts);
-    }
-    if shown.message.is_some() {
-        parts.push(BodyPart::Message);
-    }
-    parts.extend(
-        shown
-            .sections
-            .iter()
-            .map(|&heading| BodyPart::Section(heading)),
-    );
-    parts
-}
-
-/// The order of the body as one log line, such as `Alerts (1 active),
-/// message`.
-fn body_line(shown: &ForecastView) -> String {
-    body_parts(shown)
-        .into_iter()
-        .map(|part| match part {
-            BodyPart::Alerts => format!("Alerts ({} active)", shown.alerts.cards.len()),
-            BodyPart::Message => "message".to_owned(),
-            BodyPart::Section(heading) => heading.to_owned(),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 /// The opacity of the muted style, in which secondary texts such as the
 /// line of a failed alert request are drawn: low enough to set them apart
 /// from the texts they follow, high enough to stay readable.
@@ -1256,75 +1157,6 @@ fn muted(theme: &cosmic::Theme) -> Color {
         a: MUTED_ALPHA,
         ..on_background(theme)
     }
-}
-
-/// Puts the header, the body and the bottom row of the forecast page one
-/// above the other, so that the bottom row stays in view however long the
-/// body is and however many lines the header's texts wrap to.
-///
-/// The header and the body share the popup's largest height less the
-/// bottom row. Within that, the header is laid out first at its full
-/// height, and the body scrolls in the room that is left. A room worked
-/// out beforehand from the count of header texts would be too large when
-/// a long place name or error line wraps, and the body would then push
-/// the bottom row out of the popup. A short body leaves the popup as tall
-/// as its content.
-fn forecast_layout<'a>(
-    header: Element<'a, Message>,
-    body: Element<'a, Message>,
-    bottom: Element<'a, Message>,
-) -> Element<'a, Message> {
-    let body = widget::scrollable(body)
-        .height(Length::Shrink)
-        .width(Length::Fill);
-    let above_bottom = widget::container(
-        widget::column::with_capacity(2)
-            .push(header)
-            .push(body)
-            .spacing(POPUP_SPACING),
-    )
-    .max_height(POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - BOTTOM_ROW - POPUP_SPACING);
-
-    widget::column::with_capacity(2)
-        .push(above_bottom)
-        .push(bottom)
-        .spacing(POPUP_SPACING)
-        .into()
-}
-
-/// The section `Now`: the icon of the weather beside the temperature and
-/// the condition, then one line for each value.
-fn current_section(current: &CurrentView) -> Element<'static, Message> {
-    let icon = widget::icon::from_name(current.icon)
-        .symbolic(true)
-        .size(CURRENT_ICON)
-        .icon()
-        .class(on_background_icon());
-    let summary = widget::column::with_capacity(2)
-        .push(widget::text::title3(current.temperature.clone()))
-        .push(widget::text::body(current.condition.clone()));
-    let top = widget::row::with_capacity(2)
-        .push(icon)
-        .push(summary)
-        .spacing(POPUP_PADDING)
-        .align_y(Alignment::Center);
-    let lines = [
-        &current.feels_like,
-        &current.wind,
-        &current.humidity,
-        &current.precipitation,
-        &current.snow,
-        &current.source,
-    ];
-    lines
-        .into_iter()
-        .flatten()
-        .fold(
-            widget::column::with_capacity(7).push(top),
-            |column, line| column.push(widget::text::body(line.clone())),
-        )
-        .spacing(SPACING)
-        .into()
 }
 
 /// The section `Next 24 hours`: one row for each hour ahead, or the note
@@ -1442,7 +1274,7 @@ fn settings_page(shown: SettingsView, alerts: &popup::AlertsView) -> Element<'st
         .push(back)
         .push(widget::text::heading(popup::SETTINGS))
         .spacing(POPUP_SPACING)
-        .height(Length::Fixed(BOTTOM_ROW))
+        .height(Length::Fixed(TOP_ROW))
         .align_y(Alignment::Center);
 
     let mut body = widget::column::with_capacity(9).spacing(POPUP_SPACING);
@@ -1458,7 +1290,7 @@ fn settings_page(shown: SettingsView, alerts: &popup::AlertsView) -> Element<'st
     }
     // As on the forecast page, a long list of results scrolls inside the
     // popup's largest height, below the top row.
-    let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - BOTTOM_ROW - POPUP_SPACING;
+    let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - TOP_ROW - POPUP_SPACING;
     let body = widget::container(
         widget::scrollable(body)
             .height(Length::Shrink)
@@ -1662,6 +1494,7 @@ fn on_background(theme: &cosmic::Theme) -> Color {
 }
 
 mod alerts;
+mod forecast;
 
 #[cfg(test)]
 mod alert_steps_tests;
@@ -1963,6 +1796,48 @@ mod tests {
         assert_eq!(applet.refresh.due(), due);
     }
 
+    // The menu holds `Settings` and then `About sundog`, and each shows
+    // its page. A popup closed on the About page, by a press or by the
+    // compositor, or on the settings page, opens again on the forecast
+    // page with both forecast cards collapsed, also when they were
+    // expanded before.
+    #[test]
+    fn each_menu_entry_shows_its_page_and_each_opening_starts_on_the_forecast() {
+        let labels: Vec<&str> = popup::MENU.iter().map(|(label, _, _)| *label).collect();
+        assert_eq!(labels, ["Settings", "About sundog"]);
+        let mut applet = idle_applet(Anchor::Top);
+        let press = |applet: &mut Sundog| {
+            let _ = applet.update(Message::Pressed(button()));
+            applet.popup
+        };
+        press(&mut applet).unwrap();
+        for (label, _, page) in popup::MENU {
+            let _ = applet.update(Message::Show(page));
+            assert_eq!(applet.popup.unwrap().page, page, "{label}");
+            let _ = applet.update(Message::Show(Page::Forecast));
+        }
+        let _ = applet.update(Message::Show(Page::About));
+        applet.expansions = popup::Expansions {
+            current: true,
+            daily: true,
+        };
+        assert_eq!(press(&mut applet), None);
+        assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
+        assert_eq!(applet.expansions, popup::Expansions::default());
+        let page = applet.forecast_view();
+        assert!(!page.current_expanded && !page.daily_expanded);
+        for other in [Page::About, Page::Settings] {
+            let _ = applet.update(Message::Show(other));
+            let open = applet.popup.unwrap();
+            close_surface(&mut applet, open.id);
+            assert_eq!(
+                press(&mut applet).unwrap().page,
+                Page::Forecast,
+                "{other:?}"
+            );
+        }
+    }
+
     // With a transport that never answers, opening the popup, drawing it,
     // showing the settings page, drawing that and closing the popup each
     // return within 100 ms and start no round. The applet runs on a thread
@@ -2079,7 +1954,8 @@ mod tests {
         };
         assert_eq!(moved(&after.hourly[0]), moved(&before.hourly[1]));
         assert_eq!(after.hourly[1..23], before.hourly[2..24]);
-        assert_ne!(after.header.status, before.header.status);
+        let age = |page: &ForecastView| page.current.as_ref().unwrap().tiles[5].value.clone();
+        assert_ne!(age(&after), age(&before));
 
         // A change of the unit, which starts no round.
         let celsius = Settings {
@@ -2198,67 +2074,6 @@ mod tests {
         (node.size(), bottom)
     }
 
-    // A header taller than its count of texts, as when a long place name
-    // or error line wraps, stands in fixed spaces above a body far taller
-    // than the popup: the popup is 640 px tall, and the bottom row is laid
-    // out whole and ends inside the padding. With a short body the popup
-    // is as tall as its parts.
-    #[test]
-    fn a_wrapped_header_keeps_the_bottom_row_in_view() {
-        let space = |height: f32| -> Element<'static, Message> {
-            widget::Space::new()
-                .width(Length::Fill)
-                .height(Length::Fixed(height))
-                .into()
-        };
-        let header = 5.0 * HEADER_LINE;
-        for body in [2000.0, 100.0] {
-            let page = forecast_layout(space(header), space(body), space(BOTTOM_ROW));
-            let (size, bottom) = popup_layout(page);
-            assert_eq!(bottom.height, BOTTOM_ROW, "{body}");
-            assert_eq!(
-                bottom.y + bottom.height,
-                size.height - POPUP_PADDING,
-                "{body}"
-            );
-            let content = header + body + BOTTOM_ROW + 2.0 * POPUP_SPACING + 2.0 * POPUP_PADDING;
-            assert_eq!(size.height, content.min(POPUP_MAX_HEIGHT), "{body}");
-        }
-    }
-
-    // The forecast page with a model, after a round whose answer could not
-    // be read, for a place with a long name: the error line and the place
-    // line are long enough to wrap in the popup's width, and the bottom
-    // row with `Settings` is still laid out whole within the popup's
-    // largest height.
-    #[test]
-    fn the_settings_button_stays_in_view_with_the_error_line() {
-        let model = crate::provider::sample_model();
-        let error = crate::provider::ProviderError::Data("unreadable".to_owned());
-        let shown = popup::forecast_view(&popup::Inputs {
-            model: Some(&model),
-            now: model.now,
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: Some("Llanfairpwllgwyngyll, Isle of Anglesey, Wales, United Kingdom"),
-            place: Some("53.22,-4.20"),
-            error: Some(&error),
-            zone: &jiff::tz::TimeZone::UTC,
-            alerts: None,
-            alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
-            clock: popup::Clock::Twelve,
-        });
-        assert!(shown.settings_button);
-        let error_line = "The weather service sent an answer that could not be read";
-        assert!(shown.header.status.iter().any(|line| line == error_line));
-        let (size, bottom) = popup_layout(forecast_page(shown));
-        assert_eq!(size.height, POPUP_MAX_HEIGHT);
-        assert_eq!(bottom.height, BOTTOM_ROW);
-        assert_eq!(bottom.y + bottom.height, POPUP_MAX_HEIGHT - POPUP_PADDING);
-    }
-
     /// The width inside the popup's padding, which the pages are laid out
     /// in.
     pub(super) const CONTENT_WIDTH: f32 = applet_window::POPUP_WIDTH - 2.0 * POPUP_PADDING;
@@ -2314,7 +2129,7 @@ mod tests {
 
     /// The forecast page of the recorded Denver forecast, at the time of
     /// its making, in the forecast's own time zone.
-    fn denver_page() -> ForecastView {
+    pub(super) fn denver_page() -> ForecastView {
         let model = crate::provider::sample_model();
         let zone = popup::place_zone(model.time_zone.as_deref(), None);
         popup::forecast_view(&popup::Inputs {
@@ -2331,6 +2146,9 @@ mod tests {
             expanded: &BTreeSet::new(),
             all_alerts: false,
             clock: popup::Clock::Twelve,
+            decimal_mark: popup::DecimalMark::Point,
+            coordinates: None,
+            expansions: popup::Expansions::default(),
         })
     }
 
@@ -2767,6 +2585,9 @@ mod tests {
             expanded: &BTreeSet::new(),
             all_alerts: false,
             clock: popup::Clock::Twelve,
+            decimal_mark: popup::DecimalMark::Point,
+            coordinates: None,
+            expansions: popup::Expansions::default(),
         })
     }
 
@@ -2784,24 +2605,26 @@ mod tests {
         }
     }
 
-    // The alert block is drawn first in the body: before `Now` with a
-    // forecast, and before the text that says why there is none without
-    // one. With no alert block the body is as it was.
+    // The alert block is drawn first in the body: before the card of the
+    // current conditions with a forecast, and before the card that says
+    // why there is none without one. With no alert block the body is as it
+    // was.
     #[test]
     fn the_alert_block_comes_first_in_the_body() {
+        use forecast::{BodyPart, body_line, body_parts};
         let model = crate::provider::sample_model();
-        let sections = popup::SECTIONS.map(BodyPart::Section);
+        let cards = [BodyPart::Conditions, BodyPart::Days];
         let with_model = body_parts(&page_with_alerts(Some(&model)));
         assert_eq!(with_model[0], BodyPart::Alerts);
-        assert_eq!(with_model[1..], sections);
+        assert_eq!(with_model[1..], cards);
         assert_eq!(
             body_parts(&page_with_alerts(None)),
             [BodyPart::Alerts, BodyPart::Message]
         );
-        assert_eq!(body_parts(&denver_page()), sections);
+        assert_eq!(body_parts(&denver_page()), cards);
         assert_eq!(
             body_line(&page_with_alerts(Some(&model))),
-            "Alerts (5 active), Now, Next 24 hours, Next 7 days"
+            "Alerts (5 active), conditions, days"
         );
     }
 
