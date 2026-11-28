@@ -278,6 +278,38 @@ mod tests {
     use serde_json::Value;
     use std::collections::BTreeSet;
 
+    // `sand`, `hot` and `cold` count as words at the start and the end of
+    // a text and beside a space or a sign, and not with a letter right
+    // before or after them. So a text that holds "sand" only inside a
+    // longer word shows what the rest of it says, not dust, and "Shot" and
+    // "Colder" are neither hot nor cold.
+    #[test]
+    fn sand_hot_and_cold_count_only_as_whole_words() {
+        for word in ["sand", "hot", "cold"] {
+            for (text, whole) in [
+                (word.to_owned(), true),
+                (format!("{word} later"), true),
+                (format!("very {word}"), true),
+                (format!("{word}/rain"), true),
+                (format!("({word})"), true),
+                (format!("x{word}"), false),
+                (format!("{word}y"), false),
+                (format!("the{word}s"), false),
+            ] {
+                assert_eq!(Words::new(&text).has_word(word), whole, "{text}");
+            }
+        }
+        assert_eq!(from_text("Blowing Sand"), Condition::Dust);
+        assert_eq!(
+            from_text("Mostly Sunny Near Thousand Oaks"),
+            from_text("Mostly Sunny")
+        );
+        assert_eq!(from_text("Hot"), Condition::Hot);
+        assert_eq!(from_text("Sunny And Shot"), from_text("Sunny"));
+        assert_eq!(from_text("Cold"), Condition::Cold);
+        assert_eq!(from_text("Sunny And Colder"), from_text("Sunny"));
+    }
+
     /// The codes of the NWS icon list.
     fn icon_codes() -> Vec<String> {
         let icons: Value = serde_json::from_slice(&recorded("nws/docs/icons").body).unwrap();
