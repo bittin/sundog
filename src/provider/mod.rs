@@ -222,69 +222,6 @@ pub enum Condition {
     Unknown,
 }
 
-/// The coarser set of twelve conditions that the popup's icons and words
-/// cover, and that the panel's icon files were first drawn for. Each
-/// condition maps to the one of these that its weather code gave before
-/// the set grew, so that those parts show what they showed then.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BroadCondition {
-    Clear,
-    PartlyCloudy,
-    Cloudy,
-    Fog,
-    Showers,
-    Rain,
-    Snow,
-    /// Any mix of rain, snow and ice, and ice pellets alone.
-    Sleet,
-    Graupel,
-    Thunderstorm,
-    Severe,
-    Unknown,
-}
-
-impl Condition {
-    /// The condition of the coarser set that this one refines: the heat,
-    /// the cold and a windy clear sky are clear; the windy skies, haze,
-    /// smoke and dust, a blizzard and the shower and storm forms take the
-    /// sky or weather they hold; every mix with ice is sleet; the named
-    /// storms are severe weather.
-    pub fn broad(self) -> BroadCondition {
-        use BroadCondition as B;
-        match self {
-            Condition::Clear | Condition::WindyClear | Condition::Hot | Condition::Cold => B::Clear,
-            Condition::MostlyClear
-            | Condition::PartlyCloudy
-            | Condition::WindyMostlyClear
-            | Condition::WindyPartlyCloudy => B::PartlyCloudy,
-            Condition::MostlyCloudy
-            | Condition::Cloudy
-            | Condition::WindyMostlyCloudy
-            | Condition::WindyCloudy => B::Cloudy,
-            Condition::Fog | Condition::Haze | Condition::Smoke | Condition::Dust => B::Fog,
-            Condition::Showers | Condition::ShowersMostlyClear => B::Showers,
-            Condition::Rain => B::Rain,
-            Condition::Snow | Condition::Blizzard => B::Snow,
-            Condition::Sleet
-            | Condition::RainSnow
-            | Condition::RainSleet
-            | Condition::SnowSleet
-            | Condition::FreezingRain
-            | Condition::RainFreezingRain
-            | Condition::SnowFreezingRain => B::Sleet,
-            Condition::Graupel => B::Graupel,
-            Condition::Thunderstorm
-            | Condition::ThunderstormPartlyCloudy
-            | Condition::ThunderstormMostlyClear => B::Thunderstorm,
-            Condition::Tornado
-            | Condition::Hurricane
-            | Condition::TropicalStorm
-            | Condition::Severe => B::Severe,
-            Condition::Unknown => B::Unknown,
-        }
-    }
-}
-
 // The list is for the tests, which go through every condition.
 #[cfg(test)]
 impl Condition {
@@ -685,64 +622,6 @@ mod tests {
             let json = serde_json::to_value(condition).unwrap();
             assert_eq!(json, condition.name());
             assert_eq!(Condition::from_name(condition.name()), Some(condition));
-        }
-    }
-
-    // Each condition maps to the one of the earlier twelve that its weather
-    // code gave before the set grew; each of the twelve maps to itself.
-    #[test]
-    fn each_condition_maps_to_the_earlier_condition_of_its_code() {
-        let earlier = [
-            ("clear", &["windy_clear", "hot", "cold"][..]),
-            (
-                "partly_cloudy",
-                &["mostly_clear", "windy_mostly_clear", "windy_partly_cloudy"],
-            ),
-            (
-                "cloudy",
-                &["mostly_cloudy", "windy_mostly_cloudy", "windy_cloudy"],
-            ),
-            ("fog", &["haze", "smoke", "dust"]),
-            ("showers", &["showers_mostly_clear"]),
-            ("snow", &["blizzard"]),
-            (
-                "sleet",
-                &[
-                    "rain_snow",
-                    "rain_sleet",
-                    "snow_sleet",
-                    "freezing_rain",
-                    "rain_freezing_rain",
-                    "snow_freezing_rain",
-                ],
-            ),
-            (
-                "thunderstorm",
-                &["thunderstorm_partly_cloudy", "thunderstorm_mostly_clear"],
-            ),
-            ("severe", &["tornado", "hurricane", "tropical_storm"]),
-        ];
-        let broad_of = |name: &str| Condition::from_name(name).unwrap().broad();
-        let mut mapped = 0;
-        for (to, from) in earlier {
-            for name in from {
-                assert_eq!(broad_of(name), broad_of(to), "{name}");
-                mapped += 1;
-            }
-        }
-        assert_eq!(mapped, 25);
-        let twelve: std::collections::BTreeSet<_> = testing::TWELVE_CONDITIONS
-            .iter()
-            .map(|name| format!("{:?}", broad_of(name)))
-            .collect();
-        assert_eq!(
-            twelve.len(),
-            12,
-            "two of the twelve share a broad condition"
-        );
-        for name in testing::TWELVE_CONDITIONS {
-            let words = format!("{:?}", broad_of(name)).to_lowercase();
-            assert_eq!(words, name.replace('_', ""), "{name}");
         }
     }
 

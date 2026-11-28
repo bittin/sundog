@@ -15,12 +15,15 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
-use super::{
-    Message, POPUP_PADDING, alerts, daily_section, file_icon, hourly_section, muted, muted_text,
-    on_background,
-};
+use cosmic::iced::gradient::Linear;
+use cosmic::iced::{Degrees, Gradient};
+
+use super::{Message, POPUP_PADDING, alerts, file_icon, muted, muted_text, on_background};
 use crate::icons::glyphs;
-use crate::popup::{self, AlertsView, CurrentView, ForecastView, Header, Page, Tile};
+use crate::popup::{
+    self, AlertsView, Bar, CurrentView, DayText, DayView, ForecastCard, ForecastView, Header,
+    HourView, Page, Tile,
+};
 use crate::window::POPUP_MAX_HEIGHT;
 
 /// The padding of the header, from the top clockwise. The 10 px at the
@@ -66,6 +69,53 @@ pub(super) const HEADING_SIZE: u16 = 12;
 pub(super) const HEADING_BELOW: f32 = 6.0;
 pub(super) const HEADING_CHEVRON: u16 = 13;
 pub(super) const HEADING_CHEVRON_GAP: f32 = 2.0;
+/// The size of the note that stands in for the hours or the days when the
+/// forecast has none left, the base size of the page's texts.
+pub(super) const NOTE_SIZE: u16 = 14;
+/// The room above and under the divider over the strip of the hours.
+pub(super) const STRIP_DIVIDER_ROOM: f32 = 10.0;
+/// One column of the strip: its width, the room between two columns, and
+/// the sizes of its time, icon and temperature.
+pub(super) const HOUR_COLUMN: f32 = 46.0;
+pub(super) const HOUR_GAP: f32 = 4.0;
+pub(super) const HOUR_TIME_SIZE: u16 = 12;
+pub(super) const HOUR_ICON: u16 = 28;
+pub(super) const HOUR_TEMPERATURE_SIZE: u16 = 14;
+/// The size of a chance of precipitation, in the strip and the row of the
+/// days, and its colour, which is the same in a dark and a light theme.
+pub(super) const CHANCE_SIZE: u16 = 11;
+pub(super) const CHANCE_COLOUR: Color = Color::from_rgb8(0x3D, 0x8D, 0xF5);
+/// The row of the days: the room between two columns, and the sizes of the
+/// day's name, its icon, its high and its low, with the room between the
+/// high and the low.
+pub(super) const DAY_GAP: f32 = 2.0;
+pub(super) const DAY_NAME_SIZE: u16 = 12;
+pub(super) const DAY_ICON: u16 = 42;
+pub(super) const HIGH_SIZE: u16 = 15;
+pub(super) const LOW_SIZE: u16 = 13;
+pub(super) const HIGH_LOW_GAP: f32 = 3.0;
+/// The track of a day's bar: the room above it, its height and corner
+/// radius, and how far it stays from each side of its column.
+pub(super) const BAR_ABOVE: f32 = 4.0;
+pub(super) const BAR_HEIGHT: f32 = 4.0;
+pub(super) const BAR_RADIUS: f32 = 2.0;
+pub(super) const BAR_INSET: f32 = 8.0;
+/// The two ends of the bar's gradient, from the cold end at the left to
+/// the warm end at the right.
+pub(super) const BAR_COLD: Color = Color::from_rgb8(0x6F, 0xB8, 0xFF);
+pub(super) const BAR_WARM: Color = Color::from_rgb8(0xFF, 0xC2, 0x3A);
+/// The parts a track is divided into to place a bar. A part is a little
+/// under a tenth of a pixel of a column, finer than a screen can show.
+const BAR_PARTS: f64 = 1000.0;
+/// A text block of the days: the room above and under it, its icon and
+/// the column the icon sits in, the room after that column, the size of
+/// its texts and the room between the title and the first text.
+pub(super) const BLOCK_ROOM: f32 = 10.0;
+pub(super) const BLOCK_ICON: u16 = 40;
+pub(super) const BLOCK_ICON_COLUMN: f32 = 44.0;
+pub(super) const BLOCK_GAP: f32 = 10.0;
+pub(super) const BLOCK_TEXT_SIZE: u16 = 13;
+pub(super) const BLOCK_TEXT_ABOVE: f32 = 2.0;
 /// The room between the body and the divider over the menu.
 pub(super) const MENU_ABOVE: f32 = 10.0;
 pub(super) const DIVIDER: f32 = 1.0;
@@ -348,12 +398,97 @@ fn message_card(message: String) -> Element<'static, Message> {
     card(widget::text::body(message).width(Length::Fill).into())
 }
 
+/// A card that expands in place: the whole card is one press target, which
+/// sends `Expand(which)`, and shows its border while the pointer is over
+/// it.
+fn press_card(
+    content: Element<'static, Message>,
+    which: ForecastCard,
+) -> Element<'static, Message> {
+    widget::button::custom(content)
+        .padding(CARD_PADDING)
+        .width(Length::Fill)
+        .class(theme::Button::Custom {
+            active: Box::new(|_, theme| press_card_style(theme, false)),
+            disabled: Box::new(|theme| press_card_style(theme, false)),
+            hovered: Box::new(|_, theme| press_card_style(theme, true)),
+            pressed: Box::new(|_, theme| press_card_style(theme, true)),
+        })
+        .on_press(Message::Expand(which))
+        .into()
+}
+
+/// The style of a card that takes a press, as the button that it is: the
+/// background, text colour, border and corners of `card_style`, so that it
+/// looks like every other card until the pointer is over it.
+pub(super) fn press_card_style(theme: &cosmic::Theme, hovered: bool) -> widget::button::Style {
+    let card = card_style(theme, hovered);
+    widget::button::Style {
+        background: card.background,
+        border_radius: card.border.radius,
+        border_width: card.border.width,
+        border_color: card.border.color,
+        text_color: card.text_color,
+        icon_color: card.text_color,
+        ..widget::button::Style::new()
+    }
+}
+
+/// A divider of 1 px across a card, in the divider colour of the card's
+/// container.
+fn card_divider() -> Element<'static, Message> {
+    widget::container(widget::space::vertical().height(Length::Fixed(DIVIDER)))
+        .width(Length::Fill)
+        .height(Length::Fixed(DIVIDER))
+        .class(theme::Container::custom(card_divider_style))
+        .into()
+}
+
+/// The style of a divider across a card.
+pub(super) fn card_divider_style(theme: &cosmic::Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(
+            theme.cosmic().primary(theme.transparent).divider.into(),
+        )),
+        ..Default::default()
+    }
+}
+
+/// A text in the muted style at `size`.
+fn muted_line(text: impl Into<String>, size: u16) -> Element<'static, Message> {
+    widget::text::body(text.into())
+        .size(size)
+        .class(theme::Text::Custom(muted_text))
+        .into()
+}
+
+/// A chance of precipitation in its fixed colour. With no chance it is an
+/// empty line of the same height, so that the columns of a row stay
+/// aligned whether a day has a chance or not.
+fn chance_line(chance: Option<&str>) -> Element<'static, Message> {
+    widget::text::body(chance.unwrap_or_default().to_owned())
+        .size(CHANCE_SIZE)
+        .font(cosmic::font::semibold())
+        .class(theme::Text::Custom(|_| text::Style {
+            color: Some(CHANCE_COLOUR),
+            ..Default::default()
+        }))
+        .into()
+}
+
 /// The card of the current conditions: the hero row, the tiles and the
-/// source line. Expanded, it shows the hours ahead under them.
-fn conditions_card(current: &CurrentView, shown: &ForecastView) -> Element<'static, Message> {
+/// source line. Expanded, it shows the strip of the hours ahead between the
+/// tiles and the source line.
+pub(super) fn conditions_card(
+    current: &CurrentView,
+    shown: &ForecastView,
+) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(4)
         .push(hero_row(current))
         .push(tile_grid(&current.tiles));
+    if shown.current_expanded {
+        column = column.push(hours_strip(shown));
+    }
     if let Some(source) = &current.source {
         column = column.push(
             widget::container(
@@ -364,10 +499,56 @@ fn conditions_card(current: &CurrentView, shown: &ForecastView) -> Element<'stat
             .padding([SOURCE_ABOVE, 0.0, 0.0, 0.0]),
         );
     }
-    if shown.current_expanded {
-        column = column.push(hourly_section(&shown.hourly, shown.hourly_note));
+    press_card(column.width(Length::Fill).into(), ForecastCard::Conditions)
+}
+
+/// The strip of the hours ahead: a divider, the heading line with `Less`,
+/// then one column for each hour in a row that scrolls sideways, or the
+/// note that there is no hour left.
+///
+/// The row sits in a mouse area of its own, which takes every press that
+/// starts in it before the card does. A press or a drag to scroll the hours
+/// would otherwise also reach the card's press target and collapse the card
+/// under the pointer.
+pub(super) fn hours_strip(shown: &ForecastView) -> Element<'static, Message> {
+    let hours: Element<'static, Message> = match shown.hourly_note {
+        Some(note) => muted_line(note, NOTE_SIZE),
+        None => {
+            let mut row = widget::row::with_capacity(shown.hourly.len()).spacing(HOUR_GAP);
+            for hour in &shown.hourly {
+                row = row.push(hour_column(hour));
+            }
+            widget::mouse_area(widget::scrollable::horizontal(row).width(Length::Fill)).into()
+        }
+    };
+    widget::column::with_capacity(3)
+        .push(widget::container(card_divider()).padding([STRIP_DIVIDER_ROOM, 0.0]))
+        .push(heading_line(
+            popup::HOURS_TITLE,
+            Some((popup::LESS, glyphs::CHEVRON_UP)),
+        ))
+        .push(hours)
+        .width(Length::Fill)
+        .into()
+}
+
+/// One column of the strip: the time, the icon, the temperature, and the
+/// chance when there is one.
+fn hour_column(hour: &HourView) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(4)
+        .push(widget::text::body(hour.time.clone()).size(HOUR_TIME_SIZE))
+        .push(file_icon(hour.icon, HOUR_ICON))
+        .push(
+            widget::text::body(hour.temperature.clone())
+                .size(HOUR_TEMPERATURE_SIZE)
+                .font(cosmic::font::bold()),
+        )
+        .align_x(Alignment::Center)
+        .width(Length::Fixed(HOUR_COLUMN));
+    if let Some(chance) = &hour.precipitation {
+        column = column.push(chance_line(Some(chance)));
     }
-    card(column.width(Length::Fill).into())
+    column.into()
 }
 
 /// The hero row: the icon of the conditions at now, the temperature over
@@ -468,15 +649,211 @@ fn tile_view(tile: &Tile) -> Element<'static, Message> {
         .into()
 }
 
-/// The card of the days ahead, with its heading line.
-fn days_card(shown: &ForecastView) -> Element<'static, Message> {
-    card(
+/// The card of the days ahead: its heading line, then the row of the days
+/// when collapsed or the text block of each day when expanded. With no day
+/// left it holds only the note, and since there is nothing to expand it
+/// takes no press and its heading line has no button.
+pub(super) fn days_card(shown: &ForecastView) -> Element<'static, Message> {
+    if let Some(note) = shown.daily_note {
+        return card(
+            widget::column::with_capacity(2)
+                .push(heading_line(popup::DAYS_TITLE, None))
+                .push(muted_line(note, NOTE_SIZE))
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+    let (button, days) = if shown.daily_expanded {
+        (
+            (popup::LESS, glyphs::CHEVRON_UP),
+            day_texts(&shown.daily_texts),
+        )
+    } else {
+        (
+            (popup::FULL_FORECAST, glyphs::CHEVRON_DOWN),
+            days_row(&shown.daily),
+        )
+    };
+    press_card(
         widget::column::with_capacity(2)
-            .push(heading_line(popup::DAYS_TITLE, None))
-            .push(daily_section(&shown.daily, shown.daily_note))
+            .push(heading_line(popup::DAYS_TITLE, Some(button)))
+            .push(days)
             .width(Length::Fill)
             .into(),
+        ForecastCard::Days,
     )
+}
+
+/// The row of the days: one column of equal width for each day.
+pub(super) fn days_row(days: &[DayView]) -> Element<'static, Message> {
+    let mut row = widget::row::with_capacity(days.len()).spacing(DAY_GAP);
+    for day in days {
+        row = row.push(day_column(day));
+    }
+    row.width(Length::Fill).into()
+}
+
+/// One column of the row of the days: the day's name, its icon, the high
+/// and the low, the bar of its range, and the chance or an empty line.
+fn day_column(day: &DayView) -> Element<'static, Message> {
+    let high_low = widget::row::with_capacity(2)
+        .push(
+            widget::text::body(day.high.clone())
+                .size(HIGH_SIZE)
+                .font(cosmic::font::bold()),
+        )
+        .push(muted_line(day.low.clone(), LOW_SIZE))
+        .spacing(HIGH_LOW_GAP)
+        .align_y(Alignment::Center);
+    widget::column::with_capacity(5)
+        .push(
+            widget::text::body(day.day.clone())
+                .size(DAY_NAME_SIZE)
+                .font(cosmic::font::bold()),
+        )
+        .push(file_icon(day.icon, DAY_ICON))
+        .push(high_low)
+        .push(widget::container(bar_track(day.bar)).padding([BAR_ABOVE, 0.0, 0.0, 0.0]))
+        .push(chance_line(day.precipitation.as_deref()))
+        .align_x(Alignment::Center)
+        .width(Length::FillPortion(1))
+        .into()
+}
+
+/// The track under a day's high and low, and on it the bar of the day's
+/// range, when the day has one: the bar leaves free the parts of the track
+/// that `bar` gives at each end.
+pub(super) fn bar_track(bar: Option<Bar>) -> Element<'static, Message> {
+    let mut row = widget::row::with_capacity(3)
+        .width(Length::Fill)
+        .height(Length::Fixed(BAR_HEIGHT));
+    if let Some(bar) = bar {
+        let (left, middle, right) = bar_parts(bar);
+        let free = |parts: u16| widget::space::horizontal().width(Length::FillPortion(parts));
+        if left > 0 {
+            row = row.push(free(left));
+        }
+        if middle > 0 {
+            row = row.push(
+                widget::container(widget::space::vertical().height(Length::Fixed(BAR_HEIGHT)))
+                    .width(Length::FillPortion(middle))
+                    .height(Length::Fixed(BAR_HEIGHT))
+                    .class(theme::Container::custom(bar_style)),
+            );
+        }
+        if right > 0 {
+            row = row.push(free(right));
+        }
+    }
+    widget::container(
+        widget::container(row)
+            .width(Length::Fill)
+            .height(Length::Fixed(BAR_HEIGHT))
+            .class(theme::Container::custom(track_style)),
+    )
+    .padding([0.0, BAR_INSET])
+    .width(Length::Fill)
+    .into()
+}
+
+/// The parts of the track left of the bar, under it and right of it, out
+/// of `BAR_PARTS`. The part under the bar is what the two ends leave, so
+/// that the three always fill the track exactly.
+pub(super) fn bar_parts(bar: Bar) -> (u16, u16, u16) {
+    let part = |share: f64| (share.clamp(0.0, 1.0) * BAR_PARTS).round() as u16;
+    let (left, right) = (part(bar.left), part(bar.right));
+    let middle = (BAR_PARTS as u16).saturating_sub(left + right);
+    (left, middle, right)
+}
+
+/// The style of the track of a day's bar: the component colour of the card,
+/// as a tile has, with the small radius of the bar.
+pub(super) fn track_style(theme: &cosmic::Theme) -> container::Style {
+    container::Style {
+        border: Border {
+            radius: BAR_RADIUS.into(),
+            ..Default::default()
+        },
+        ..tile_style(theme)
+    }
+}
+
+/// The style of a day's bar: a gradient from the cold colour at its left
+/// end to the warm colour at its right end, the same in every theme.
+pub(super) fn bar_style(_theme: &cosmic::Theme) -> container::Style {
+    let gradient = Linear::new(Degrees(90.0))
+        .add_stop(0.0, BAR_COLD)
+        .add_stop(1.0, BAR_WARM);
+    container::Style {
+        background: Some(Background::Gradient(Gradient::Linear(gradient))),
+        border: Border {
+            radius: BAR_RADIUS.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// The text blocks of the expanded card of the days, a divider between two
+/// of them.
+pub(super) fn day_texts(blocks: &[DayText]) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(2 * blocks.len());
+    for (index, block) in blocks.iter().enumerate() {
+        if index > 0 {
+            column = column.push(card_divider());
+        }
+        column = column.push(
+            widget::container(text_block(block))
+                .padding([BLOCK_ROOM, 0.0])
+                .width(Length::Fill),
+        );
+    }
+    column.width(Length::Fill).into()
+}
+
+/// One text block: the day's icon in a column of its own, then the title
+/// line with the high and the low at its right end, and under it the day's
+/// text, the night's line, or the note that there is no text. The texts
+/// wrap to the width of the card.
+fn text_block(block: &DayText) -> Element<'static, Message> {
+    let title = widget::row::with_capacity(3)
+        .push(widget::text::body(block.day.clone()).font(cosmic::font::bold()))
+        .push(widget::space::horizontal())
+        .push(widget::text::body(block.high_low.clone()).font(cosmic::font::semibold()))
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+    let mut lines: Vec<Element<'static, Message>> = Vec::with_capacity(3);
+    if let Some(day_text) = &block.day_text {
+        lines.push(
+            widget::text::body(day_text.clone())
+                .size(BLOCK_TEXT_SIZE)
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+    if let Some(night) = &block.night {
+        lines.push(muted_line(night.clone(), BLOCK_TEXT_SIZE));
+    }
+    if let Some(note) = block.note {
+        lines.push(muted_line(note, BLOCK_TEXT_SIZE));
+    }
+    let words = widget::column::with_capacity(2)
+        .push(title)
+        .push(
+            widget::container(widget::column::with_children(lines).width(Length::Fill))
+                .padding([BLOCK_TEXT_ABOVE, 0.0, 0.0, 0.0])
+                .width(Length::Fill),
+        )
+        .width(Length::Fill);
+    widget::row::with_capacity(2)
+        .push(
+            widget::container(file_icon(block.icon, BLOCK_ICON))
+                .width(Length::Fixed(BLOCK_ICON_COLUMN)),
+        )
+        .push(words)
+        .spacing(BLOCK_GAP)
+        .width(Length::Fill)
+        .into()
 }
 
 /// The menu: a divider, then one entry for each page it shows.

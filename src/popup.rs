@@ -19,9 +19,7 @@ use serde::Serialize;
 
 use crate::icons;
 use crate::provider::alerts::{Alert, AlertList, Level};
-use crate::provider::{
-    BroadCondition, Condition, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
-};
+use crate::provider::{DailyEntry, Forecast, HourlyEntry, ProviderError, Source};
 use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
 use crate::view;
@@ -37,32 +35,62 @@ pub const DAYS_TITLE: &str = "5 days";
 /// The body of the forecast page when no place is set.
 pub const CHOOSE_PLACE: &str = "Choose a place in the settings";
 
-/// The time of the hourly row for the hour that is under way.
+/// The title of the heading line over the hours ahead, which the expanded
+/// card of the current conditions shows.
+pub const HOURS_TITLE: &str = "Next 24 hours";
+
+/// The heading button of a collapsed card of the days ahead, which shows
+/// the text forecast of each day.
+pub const FULL_FORECAST: &str = "Full forecast";
+
+/// The heading button of an expanded card, which collapses it.
+pub const LESS: &str = "Less";
+
+/// The time of the column for the hour that is under way.
 pub const NOW: &str = "Now";
 
-/// The note in place of the hourly rows when no hour of the forecast is
+/// The note in place of the hourly columns when no hour of the forecast is
 /// still ahead, as with a forecast fetched long ago.
 pub const NO_HOURLY: &str = "No hourly forecast";
 
-/// The most hourly rows the forecast page shows: one day ahead.
-const HOURLY_ROWS: usize = 24;
+/// The most hourly columns the forecast page shows: one day ahead.
+const HOURLY_COLUMNS: usize = 24;
 
-/// The note in place of the daily rows when no day of the forecast is
-/// still ahead.
+/// The note in place of the days when no day of the forecast is still
+/// ahead.
 pub const NO_DAILY: &str = "No daily forecast";
 
-/// The most daily rows the forecast page shows: one week ahead.
-const DAILY_ROWS: usize = 7;
+/// The most days the forecast page shows. A row of five fits the width of
+/// the popup with each column still wide enough for its texts.
+const DAILY_COLUMNS: usize = 5;
 
-/// The day of a daily row whose date is the place's date of now.
+/// The day of a column or a text block whose date is the place's date of
+/// now.
 pub const TODAY: &str = "Today";
 
-/// The day of a daily row whose date is the day after the place's date of
-/// now.
-pub const TOMORROW: &str = "Tomorrow";
+/// The line of a day's text block when the forecast has neither a day text
+/// nor a night text for it.
+pub const NO_TEXT: &str = "No text forecast";
 
-/// The short weekday names, Monday first, for the days after tomorrow.
+/// The name before a night's text when the forecast gives the night no
+/// name of its own.
+pub const NIGHT: &str = "Night";
+
+/// The short weekday names, Monday first, for the days of the row and the
+/// times of an alert.
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/// The full weekday names, Monday first, for the titles of the text blocks
+/// of the days.
+const LONG_WEEKDAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
 
 /// The short month names, January first, for the times of an alert.
 const MONTHS: [&str; 12] = [
@@ -211,8 +239,35 @@ pub struct Expansions {
     /// The card of the current conditions, which then shows the hours
     /// ahead.
     pub current: bool,
-    /// The card of the days ahead.
+    /// The card of the days ahead, which then shows the text forecast of
+    /// each day.
     pub daily: bool,
+}
+
+/// One of the two forecast cards that expand in place when pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForecastCard {
+    /// The card of the current conditions.
+    Conditions,
+    /// The card of the days ahead.
+    Days,
+}
+
+impl Expansions {
+    /// The expansions after a press on `card`: it expands when collapsed
+    /// and collapses when expanded, and the other card stays as it was.
+    pub fn toggled(self, card: ForecastCard) -> Expansions {
+        match card {
+            ForecastCard::Conditions => Expansions {
+                current: !self.current,
+                ..self
+            },
+            ForecastCard::Days => Expansions {
+                daily: !self.daily,
+                ..self
+            },
+        }
+    }
 }
 
 /// The mark between the whole part and the decimals of an amount of snow.
@@ -242,7 +297,7 @@ pub enum Clock {
 }
 
 /// The forecast page.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ForecastView {
     pub header: Header,
     /// The alert section, which comes before the rest of the body whether
@@ -250,12 +305,16 @@ pub struct ForecastView {
     pub alerts: AlertsView,
     /// The card of the current conditions, with a forecast.
     pub current: Option<CurrentView>,
-    /// The hours ahead, the hour under way first.
+    /// The columns of the hours ahead, the hour under way first. They are
+    /// here whether the card is expanded or not, and drawn only when it is.
     pub hourly: Vec<HourView>,
     /// With a forecast that has no hour left ahead, the note that says so.
     pub hourly_note: Option<&'static str>,
-    /// The days ahead, the earliest first.
+    /// The columns of the row of the days ahead, the earliest first.
     pub daily: Vec<DayView>,
+    /// The text forecast of the same days, one block each, which the
+    /// expanded card of the days shows.
+    pub daily_texts: Vec<DayText>,
     /// With a forecast that has no day left ahead, the note that says so.
     pub daily_note: Option<&'static str>,
     /// Without a forecast, the text of the one card of the body: why there
@@ -271,35 +330,62 @@ pub struct ForecastView {
     pub daily_expanded: bool,
 }
 
-/// One hour of the section `Next 24 hours`, its texts in the order shown.
+/// One column of the strip of the hours ahead, its parts from top to
+/// bottom.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HourView {
     /// `Now` for the hour under way, else its start on the clock.
     pub time: String,
+    /// The icon file of the hour's condition, by day or by night.
     pub icon: &'static str,
+    /// The temperature without the unit's letter, such as `37°`.
     pub temperature: String,
-    pub feels_like: String,
-    pub wind: String,
-    pub humidity: String,
-    pub precipitation: String,
-    pub snow: String,
+    /// The chance of precipitation, or none when it is 0 or unknown.
+    pub precipitation: Option<String>,
 }
 
-/// One day of the section `Next 7 days`, its texts in the order shown.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// One column of the row of the days ahead, its parts from top to bottom.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DayView {
-    /// `Today`, `Tomorrow`, or the short weekday name of a later date.
+    /// `Today`, or the short weekday name of a later date.
     pub day: String,
+    /// The day's icon file, always the daytime one.
     pub icon: &'static str,
-    pub condition: String,
+    /// The high and the low without the unit's letter.
     pub high: String,
     pub low: String,
-    /// The feels-like high and low, as `Feels like 51°F / 23°F`.
-    pub feels_like: String,
-    pub wind: String,
-    pub humidity: String,
-    pub precipitation: String,
-    pub snow: String,
+    /// The chance of precipitation, or none when it is 0 or unknown.
+    pub precipitation: Option<String>,
+    /// Where the day's range lies among the ranges of the days shown, or
+    /// none for a day without its high or its low.
+    pub bar: Option<Bar>,
+}
+
+/// The bar of a day's range on the track under its high and low. The track
+/// spans the lowest to the highest temperature of the days shown; `left`
+/// and `right` are the parts of it, from 0 to 1, that the bar leaves free
+/// at each end.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Bar {
+    pub left: f64,
+    pub right: f64,
+}
+
+/// The text forecast of one day, as the expanded card of the days shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DayText {
+    /// `Today`, or the full weekday name of a later date.
+    pub day: String,
+    /// The same icon file as the day's column in the row.
+    pub icon: &'static str,
+    /// The high and the low without the unit's letter, as `52° / 26°`.
+    pub high_low: String,
+    /// The forecast's own text of the day.
+    pub day_text: Option<String>,
+    /// The night after the day, as `Tuesday Night: <text>`.
+    pub night: Option<String>,
+    /// `No text forecast`, when the forecast has neither text.
+    pub note: Option<&'static str>,
 }
 
 /// The top of the forecast page: which place, and whether its data needs a
@@ -431,16 +517,30 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
     let alerts = alerts_view(inputs);
     match inputs.model {
         Some(model) => {
-            let hourly = hourly_rows(model, inputs.now, inputs.unit, inputs.zone);
-            let daily = daily_rows(model, inputs.now, inputs.unit, inputs.zone);
+            let hourly = hourly_columns(model, inputs);
+            let days = days_ahead(model, inputs.now);
+            // The place's date of now, not the UTC date: in the evening west
+            // of Greenwich the UTC date is already tomorrow's.
+            let today = date_in(inputs.now, inputs.zone);
+            let bars = bars(&days);
+            let daily = days
+                .iter()
+                .zip(bars)
+                .map(|(entry, bar)| day_view(entry, today, inputs.unit, bar))
+                .collect();
+            let daily_texts = days
+                .iter()
+                .map(|entry| day_text(entry, today, inputs.unit))
+                .collect();
             ForecastView {
                 header,
                 alerts,
                 current: Some(current_view(model, inputs)),
                 hourly_note: hourly.is_empty().then_some(NO_HOURLY),
                 hourly,
-                daily_note: daily.is_empty().then_some(NO_DAILY),
+                daily_note: days.is_empty().then_some(NO_DAILY),
                 daily,
+                daily_texts,
                 message: None,
                 menu: true,
                 current_expanded: inputs.expansions.current,
@@ -455,6 +555,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             hourly: Vec::new(),
             hourly_note: None,
             daily: Vec::new(),
+            daily_texts: Vec::new(),
             daily_note: None,
             message: Some(no_forecast_message(inputs)),
             menu: true,
@@ -628,53 +729,46 @@ fn clock_24(time: Time, zone: &TimeZone) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
-/// The rows of the section `Next 24 hours`: the first hours, in time order,
-/// that have not ended at `now`. Hours that ended are left out, so that a
-/// forecast kept from long ago shows fewer rows rather than stale ones.
-fn hourly_rows(model: &Forecast, now: Time, unit: Unit, zone: &TimeZone) -> Vec<HourView> {
+/// The columns of the strip of the hours ahead: the first hours, in time
+/// order, that have not ended at now. Hours that ended are left out, so
+/// that a forecast kept from long ago shows fewer columns rather than stale
+/// ones.
+fn hourly_columns(model: &Forecast, inputs: &Inputs) -> Vec<HourView> {
     let mut ahead: Vec<&HourlyEntry> = model
         .hourly
         .entries
         .iter()
-        .filter(|entry| entry.end > now)
+        .filter(|entry| entry.end > inputs.now)
         .collect();
     ahead.sort_by_key(|entry| entry.start);
-    ahead.truncate(HOURLY_ROWS);
+    ahead.truncate(HOURLY_COLUMNS);
     ahead
         .into_iter()
-        .map(|entry| hour_view(entry, now, unit, zone))
+        .map(|entry| hour_view(entry, inputs))
         .collect()
 }
 
-/// The texts of one hourly row. The values are the hour's own, not those of
-/// the current conditions.
-fn hour_view(entry: &HourlyEntry, now: Time, unit: Unit, zone: &TimeZone) -> HourView {
-    let time = if entry.start <= now {
+/// One column of the strip. The values are the hour's own, not those of the
+/// current conditions, and its icon is the plain file of its condition by
+/// day or by night: an hour ahead does not show where the moon stands.
+fn hour_view(entry: &HourlyEntry, inputs: &Inputs) -> HourView {
+    let time = if entry.start <= inputs.now {
         NOW.to_owned()
     } else {
-        clock(entry.start, zone)
+        time_on(entry.start, inputs.zone, inputs.clock)
     };
     HourView {
         time,
-        icon: theme_icon(entry.condition, entry.is_day),
-        temperature: temperature(entry.temperature_c, unit),
-        feels_like: feels_like(entry.feels_like_c, unit),
-        wind: wind(
-            entry.wind_speed_kmh,
-            entry.wind_direction_deg,
-            entry.wind_gust_kmh,
-            unit,
-        ),
-        humidity: labelled_percent("Humidity", entry.humidity_pct),
-        precipitation: labelled_percent("Precipitation", entry.precip_chance_pct),
-        snow: snow(entry.snow_mm, unit),
+        icon: icons::entry(entry.condition, entry.is_day),
+        temperature: degrees(entry.temperature_c, inputs.unit),
+        precipitation: chance(entry.precip_chance_pct),
     }
 }
 
-/// The rows of the section `Next 7 days`: the first days, in date order,
-/// that have not ended at `now`. As with the hours, a day that ended is
-/// left out rather than shown as if it were still ahead.
-fn daily_rows(model: &Forecast, now: Time, unit: Unit, zone: &TimeZone) -> Vec<DayView> {
+/// The days that the row and the text blocks show: the first days, in date
+/// order, that have not ended at `now`. As with the hours, a day that ended
+/// is left out rather than shown as if it were still ahead.
+fn days_ahead(model: &Forecast, now: Time) -> Vec<&DailyEntry> {
     let mut ahead: Vec<&DailyEntry> = model
         .daily
         .entries
@@ -682,51 +776,95 @@ fn daily_rows(model: &Forecast, now: Time, unit: Unit, zone: &TimeZone) -> Vec<D
         .filter(|entry| entry.end > now)
         .collect();
     ahead.sort_by_key(|entry| entry.date);
-    ahead.truncate(DAILY_ROWS);
-    // The place's date of now, not the UTC date: in the evening west of
-    // Greenwich the UTC date is already tomorrow's.
-    let today = date_in(now, zone);
+    ahead.truncate(DAILY_COLUMNS);
     ahead
-        .into_iter()
-        .map(|entry| day_view(entry, today, unit))
-        .collect()
 }
 
-/// The texts of one daily row. `today` is the place's date of now, when
-/// the clock is within the range of dates the zone database can convert.
-fn day_view(entry: &DailyEntry, today: Option<Date>, unit: Unit) -> DayView {
+/// One column of the row of the days. `today` is the place's date of now,
+/// when the clock is within the range of dates the zone database can
+/// convert.
+fn day_view(entry: &DailyEntry, today: Option<Date>, unit: Unit, bar: Option<Bar>) -> DayView {
     DayView {
         day: day_name(entry.date, today),
-        // A day's icon is always the daytime one: the row stands for the
+        // A day's icon is always the daytime one: the column stands for the
         // whole day, not for the hour that is under way.
-        icon: theme_icon(entry.condition, true),
-        condition: condition_text(entry.condition).to_owned(),
-        high: format!("High {}", temperature(entry.temp_high_c, unit)),
-        low: format!("Low {}", temperature(entry.temp_low_c, unit)),
-        feels_like: format!(
-            "Feels like {} / {}",
-            temperature(entry.feels_like_high_c, unit),
-            temperature(entry.feels_like_low_c, unit)
-        ),
-        wind: wind(
-            entry.wind_speed_kmh,
-            entry.wind_direction_deg,
-            entry.wind_gust_kmh,
-            unit,
-        ),
-        humidity: labelled_percent("Humidity", entry.humidity_pct),
-        precipitation: labelled_percent("Precipitation", entry.precip_chance_pct),
-        snow: snow(entry.snow_mm, unit),
+        icon: icons::entry(entry.condition, true),
+        high: degrees(entry.temp_high_c, unit),
+        low: degrees(entry.temp_low_c, unit),
+        precipitation: chance(entry.precip_chance_pct),
+        bar,
     }
 }
 
-/// `Today`, `Tomorrow` or the short weekday name of `date`, counted from
-/// the place's date of now.
+/// The bar of each of `days`, in the same order. The scale runs from the
+/// lowest to the highest of every high and low the days have, in °C as the
+/// forecast holds them: a scale of rounded values would move a bar by up
+/// to half a degree, and differently in each unit.
+fn bars(days: &[&DailyEntry]) -> Vec<Option<Bar>> {
+    let values = days
+        .iter()
+        .flat_map(|entry| [entry.temp_high_c, entry.temp_low_c])
+        .flatten();
+    let lowest = values.clone().fold(f64::INFINITY, f64::min);
+    let highest = values.fold(f64::NEG_INFINITY, f64::max);
+    let span = highest - lowest;
+    days.iter()
+        .map(|entry| {
+            let (high, low) = (entry.temp_high_c?, entry.temp_low_c?);
+            // With every value the same, the one bar fills the track.
+            Some(if span > 0.0 {
+                Bar {
+                    left: (low - lowest) / span,
+                    right: (highest - high) / span,
+                }
+            } else {
+                Bar {
+                    left: 0.0,
+                    right: 0.0,
+                }
+            })
+        })
+        .collect()
+}
+
+/// The text block of one day: its title with the high and the low, the
+/// day's text and the night's after it, in the forecast's own words.
+fn day_text(entry: &DailyEntry, today: Option<Date>, unit: Unit) -> DayText {
+    let night = entry.night_text.as_ref().map(|text| {
+        let name = entry.night_name.as_deref().unwrap_or(NIGHT);
+        format!("{name}: {text}")
+    });
+    let note = (entry.day_text.is_none() && night.is_none()).then_some(NO_TEXT);
+    DayText {
+        day: long_day_name(entry.date, today),
+        icon: icons::entry(entry.condition, true),
+        high_low: format!(
+            "{} / {}",
+            degrees(entry.temp_high_c, unit),
+            degrees(entry.temp_low_c, unit)
+        ),
+        day_text: entry.day_text.clone(),
+        night,
+        note,
+    }
+}
+
+/// `Today` or the short weekday name of `date`, counted from the place's
+/// date of now. The day after today has its weekday too: `Tomorrow` would
+/// not fit a fifth of the row.
 pub fn day_name(date: Date, today: Option<Date>) -> String {
     match today {
         Some(today) if date == today => TODAY.to_owned(),
-        Some(today) if date == today.next_day() => TOMORROW.to_owned(),
         _ => WEEKDAYS[date.weekday_from_monday()].to_owned(),
+    }
+}
+
+/// `Today` or the full weekday name of `date`, for the title of a text
+/// block.
+pub fn long_day_name(date: Date, today: Option<Date>) -> String {
+    match today {
+        Some(today) if date == today => TODAY.to_owned(),
+        _ => LONG_WEEKDAYS[date.weekday_from_monday()].to_owned(),
     }
 }
 
@@ -921,9 +1059,7 @@ pub fn percent_value(value: Option<f64>) -> String {
 
 /// The chance of precipitation in the hours and the days ahead: `90%`, or
 /// no text for a chance that rounds to 0 or is unknown, so that a dry row
-/// stays calm. Only the tests call it until the rows of the hours and the
-/// days ahead show their chance.
-#[cfg_attr(not(test), allow(dead_code))]
+/// stays calm.
 pub fn chance(value: Option<f64>) -> Option<String> {
     value.map(percent).filter(|text| text != "0%")
 }
@@ -952,36 +1088,6 @@ pub fn temperature(celsius: Option<f64>, unit: Unit) -> String {
     }
 }
 
-/// The feels-like line: `Feels like 33°F`.
-pub fn feels_like(celsius: Option<f64>, unit: Unit) -> String {
-    format!("Feels like {}", temperature(celsius, unit))
-}
-
-/// The wind line: `Wind NNE 5 mph, gusts 7 mph`. The direction and the
-/// gust are left out when unknown; without a speed the line is `Wind --`,
-/// since a direction or a gust alone says little.
-pub fn wind(
-    speed_kmh: Option<f64>,
-    direction: Option<f64>,
-    gust_kmh: Option<f64>,
-    unit: Unit,
-) -> String {
-    let Some(speed) = speed_kmh else {
-        return "Wind --".to_owned();
-    };
-    let mut text = "Wind ".to_owned();
-    if let Some(direction) = direction {
-        text.push_str(compass(direction));
-        text.push(' ');
-    }
-    text.push_str(&wind_text(speed, unit));
-    if let Some(gust) = gust_kmh {
-        text.push_str(", gusts ");
-        text.push_str(&wind_text(gust, unit));
-    }
-    text
-}
-
 /// The sixteen points of the compass, clockwise from north.
 const POINTS: [&str; 16] = [
     "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW",
@@ -1001,72 +1107,6 @@ pub fn compass(degrees: f64) -> &'static str {
 /// sign for a small negative value.
 pub fn percent(value: f64) -> String {
     format!("{}%", whole(value))
-}
-
-/// A percent line such as `Humidity 64%`, or `Humidity --` when unknown.
-fn labelled_percent(label: &str, value: Option<f64>) -> String {
-    match value {
-        Some(value) => format!("{label} {}", percent(value)),
-        None => format!("{label} --"),
-    }
-}
-
-/// The snow line: `Snow 0.3 in` or `Snow 0.8 cm`. No snow is written as
-/// `0.0`, not left out, so that the line says that none is expected.
-pub fn snow(mm: Option<f64>, unit: Unit) -> String {
-    match mm {
-        Some(mm) => format!("Snow {}", snow_text(mm, unit)),
-        None => "Snow --".to_owned(),
-    }
-}
-
-/// The theme icon of the popup while there is nothing to show, and for a
-/// forecast that has no current conditions.
-pub const NO_DATA_ICON: &str = "weather-symbolic";
-
-/// The theme icon that the popup shows for a condition by day (`day` true)
-/// or by night. The panel draws sundog's own icon files instead; the popup
-/// keeps the theme's icons until its new pages replace it. Conditions whose
-/// look does not change after dark share one icon for day and night. The
-/// theme has icons for the coarser set of conditions only, so each
-/// condition shows the icon of the broad condition it refines.
-pub fn theme_icon(condition: Condition, day: bool) -> &'static str {
-    match condition.broad() {
-        BroadCondition::Clear if day => "weather-clear-symbolic",
-        BroadCondition::Clear => "weather-clear-night-symbolic",
-        BroadCondition::PartlyCloudy if day => "weather-few-clouds-symbolic",
-        BroadCondition::PartlyCloudy => "weather-few-clouds-night-symbolic",
-        BroadCondition::Cloudy => "weather-overcast-symbolic",
-        BroadCondition::Fog => "weather-fog-symbolic",
-        BroadCondition::Showers => "weather-showers-scattered-symbolic",
-        BroadCondition::Rain => "weather-showers-symbolic",
-        // The theme has no icon for graupel, and snow is the nearest.
-        BroadCondition::Snow | BroadCondition::Sleet | BroadCondition::Graupel => {
-            "weather-snow-symbolic"
-        }
-        BroadCondition::Thunderstorm => "weather-storm-symbolic",
-        BroadCondition::Severe => "weather-severe-alert-symbolic",
-        BroadCondition::Unknown => NO_DATA_ICON,
-    }
-}
-
-/// The words for a condition of the forecast: those of the broad condition
-/// it refines, so that the words agree with the theme's icon beside them.
-pub fn condition_text(condition: Condition) -> &'static str {
-    match condition.broad() {
-        BroadCondition::Clear => "Clear",
-        BroadCondition::PartlyCloudy => "Partly cloudy",
-        BroadCondition::Cloudy => "Cloudy",
-        BroadCondition::Fog => "Fog",
-        BroadCondition::Showers => "Showers",
-        BroadCondition::Rain => "Rain",
-        BroadCondition::Snow => "Snow",
-        BroadCondition::Sleet => "Sleet",
-        BroadCondition::Graupel => "Graupel",
-        BroadCondition::Thunderstorm => "Thunderstorm",
-        BroadCondition::Severe => "Severe weather",
-        BroadCondition::Unknown => "Unknown",
-    }
 }
 
 /// A time on the 12-hour clock in `zone`: `6 PM` on the hour, `6:10 PM`
@@ -1122,8 +1162,8 @@ pub fn system_zone_name() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::{sample_model, second_sample_model};
-    use crate::testing::{expected, read_tsv, to_json, v02};
+    use crate::provider::{Condition, sample_model, second_sample_model};
+    use crate::testing::{close, read_tsv, to_json, v02};
     use serde_json::Value;
 
     /// The model that an expected popup file names, from the same recorded
@@ -1158,47 +1198,6 @@ mod tests {
         let instant: Timestamp = text.parse().unwrap();
         Time::from_unix(instant.as_second())
     }
-
-    /// The forecast page of one expected popup file, from its inputs.
-    fn view_of(case: &str) -> (ForecastView, Value) {
-        let file = expected(&format!("expected/popup/{case}.json"));
-        let input = &file["input"];
-        let model = input["model"].as_str().map(model_of);
-        let error = error_of(&input["last_error"]);
-        let zone = place_zone(model.as_ref().and_then(|m| m.time_zone.as_deref()), None);
-        let inputs = Inputs {
-            model: model.as_ref(),
-            now: time_of(input["now"].as_str().unwrap()),
-            unit: match input["unit"].as_str().unwrap() {
-                "celsius" => Unit::Celsius,
-                _ => Unit::Fahrenheit,
-            },
-            refresh_minutes: input["refresh_minutes"].as_u64().unwrap() as u32,
-            place_name: input["place_name"].as_str(),
-            place: input["place"].as_str(),
-            error: error.as_ref(),
-            zone: &zone,
-            alerts: None,
-            alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
-            clock: Clock::Twelve,
-            decimal_mark: DecimalMark::Point,
-            coordinates: None,
-            expansions: Expansions::default(),
-        };
-        (forecast_view(&inputs), file["view"].clone())
-    }
-
-    const CASES: [&str; 7] = [
-        "denver",
-        "leadville",
-        "denver-named",
-        "denver-no-current",
-        "denver-later",
-        "denver-later-interval-120",
-        "denver-week-later",
-    ];
 
     /// The cases of the expected forecast pages of version 0.2.
     const FORECAST_CASES: [&str; 10] = [
@@ -1316,39 +1315,76 @@ mod tests {
         });
     }
 
-    // For each recorded case in both units, the hourly rows and the note
-    // equal the expected file: the hour under way is `Now` and comes first,
-    // hours that ended are left out, at most 24 rows are shown, and a
-    // forecast from a week ago has no row and the note instead.
-    #[test]
-    fn hourly_rows_match_the_expected_popup() {
-        for case in CASES {
-            for unit in ["fahrenheit", "celsius"] {
-                let name = format!("{case}-{unit}");
-                let (view, expected) = view_of(&name);
-                assert_eq!(to_json(&view.hourly), expected["hourly"], "{name}");
-                assert_eq!(
-                    to_json(&view.hourly_note),
-                    expected["hourly_note"],
-                    "{name}"
-                );
-            }
+    /// The differences between a part of the page and its expected value,
+    /// numbers by `close` and every other value exactly.
+    fn differences_of<T: Serialize>(got: &T, expected: &Value, path: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        crate::testing::differences(&to_json(got), expected, path, &mut out);
+        out
+    }
+
+    /// The inputs of the forecast page of `model` at `now` in Fahrenheit on
+    /// the 12-hour clock, with nothing else set.
+    fn inputs_of<'a>(
+        model: &'a Forecast,
+        now: Time,
+        zone: &'a TimeZone,
+        none: &'a BTreeSet<String>,
+    ) -> Inputs<'a> {
+        Inputs {
+            model: Some(model),
+            now,
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: None,
+            place: Some("39.74,-104.99"),
+            error: None,
+            zone,
+            alerts: None,
+            alert_error: None,
+            expanded: none,
+            all_alerts: false,
+            clock: Clock::Twelve,
+            decimal_mark: DecimalMark::Point,
+            coordinates: None,
+            expansions: Expansions::default(),
         }
     }
 
-    // Rows come in time order whatever the order of the forecast's entries,
-    // and an hour that ends exactly now is over: the next hour is `Now`.
+    // For the recorded Denver and Leadville forecasts in the evening, in
+    // both units, the strip of the hours ahead equals the expected page: 24
+    // columns, the hour under way first as `Now` and every later one by its
+    // start on the clock, each with the icon file of its condition, the
+    // temperature without its unit and the chance when there is one.
     #[test]
-    fn hourly_rows_are_in_time_order_and_drop_an_hour_that_just_ended() {
+    fn the_strips_of_denver_and_leadville_match_the_expected_forecast() {
+        each_forecast_case(&["denver", "leadville"], |name, view, expected| {
+            assert_eq!(to_json(&view.hourly), expected["hourly"], "{name}");
+            assert_eq!(
+                to_json(&view.hourly_note),
+                expected["hourly_note"],
+                "{name}"
+            );
+            assert_eq!(view.hourly.len(), 24, "{name}");
+            assert_eq!(view.hourly[0].time, NOW, "{name}");
+        });
+    }
+
+    // Columns come in time order whatever the order of the forecast's
+    // entries, and an hour that ends exactly now is over: the next hour is
+    // `Now`, and each later one shows its start on the clock.
+    #[test]
+    fn hourly_columns_are_in_time_order_and_drop_an_hour_that_just_ended() {
         let mut model = sample_model();
         let first = model.hourly.entries[0].clone();
         let now = first.end;
         model.hourly.entries.reverse();
         let zone = place_zone(model.time_zone.as_deref(), None);
-        let rows = hourly_rows(&model, now, Unit::Celsius, &zone);
-        assert_eq!(rows.len(), 24);
-        assert_eq!(rows[0].time, "Now");
-        assert!(rows[1..].iter().all(|row| row.time != "Now"));
+        let none = BTreeSet::new();
+        let columns = hourly_columns(&model, &inputs_of(&model, now, &zone, &none));
+        assert_eq!(columns.len(), 24);
+        assert_eq!(columns[0].time, "Now");
+        assert!(columns[1..].iter().all(|column| column.time != "Now"));
         let mut starts: Vec<Time> = model
             .hourly
             .entries
@@ -1358,43 +1394,72 @@ mod tests {
             .collect();
         starts.sort();
         let times: Vec<String> = starts[1..24].iter().map(|t| clock(*t, &zone)).collect();
-        let shown: Vec<String> = rows[1..].iter().map(|row| row.time.clone()).collect();
+        let shown: Vec<String> = columns[1..].iter().map(|c| c.time.clone()).collect();
         assert_eq!(shown, times);
     }
 
-    // For each recorded case in both units, the daily rows and the note
-    // equal the expected file: in the evening at the place the first row is
-    // `Tomorrow` although the UTC date is already that day, later rows carry
-    // the weekday, at most 7 rows are shown, and a forecast from a week ago
-    // has no row and the note instead.
+    // For every case of the expected pages of 0.2 in both units, the strip
+    // equals the expected one: on both clocks, three hours later, in the
+    // morning, and a week later with no column and the note instead. A dry
+    // hour has no chance in its column rather than `0%`.
     #[test]
-    fn daily_rows_match_the_expected_popup() {
-        for case in CASES {
-            for unit in ["fahrenheit", "celsius"] {
-                let name = format!("{case}-{unit}");
-                let (view, expected) = view_of(&name);
-                assert_eq!(to_json(&view.daily), expected["daily"], "{name}");
-                assert_eq!(to_json(&view.daily_note), expected["daily_note"], "{name}");
-            }
-        }
+    fn every_strip_matches_the_expected_forecast() {
+        let mut notes = BTreeSet::new();
+        let mut dry = 0;
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            assert_eq!(to_json(&view.hourly), expected["hourly"], "{name}");
+            assert_eq!(
+                to_json(&view.hourly_note),
+                expected["hourly_note"],
+                "{name}"
+            );
+            notes.insert(view.hourly_note.is_some());
+            dry += view
+                .hourly
+                .iter()
+                .filter(|column| column.precipitation.is_none())
+                .count();
+        });
+        assert_eq!(notes.len(), 2, "both a strip and the note occur");
+        assert!(dry > 0, "a dry hour occurs");
     }
 
-    // Rows come in date order whatever the order of the forecast's entries,
-    // and a day that ends exactly now is over: the next day becomes the
-    // first row, and it is `Today` since now is the start of its date at
-    // the place.
+    // For the recorded Denver and Leadville forecasts in the evening, in
+    // both units, the row of the days equals the expected page: Monday's
+    // day period has ended at the place, so the first of the five columns
+    // is Tuesday's, named by its weekday although the UTC date is already
+    // Tuesday.
     #[test]
-    fn daily_rows_are_in_date_order_and_drop_a_day_that_just_ended() {
+    fn the_days_of_denver_and_leadville_match_the_expected_forecast() {
+        each_forecast_case(&["denver", "leadville"], |name, view, expected| {
+            assert_eq!(
+                differences_of(&view.daily, &expected["daily"], name),
+                Vec::<String>::new()
+            );
+            assert_eq!(to_json(&view.daily_note), expected["daily_note"], "{name}");
+            assert_eq!(view.daily.len(), 5, "{name}");
+            assert_eq!(view.daily[0].day, "Tue", "{name}");
+        });
+    }
+
+    // Days come in date order whatever the order of the forecast's entries,
+    // and a day that ends exactly now is over: the next day becomes the
+    // first column, and it is `Today` since now is the start of its date at
+    // the place; the day after it has its weekday.
+    #[test]
+    fn days_are_in_date_order_and_drop_a_day_that_just_ended() {
         let mut model = sample_model();
         let first = model.daily.entries[0].clone();
         let second = model.daily.entries[1].clone();
         let now = first.end;
         model.daily.entries.reverse();
         let zone = place_zone(model.time_zone.as_deref(), None);
-        let rows = daily_rows(&model, now, Unit::Fahrenheit, &zone);
+        let none = BTreeSet::new();
+        let shown = forecast_view(&inputs_of(&model, now, &zone, &none));
         assert_eq!(date_in(now, &zone), Some(second.date));
-        let days: Vec<&str> = rows.iter().map(|row| row.day.as_str()).collect();
-        assert_eq!(days[..2], ["Today", "Tomorrow"]);
+        let days: Vec<&str> = shown.daily.iter().map(|day| day.day.as_str()).collect();
+        assert_eq!(days.len(), 5);
+        assert_eq!(days[0], "Today");
         let mut dates: Vec<Date> = model
             .daily
             .entries
@@ -1403,18 +1468,21 @@ mod tests {
             .map(|entry| entry.date)
             .collect();
         dates.sort();
-        let later: Vec<String> = dates[2..rows.len()]
+        let later: Vec<String> = dates[1..5]
             .iter()
             .map(|date| day_name(*date, None))
             .collect();
-        assert_eq!(days[2..], later);
+        assert_eq!(days[1..], later);
+        let titles: Vec<&str> = shown.daily_texts.iter().map(|t| t.day.as_str()).collect();
+        assert_eq!(titles[0], "Today");
+        assert_eq!(titles[1], long_day_name(dates[1], None));
     }
 
-    // The day of a row is counted from the place's date, not from the UTC
-    // date: at 6 PM in Denver on Monday 23 November 2026 (Tuesday in UTC),
-    // the 23rd is Today and the 24th Tomorrow; the 25th is a Wednesday and
-    // each later date has its own weekday, across the end of a month and a
-    // leap day.
+    // The day of a column is counted from the place's date, not from the
+    // UTC date: at 6 PM in Denver on Monday 23 November 2026 (Tuesday in
+    // UTC), the 23rd is Today and the 24th Tue, or Tuesday in a text
+    // block; each later date has its own weekday, across the end of a month
+    // and a leap day.
     #[test]
     fn day_names_follow_the_date_of_the_place() {
         let zone = place_zone(Some("America/Denver"), None);
@@ -1424,18 +1492,229 @@ mod tests {
         assert_eq!(today, Some(date(2026, 11, 23)));
         assert_eq!(date_in(evening, &TimeZone::UTC), Some(date(2026, 11, 24)));
         assert_eq!(day_name(date(2026, 11, 23), today), "Today");
-        assert_eq!(day_name(date(2026, 11, 24), today), "Tomorrow");
+        assert_eq!(long_day_name(date(2026, 11, 23), today), "Today");
         let weekdays = [
-            (date(2026, 11, 25), "Wed"),
-            (date(2026, 11, 30), "Mon"),
-            (date(2026, 12, 1), "Tue"),
-            (date(2028, 2, 29), "Tue"),
-            (date(2028, 3, 5), "Sun"),
-            (date(1970, 1, 1), "Thu"),
-            (date(1969, 12, 31), "Wed"),
+            (date(2026, 11, 24), "Tue", "Tuesday"),
+            (date(2026, 11, 25), "Wed", "Wednesday"),
+            (date(2026, 11, 26), "Thu", "Thursday"),
+            (date(2026, 11, 27), "Fri", "Friday"),
+            (date(2026, 11, 28), "Sat", "Saturday"),
+            (date(2026, 11, 30), "Mon", "Monday"),
+            (date(2026, 12, 1), "Tue", "Tuesday"),
+            (date(2028, 2, 29), "Tue", "Tuesday"),
+            (date(2028, 3, 5), "Sun", "Sunday"),
+            (date(1970, 1, 1), "Thu", "Thursday"),
+            (date(1969, 12, 31), "Wed", "Wednesday"),
         ];
-        for (day, name) in weekdays {
-            assert_eq!(day_name(day, today), name, "{day}");
+        for (day, short, long) in weekdays {
+            assert_eq!(day_name(day, today), short, "{day}");
+            assert_eq!(long_day_name(day, today), long, "{day}");
+        }
+    }
+
+    // For every case of the expected pages of 0.2 in both units, the row of
+    // the days equals the expected one, the two ends of each bar as numbers:
+    // in the evening the first column is the next day's weekday, in the
+    // morning `Today`, and `Tomorrow` is never written; a week later there
+    // is no column and the note instead.
+    #[test]
+    fn every_row_of_days_matches_the_expected_forecast() {
+        let mut firsts = BTreeSet::new();
+        let mut notes = BTreeSet::new();
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            assert_eq!(
+                differences_of(&view.daily, &expected["daily"], name),
+                Vec::<String>::new()
+            );
+            assert_eq!(to_json(&view.daily_note), expected["daily_note"], "{name}");
+            assert!(view.daily.iter().all(|day| day.day != "Tomorrow"), "{name}");
+            firsts.extend(view.daily.first().map(|day| day.day.clone()));
+            notes.insert(view.daily_note.is_some());
+        });
+        assert!(
+            firsts.contains(TODAY) && firsts.contains("Tue"),
+            "{firsts:?}"
+        );
+        assert_eq!(notes.len(), 2, "both a row and the note occur");
+    }
+
+    // The bars are worked out from the forecast's values in °C, so each
+    // case has the same bars in both units. A day without its high has no
+    // bar, while its low still counts for the scale of the others: with
+    // lows of 0, -10 and 5 and highs of 10, none and 20, the scale runs from
+    // -10 to 20. With every value the same, each bar spans the whole track.
+    #[test]
+    fn the_bars_follow_the_values_in_celsius() {
+        for case in FORECAST_CASES {
+            let (fahrenheit, _) = forecast_of(&format!("{case}-fahrenheit"));
+            let (celsius, _) = forecast_of(&format!("{case}-celsius"));
+            let bars = |shown: &ForecastView| shown.daily.iter().map(|d| d.bar).collect::<Vec<_>>();
+            assert_eq!(bars(&fahrenheit), bars(&celsius), "{case}");
+        }
+        let model = sample_model();
+        let mut days: Vec<DailyEntry> = model.daily.entries[..3].to_vec();
+        for (day, (high, low)) in
+            days.iter_mut()
+                .zip([(Some(10.0), 0.0), (None, -10.0), (Some(20.0), 5.0)])
+        {
+            day.temp_high_c = high;
+            day.temp_low_c = Some(low);
+        }
+        let shown = bars(&days.iter().collect::<Vec<_>>());
+        let ends: Vec<Option<(f64, f64)>> = shown
+            .iter()
+            .map(|bar| bar.map(|bar| (bar.left, bar.right)))
+            .collect();
+        assert_eq!(ends[1], None);
+        let (left, right) = ends[0].unwrap();
+        assert!(
+            close(left, 1.0 / 3.0) && close(right, 1.0 / 3.0),
+            "{ends:?}"
+        );
+        let (left, right) = ends[2].unwrap();
+        assert!(close(left, 0.5) && close(right, 0.0), "{ends:?}");
+
+        for day in &mut days {
+            day.temp_high_c = Some(5.0);
+            day.temp_low_c = Some(5.0);
+        }
+        let flat = bars(&days.iter().collect::<Vec<_>>());
+        assert!(flat.iter().all(|bar| *bar
+            == Some(Bar {
+                left: 0.0,
+                right: 0.0
+            })));
+    }
+
+    // For every case of the expected pages of 0.2 in both units, the text
+    // blocks of the days equal the expected ones: the same days as the row
+    // with the same icons, each titled by its full weekday or `Today`, with
+    // the forecast's own day text and its night under the night's name.
+    // Tonight in the evening is the night of no day and is in no block.
+    #[test]
+    fn every_text_block_of_the_days_matches_the_expected_forecast() {
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            assert_eq!(
+                to_json(&view.daily_texts),
+                expected["daily_texts"],
+                "{name}"
+            );
+            assert_eq!(view.daily_texts.len(), view.daily.len(), "{name}");
+            for (block, day) in view.daily_texts.iter().zip(&view.daily) {
+                assert_eq!(block.icon, day.icon, "{name}");
+            }
+            assert!(
+                view.daily_texts
+                    .iter()
+                    .flat_map(|block| &block.night)
+                    .all(|night| !night.starts_with("Tonight")),
+                "{name}"
+            );
+        });
+    }
+
+    // A night that the forecast does not name is written `Night: <text>`; a
+    // day with only its night text has no note, and a day with neither text
+    // has the one note `No text forecast`. A missing high is `--°`.
+    #[test]
+    fn a_text_block_names_an_unnamed_night_and_notes_a_day_without_text() {
+        let model = sample_model();
+        let mut entry = model.daily.entries[1].clone();
+        entry.day_text = None;
+        entry.night_name = None;
+        entry.night_text = Some("Clear, with a low around 20.".to_owned());
+        let block = day_text(&entry, None, Unit::Fahrenheit);
+        assert_eq!(
+            block.night.as_deref(),
+            Some("Night: Clear, with a low around 20.")
+        );
+        assert_eq!(block.note, None);
+
+        entry.night_text = None;
+        entry.temp_high_c = None;
+        let block = day_text(&entry, None, Unit::Celsius);
+        assert_eq!((block.day_text, block.night), (None, None));
+        assert_eq!(block.note, Some(NO_TEXT));
+        assert!(block.high_low.starts_with("--° / "), "{}", block.high_low);
+    }
+
+    /// The icon file of an hour or a day for a condition named `name`,
+    /// written out here rather than taken from the icon module, so that the
+    /// test does not check the module against itself: the conditions whose
+    /// sky shows have a day and a night file, sleet has the file of ice
+    /// pellets, and every other condition one file for both.
+    fn file_of(name: &str, is_day: bool) -> String {
+        const SKY_SHOWS: [&str; 15] = [
+            "clear",
+            "mostly_clear",
+            "partly_cloudy",
+            "mostly_cloudy",
+            "windy_clear",
+            "windy_mostly_clear",
+            "windy_partly_cloudy",
+            "windy_mostly_cloudy",
+            "showers",
+            "showers_mostly_clear",
+            "thunderstorm_partly_cloudy",
+            "thunderstorm_mostly_clear",
+            "haze",
+            "hot",
+            "cold",
+        ];
+        match name {
+            "sleet" => "ice_pellets.svg".to_owned(),
+            name if SKY_SHOWS.contains(&name) && is_day => format!("{name}-day.svg"),
+            name if SKY_SHOWS.contains(&name) => format!("{name}-night.svg"),
+            name => format!("{name}.svg"),
+        }
+    }
+
+    // For every case of the revised expected pages in both units, each
+    // column of the strip, each day of the row and each text block has the
+    // icon of the expected page. With the hours and the days of a forecast
+    // given each of the 37 conditions in turn, a column shows the plain file
+    // of its hour's condition by day or by night, never a file of the
+    // moon's phase, and a day and its text block always the day file.
+    #[test]
+    fn every_icon_of_the_hours_and_the_days_is_the_file_of_its_condition() {
+        let icons = |list: &Value| -> Vec<String> {
+            list.as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["icon"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            let hourly: Vec<&str> = view.hourly.iter().map(|c| c.icon).collect();
+            let daily: Vec<&str> = view.daily.iter().map(|d| d.icon).collect();
+            let texts: Vec<&str> = view.daily_texts.iter().map(|b| b.icon).collect();
+            assert_eq!(hourly, icons(&expected["hourly"]), "{name}");
+            assert_eq!(daily, icons(&expected["daily"]), "{name}");
+            assert_eq!(texts, icons(&expected["daily_texts"]), "{name}");
+        });
+
+        let zone = TimeZone::UTC;
+        let none = BTreeSet::new();
+        for condition in Condition::ALL {
+            let mut model = sample_model();
+            let now = model.now;
+            for entry in &mut model.hourly.entries {
+                entry.condition = condition;
+            }
+            for entry in &mut model.daily.entries {
+                entry.condition = condition;
+            }
+            let name = condition.name();
+            let shown = forecast_view(&inputs_of(&model, now, &zone, &none));
+            for (column, entry) in shown.hourly.iter().zip(&model.hourly.entries) {
+                assert_eq!(column.icon, file_of(name, entry.is_day), "{name}");
+            }
+            for day in &shown.daily {
+                assert_eq!(day.icon, file_of(name, true), "{name}");
+            }
+            for block in &shown.daily_texts {
+                assert_eq!(block.icon, file_of(name, true), "{name}");
+            }
         }
     }
 
@@ -1757,77 +2036,30 @@ mod tests {
         assert_eq!(rows, 26);
     }
 
-    // The wind line with direction and gusts, with neither, and with no
-    // speed; and the line of each unknown value in both units.
+    // The wind's value with a direction, without one, and with no speed;
+    // and the text of each unknown value in both units: a temperature with
+    // and without its unit, a percent, an amount of snow, and no chance at
+    // all. No snow is `0.0`, so that the tile says that none is expected.
     #[test]
-    fn wind_lines_and_unknown_values() {
+    fn wind_values_and_unknown_values() {
         let f = Unit::Fahrenheit;
         let c = Unit::Celsius;
         let mph = crate::units::mph_to_kmh;
-        assert_eq!(
-            wind(Some(mph(5.0)), Some(20.0), Some(mph(7.0)), f),
-            "Wind NNE 5 mph, gusts 7 mph"
-        );
-        assert_eq!(wind(Some(11.0), Some(45.0), None, c), "Wind NE 11 km/h");
-        assert_eq!(wind(Some(11.0), None, None, c), "Wind 11 km/h");
-        assert_eq!(
-            wind(Some(11.0), None, Some(20.0), c),
-            "Wind 11 km/h, gusts 20 km/h"
-        );
-        assert_eq!(wind(None, Some(45.0), Some(20.0), f), "Wind --");
+        assert_eq!(wind_value(Some(mph(5.0)), Some(20.0), f), "NNE 5 mph");
+        assert_eq!(wind_value(Some(11.0), Some(45.0), c), "NE 11 km/h");
+        assert_eq!(wind_value(Some(11.0), None, c), "11 km/h");
+        assert_eq!(wind_value(None, Some(45.0), f), "--");
         assert_eq!(temperature(None, f), "--°F");
         assert_eq!(temperature(None, c), "--°C");
-        assert_eq!(feels_like(None, f), "Feels like --°F");
-        assert_eq!(labelled_percent("Humidity", None), "Humidity --");
-        assert_eq!(labelled_percent("Precipitation", None), "Precipitation --");
-        assert_eq!(snow(None, c), "Snow --");
-        assert_eq!(snow(Some(0.0), f), "Snow 0.0 in");
-        assert_eq!(snow(Some(0.0), c), "Snow 0.0 cm");
-    }
-
-    // Each of the earlier twelve conditions, in their order, gives the
-    // English text that the popup shows for it, and no two of them share a
-    // text. Every other condition shows the text and the theme's icon, by
-    // day and by night, of the earlier condition that its weather code gave,
-    // so the popup shows what it showed before the set grew.
-    #[test]
-    fn each_condition_has_its_words() {
-        let twelve = crate::testing::TWELVE_CONDITIONS.map(|n| Condition::from_name(n).unwrap());
-        for condition in Condition::ALL {
-            let earlier = twelve
-                .into_iter()
-                .find(|c| c.broad() == condition.broad())
-                .unwrap();
-            assert_eq!(condition_text(condition), condition_text(earlier));
-            for day in [true, false] {
-                assert_eq!(theme_icon(condition, day), theme_icon(earlier, day));
-            }
-        }
-        assert_eq!(condition_text(Condition::MostlyClear), "Partly cloudy");
-        assert_eq!(
-            theme_icon(Condition::MostlyClear, true),
-            "weather-few-clouds-symbolic"
-        );
-        assert_eq!(condition_text(Condition::SnowSleet), "Sleet");
-        assert_eq!(condition_text(Condition::Tornado), "Severe weather");
-        let words: Vec<&str> = twelve.into_iter().map(condition_text).collect();
-        assert_eq!(
-            words,
-            [
-                "Clear",
-                "Partly cloudy",
-                "Cloudy",
-                "Fog",
-                "Showers",
-                "Rain",
-                "Snow",
-                "Sleet",
-                "Graupel",
-                "Thunderstorm",
-                "Severe weather",
-                "Unknown",
-            ]
-        );
+        assert_eq!(degrees(None, f), "--°");
+        assert_eq!(degrees(None, c), "--°");
+        assert_eq!(percent_value(None), "--");
+        assert_eq!(chance(None), None);
+        assert_eq!(chance(Some(0.2)), None);
+        assert_eq!(chance(Some(90.0)).as_deref(), Some("90%"));
+        assert_eq!(snow_value(None, c, DecimalMark::Point), "--");
+        assert_eq!(snow_value(Some(0.0), f, DecimalMark::Point), "0.0 in");
+        assert_eq!(snow_value(Some(0.0), c, DecimalMark::Point), "0.0 cm");
     }
 
     // Each clock row gives its text in Denver's zone, and each zone row

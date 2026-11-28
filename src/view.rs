@@ -637,8 +637,8 @@ mod tests {
             "no-such-icon.svg, not built in"
         );
         assert_eq!(
-            Icon::Theme("weather-clear-symbolic").describe(),
-            "weather-clear-symbolic, from the theme"
+            Icon::Theme(ERROR_ICON).describe(),
+            "dialog-warning-symbolic, from the theme"
         );
     }
 

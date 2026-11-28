@@ -532,8 +532,11 @@ fn each_unit_choice_is_written_and_changes_the_texts_at_once() {
         assert_eq!(applet.settings_view().unit, unit);
         let panel = view::panel(&applet.refresh.view_state(), now);
         assert!(panel.text.ends_with(suffix), "{}", panel.text);
+        // The large temperature is the one text of the page with the
+        // unit's letter; the strip and the days leave it out.
         let forecast = applet.forecast_view();
-        assert!(forecast.hourly[0].temperature.ends_with(suffix));
+        let current = forecast.current.expect("the page has a forecast");
+        assert!(current.temperature.ends_with(suffix));
         let sent = run_task(task);
         assert_eq!(rounds_in(&sent), 0, "{unit:?} started a round");
         assert_eq!(std::fs::read_to_string(files.join("unit")).unwrap(), file);

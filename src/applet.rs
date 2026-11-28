@@ -9,7 +9,6 @@ use cosmic::app::{Core, Task};
 use cosmic::iced::event::{self, PlatformSpecific, wayland};
 use cosmic::iced::keyboard::{self, key::Named};
 use cosmic::iced::runtime::platform_specific::wayland::popup::SctkPopupSettings;
-use cosmic::iced::widget::text::Wrapping;
 use cosmic::iced::{
     Alignment, Color, Event, Length, Limits, Rectangle, Size, Subscription, window,
 };
@@ -21,7 +20,7 @@ use crate::config::{Folder, KeyWrite, PlaceWrite, Settings};
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
 use crate::panel::{Metrics, PanelInputs, TextStyle};
-use crate::popup::{self, DayView, ForecastView, HourView, Page};
+use crate::popup::{self, ForecastView, Page};
 use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
@@ -60,13 +59,6 @@ const POPUP_SPACING: f32 = 8.0;
 /// The height of the top row of the settings and the About page, which
 /// holds the way back and the title.
 const TOP_ROW: f32 = forecast::TOP_ROW;
-
-/// The size of the weather icon in an hourly or a daily row, in logical
-/// pixels.
-const HOUR_ICON: u16 = 20;
-
-/// The gap between the items of one line of an hourly or a daily row.
-const ITEM_SPACING: u16 = 8;
 
 /// What the applet learns at start, outside the toolkit.
 pub struct Start {
@@ -268,6 +260,10 @@ pub enum Message {
     /// The button `Hide full statement` of the alert card with this ID was
     /// pressed.
     HideStatement(String),
+    /// One of the two forecast cards was pressed, anywhere on it but inside
+    /// the strip of the hours: a collapsed card expands, an expanded one
+    /// collapses.
+    Expand(popup::ForecastCard),
     /// The line that stands for the alert cards after the second was
     /// pressed: every card is shown until the popup closes.
     ShowAllAlerts,
@@ -747,6 +743,20 @@ impl Sundog {
             Message::HideStatement(id) => {
                 self.expanded_alerts.remove(&id);
             }
+            Message::Expand(card) => {
+                // Only a drawn card takes a press: a page with no forecast
+                // has neither card, and a closed popup has no page. The
+                // press returns no task, so that the body keeps its scroll
+                // position and the user scrolls to what the card adds.
+                let drawn = self.popup.is_some()
+                    && self
+                        .forecast_page
+                        .as_ref()
+                        .is_some_and(|page| page.current.is_some());
+                if drawn {
+                    self.expansions = self.expansions.toggled(card);
+                }
+            }
             Message::ShowAllAlerts => {
                 if self.popup.is_some() {
                     self.all_alerts = true;
@@ -1159,109 +1169,6 @@ fn muted(theme: &cosmic::Theme) -> Color {
     }
 }
 
-/// The section `Next 24 hours`: one row for each hour ahead, or the note
-/// that there is none.
-fn hourly_section(rows: &[HourView], note: Option<&'static str>) -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(rows.len() + 1).spacing(POPUP_SPACING);
-    if let Some(note) = note {
-        column = column.push(widget::text::body(note));
-    }
-    for row in rows {
-        column = column.push(hour_row(row));
-    }
-    column.into()
-}
-
-/// One hour in three lines: the time, the icon, the temperature and the
-/// feels-like text; the wind; then humidity, precipitation and snow. A line
-/// that does not fit the popup's width wraps between its items, never
-/// inside one, so that no value is split across two lines.
-fn hour_row(row: &HourView) -> Element<'static, Message> {
-    let icon = widget::icon::from_name(row.icon)
-        .symbolic(true)
-        .size(HOUR_ICON)
-        .icon()
-        .class(on_background_icon());
-    let first = item_line(vec![
-        unbroken(row.time.clone()),
-        icon.into(),
-        unbroken(row.temperature.clone()),
-        unbroken(row.feels_like.clone()),
-    ]);
-    let third = item_line(vec![
-        unbroken(row.humidity.clone()),
-        unbroken(row.precipitation.clone()),
-        unbroken(row.snow.clone()),
-    ]);
-    widget::column::with_capacity(3)
-        .push(first)
-        .push(item_line(vec![unbroken(row.wind.clone())]))
-        .push(third)
-        .spacing(SPACING)
-        .into()
-}
-
-/// The section `Next 7 days`: one row for each day ahead, or the note that
-/// there is none.
-fn daily_section(rows: &[DayView], note: Option<&'static str>) -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(rows.len() + 1).spacing(POPUP_SPACING);
-    if let Some(note) = note {
-        column = column.push(widget::text::body(note));
-    }
-    for row in rows {
-        column = column.push(day_row(row));
-    }
-    column.into()
-}
-
-/// One day in four lines: the day, the icon and the condition; the high,
-/// the low and the feels-like text; the wind; then humidity, precipitation
-/// and snow. Each line wraps between its items as an hourly row does.
-fn day_row(row: &DayView) -> Element<'static, Message> {
-    let icon = widget::icon::from_name(row.icon)
-        .symbolic(true)
-        .size(HOUR_ICON)
-        .icon()
-        .class(on_background_icon());
-    let first = item_line(vec![
-        unbroken(row.day.clone()),
-        icon.into(),
-        unbroken(row.condition.clone()),
-    ]);
-    let second = item_line(vec![
-        unbroken(row.high.clone()),
-        unbroken(row.low.clone()),
-        unbroken(row.feels_like.clone()),
-    ]);
-    let fourth = item_line(vec![
-        unbroken(row.humidity.clone()),
-        unbroken(row.precipitation.clone()),
-        unbroken(row.snow.clone()),
-    ]);
-    widget::column::with_capacity(4)
-        .push(first)
-        .push(second)
-        .push(item_line(vec![unbroken(row.wind.clone())]))
-        .push(fourth)
-        .spacing(SPACING)
-        .into()
-}
-
-/// A line of items 8 px apart that wraps between items when too wide.
-fn item_line(items: Vec<Element<'static, Message>>) -> Element<'static, Message> {
-    widget::flex_row(items)
-        .column_spacing(ITEM_SPACING)
-        .row_spacing(SPACING)
-        .align_items(Alignment::Center)
-        .width(Length::Fill)
-        .into()
-}
-
-/// A body text that is never broken across lines.
-fn unbroken(text: String) -> Element<'static, Message> {
-    widget::text::body(text).wrapping(Wrapping::None).into()
-}
-
 /// The settings page: a top row with the way back and the title, then the
 /// alert block of the open popup when it is shown, then the sections
 /// `Place`, `Units` and `Refresh`. Every change on the page
@@ -1498,6 +1405,8 @@ mod forecast;
 
 #[cfg(test)]
 mod alert_steps_tests;
+#[cfg(test)]
+mod expansion_tests;
 #[cfg(test)]
 mod settings_tests;
 
@@ -1893,22 +1802,67 @@ mod tests {
             .expect("the open popup has a forecast page")
     }
 
+    /// A provider whose rounds give the models of `models` in turn, and the
+    /// last one again after that, each at the time of its round.
+    pub(super) struct Turns {
+        pub(super) round: std::sync::Mutex<usize>,
+        pub(super) models: Vec<crate::provider::Forecast>,
+    }
+
+    impl crate::provider::Provider for Turns {
+        fn identity(&self) -> &'static str {
+            "turns"
+        }
+
+        fn fetch(
+            &self,
+            _place: &crate::provider::Place,
+            now: Time,
+            _cache: &mut crate::cache::MemoryCache,
+        ) -> Result<crate::provider::Forecast, crate::provider::ProviderError> {
+            let mut round = self.round.lock().unwrap();
+            let model = self.models[(*round).min(self.models.len() - 1)].clone();
+            *round += 1;
+            Ok(crate::provider::Forecast { now, ..model })
+        }
+
+        fn reads_as(&self, _kind: &str, _body: &[u8]) -> bool {
+            true
+        }
+
+        fn cached_model(
+            &self,
+            _: &crate::provider::Place,
+            _: Time,
+            _: &mut crate::cache::MemoryCache,
+        ) -> Option<crate::provider::Forecast> {
+            None
+        }
+    }
+
     // The popup opens while the first round of the Denver place runs, and
-    // stays open throughout. The end of that round shows its forecast with
+    // stays open throughout. The end of that round shows its forecast, and
+    // a press expands the card of the current conditions, whose strip has
     // the hour under way as `Now`. The tick 30 s after the end of that hour
-    // drops its row: the next hour becomes `Now` and every later row moves
-    // up one. A change of the unit to Celsius rewrites the texts. Each
-    // change shows with the same popup, never by a reopening, and a
-    // reopening computes the page afresh.
+    // drops its column: the next hour becomes `Now` and every later column
+    // moves up one. A change of the unit to Celsius rewrites the texts, and
+    // the next round's new forecast, of other weather, replaces the page.
+    // Each change shows in the same popup, never by a reopening, and the
+    // card stays expanded through every one of them; a reopening computes
+    // the page afresh, with the card collapsed.
     #[test]
     fn the_open_popup_follows_the_clock_the_forecast_and_the_unit() {
         let model = crate::provider::sample_model();
         let first = model.hourly.entries[0].clone();
         assert!(first.start <= model.now && model.now < first.end);
-        let provider = Arc::new(crate::refresh::tests::Counting {
-            rounds: std::sync::Mutex::new(0),
-            results: vec![Ok(())],
-            model: model.clone(),
+        let other = crate::provider::Forecast {
+            nearby: model.nearby.clone(),
+            time_zone: model.time_zone.clone(),
+            ..crate::provider::second_sample_model()
+        };
+        let provider = Arc::new(Turns {
+            round: std::sync::Mutex::new(0),
+            models: vec![model.clone(), other],
         });
         let mut core = Core::default();
         core.set_main_window_id(Some(window::Id::unique()));
@@ -1934,23 +1888,27 @@ mod tests {
         assert_eq!(waiting.message.as_deref(), Some(view::WAITING));
         assert!(waiting.hourly.is_empty());
 
-        // The round ends: its forecast shows in the open popup.
+        // The round ends: its forecast shows in the open popup, and a press
+        // expands the card of the current conditions.
         let _ = applet.update(Message::Done(Box::new(round.run_at(model.now))));
+        let _ = applet.update(Message::Expand(popup::ForecastCard::Conditions));
         let before = page_of(&applet);
         assert_eq!(before.message, None);
+        assert!(before.current_expanded);
         assert_eq!(before.hourly.len(), 24);
         assert_eq!(before.hourly[0].time, popup::NOW);
-        assert_eq!(before.daily.len(), 7);
+        assert_eq!(before.daily.len(), 5);
 
         // The tick past the end of the first hour.
         set_wall(first.end.plus(30));
         let _ = applet.update(Message::Tick);
         let after = page_of(&applet);
+        assert!(after.current_expanded);
         assert_eq!(after.hourly.len(), 24);
         assert_eq!(after.hourly[0].time, popup::NOW);
-        let moved = |row: &HourView| HourView {
+        let moved = |column: &popup::HourView| popup::HourView {
             time: String::new(),
-            ..row.clone()
+            ..column.clone()
         };
         assert_eq!(moved(&after.hourly[0]), moved(&before.hourly[1]));
         assert_eq!(after.hourly[1..23], before.hourly[2..24]);
@@ -1964,21 +1922,49 @@ mod tests {
         };
         let _ = applet.update(Message::Settings(celsius));
         let in_celsius = page_of(&applet);
-        assert!(in_celsius.hourly[0].temperature.ends_with("°C"));
-        assert!(after.hourly[0].temperature.ends_with("°F"));
+        assert!(in_celsius.current_expanded);
+        let temperature = |page: &ForecastView| page.current.as_ref().unwrap().temperature.clone();
+        assert!(temperature(&in_celsius).ends_with("°C"));
+        assert!(temperature(&after).ends_with("°F"));
+        assert_ne!(
+            in_celsius.hourly[0].temperature,
+            after.hourly[0].temperature
+        );
         assert_eq!(in_celsius.hourly[0].time, popup::NOW);
-        assert!(in_celsius.daily[0].high.ends_with("°C"));
+        assert_ne!(in_celsius.daily[0].high, after.daily[0].high);
+        assert_eq!(applet.popup, Some(open), "the popup was reopened");
+
+        // The next round, an hour later by the clocks of the schedule,
+        // brings a forecast of other weather.
+        let read = Clocks::read();
+        let hour = Duration::from_secs(3600);
+        let due = Clocks {
+            boot: read.boot + hour,
+            monotonic: read.monotonic + hour,
+        };
+        let next = applet
+            .refresh
+            .poll(due)
+            .expect("a round is due an hour later");
+        let _ = applet.update(Message::Done(Box::new(next.run_at(first.end.plus(30)))));
+        let renewed = page_of(&applet);
+        assert_ne!(renewed.current, in_celsius.current);
+        assert_ne!(renewed.hourly, in_celsius.hourly);
+        assert!(
+            renewed.current_expanded,
+            "a new forecast collapsed the card"
+        );
         assert_eq!(applet.popup, Some(open), "the popup was reopened");
 
         // Closed, the popup keeps no page; opened again a day later, its
-        // page is computed at that time.
+        // page is computed at that time, with the card collapsed.
         let _ = applet.update(Message::Pressed(button()));
         assert_eq!(applet.forecast_page, None);
         set_wall(first.end.plus(86_400));
         let _ = applet.update(Message::Pressed(button()));
         let reopened = page_of(&applet);
-        assert_ne!(reopened.hourly[0], in_celsius.hourly[0]);
-        assert_eq!(reopened.hourly[0].time, popup::NOW);
+        assert!(!reopened.current_expanded);
+        assert_ne!(reopened.hourly.first(), renewed.hourly.first());
     }
 
     // On a top panel the popup opens under the button and on a left panel
@@ -2120,13 +2106,6 @@ mod tests {
         out
     }
 
-    /// How wide a text of a forecast row is when nothing limits it.
-    fn natural_width(text: &str) -> f32 {
-        layout_in(unbroken(text.to_owned()), f32::INFINITY)
-            .bounds()
-            .width
-    }
-
     /// The forecast page of the recorded Denver forecast, at the time of
     /// its making, in the forecast's own time zone.
     pub(super) fn denver_page() -> ForecastView {
@@ -2150,118 +2129,6 @@ mod tests {
             coordinates: None,
             expansions: popup::Expansions::default(),
         })
-    }
-
-    /// The items of an hourly row in the order they are drawn, with `None`
-    /// for the icon.
-    fn hour_items(row: &HourView) -> Vec<Option<&str>> {
-        vec![
-            Some(&row.time),
-            None,
-            Some(&row.temperature),
-            Some(&row.feels_like),
-            Some(&row.wind),
-            Some(&row.humidity),
-            Some(&row.precipitation),
-            Some(&row.snow),
-        ]
-    }
-
-    /// The items of a daily row in the order they are drawn, with `None`
-    /// for the icon.
-    fn day_items(row: &DayView) -> Vec<Option<&str>> {
-        vec![
-            Some(&row.day),
-            None,
-            Some(&row.condition),
-            Some(&row.high),
-            Some(&row.low),
-            Some(&row.feels_like),
-            Some(&row.wind),
-            Some(&row.humidity),
-            Some(&row.precipitation),
-            Some(&row.snow),
-        ]
-    }
-
-    /// Lays out a forecast row in `width` and checks that each item is
-    /// drawn whole: a text as wide as it is alone and one line tall, the
-    /// icon at its size, each item within `width` and below or beside the
-    /// one before. Gives the number of lines the row was drawn in.
-    fn whole_items(row: Element<'_, Message>, items: &[Option<&str>], width: f32) -> usize {
-        let line = layout_in(unbroken("Now".to_owned()), f32::INFINITY)
-            .bounds()
-            .height;
-        let icon = f32::from(HOUR_ICON);
-        let drawn = leaves(&layout_in(row, width));
-        assert_eq!(drawn.len(), items.len());
-        let mut lines = 1;
-        for (index, (part, item)) in drawn.iter().zip(items).enumerate() {
-            let expected = item.map_or(icon, natural_width);
-            assert!((part.width - expected).abs() < 0.01, "{item:?} {part:?}");
-            assert!(part.height <= line.max(icon), "{item:?} {part:?}");
-            assert!(part.x + part.width <= width + 0.01, "{item:?} {part:?}");
-            if index > 0 {
-                let before = drawn[index - 1];
-                assert!(part.y + line / 2.0 >= before.y, "{item:?} {part:?}");
-                if part.y > before.y + line / 2.0 {
-                    lines += 1;
-                }
-            }
-        }
-        lines
-    }
-
-    // Every hourly and daily row of the recorded Denver forecast, drawn in
-    // the popup's width, shows each of its items whole: each text as wide
-    // as it is alone and on one line, the icons at their size, and no item
-    // past the right edge.
-    #[test]
-    fn every_forecast_row_fits_the_popup_with_its_items_whole() {
-        let shown = denver_page();
-        assert_eq!(shown.hourly.len(), 24);
-        assert_eq!(shown.daily.len(), 7);
-        for row in &shown.hourly {
-            whole_items(hour_row(row), &hour_items(row), CONTENT_WIDTH);
-        }
-        for row in &shown.daily {
-            whole_items(day_row(row), &day_items(row), CONTENT_WIDTH);
-        }
-    }
-
-    // A row drawn only as wide as its widest item has lines too long for
-    // that width: they wrap between their items, so the row takes more
-    // lines than its three or four, and every item stays whole and inside
-    // the width. Narrower still than its widest item, that item is not
-    // broken: it stays one line tall.
-    #[test]
-    fn a_forecast_row_wraps_between_its_items_never_inside_one() {
-        let shown = denver_page();
-        let hour = &shown.hourly[0];
-        let day = &shown.daily[0];
-        let widest = |items: &[Option<&str>]| {
-            items
-                .iter()
-                .flatten()
-                .map(|text| natural_width(text))
-                .fold(0.0, f32::max)
-        };
-
-        let hour_width = widest(&hour_items(hour)).ceil();
-        assert!(hour_width < CONTENT_WIDTH);
-        assert!(whole_items(hour_row(hour), &hour_items(hour), hour_width) > 3);
-        let day_width = widest(&day_items(day)).ceil();
-        assert!(whole_items(day_row(day), &day_items(day), day_width) > 4);
-
-        let line = layout_in(unbroken("Now".to_owned()), f32::INFINITY)
-            .bounds()
-            .height;
-        let narrow = leaves(&layout_in(hour_row(hour), hour_width / 2.0));
-        assert!(
-            narrow
-                .iter()
-                .all(|part| part.height <= line.max(f32::from(HOUR_ICON)))
-        );
     }
 
     // The popup's frame takes its colours and corners from the theme, dark
