@@ -143,7 +143,7 @@ fn refused_files_and_files_of_another_place_are_ignored_and_removed() {
 #[test]
 fn the_store_of_read_alerts_is_neither_used_nor_removed_at_start() {
     let folder = scratch("nws-cache-viewed");
-    let store = data("expected/viewed/good.json");
+    let store = crate::testing::overlay("expected/viewed/good.json");
     let viewed_file = folder.join(crate::viewed::FILE_NAME);
     fs::copy(&store, &viewed_file).unwrap();
     let before = crate::viewed::read(&folder);

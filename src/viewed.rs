@@ -308,7 +308,8 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{read_tsv, scratch};
+    use crate::testing::v02::read_tsv;
+    use crate::testing::{overlay, scratch};
     use std::os::unix::fs::PermissionsExt;
 
     /// The entries `[id, place]` as the expected tables write them.
@@ -350,7 +351,7 @@ mod tests {
         let mut outcomes = std::collections::BTreeMap::new();
         for row in &rows {
             let name = &row["file"];
-            let bytes = fs::read(crate::testing::data(&format!("expected/viewed/{name}"))).unwrap();
+            let bytes = fs::read(overlay(&format!("expected/viewed/{name}"))).unwrap();
             let folder = folder_with("viewed-read", &bytes);
             crate::take_logged();
             let viewed = read(&folder);
@@ -387,7 +388,7 @@ mod tests {
         assert_eq!(read_at_start(None), Viewed::default());
         assert!(crate::take_logged().is_empty());
 
-        let good = fs::read(crate::testing::overlay("expected/viewed/good.json")).unwrap();
+        let good = fs::read(overlay("expected/viewed/good.json")).unwrap();
         let folder = folder_with("viewed-at-start", &good);
         let started = read_at_start(Some(&Store::new(folder.clone())));
         assert!(!started.entries().is_empty());
@@ -400,7 +401,7 @@ mod tests {
     // byte replaced, which would make an ID of no alert.
     #[test]
     fn a_file_that_is_not_utf8_is_refused() {
-        let good = fs::read(crate::testing::data("expected/viewed/good.json")).unwrap();
+        let good = fs::read(overlay("expected/viewed/good.json")).unwrap();
         let text = String::from_utf8(good).unwrap();
         let at = text.find("sundog001").unwrap();
         let mut bytes = text.into_bytes();
@@ -430,11 +431,8 @@ mod tests {
         assert!(folder.join(FILE_NAME).is_dir());
 
         let linked = scratch("viewed-link");
-        std::os::unix::fs::symlink(
-            crate::testing::data("expected/viewed/good.json"),
-            linked.join(FILE_NAME),
-        )
-        .unwrap();
+        std::os::unix::fs::symlink(overlay("expected/viewed/good.json"), linked.join(FILE_NAME))
+            .unwrap();
         assert_eq!(read(&linked), Viewed::default());
         assert_eq!(crate::take_logged().len(), 1);
         assert!(
