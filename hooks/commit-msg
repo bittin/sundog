@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Refuse a commit message that shows private facts or carries a foreign trailer."""
+"""Refuse a commit message that shows private facts, carries a foreign trailer,
+or has a subject or body line longer than 72 characters."""
 
 import os
 import sys
@@ -9,4 +10,45 @@ sys.path.insert(0, os.path.join(ROOT, "lib"))
 
 import lint_a  # noqa: E402
 
-sys.exit(lint_a.commit_msg_main(sys.argv[1:], ROOT))
+# The longest subject or body line, so that `git log` reads in a terminal of
+# 80 columns with the indent it adds.
+MAX_LINE = 72
+
+
+def long_lines(text):
+    """Return the numbers and lengths of the lines longer than MAX_LINE.
+
+    Only the lines that stay in the commit count: not those under the scissors
+    line or the comment lines, which git strips from an edited message, and not
+    the trailers of the last paragraph, whose names and addresses set their
+    length.
+    """
+    lines = []
+    for line in text.splitlines():
+        if lint_a.SCISSORS.match(line):
+            break
+        lines.append(line.rstrip())
+    kept = [(index, line) for index, line in enumerate(lines) if not line.startswith("#")]
+    while kept and not kept[-1][1]:
+        kept.pop()
+    start = len(kept)
+    while start > 1 and kept[start - 1][1]:
+        start -= 1
+    trailers = {index for index, line in kept[start:] if lint_a.TRAILER.match(line)}
+    return [(index + 1, len(line)) for index, line in kept
+            if index not in trailers and len(line) > MAX_LINE]
+
+
+def main(argv):
+    status = lint_a.commit_msg_main(argv, ROOT)
+    if len(argv) != 1:
+        return status
+    with open(argv[0], encoding="utf-8", errors="replace") as handle:
+        found = long_lines(handle.read())
+    for number, length in found:
+        print(f"commit-msg: line {number}: {length} characters, more than {MAX_LINE}",
+              file=sys.stderr)
+    return 1 if found else status
+
+
+sys.exit(main(sys.argv[1:]))
