@@ -94,6 +94,10 @@ fail_run() {
 		echo "sway-check: run $name: $*"
 		echo "sway-check: the last 20 lines of $name's standard error:"
 		tail -n 20 "$log"
+		if [ -n "$window_facts" ]; then
+			echo "sway-check: what sway knows of $name's window:"
+			echo "$window_facts"
+		fi
 	} >&2
 	exit 1
 }
@@ -218,10 +222,12 @@ command=("$@")
 # there. The arguments are those of run, and the log's path.
 borders=
 lacking=
+window_facts=
 read_state() {
 	local name=$1 page=$2 log=$3 tree
 	borders=
 	lacking=
+	window_facts=
 	if ! tree=$(swaymsg -s "$ipc" -t get_tree -r); then
 		lacking="swaymsg could not read the window tree"
 		return 0
@@ -247,6 +253,26 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 	fi
 	if [ "$borders" != csd ]; then
 		lacking="the window of $app_id has the border \"$borders\", not \"csd\": it has a frame"
+		# sway reports "csd" only for a floating window that asked to draw
+		# its own decorations; a tiled window keeps sway's frame. It floats
+		# the applet's window because the window's size is fixed, its
+		# minimum equal to its maximum, when its first frame is committed. A
+		# first frame that came before those size hints would leave the
+		# window tiled, and framed, for good. What sway knows of the window
+		# is printed when the run fails for this reason: its type tells a
+		# floating window ("floating_con") from a tiled one ("con").
+		window_facts=$(python3 -c '
+import json, sys
+app_id = sys.argv[1]
+def nodes(node):
+    yield node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        yield from nodes(child)
+for n in nodes(json.load(sys.stdin)):
+    if n.get("app_id") == app_id:
+        keys = ("id", "type", "shell", "border", "visible", "rect", "geometry", "pid")
+        print(json.dumps({k: n.get(k) for k in keys}))
+' "$app_id" <<<"$tree")
 		return 0
 	fi
 
