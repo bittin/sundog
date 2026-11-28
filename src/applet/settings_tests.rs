@@ -1346,19 +1346,13 @@ fn each_sequence_reads_its_list_and_shows_its_rows() {
         let case = crate::testing::v02::expected(&format!("expected/settings/places/{name}.json"));
         let (settings, problems) = start_of(name, &case["start"]);
         let broken = problems.iter().any(|p| p.starts_with("setting places:"));
-        let mut read = case["read"].clone();
+        let read = &case["read"];
         if read.is_null() {
             assert!(settings.places.is_empty(), "{name}");
             assert!(broken, "{name}: {problems:?}");
         } else {
             assert!(!broken, "{name}: {problems:?}");
-            // The read list of this sequence holds the name that a later
-            // step gives its third entry; the file of its start holds no
-            // name there, so that entry is compared with the file.
-            if name == "three-places" {
-                read[2]["name"] = serde_json::Value::Null;
-            }
-            crate::testing::assert_matches_expected(&list_value(&settings.places), &read);
+            crate::testing::assert_matches_expected(&list_value(&settings.places), read);
         }
 
         let mut applet = applet_with(settings.clone(), &[]);

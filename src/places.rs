@@ -204,8 +204,22 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
     }
 }
 
+/// Whether the list shows the current place only because the file does
+/// not hold it, so that the list on screen and the file differ.
+fn current_put_first(settings: &Settings) -> bool {
+    current_text(settings).is_some_and(|current| {
+        !settings
+            .places
+            .iter()
+            .any(|entry| text_of(entry).as_ref() == Some(&current))
+    })
+}
+
 /// Makes `entry` the current place: its coordinates and its name are
 /// written together, unless the current place already has exactly those.
+/// When the current place is on the list only because the file lacks it,
+/// the list is written too, as shown; else choosing another row would drop
+/// the place that was current from the list though nobody removed it.
 fn make_current(settings: &Settings, entry: &PlaceEntry) -> Outcome {
     let same = settings.latitude == Some(entry.latitude)
         && settings.longitude == Some(entry.longitude)
@@ -214,7 +228,7 @@ fn make_current(settings: &Settings, entry: &PlaceEntry) -> Outcome {
         return Outcome::Nothing;
     }
     Outcome::Write(PlacesWrite {
-        places: None,
+        places: current_put_first(settings).then(|| my_places(settings)),
         current: CurrentWrite::Set(entry.clone()),
     })
 }
