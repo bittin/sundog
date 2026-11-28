@@ -40,6 +40,21 @@ fn applet_with_no_place() -> Sundog {
 /// answered the case's age ago, through the message of its answer. The
 /// wall clock ends at the moment of the case.
 fn applet_in_case(case: &str) -> Sundog {
+    applet_in_case_searched(case, |applet, error| {
+        applet.last_search = 7;
+        let outcome = error.map_or(Ok(Vec::new()), Err);
+        let _ = applet.update(Message::Found(7, "Denver".to_owned(), outcome));
+    })
+}
+
+/// The applet in the state of the recorded case `case`, as
+/// `applet_in_case` makes it, except that `answer` gives the applet the
+/// answer of its last search, with the wall clock at the moment of that
+/// answer and the case's error of the search, if any.
+fn applet_in_case_searched(
+    case: &str,
+    answer: impl FnOnce(&mut Sundog, Option<geocoder::SearchError>),
+) -> Sundog {
     let (version, package, forecast, search) = states(case);
     let mut applet = if forecast.place {
         let (mut applet, _) = denver_applet();
@@ -66,12 +81,54 @@ fn applet_in_case(case: &str) -> Sundog {
     };
     if let Some(age) = search.age_seconds {
         set_wall(end.plus(-age));
-        applet.last_search = 7;
-        let outcome = search.error.clone().map_or(Ok(Vec::new()), Err);
-        let _ = applet.update(Message::Found(7, "Denver".to_owned(), outcome));
+        answer(&mut applet, search.error.clone());
     }
     set_wall(end);
     applet
+}
+
+// A search through the applet's own search, typed on the settings page,
+// that the place search answers with the recorded answer that holds no
+// place, 120 s before the moment of the case `no-result`: the About page is
+// that case's page, `Last search 2 min ago` with no failure, and the copied
+// details hold no text of the search. The settings page alone says that no
+// place was found.
+#[test]
+fn a_search_that_finds_no_place_leaves_only_its_age_on_the_about_page() {
+    let typed = "Qxzvbnmk";
+    let url = crate::testing::v02::recorded("geo/live/no-match").meta["url"].clone();
+    let applet = applet_in_case_searched("no-result", |applet, error| {
+        assert_eq!(error, None);
+        applet.geocoder = geocoder::recorded(Box::new(crate::testing::v02::scenario(&[(
+            url.as_str(),
+            "geo/live/no-match",
+        )])));
+        let _ = applet.update(Message::Pressed(Rectangle::new(
+            cosmic::iced::Point::new(0.0, 0.0),
+            Size::new(40.0, 30.0),
+        )));
+        let _ = applet.update(Message::Show(Page::Settings));
+        let _ = applet.update(Message::SearchInput(typed.to_owned()));
+        let answer = applet.search().expect("a search was sent").run();
+        let _ = applet.update(answer);
+        let shown = applet.settings_view();
+        assert!(shown.results.is_empty(), "{:?}", shown.results);
+        assert!(
+            shown
+                .search_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("No place found")),
+            "{:?}",
+            shown.search_message
+        );
+    });
+    let got = applet.about_view();
+    assert_eq!(got.sources[1].state, "Last search 2 min ago");
+    assert!(!got.copy.contains(typed), "{}", got.copy);
+    crate::testing::assert_matches_expected(
+        &crate::testing::to_json(&got),
+        &expected_with_test_source("no-result"),
+    );
 }
 
 /// The expected About page of `case` with the forecast's source as the
