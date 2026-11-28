@@ -303,6 +303,27 @@ mod tests {
         );
     }
 
+    // The answer with thirteen elements, the fifth of them at latitude 91,
+    // gives its expected outcome: exactly ten results, the first ten usable
+    // ones in the order of the answer, so the last one listed is the
+    // eleventh element. Cutting the answer at ten elements before leaving
+    // out the unusable one would list only nine and end one place early.
+    #[test]
+    fn ten_results_are_kept_after_an_unusable_one_is_left_out() {
+        let want = crate::testing::v02::expected("expected/geo/outcomes/more-than-ten.json");
+        let text = want["text"].as_str().unwrap();
+        let geocoder = geocoder_over_v02(&[(url(text).as_str(), "geo/derived/more-than-ten")]);
+        let outcome = geocoder.search(text);
+        assert_matches_expected(&outcome_value(text, &outcome), &want);
+        let names: Vec<String> = outcome.unwrap().into_iter().map(|r| r.label).collect();
+        assert_eq!(names.len(), 10, "{names:?}");
+        assert_eq!(names[9], "Kept 10, Colorado, United States");
+        assert!(
+            !names.iter().any(|n| n.starts_with("Too Far North")),
+            "{names:?}"
+        );
+    }
+
     // A search for a URL that the scenario does not hold fails the test at
     // once rather than reaching the network. A recorded file is served at
     // the URL of its pair, whatever URL it was recorded at: the Kremmling
