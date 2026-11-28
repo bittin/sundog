@@ -179,7 +179,7 @@ pub(super) mod tests {
                 POINTS, FORECAST, HOURLY, GRIDDATA, STATIONS, KBJC, KBKF, KAPA
             ]
         );
-        let want = crate::testing::first::expected("expected/denver/model.json");
+        let want = v02::expected("expected/denver/model.json");
         assert_matches_expected(&to_json(&model), &want);
 
         let again = v02::scenario(&DENVER);

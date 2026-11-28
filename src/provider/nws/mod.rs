@@ -125,8 +125,7 @@ mod tests {
     };
     use super::*;
     use crate::provider::{Answer, Forecast, ProviderError, Source};
-    use crate::testing::first::expected;
-    use crate::testing::v02::{answer, recorded};
+    use crate::testing::v02::{answer, expected, recorded};
     use crate::testing::{assert_matches_expected, to_json};
     use crate::time::{Time, parse_http_date};
 
@@ -440,6 +439,85 @@ mod tests {
         }
     }
 
+    // The half-day periods of the Denver and Leadville rounds, of the older
+    // plain forecast, of the forecast that begins with an overnight period,
+    // of the hourly answer with a gap in its humidity and of the forecast
+    // with blank texts are those of the expected files, field by field and
+    // in order. In the Denver evening the first period is tonight, a night
+    // that belongs to no daily entry, and the short words are the service's
+    // short forecast, not its long text.
+    #[test]
+    fn the_periods_ahead_are_those_of_the_expected_files() {
+        let with_forecast = |forecast: &'static str| Files {
+            forecast,
+            ..denver_files()
+        };
+        let humidity_gap = Files {
+            hourly: "nws/derived/hourly-humidity-gap",
+            ..denver_files()
+        };
+        let kapa = date_of("nws/denver/observation-kapa");
+        let cases = [
+            (
+                denver(),
+                expected("expected/denver/model.json")["daily"].clone(),
+            ),
+            (
+                leadville(),
+                expected("expected/leadville/model.json")["daily"].clone(),
+            ),
+            (
+                model_at(kapa, &with_forecast("nws/denver/forecast-legacy")).unwrap(),
+                expected("expected/denver/daily-legacy.json"),
+            ),
+            (
+                model_at(
+                    date_of("nws/derived/forecast-overnight"),
+                    &with_forecast("nws/derived/forecast-overnight"),
+                )
+                .unwrap(),
+                expected("expected/denver/daily-overnight.json"),
+            ),
+            (
+                model_at(date_of("nws/derived/hourly-humidity-gap"), &humidity_gap).unwrap(),
+                expected("expected/denver/daily-humidity.json"),
+            ),
+            (
+                model_at(
+                    date_of("nws/derived/forecast-no-text"),
+                    &with_forecast("nws/derived/forecast-no-text"),
+                )
+                .unwrap(),
+                expected("expected/denver/daily-no-text.json"),
+            ),
+        ];
+        for (model, want) in &cases {
+            assert!(!model.daily.periods.is_empty());
+            assert_matches_expected(&to_json(&model.daily.periods), &want["periods"]);
+        }
+
+        let evening = &cases[0].0.daily;
+        let tonight = &evening.periods[0];
+        assert_eq!(tonight.name.as_deref(), Some("Tonight"));
+        assert!(!tonight.is_day);
+        assert!(evening.entries.iter().all(|e| e.start != tonight.start));
+        assert_eq!(evening.periods[1].short_text.as_deref(), Some("Sunny"));
+    }
+
+    // A period that ends exactly at now is over and left out; at one
+    // second before its end it is still the first period ahead.
+    #[test]
+    fn a_period_that_ends_at_now_is_not_ahead() {
+        let model = denver();
+        let first = model.daily.periods[0].clone();
+        let at_end = model_at(first.end, &denver_files()).unwrap();
+        assert_ne!(at_end.daily.periods[0].start, first.start);
+        assert_eq!(at_end.daily.periods[0].start, first.end);
+        assert_eq!(at_end.daily.periods.len(), model.daily.periods.len() - 1);
+        let before_end = model_at(first.end.plus(-1), &denver_files()).unwrap();
+        assert_eq!(before_end.daily.periods[0], first);
+    }
+
     // The Denver current conditions come from KAPA, the first station with
     // a temperature and a recent time, with the times of its answer. With
     // no usable observation they are the current hour's, with the times of
@@ -508,12 +586,17 @@ mod tests {
     // the condition of its row, or none where the hour decides: graupel by
     // its present weather even with a clear sky in its icon, a
     // thunderstorm when a thunderstorm comes with the graupel, and graupel
-    // by the text alone with no icon and no present weather.
+    // by the text alone with no icon and no present weather. Ice pellets in
+    // the present weather change nothing: the observation with them, a snow
+    // icon and the text "Light Snow" is snow.
     #[test]
     fn each_observation_gives_its_own_condition_with_graupel_first() {
         let rows = crate::testing::v02::read_tsv("expected/weather/observations.tsv");
-        assert!(rows.len() >= 8);
+        assert!(rows.len() >= 9);
         assert!(rows.iter().any(|r| r["condition"] == "graupel"));
+        assert!(rows.iter().any(|r| {
+            r["file"] == "derived/observation-ice-pellets" && r["condition"] == "snow"
+        }));
         for row in rows {
             let file = format!("nws/{}", row["file"]);
             let got = observation_condition(&recorded(&file).body);

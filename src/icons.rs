@@ -11,8 +11,8 @@
 //! sunset the sun sits on the horizon, and at night the moon shows in its
 //! phase. Conditions whose cloud hides the sky have one file for all times.
 
-use crate::provider::Condition;
 use crate::provider::alerts::Level;
+use crate::provider::{BroadCondition, Condition};
 use crate::sky::{Phase, TimeOfDay};
 
 /// The file shown when there is nothing to show: before the first forecast,
@@ -195,19 +195,21 @@ pub fn badged(file: &[u8], fill: &str, ring: &str) -> Vec<u8> {
 }
 
 /// The file of a condition that looks the same at every time of day,
-/// because its cloud hides the sky; none for those that show the sky.
-fn covered(condition: Condition) -> Option<&'static str> {
+/// because its cloud hides the sky; none for those that show the sky. The
+/// files here were drawn for the coarser set of conditions, so each
+/// condition takes the file of the broad condition it refines.
+fn covered(condition: BroadCondition) -> Option<&'static str> {
     match condition {
-        Condition::Clear | Condition::PartlyCloudy | Condition::Showers => None,
-        Condition::Cloudy => Some("cloudy.svg"),
-        Condition::Fog => Some("fog.svg"),
-        Condition::Rain => Some("rain.svg"),
-        Condition::Snow => Some("snow.svg"),
-        Condition::Sleet => Some("sleet.svg"),
-        Condition::Graupel => Some("graupel.svg"),
-        Condition::Thunderstorm => Some("thunderstorm.svg"),
-        Condition::Severe => Some("severe.svg"),
-        Condition::Unknown => Some(UNKNOWN),
+        BroadCondition::Clear | BroadCondition::PartlyCloudy | BroadCondition::Showers => None,
+        BroadCondition::Cloudy => Some("cloudy.svg"),
+        BroadCondition::Fog => Some("fog.svg"),
+        BroadCondition::Rain => Some("rain.svg"),
+        BroadCondition::Snow => Some("snow.svg"),
+        BroadCondition::Sleet => Some("sleet.svg"),
+        BroadCondition::Graupel => Some("graupel.svg"),
+        BroadCondition::Thunderstorm => Some("thunderstorm.svg"),
+        BroadCondition::Severe => Some("severe.svg"),
+        BroadCondition::Unknown => Some(UNKNOWN),
     }
 }
 
@@ -216,14 +218,15 @@ fn covered(condition: Condition) -> Option<&'static str> {
 /// by day. These night files show no moon: an hour ahead has its own moon,
 /// which the strip of hours does not work out.
 pub fn entry(condition: Condition, is_day: bool) -> &'static str {
+    let condition = condition.broad();
     if let Some(file) = covered(condition) {
         return file;
     }
     match (condition, is_day) {
-        (Condition::Clear, true) => "clear-day.svg",
-        (Condition::Clear, false) => "clear-night.svg",
-        (Condition::PartlyCloudy, true) => "partly_cloudy-day.svg",
-        (Condition::PartlyCloudy, false) => "partly_cloudy-night.svg",
+        (BroadCondition::Clear, true) => "clear-day.svg",
+        (BroadCondition::Clear, false) => "clear-night.svg",
+        (BroadCondition::PartlyCloudy, true) => "partly_cloudy-day.svg",
+        (BroadCondition::PartlyCloudy, false) => "partly_cloudy-night.svg",
         (_, true) => "showers-day.svg",
         (_, false) => "showers-night.svg",
     }
@@ -235,19 +238,20 @@ pub fn entry(condition: Condition, is_day: bool) -> &'static str {
 /// sunrise or sunset the sun is up or nearly so, so they show their day
 /// file then.
 pub fn current(condition: Condition, time: TimeOfDay, phase: Phase) -> &'static str {
+    let condition = condition.broad();
     if let Some(file) = covered(condition) {
         return file;
     }
     let moon = phase.index();
     match (condition, time) {
-        (Condition::Clear, TimeOfDay::Day) => "clear-day.svg",
-        (Condition::Clear, TimeOfDay::Sunrise) => "clear-sunrise.svg",
-        (Condition::Clear, TimeOfDay::Sunset) => "clear-sunset.svg",
-        (Condition::Clear, TimeOfDay::Night) => CLEAR_NIGHT[moon],
-        (Condition::PartlyCloudy, TimeOfDay::Day) => "partly_cloudy-day.svg",
-        (Condition::PartlyCloudy, TimeOfDay::Sunrise) => "partly_cloudy-sunrise.svg",
-        (Condition::PartlyCloudy, TimeOfDay::Sunset) => "partly_cloudy-sunset.svg",
-        (Condition::PartlyCloudy, TimeOfDay::Night) => PARTLY_CLOUDY_NIGHT[moon],
+        (BroadCondition::Clear, TimeOfDay::Day) => "clear-day.svg",
+        (BroadCondition::Clear, TimeOfDay::Sunrise) => "clear-sunrise.svg",
+        (BroadCondition::Clear, TimeOfDay::Sunset) => "clear-sunset.svg",
+        (BroadCondition::Clear, TimeOfDay::Night) => CLEAR_NIGHT[moon],
+        (BroadCondition::PartlyCloudy, TimeOfDay::Day) => "partly_cloudy-day.svg",
+        (BroadCondition::PartlyCloudy, TimeOfDay::Sunrise) => "partly_cloudy-sunrise.svg",
+        (BroadCondition::PartlyCloudy, TimeOfDay::Sunset) => "partly_cloudy-sunset.svg",
+        (BroadCondition::PartlyCloudy, TimeOfDay::Night) => PARTLY_CLOUDY_NIGHT[moon],
         (_, TimeOfDay::Night) => SHOWERS_NIGHT[moon],
         (_, TimeOfDay::Day | TimeOfDay::Sunrise | TimeOfDay::Sunset) => "showers-day.svg",
     }
@@ -258,6 +262,7 @@ mod tests {
     use super::*;
     // These tests compare the icon set of 0.2 before its revision, which
     // the files and the functions of this module still give.
+    use crate::testing::TWELVE_CONDITIONS;
     use crate::testing::first::{overlay, overlay_names, read_tsv};
     use std::collections::BTreeSet;
 
@@ -343,12 +348,46 @@ mod tests {
         );
     }
 
-    // Each condition by day and by night gives the file of the expected
-    // table of the entries, for the strip of hours and the row of days.
+    /// The one of the earlier twelve conditions that `condition` refines.
+    fn earlier(condition: Condition) -> Condition {
+        TWELVE_CONDITIONS
+            .map(|name| Condition::from_name(name).unwrap())
+            .into_iter()
+            .find(|c| c.broad() == condition.broad())
+            .unwrap()
+    }
+
+    // Each of the earlier twelve conditions by day and by night gives the
+    // file of the expected table of the entries, for the strip of hours and
+    // the row of days. Every other condition gives the file of the earlier
+    // condition it refines, at every time of day and phase of the moon, so
+    // the panel shows what it showed before the set grew.
     #[test]
     fn each_entry_gives_the_file_of_its_condition_by_day_or_night() {
+        for condition in Condition::ALL {
+            let before = earlier(condition);
+            for is_day in [true, false] {
+                assert_eq!(entry(condition, is_day), entry(before, is_day));
+            }
+            for time in [
+                TimeOfDay::Day,
+                TimeOfDay::Sunrise,
+                TimeOfDay::Sunset,
+                TimeOfDay::Night,
+            ] {
+                for phase in Phase::ALL {
+                    assert_eq!(
+                        current(condition, time, phase),
+                        current(before, time, phase)
+                    );
+                }
+            }
+        }
+        assert_eq!(entry(Condition::MostlyClear, true), "partly_cloudy-day.svg");
+        assert_eq!(entry(Condition::Blizzard, false), "snow.svg");
+
         let rows = read_tsv("expected/icons/hourly.tsv");
-        assert_eq!(rows.len(), 2 * Condition::ALL.len());
+        assert_eq!(rows.len(), 2 * TWELVE_CONDITIONS.len());
         for row in rows {
             let is_day = row["is_day"] == "true";
             assert_eq!(
@@ -366,7 +405,7 @@ mod tests {
     #[test]
     fn each_current_condition_gives_its_file_by_time_of_day_and_moon() {
         let rows = read_tsv("expected/icons/current.tsv");
-        assert_eq!(rows.len(), Condition::ALL.len() * 4 * 8);
+        assert_eq!(rows.len(), TWELVE_CONDITIONS.len() * 4 * 8);
         for row in rows {
             assert_eq!(
                 current(

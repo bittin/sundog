@@ -34,7 +34,40 @@ pub struct Forecast {
     pub nearby: Option<String>,
     pub current: Option<Current>,
     pub hourly: Series<HourlyEntry>,
-    pub daily: Series<DailyEntry>,
+    pub daily: Daily,
+}
+
+/// The daily entries in date order, with the times of the answer they came
+/// from, and the periods of that answer that are still to come.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Daily {
+    /// When the service made the forecast, if it said.
+    pub issued_at: Option<Time>,
+    /// When the applet received the answer.
+    pub fetched_at: Time,
+    /// Until when the cache counts that answer as fresh.
+    pub fresh_until: Time,
+    pub entries: Vec<DailyEntry>,
+    /// Each half-day period of the forecast that ends after now, in the
+    /// order of the answer. A daily entry joins a day to its night, so a
+    /// night before the first day, such as tonight in the evening, is in
+    /// no entry; it is here, for the line of the next period.
+    pub periods: Vec<ForecastPeriod>,
+}
+
+/// One half-day period of the forecast as the service names and words it,
+/// such as `Tonight` or `Tuesday`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ForecastPeriod {
+    pub name: Option<String>,
+    pub start: Time,
+    pub end: Time,
+    pub is_day: bool,
+    pub condition: Condition,
+    /// The service's short words for the period, such as `Mostly Sunny`.
+    pub short_text: Option<String>,
+    pub temperature_c: Option<f64>,
+    pub precip_chance_pct: Option<f64>,
 }
 
 /// A list of forecast entries in time order, with the times of the answer
@@ -129,11 +162,72 @@ pub struct DailyEntry {
 }
 
 /// The kind of weather, which together with day or night picks the icon.
-/// A provider maps its own codes to these twelve; nothing else reaches the
-/// view.
+/// A provider maps its own codes to these 37; nothing else reaches the
+/// view. The sky words follow the share of the sky that cloud covers:
+/// mostly clear is up to about three eighths, partly cloudy three to five,
+/// mostly cloudy five to seven, cloudy the whole sky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Condition {
+    Clear,
+    MostlyClear,
+    PartlyCloudy,
+    MostlyCloudy,
+    Cloudy,
+    /// The sky conditions above with a wind of about 20 mph or more.
+    WindyClear,
+    WindyMostlyClear,
+    WindyPartlyCloudy,
+    WindyMostlyCloudy,
+    WindyCloudy,
+    Fog,
+    Haze,
+    Smoke,
+    /// Dust or sand in the air.
+    Dust,
+    Showers,
+    /// Showers here and there, with a mostly clear sky between them.
+    ShowersMostlyClear,
+    Rain,
+    /// Rain that freezes on the ground into a glaze of ice.
+    FreezingRain,
+    RainFreezingRain,
+    Snow,
+    RainSnow,
+    Blizzard,
+    /// Ice pellets: frozen raindrops that bounce.
+    Sleet,
+    RainSleet,
+    SnowSleet,
+    SnowFreezingRain,
+    /// Soft pellets of snow, also called snow pellets or small hail. Hail
+    /// itself is no condition of its own.
+    Graupel,
+    Thunderstorm,
+    /// Scattered thunderstorms, with a partly cloudy sky between them.
+    ThunderstormPartlyCloudy,
+    /// Isolated thunderstorms, with a mostly clear sky between them.
+    ThunderstormMostlyClear,
+    Tornado,
+    Hurricane,
+    TropicalStorm,
+    Hot,
+    Cold,
+    /// Severe weather of no named kind, for a provider that gives only a
+    /// general class of it. The NWS provider names each kind, so nothing
+    /// builds this yet; it stays so that a second provider has it and its
+    /// icon keeps its meaning.
+    #[allow(dead_code)]
+    Severe,
+    Unknown,
+}
+
+/// The coarser set of twelve conditions that the popup's icons and words
+/// cover, and that the panel's icon files were first drawn for. Each
+/// condition maps to the one of these that its weather code gave before
+/// the set grew, so that those parts show what they showed then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BroadCondition {
     Clear,
     PartlyCloudy,
     Cloudy,
@@ -141,30 +235,96 @@ pub enum Condition {
     Showers,
     Rain,
     Snow,
+    /// Any mix of rain, snow and ice, and ice pellets alone.
     Sleet,
-    /// Soft pellets of snow, also called snow pellets or small hail. Hail
-    /// itself is no condition of its own.
     Graupel,
     Thunderstorm,
     Severe,
     Unknown,
 }
 
+impl Condition {
+    /// The condition of the coarser set that this one refines: the heat,
+    /// the cold and a windy clear sky are clear; the windy skies, haze,
+    /// smoke and dust, a blizzard and the shower and storm forms take the
+    /// sky or weather they hold; every mix with ice is sleet; the named
+    /// storms are severe weather.
+    pub fn broad(self) -> BroadCondition {
+        use BroadCondition as B;
+        match self {
+            Condition::Clear | Condition::WindyClear | Condition::Hot | Condition::Cold => B::Clear,
+            Condition::MostlyClear
+            | Condition::PartlyCloudy
+            | Condition::WindyMostlyClear
+            | Condition::WindyPartlyCloudy => B::PartlyCloudy,
+            Condition::MostlyCloudy
+            | Condition::Cloudy
+            | Condition::WindyMostlyCloudy
+            | Condition::WindyCloudy => B::Cloudy,
+            Condition::Fog | Condition::Haze | Condition::Smoke | Condition::Dust => B::Fog,
+            Condition::Showers | Condition::ShowersMostlyClear => B::Showers,
+            Condition::Rain => B::Rain,
+            Condition::Snow | Condition::Blizzard => B::Snow,
+            Condition::Sleet
+            | Condition::RainSnow
+            | Condition::RainSleet
+            | Condition::SnowSleet
+            | Condition::FreezingRain
+            | Condition::RainFreezingRain
+            | Condition::SnowFreezingRain => B::Sleet,
+            Condition::Graupel => B::Graupel,
+            Condition::Thunderstorm
+            | Condition::ThunderstormPartlyCloudy
+            | Condition::ThunderstormMostlyClear => B::Thunderstorm,
+            Condition::Tornado
+            | Condition::Hurricane
+            | Condition::TropicalStorm
+            | Condition::Severe => B::Severe,
+            Condition::Unknown => B::Unknown,
+        }
+    }
+}
+
 // The list and the names are for the tests, which compare conditions with
 // the expected files by name.
 #[cfg(test)]
 impl Condition {
-    pub const ALL: [Condition; 12] = [
+    pub const ALL: [Condition; 37] = [
         Condition::Clear,
+        Condition::MostlyClear,
         Condition::PartlyCloudy,
+        Condition::MostlyCloudy,
         Condition::Cloudy,
+        Condition::WindyClear,
+        Condition::WindyMostlyClear,
+        Condition::WindyPartlyCloudy,
+        Condition::WindyMostlyCloudy,
+        Condition::WindyCloudy,
         Condition::Fog,
+        Condition::Haze,
+        Condition::Smoke,
+        Condition::Dust,
         Condition::Showers,
+        Condition::ShowersMostlyClear,
         Condition::Rain,
+        Condition::FreezingRain,
+        Condition::RainFreezingRain,
         Condition::Snow,
+        Condition::RainSnow,
+        Condition::Blizzard,
         Condition::Sleet,
+        Condition::RainSleet,
+        Condition::SnowSleet,
+        Condition::SnowFreezingRain,
         Condition::Graupel,
         Condition::Thunderstorm,
+        Condition::ThunderstormPartlyCloudy,
+        Condition::ThunderstormMostlyClear,
+        Condition::Tornado,
+        Condition::Hurricane,
+        Condition::TropicalStorm,
+        Condition::Hot,
+        Condition::Cold,
         Condition::Severe,
         Condition::Unknown,
     ];
@@ -173,18 +333,48 @@ impl Condition {
     pub fn name(self) -> &'static str {
         match self {
             Condition::Clear => "clear",
+            Condition::MostlyClear => "mostly_clear",
             Condition::PartlyCloudy => "partly_cloudy",
+            Condition::MostlyCloudy => "mostly_cloudy",
             Condition::Cloudy => "cloudy",
+            Condition::WindyClear => "windy_clear",
+            Condition::WindyMostlyClear => "windy_mostly_clear",
+            Condition::WindyPartlyCloudy => "windy_partly_cloudy",
+            Condition::WindyMostlyCloudy => "windy_mostly_cloudy",
+            Condition::WindyCloudy => "windy_cloudy",
             Condition::Fog => "fog",
+            Condition::Haze => "haze",
+            Condition::Smoke => "smoke",
+            Condition::Dust => "dust",
             Condition::Showers => "showers",
+            Condition::ShowersMostlyClear => "showers_mostly_clear",
             Condition::Rain => "rain",
+            Condition::FreezingRain => "freezing_rain",
+            Condition::RainFreezingRain => "rain_freezing_rain",
             Condition::Snow => "snow",
+            Condition::RainSnow => "rain_snow",
+            Condition::Blizzard => "blizzard",
             Condition::Sleet => "sleet",
+            Condition::RainSleet => "rain_sleet",
+            Condition::SnowSleet => "snow_sleet",
+            Condition::SnowFreezingRain => "snow_freezing_rain",
             Condition::Graupel => "graupel",
             Condition::Thunderstorm => "thunderstorm",
+            Condition::ThunderstormPartlyCloudy => "thunderstorm_partly_cloudy",
+            Condition::ThunderstormMostlyClear => "thunderstorm_mostly_clear",
+            Condition::Tornado => "tornado",
+            Condition::Hurricane => "hurricane",
+            Condition::TropicalStorm => "tropical_storm",
+            Condition::Hot => "hot",
+            Condition::Cold => "cold",
             Condition::Severe => "severe",
             Condition::Unknown => "unknown",
         }
+    }
+
+    /// The condition of a name of the expected files.
+    pub fn from_name(name: &str) -> Option<Condition> {
+        Condition::ALL.into_iter().find(|c| c.name() == name)
     }
 }
 
@@ -434,16 +624,76 @@ mod tests {
         }
     }
 
-    // The condition set has exactly the twelve names, each once, graupel
-    // among them.
+    // The condition set has exactly the 37 names, each once, graupel and
+    // the earlier twelve among them, and each is written by its name.
     #[test]
-    fn the_condition_set_has_exactly_twelve_values() {
+    fn the_condition_set_has_exactly_its_values() {
         let names: Vec<&str> = Condition::ALL.iter().map(|c| c.name()).collect();
-        assert_eq!(names, testing::TWELVE_CONDITIONS);
+        assert_eq!(names, testing::CONDITIONS);
         assert!(names.contains(&"graupel"));
+        assert!(testing::TWELVE_CONDITIONS.iter().all(|n| names.contains(n)));
         for condition in Condition::ALL {
             let json = serde_json::to_value(condition).unwrap();
             assert_eq!(json, condition.name());
+            assert_eq!(Condition::from_name(condition.name()), Some(condition));
+        }
+    }
+
+    // Each condition maps to the one of the earlier twelve that its weather
+    // code gave before the set grew; each of the twelve maps to itself.
+    #[test]
+    fn each_condition_maps_to_the_earlier_condition_of_its_code() {
+        let earlier = [
+            ("clear", &["windy_clear", "hot", "cold"][..]),
+            (
+                "partly_cloudy",
+                &["mostly_clear", "windy_mostly_clear", "windy_partly_cloudy"],
+            ),
+            (
+                "cloudy",
+                &["mostly_cloudy", "windy_mostly_cloudy", "windy_cloudy"],
+            ),
+            ("fog", &["haze", "smoke", "dust"]),
+            ("showers", &["showers_mostly_clear"]),
+            ("snow", &["blizzard"]),
+            (
+                "sleet",
+                &[
+                    "rain_snow",
+                    "rain_sleet",
+                    "snow_sleet",
+                    "freezing_rain",
+                    "rain_freezing_rain",
+                    "snow_freezing_rain",
+                ],
+            ),
+            (
+                "thunderstorm",
+                &["thunderstorm_partly_cloudy", "thunderstorm_mostly_clear"],
+            ),
+            ("severe", &["tornado", "hurricane", "tropical_storm"]),
+        ];
+        let broad_of = |name: &str| Condition::from_name(name).unwrap().broad();
+        let mut mapped = 0;
+        for (to, from) in earlier {
+            for name in from {
+                assert_eq!(broad_of(name), broad_of(to), "{name}");
+                mapped += 1;
+            }
+        }
+        assert_eq!(mapped, 25);
+        let twelve: std::collections::BTreeSet<_> = testing::TWELVE_CONDITIONS
+            .iter()
+            .map(|name| format!("{:?}", broad_of(name)))
+            .collect();
+        assert_eq!(
+            twelve.len(),
+            12,
+            "two of the twelve share a broad condition"
+        );
+        for name in testing::TWELVE_CONDITIONS {
+            let words = format!("{:?}", broad_of(name)).to_lowercase();
+            assert_eq!(words, name.replace('_', ""), "{name}");
         }
     }
 

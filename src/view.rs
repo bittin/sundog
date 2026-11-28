@@ -418,7 +418,8 @@ mod tests {
 
     // The recorded Denver forecast, a clear evening at -2 °C under a full
     // moon, shows the clear night file with the full moon beside `28°F`.
-    // Each condition at that moment shows the night file that the expected
+    // Each of the twelve conditions of the first icon table shows at that
+    // moment the night file that the expected
     // table gives it, whatever day or night the data itself says, because
     // where the sun stands comes from the place and the clock. Without a
     // temperature the text is `--°F`; a forecast with no current conditions
@@ -439,7 +440,8 @@ mod tests {
         };
         assert_eq!(panel(&celsius, now).text, "-2°C");
 
-        for &condition in &Condition::ALL {
+        for name in crate::testing::TWELVE_CONDITIONS {
+            let condition = Condition::from_name(name).unwrap();
             let expected = current_file(condition.name(), "night", "full");
             for is_day in [true, false] {
                 let mut model = denver();

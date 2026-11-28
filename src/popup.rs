@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{
-    Condition, Current, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
+    BroadCondition, Condition, Current, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
 };
 use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
@@ -842,40 +842,45 @@ pub const NO_DATA_ICON: &str = "weather-symbolic";
 /// The theme icon that the popup shows for a condition by day (`day` true)
 /// or by night. The panel draws sundog's own icon files instead; the popup
 /// keeps the theme's icons until its new pages replace it. Conditions whose
-/// look does not change after dark share one icon for day and night.
+/// look does not change after dark share one icon for day and night. The
+/// theme has icons for the coarser set of conditions only, so each
+/// condition shows the icon of the broad condition it refines.
 pub fn theme_icon(condition: Condition, day: bool) -> &'static str {
-    match condition {
-        Condition::Clear if day => "weather-clear-symbolic",
-        Condition::Clear => "weather-clear-night-symbolic",
-        Condition::PartlyCloudy if day => "weather-few-clouds-symbolic",
-        Condition::PartlyCloudy => "weather-few-clouds-night-symbolic",
-        Condition::Cloudy => "weather-overcast-symbolic",
-        Condition::Fog => "weather-fog-symbolic",
-        Condition::Showers => "weather-showers-scattered-symbolic",
-        Condition::Rain => "weather-showers-symbolic",
+    match condition.broad() {
+        BroadCondition::Clear if day => "weather-clear-symbolic",
+        BroadCondition::Clear => "weather-clear-night-symbolic",
+        BroadCondition::PartlyCloudy if day => "weather-few-clouds-symbolic",
+        BroadCondition::PartlyCloudy => "weather-few-clouds-night-symbolic",
+        BroadCondition::Cloudy => "weather-overcast-symbolic",
+        BroadCondition::Fog => "weather-fog-symbolic",
+        BroadCondition::Showers => "weather-showers-scattered-symbolic",
+        BroadCondition::Rain => "weather-showers-symbolic",
         // The theme has no icon for graupel, and snow is the nearest.
-        Condition::Snow | Condition::Sleet | Condition::Graupel => "weather-snow-symbolic",
-        Condition::Thunderstorm => "weather-storm-symbolic",
-        Condition::Severe => "weather-severe-alert-symbolic",
-        Condition::Unknown => NO_DATA_ICON,
+        BroadCondition::Snow | BroadCondition::Sleet | BroadCondition::Graupel => {
+            "weather-snow-symbolic"
+        }
+        BroadCondition::Thunderstorm => "weather-storm-symbolic",
+        BroadCondition::Severe => "weather-severe-alert-symbolic",
+        BroadCondition::Unknown => NO_DATA_ICON,
     }
 }
 
-/// The words for a condition of the forecast.
+/// The words for a condition of the forecast: those of the broad condition
+/// it refines, so that the words agree with the theme's icon beside them.
 pub fn condition_text(condition: Condition) -> &'static str {
-    match condition {
-        Condition::Clear => "Clear",
-        Condition::PartlyCloudy => "Partly cloudy",
-        Condition::Cloudy => "Cloudy",
-        Condition::Fog => "Fog",
-        Condition::Showers => "Showers",
-        Condition::Rain => "Rain",
-        Condition::Snow => "Snow",
-        Condition::Sleet => "Sleet",
-        Condition::Graupel => "Graupel",
-        Condition::Thunderstorm => "Thunderstorm",
-        Condition::Severe => "Severe weather",
-        Condition::Unknown => "Unknown",
+    match condition.broad() {
+        BroadCondition::Clear => "Clear",
+        BroadCondition::PartlyCloudy => "Partly cloudy",
+        BroadCondition::Cloudy => "Cloudy",
+        BroadCondition::Fog => "Fog",
+        BroadCondition::Showers => "Showers",
+        BroadCondition::Rain => "Rain",
+        BroadCondition::Snow => "Snow",
+        BroadCondition::Sleet => "Sleet",
+        BroadCondition::Graupel => "Graupel",
+        BroadCondition::Thunderstorm => "Thunderstorm",
+        BroadCondition::Severe => "Severe weather",
+        BroadCondition::Unknown => "Unknown",
     }
 }
 
@@ -1442,12 +1447,32 @@ mod tests {
         assert_eq!(snow(Some(0.0), c), "Snow 0.0 cm");
     }
 
-    // Every condition of the forecast, taken in the order of
-    // `Condition::ALL`, gives the English text that the popup shows for
-    // it, and no two conditions share a text.
+    // Each of the earlier twelve conditions, in their order, gives the
+    // English text that the popup shows for it, and no two of them share a
+    // text. Every other condition shows the text and the theme's icon, by
+    // day and by night, of the earlier condition that its weather code gave,
+    // so the popup shows what it showed before the set grew.
     #[test]
     fn each_condition_has_its_words() {
-        let words: Vec<&str> = Condition::ALL.into_iter().map(condition_text).collect();
+        let twelve = crate::testing::TWELVE_CONDITIONS.map(|n| Condition::from_name(n).unwrap());
+        for condition in Condition::ALL {
+            let earlier = twelve
+                .into_iter()
+                .find(|c| c.broad() == condition.broad())
+                .unwrap();
+            assert_eq!(condition_text(condition), condition_text(earlier));
+            for day in [true, false] {
+                assert_eq!(theme_icon(condition, day), theme_icon(earlier, day));
+            }
+        }
+        assert_eq!(condition_text(Condition::MostlyClear), "Partly cloudy");
+        assert_eq!(
+            theme_icon(Condition::MostlyClear, true),
+            "weather-few-clouds-symbolic"
+        );
+        assert_eq!(condition_text(Condition::SnowSleet), "Sleet");
+        assert_eq!(condition_text(Condition::Tornado), "Severe weather");
+        let words: Vec<&str> = twelve.into_iter().map(condition_text).collect();
         assert_eq!(
             words,
             [

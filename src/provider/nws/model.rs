@@ -11,7 +11,8 @@ use super::grid::Grid;
 use super::quantity::{Kind, compass, period_speed, period_temperature, quantity};
 use super::request::{self, on_origin};
 use crate::provider::{
-    Answer, Condition, Current, DailyEntry, Forecast, HourlyEntry, ProviderError, Series, Source,
+    Answer, Condition, Current, Daily, DailyEntry, Forecast, ForecastPeriod, HourlyEntry,
+    ProviderError, Series, Source,
 };
 use crate::time::{OffsetTime, Time, parse_iso};
 use serde_json::{Map, Value};
@@ -124,6 +125,8 @@ struct Period {
     precip_chance_pct: Option<f64>,
     /// The period's name, such as `Tuesday Night`.
     name: Option<String>,
+    /// The short words for the period, such as `Mostly Sunny`.
+    short: Option<String>,
     /// The text forecast of the period.
     detailed: Option<String>,
 }
@@ -188,6 +191,7 @@ impl Period {
             humidity_pct: quantity(&period["relativeHumidity"], Kind::Percent),
             precip_chance_pct: quantity(&period["probabilityOfPrecipitation"], Kind::Percent),
             name: period_text(&period["name"]),
+            short: period_text(&period["shortForecast"]),
             detailed: period_text(&period["detailedForecast"]),
         })
     }
@@ -393,13 +397,34 @@ pub fn make_model(now: Time, round: &Round<'_>) -> Result<Forecast, ProviderErro
             fresh_until: round.hourly.fresh_until,
             entries: hourly_entries,
         },
-        daily: Series {
+        daily: Daily {
             issued_at: twelve_hour.issued_at,
             fetched_at: round.forecast.fetched_at,
             fresh_until: round.forecast.fresh_until,
             entries: daily_entries,
+            periods: periods_ahead(&twelve_hour.periods, now),
         },
     })
+}
+
+/// Each period of the 12-hour forecast that ends after now, in the order
+/// of the answer, with its own name, words and values. A period that ends
+/// exactly at now is over.
+fn periods_ahead(periods: &[Period], now: Time) -> Vec<ForecastPeriod> {
+    periods
+        .iter()
+        .filter(|p| p.end.time > now)
+        .map(|p| ForecastPeriod {
+            name: p.name.clone(),
+            start: p.start.time,
+            end: p.end.time,
+            is_day: p.is_day,
+            condition: p.condition,
+            short_text: p.short.clone(),
+            temperature_c: p.temperature_c,
+            precip_chance_pct: p.precip_chance_pct,
+        })
+        .collect()
 }
 
 /// An hourly entry: the period's own fields, with the feels-like

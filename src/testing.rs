@@ -13,9 +13,51 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// The twelve conditions that may reach the view, written out here rather
-/// than taken from the code, so that a thirteenth value in the code fails
-/// the tests instead of joining the list.
+/// The 37 conditions that may reach the view, written out here rather than
+/// taken from the code, so that a 38th value in the code fails the tests
+/// instead of joining the list.
+pub const CONDITIONS: [&str; 37] = [
+    "clear",
+    "mostly_clear",
+    "partly_cloudy",
+    "mostly_cloudy",
+    "cloudy",
+    "windy_clear",
+    "windy_mostly_clear",
+    "windy_partly_cloudy",
+    "windy_mostly_cloudy",
+    "windy_cloudy",
+    "fog",
+    "haze",
+    "smoke",
+    "dust",
+    "showers",
+    "showers_mostly_clear",
+    "rain",
+    "freezing_rain",
+    "rain_freezing_rain",
+    "snow",
+    "rain_snow",
+    "blizzard",
+    "sleet",
+    "rain_sleet",
+    "snow_sleet",
+    "snow_freezing_rain",
+    "graupel",
+    "thunderstorm",
+    "thunderstorm_partly_cloudy",
+    "thunderstorm_mostly_clear",
+    "tornado",
+    "hurricane",
+    "tropical_storm",
+    "hot",
+    "cold",
+    "severe",
+    "unknown",
+];
+
+/// The twelve conditions of the earlier, coarser set, which the tables of
+/// the first icon set of 0.2 and the popup's words still cover.
 pub const TWELVE_CONDITIONS: [&str; 12] = [
     "clear",
     "partly_cloudy",
@@ -456,14 +498,6 @@ pub mod first {
 
     pub fn read_tsv(name: &str) -> Vec<BTreeMap<String, String>> {
         read_tsv_in(first_overlay, name)
-    }
-
-    pub fn recorded(name: &str) -> Recorded {
-        recorded_in(first_overlay, name)
-    }
-
-    pub fn expected(name: &str) -> Value {
-        expected_in(first_overlay, name)
     }
 }
 

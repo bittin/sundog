@@ -19,8 +19,8 @@ use crate::cache::MemoryCache;
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{
-    AlertList, AlertProvider, Answer, Condition, Current, Forecast, Place, Provider, ProviderError,
-    Series, Source,
+    AlertList, AlertProvider, Answer, Condition, Current, Daily, Forecast, Place, Provider,
+    ProviderError, Series, Source,
 };
 use crate::time::{Time, parse_iso};
 
@@ -188,11 +188,12 @@ fn model(now: Time, hourly: &Answer, outlook: &Answer) -> Option<Forecast> {
             fresh_until: hourly.fresh_until,
             entries: Vec::new(),
         },
-        daily: Series {
+        daily: Daily {
             issued_at: None,
             fetched_at: outlook.fetched_at,
             fresh_until: outlook.fresh_until,
             entries: Vec::new(),
+            periods: Vec::new(),
         },
     })
 }
