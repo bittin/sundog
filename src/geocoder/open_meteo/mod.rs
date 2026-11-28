@@ -267,7 +267,7 @@ mod tests {
             .into_iter()
             .filter_map(|f| f.strip_suffix(".json").map(str::to_owned))
             .collect();
-        assert_eq!(names.len(), 17, "{names:?}");
+        assert_eq!(names.len(), 18, "{names:?}");
         assert!(names.iter().any(|n| n == "bounds"), "{names:?}");
         for name in names {
             let want = crate::testing::v02::expected(&format!("expected/geo/outcomes/{name}.json"));
@@ -368,6 +368,6 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 17);
+        assert_eq!(checked, 18);
     }
 }
