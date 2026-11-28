@@ -650,6 +650,17 @@ fn tile_view(tile: &Tile) -> Element<'static, Message> {
         .into()
 }
 
+/// The text and chevron of the button of the card of the days: the chevron
+/// points down where a press opens the day texts below, and up where a press
+/// closes them.
+fn days_button(expanded: bool) -> (&'static str, &'static [u8]) {
+    if expanded {
+        (popup::LESS, glyphs::CHEVRON_UP)
+    } else {
+        (popup::FULL_FORECAST, glyphs::CHEVRON_DOWN)
+    }
+}
+
 /// The card of the days ahead: its heading line, then the row of the days
 /// when collapsed or the text block of each day when expanded. With no day
 /// left it holds only the note, and since there is nothing to expand it
@@ -664,16 +675,11 @@ pub(super) fn days_card(shown: &ForecastView) -> Element<'static, Message> {
                 .into(),
         );
     }
-    let (button, days) = if shown.daily_expanded {
-        (
-            (popup::LESS, glyphs::CHEVRON_UP),
-            day_texts(&shown.daily_texts),
-        )
+    let button = days_button(shown.daily_expanded);
+    let days = if shown.daily_expanded {
+        day_texts(&shown.daily_texts)
     } else {
-        (
-            (popup::FULL_FORECAST, glyphs::CHEVRON_DOWN),
-            days_row(&shown.daily),
-        )
+        days_row(&shown.daily)
     };
     press_card(
         widget::column::with_capacity(2)
@@ -1127,5 +1133,40 @@ mod tests {
             assert_eq!(muted_colour, Color { a: 0.7, ..text });
         }
         assert_eq!(cards.len(), 2, "the dark and the light card are alike");
+    }
+
+    // A day whose range starts a fifth of the way along the track and ends
+    // three tenths before its end, laid out 216 px wide: the track is the
+    // 200 px between the insets of 8 px, and the bar covers it from 40 px to
+    // 140 px, with the free part of 40 px before it and of 60 px after it.
+    // A bar with its free parts the wrong way round starts at 60 px.
+    #[test]
+    fn the_bar_of_a_day_covers_its_range_of_the_track() {
+        let bar = Bar {
+            left: 0.2,
+            right: 0.3,
+        };
+        let node = crate::applet::tests::layout_in(bar_track(Some(bar)), 216.0);
+        let track = node.children()[0].bounds();
+        assert_eq!((track.x, track.width), (BAR_INSET, 200.0));
+        let row = &node.children()[0].children()[0];
+        let parts: Vec<_> = row.children().iter().map(|part| part.bounds()).collect();
+        let [before, under, after] = parts[..] else {
+            panic!("{parts:?}");
+        };
+        assert_eq!((before.x, before.width), (0.0, 40.0));
+        assert_eq!((under.x, under.width), (40.0, 100.0));
+        assert_eq!((after.x, after.width), (140.0, 60.0));
+    }
+
+    // The button of the card of the days points down at `Full forecast`,
+    // which opens the texts below it, and up at `Less`, which closes them.
+    #[test]
+    fn the_chevron_of_the_days_button_points_where_the_card_moves() {
+        assert_eq!(
+            days_button(false),
+            (popup::FULL_FORECAST, glyphs::CHEVRON_DOWN)
+        );
+        assert_eq!(days_button(true), (popup::LESS, glyphs::CHEVRON_UP));
     }
 }
