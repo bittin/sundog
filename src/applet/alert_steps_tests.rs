@@ -177,7 +177,12 @@ fn steps(name: &str) -> Vec<Step> {
 /// The applet at the Denver place, with the alert answer of the view case
 /// `case` held as if just received, the wall clock at the time of that
 /// answer, and a store for the read alerts in a folder of its own.
-fn applet_with_case(case: &str) -> Sundog {
+///
+/// The store of read alerts goes in a scratch folder named by `test` as
+/// well as by the case. The tests run as threads of one process, and a
+/// folder shared by two of them would be removed by the start of one while
+/// the other writes into it.
+fn applet_with_case(case: &str, test: &str) -> Sundog {
     let (mut applet, _) = denver_applet();
     let input =
         crate::testing::v02::expected(&format!("expected/alerts/view/{case}.json"))["input"]
@@ -187,7 +192,7 @@ fn applet_with_case(case: &str) -> Sundog {
     let alerts = crate::provider::sample_alerts_v02(input["answer"].as_str().unwrap(), fetched);
     applet.refresh.hold_alerts(Some(alerts), None);
     applet.viewed_store = Some(viewed::Store::new(
-        crate::testing::scratch(&format!("alert-steps-{case}")).join("cache"),
+        crate::testing::scratch(&format!("alert-steps-{test}-{case}")).join("cache"),
     ));
     let _ = applet.update(Message::Tick);
     applet
@@ -305,7 +310,7 @@ fn assert_step(applet: &Sundog, step: &Step, opened: &[String]) {
 /// until the first step with the event `until`, checks the state after
 /// each, and gives back the applet and the steps played.
 fn run_sequence(name: &str, case: &str, until: Option<&str>) -> (Sundog, usize) {
-    let mut applet = applet_with_case(case);
+    let mut applet = applet_with_case(case, &format!("sequence-{name}"));
     let mut played = 0;
     for step in steps(name) {
         if until.is_some_and(|event| step.event == event) {
@@ -337,7 +342,7 @@ fn each_step_of_the_forecast_page_sequence_has_its_cards() {
 // opening, with two cards drawn.
 #[test]
 fn the_line_of_the_others_shows_every_card_until_the_popup_closes() {
-    let mut applet = applet_with_case("several");
+    let mut applet = applet_with_case("several", "line-of-the-others");
     let steps = steps("forecast-page");
     for step in &steps {
         let opened = play(&mut applet, step);
@@ -369,7 +374,7 @@ fn only_a_press_that_expands_a_card_opens_its_statement() {
         ("settings-page", "several", Some("about")),
         ("one-alert", "one", None),
     ] {
-        let mut applet = applet_with_case(case);
+        let mut applet = applet_with_case(case, &format!("press-{name}"));
         let mut total = 0;
         for step in steps(name) {
             if until.is_some_and(|event| step.event == event) {
@@ -421,7 +426,7 @@ fn only_a_press_that_expands_a_card_opens_its_statement() {
 // counts as opened, and the card stays open through `Back`.
 #[test]
 fn the_settings_page_draws_the_alert_block_first_with_the_same_cards() {
-    let mut applet = applet_with_case("several");
+    let mut applet = applet_with_case("several", "settings-page");
     let mut on_settings = 0;
     for step in steps("settings-page") {
         if step.event == "about" {
