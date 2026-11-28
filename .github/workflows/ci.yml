@@ -21,12 +21,13 @@ jobs:
       # font at all, so its text comes out too wide and they fail. The DejaVu
       # fonts, with the fontconfig files that make DejaVu Sans the sans-serif
       # font, give the same text widths as a usual Debian desktop.
+      # appstream gives the validator that the test of the metainfo file runs.
       - name: Install dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git make python3 \
             curl gcc libc6-dev pkg-config libxkbcommon-dev \
-            fonts-dejavu-core fontconfig-config
+            fonts-dejavu-core fontconfig-config appstream
       # rustup installs no toolchain here; the first cargo call in the tree
       # installs the one that rust-toolchain.toml names, with its components.
       - name: Install rustup

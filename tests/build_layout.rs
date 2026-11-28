@@ -221,11 +221,17 @@ const METAINFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   <project_license>MIT</project_license>
   <name>sundog</name>
   <summary>Weather and alerts in the panel</summary>
+  <developer id="io.github.elalonde">
+    <name>the sundog authors</name>
+  </developer>
   <description>
     <p>sundog is a weather applet for the COSMIC panel. It shows the current temperature and weather of a place in the United States, the next hours and days, and the active alerts of the US National Weather Service, which is the source of the data and does not endorse the applet.</p>
   </description>
   <launchable type="desktop-id">io.github.elalonde.sundog.desktop</launchable>
   <icon type="stock">io.github.elalonde.sundog</icon>
+  <categories>
+    <category>Utility</category>
+  </categories>
   <url type="homepage">https://github.com/elalonde/sundog</url>
   <url type="bugtracker">https://github.com/elalonde/sundog/issues</url>
   <url type="vcs-browser">https://github.com/elalonde/sundog</url>
@@ -269,6 +275,33 @@ fn metainfo_holds_exactly_its_text() {
         .and_then(|rest| rest.strip_suffix("\"/>\n  </releases>\n</component>\n"))
         .unwrap_or_else(|| panic!("the releases element of {version} is not as expected:\n{rest}"));
     assert!(is_date(date), "{date}");
+}
+
+// The AppStream validator, run with no network, passes the metainfo file
+// with no error and no warning. Without its category the validator reports
+// an error, and a software centre that lists apps by category would not
+// show the applet. The validator must be installed: a test that skipped
+// itself when it is missing would let a broken file through on a machine
+// without it.
+#[test]
+fn metainfo_passes_the_appstream_validator() {
+    let file = Path::new(ROOT).join("data/io.github.elalonde.sundog.metainfo.xml");
+    let output = Command::new("appstreamcli")
+        .args(["validate", "--no-net", "--no-color"])
+        .arg(&file)
+        .output()
+        .expect("cannot run appstreamcli; install the package appstream");
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "appstreamcli refuses the metainfo file:\n{report}"
+    );
+    for line in report.lines() {
+        assert!(
+            !line.starts_with("E:") && !line.starts_with("W:"),
+            "appstreamcli reports a problem: {line}"
+        );
+    }
 }
 
 // A dry run of `make check` lists the commands of its stages in the order
