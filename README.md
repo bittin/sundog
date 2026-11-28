@@ -103,17 +103,25 @@ The applet shows the active weather alerts of the National Weather Service
 for the place: warnings, watches, advisories and statements. They are
 checked at each refresh, together with the forecast.
 
-While an alert is active, the panel button shows a warning sign beside the
-weather icon. Its colour gives the level of the most serious active alert:
-the theme's colour for danger for an extreme or severe alert, its warning
-colour for a moderate one, and the colour of the other icons for a minor
-alert or one of unknown severity. The tooltip
-names the first alert and how many more there are.
+While an alert is active, the icon on the panel blinks slowly between the
+weather icon and the same icon with a "!" in its corner. The "!" is red for
+an extreme or severe alert, amber for a moderate one and grey for a minor
+alert or one of unknown severity, after the most serious alert that is
+active. The setting "Alert mark on the panel" chooses how the mark shows:
+a slow blink, steady, or off. The tooltip names the first alert and how
+many more there are.
 
-The popup lists each active alert first, above the forecast, with its title,
-level, start and end. Its `Show full text` button shows the full text of the
-alert: the headline, the description, the instructions, the area and the
-office that issued it.
+The popup shows each active alert as a card at the top, above the
+forecast: its title, its level, one line that says what it is, and when it
+ends. A press on the card opens the complete NWS statement in place, in the
+card: the headline, what NWS says, what to do, the times, the area and the
+office that issued it. The cards are also at the top of the settings page,
+and a statement opens from there too.
+
+The blink stops for an alert once its statement has been opened; the "!"
+stays while the alert is active. When NWS updates an alert, the update is a
+new alert and blinks again until it is opened. The applet keeps the alerts
+that were opened across a restart.
 
 An alert is shown until its end, also when no new answer arrives, for
 example when the network is down: the applet keeps the last alerts it

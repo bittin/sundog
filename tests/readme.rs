@@ -164,36 +164,42 @@ fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
 }
 
 // The alerts section says that the applet shows the service's active alerts
-// for the place, checked at each refresh; what the mark beside the weather
-// icon is and what each of its colours means; that the popup lists each
-// alert with its full text; and that an alert stays until its end, also
-// when no new answer arrives.
+// for the place, checked at each refresh; that the panel icon blinks slowly
+// to the same icon with a "!" whose colour follows the level; the setting
+// "Alert mark on the panel" and its three choices; that the popup shows
+// each alert as a card whose press opens the complete statement in place,
+// also from the settings page; that the blink stops once the statement is
+// opened while the "!" stays, and an update blinks again; that the opened
+// alerts are kept across a restart; and that an alert stays until its end,
+// also when no new answer arrives. It no longer tells of a second icon
+// beside the weather icon, which the "!" replaced.
 #[test]
-fn readme_has_an_alerts_section_with_the_mark_the_popup_and_the_end() {
+fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
     let alerts = flowed(&has_section(&readme(), "Alerts"));
     let part = "the alerts section";
-    assert_says(&alerts, part, "active weather alerts");
-    assert_says(&alerts, part, "for the place");
-    assert_says(&alerts, part, "checked at each refresh");
-    assert_says(&alerts, part, "beside the weather icon");
-    assert_says(
-        &alerts,
-        part,
-        "colour for danger for an extreme or severe alert",
-    );
-    assert_says(&alerts, part, "warning colour for a moderate one");
-    assert_says(
-        &alerts,
-        part,
-        "the colour of the other icons for a minor alert or one of unknown severity",
-    );
-    assert_says(&alerts, part, "The popup lists each active alert");
-    assert_says(&alerts, part, "full text");
-    assert_says(
-        &alerts,
-        part,
+    for words in [
+        "active weather alerts",
+        "for the place",
+        "checked at each refresh",
+        "blinks slowly between the weather icon and the same icon with a \"!\"",
+        "red for an extreme or severe alert, amber for a moderate one and grey",
+        "The setting \"Alert mark on the panel\"",
+        "a slow blink, steady, or off",
+        "each active alert as a card",
+        "one line that says what it is",
+        "A press on the card opens the complete NWS statement in place",
+        "at the top of the settings page, and a statement opens from there too",
+        "The blink stops for an alert once its statement has been opened",
+        "the \"!\" stays while the alert is active",
+        "blinks again",
+        "across a restart",
         "shown until its end, also when no new answer arrives",
-    );
+    ] {
+        assert_says(&alerts, part, words);
+    }
+    for gone in ["beside the weather icon", "warning sign", "Show full text"] {
+        assert!(!alerts.contains(gone), "{part} still says \"{gone}\"");
+    }
 }
 
 // The credits section names the geocoding service and the source of its
