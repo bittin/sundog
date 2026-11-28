@@ -1,8 +1,11 @@
 # sundog
 
-A weather applet for the COSMIC panel. It shows the current temperature and
-an icon for the current weather of one place, and a tooltip with the age of
-the data. A click on it opens a popup with the active weather alerts, the
+![The app icon of sundog, a sun pup](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
+
+sundog is a weather applet for the COSMIC panel, listed under that name in
+COSMIC Settings, with the sun pup above as its app icon. It shows the
+current temperature and an icon for the current weather of one place, and a
+tooltip with a brief forecast and the age of the data. A click on it opens a popup with the active weather alerts, the
 current conditions, the next 24 hours and the days ahead, a settings page and
 an About page.
 
@@ -34,7 +37,9 @@ project's own setup has, and stops without it. In a clone of your own, run
 everything but those terms.
 
 A release uses four more targets. `make version-bump VERSION=X.Y.Z` sets the
-version in `Cargo.toml`, `Cargo.lock` and `VERSION`. `make package` builds the
+version in `Cargo.toml`, `Cargo.lock` and `VERSION`, and for a version with no
+label such as `-dev` also writes the version and the day's date into the
+`releases` element of the metainfo file. `make package` builds the
 bundle and copies it to `dist/sundog-<version>.flatpak`, and `make
 package-check` installs that copy and starts it in a headless sway; `make
 flatpak` runs both. `make source-archive` writes
@@ -56,8 +61,32 @@ To remove it:
 ## Add the applet to the panel
 
 Open COSMIC Settings, go to Desktop, then Panel, then Configure panel
-applets, choose Add applet, and pick Weather. The applet shows `--°F` until a
-place is set and the first forecast is read.
+applets, choose Add applet, and pick sundog; a search for "weather" finds it
+too. The applet shows `--°F` until a place is set and the first forecast is
+read.
+
+## The panel icon
+
+The icons on the panel and in the popup are sundog's own, one for each kind
+of weather that the National Weather Service reports, graupel among them, in
+a light and a dark version for the panel's theme. Weather of two kinds, such
+as snow and sleet, shows both.
+
+The icon of the current conditions follows the time of day at the place:
+sunrise, day, sunset and night. At night a clear or partly cloudy sky shows
+the moon in its phase while the moon is above the horizon, with stars on a
+clear night and clouds over part of the moon on a partly cloudy one; no icon
+shows the moon by day. The applet computes the times of sunrise and sunset,
+the phase of the moon and whether the moon is up on the device, from the
+place's coordinates and the clock, and asks no service for them. The tooltip
+names what the icon shows, with the temperature and the next period of the
+forecast.
+
+While an alert is active, the icon carries a "!" in its corner in the colour
+of the alert's level, and blinks every 5 seconds between the plain icon and
+the marked one until the alert's full statement has been opened. The setting
+"Alert mark on the panel", on the settings page, chooses `Slow blink`, the
+default, `Steady` or `Off`; the section "Alerts" below tells more.
 
 ## Set the place and the unit
 
@@ -78,7 +107,7 @@ applies at once, with no button to save and no restart.
   what the desktop gives now.
 - `Refresh`: how often the forecast is read again, in `Refresh every`.
 - `Alerts`: how the panel marks an active alert, in `Alert mark on the
-  panel`.
+  panel`: `Slow blink`, `Steady` or `Off`.
 
 Without the page, for example on a machine set up by a script, the same
 settings are files in `~/.config/cosmic/io.github.elalonde.sundog/v1/`, one

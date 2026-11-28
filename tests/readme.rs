@@ -1,7 +1,8 @@
 //! Checks that the README keeps the parts a new user needs: what the applet
-//! is and where its data comes from, how to build it, install and remove it,
-//! add it to the panel, set the place and the unit, read its alerts, and test
-//! it, and the credit for the place search. Each of these is the only written
+//! is, its name and app icon, and where its data comes from, how to build it,
+//! install and remove it, add it to the panel, what its panel icon shows, how
+//! to set the place and the unit, read its alerts, and test it, and the credit
+//! for the place search. Each of these is the only written
 //! help for that step, and the credit is a condition of the search's data
 //! licence, so a part that goes missing in an edit fails here.
 
@@ -57,6 +58,68 @@ fn readme_says_what_the_applet_does_and_where_its_data_comes_from() {
     assert_says(&opening, "the opening", "not made or endorsed");
 }
 
+// The opening gives the applet's name as COSMIC Settings lists it and shows
+// the app icon from the file the applet installs, so that a reader knows
+// what to look for in Add applet.
+#[test]
+fn readme_opens_with_the_name_sundog_and_its_app_icon() {
+    let readme = readme();
+    assert!(
+        readme.starts_with("# sundog\n"),
+        "the README does not start with its name"
+    );
+    let opening: String = readme
+        .lines()
+        .take_while(|line| !line.starts_with("## "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let opening = flowed(&opening);
+    let icon = "(data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)";
+    assert_says(
+        &opening,
+        "the opening",
+        &format!("![The app icon of sundog, a sun pup]{icon}"),
+    );
+    assert!(
+        Path::new(ROOT).join(&icon[1..icon.len() - 1]).is_file(),
+        "the app icon that the README shows is not in the tree"
+    );
+    assert_says(
+        &opening,
+        "the opening",
+        "listed under that name in COSMIC Settings",
+    );
+}
+
+// The section on the panel icon says that the icons are sundog's own, that
+// the icon of the current conditions follows the time of day with the moon
+// in its phase at night, that all of it is computed on the device, and that
+// an active alert puts a "!" in the level's colour on the icon, blinking
+// every 5 seconds until the statement is opened, with the setting and its
+// three values.
+#[test]
+fn readme_has_a_section_on_the_panel_icon() {
+    let icon = flowed(&has_section(&readme(), "The panel icon"));
+    let part = "the section on the panel icon";
+    for words in [
+        "are sundog's own",
+        "graupel",
+        "follows the time of day",
+        "sunrise, day, sunset and night",
+        "the moon in its phase",
+        "no icon shows the moon by day",
+        "on the device",
+        "asks no service for them",
+        "a \"!\" in its corner in the colour of the alert's level",
+        "blinks every 5 seconds",
+        "until the alert's full statement has been opened",
+        "\"Alert mark on the panel\"",
+        "`Slow blink`, the default, `Steady` or `Off`",
+    ] {
+        assert_says(&icon, part, words);
+    }
+}
+
 // The build section names both make targets, the check and the bundle.
 #[test]
 fn readme_shows_the_build_with_both_targets() {
@@ -68,6 +131,11 @@ fn readme_shows_the_build_with_both_targets() {
     // make check, so the readme gives the form that passes there.
     assert_says(&build, "the build section", "`CI=true make check`");
     let flowed_build = flowed(&build);
+    assert_says(
+        &flowed_build,
+        "the build section",
+        "`releases` element of the metainfo file",
+    );
     for target in [
         "`make version-bump VERSION=X.Y.Z`",
         "`make package`",
@@ -95,12 +163,17 @@ fn readme_shows_how_to_install_and_remove_the_bundle() {
     );
 }
 
-// The panel section says where in COSMIC Settings the applet is added.
+// The panel section says where in COSMIC Settings the applet is added, under
+// the name sundog that Add applet lists, not the name Weather of 0.1.
 #[test]
 fn readme_shows_how_to_add_the_applet_to_the_panel() {
-    let panel = has_section(&readme(), "Add the applet to the panel");
+    let panel = flowed(&has_section(&readme(), "Add the applet to the panel"));
     assert_says(&panel, "the panel section", "COSMIC Settings");
-    assert_says(&panel, "the panel section", "Weather");
+    assert_says(&panel, "the panel section", "pick sundog");
+    assert!(
+        !panel.contains("pick Weather"),
+        "the panel section still names the applet Weather"
+    );
 }
 
 // The settings section gives the folder of the settings files, writes both
