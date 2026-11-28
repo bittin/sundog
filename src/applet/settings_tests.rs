@@ -1424,8 +1424,8 @@ fn the_fields_and_their_buttons_have_the_look_of_the_page() {
     }
 }
 
-/// A place of the fixtures of My places: its name or `null`, and its
-/// coordinates.
+/// A place as the expected files of My places write it: its name or
+/// `null`, and its coordinates.
 fn entry_value(entry: &PlaceEntry) -> serde_json::Value {
     serde_json::json!({
         "name": entry.name,
@@ -1434,7 +1434,7 @@ fn entry_value(entry: &PlaceEntry) -> serde_json::Value {
     })
 }
 
-/// A list of places as the fixtures write it.
+/// A list of places as the expected files write it.
 fn list_value(list: &[PlaceEntry]) -> serde_json::Value {
     serde_json::Value::Array(list.iter().map(entry_value).collect())
 }
@@ -1503,7 +1503,6 @@ fn each_sequence_reads_its_list_and_shows_its_rows() {
         assert_eq!(rows, initial["rows"], "{name}");
         let empty = list.is_empty();
         assert_eq!(shown.places_note.is_some(), empty, "{name}");
-        println!("{name}");
     }
 }
 
@@ -1662,7 +1661,6 @@ fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
                 crate::testing::assert_matches_expected(&read, &want_current);
             }
         }
-        println!("{name}");
     }
 }
 
