@@ -582,13 +582,78 @@ mod tests {
         leaf.x + leaf.width
     }
 
-    /// Says whether `leaf` holds `text` on one line at `size` in `font`;
-    /// a text that fills its width is checked by its height only.
-    fn assert_text(leaf: &Rectangle, text: &str, size: u16, font: Font, fills: bool) {
+    /// A text as the layout left it: its content, its size, its font, and
+    /// the room it needs on its own.
+    struct Drawn {
+        content: String,
+        size: f32,
+        font: Font,
+        needs: Size,
+    }
+
+    /// The texts of `element` after a layout at most `width` wide, in the
+    /// order of the widget tree.
+    ///
+    /// The bounds of a text that fills its width say nothing of its size,
+    /// and libcosmic gives every body text the same line height, so the
+    /// tests read the size and font from the text's own layout state.
+    fn texts_in(element: Element<'_, Message>, width: f32) -> Vec<Drawn> {
+        use cosmic::iced::core::widget::{Tree, text::State, tree};
+        use cosmic::iced::core::{Pixels, layout::Limits};
+        type Paragraph = <cosmic::Renderer as cosmic::iced::core::text::Renderer>::Paragraph;
+
+        fn collect(tree: &Tree, out: &mut Vec<Drawn>) {
+            if tree.tag == tree::Tag::of::<State<Paragraph>>() {
+                let paragraph = &tree.state.downcast_ref::<State<Paragraph>>().paragraph;
+                let text = paragraph.as_text();
+                out.push(Drawn {
+                    content: text.content.to_owned(),
+                    size: text.size.0,
+                    font: text.font,
+                    needs: paragraph.min_bounds(),
+                });
+            }
+            for child in &tree.children {
+                collect(child, out);
+            }
+        }
+
+        let mut element = element;
+        let mut tree = Tree::new(element.as_widget());
+        let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        let _ = element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits);
+        let mut out = Vec::new();
+        collect(&tree, &mut out);
+        out
+    }
+
+    /// Says whether `leaf` holds `text` on one line at `size` in `font`.
+    /// The leaf of a text that fills its width is wider than the text, so
+    /// for such a text only its height is compared there; every text is
+    /// also looked up in `drawn`, where its size, its font and the width it
+    /// needs on its own must be those of `text` at `size` in `font`.
+    fn assert_text(
+        drawn: &[Drawn],
+        leaf: &Rectangle,
+        text: &str,
+        size: u16,
+        font: Font,
+        fills: bool,
+    ) {
         let want = one_line(text, size, font);
         assert_eq!(leaf.height, want.height, "{text}: {leaf:?}");
         if !fills {
             assert_eq!(leaf.width, want.width, "{text}: {leaf:?}");
+        }
+        let found: Vec<&Drawn> = drawn.iter().filter(|d| d.content == text).collect();
+        assert!(!found.is_empty(), "{text} is not drawn");
+        for d in found {
+            assert_eq!(d.size, f32::from(size), "{text}");
+            assert_eq!(d.font, font, "{text}");
+            assert_eq!(d.needs.width, want.width, "{text}");
         }
     }
 
@@ -614,6 +679,7 @@ mod tests {
         let (bold, semibold) = (cosmic::font::bold(), cosmic::font::semibold());
 
         let closed = leaves(&layout_in(alert_card(&card), wide));
+        let drawn = texts_in(alert_card(&card), wide);
         assert_eq!(closed.len(), 7, "{closed:?}");
         let [glyph, title, chip, what_line, when, button, chevron] = closed[..] else {
             unreachable!()
@@ -621,8 +687,8 @@ mod tests {
         let inset = CARD_PADDING_X + CARD_BORDER;
         assert_eq!((glyph.x, glyph.width, glyph.height), (inset, 18.0, 18.0));
         assert_eq!(title.x, right(&glyph) + 8.0);
-        assert_text(&title, &card.title, 15, bold, true);
-        assert_text(&chip, card.level, 11, bold, false);
+        assert_text(&drawn, &title, &card.title, 15, bold, true);
+        assert_text(&drawn, &chip, card.level, 11, bold, false);
         assert_eq!(right(&chip) + CHIP_PADDING[1], wide - inset);
         let top_line = title.y.min(glyph.y).min(chip.y - CHIP_PADDING[0]);
         assert_eq!(top_line, CARD_PADDING_Y + CARD_BORDER);
@@ -631,11 +697,11 @@ mod tests {
             .max(bottom(&chip) + CHIP_PADDING[0]);
         assert_eq!(what_line.x, glyph.x + 26.0);
         assert_eq!(what_line.y, top_bottom + 4.0);
-        assert_text(&what_line, &what, 14, regular, true);
+        assert_text(&drawn, &what_line, &what, 14, regular, true);
         assert_eq!((when.x, when.y), (what_line.x, bottom(&what_line) + 2.0));
-        assert_text(&when, &card.when, 12, regular, true);
+        assert_text(&drawn, &when, &card.when, 12, regular, true);
         assert_eq!((button.x, button.y), (what_line.x, bottom(&when) + 6.0));
-        assert_text(&button, &card.button, 13, semibold, false);
+        assert_text(&drawn, &button, &card.button, 13, semibold, false);
         assert_eq!((chevron.width, chevron.height), (14.0, 14.0));
         assert_eq!(chevron.x, right(&button) + 2.0);
 
@@ -646,6 +712,7 @@ mod tests {
         };
         let statement = &open.statement;
         let opened = leaves(&layout_in(alert_card(&open), wide));
+        let drawn_open = texts_in(alert_card(&open), wide);
         assert_eq!(opened[..5], closed[..5]);
         let mut rest = opened[5..].iter();
         let mut next = || *rest.next().expect("a part of the statement");
@@ -655,6 +722,7 @@ mod tests {
         let headline = next();
         assert_eq!(headline.y, bottom(&rule) + 8.0);
         assert_text(
+            &drawn_open,
             &headline,
             statement.headline.as_ref().unwrap(),
             13,
@@ -668,13 +736,13 @@ mod tests {
         ] {
             let label = next();
             assert_eq!(label.y, bottom(&last) + 10.0, "{name}");
-            assert_text(&label, &name.to_uppercase(), 11, bold, false);
+            assert_text(&drawn_open, &label, &name.to_uppercase(), 11, bold, false);
             last = label;
             for (index, text) in paragraphs.iter().enumerate() {
                 let paragraph = next();
                 let room = if index == 0 { 2.0 } else { 8.0 };
                 assert_eq!(paragraph.y, bottom(&last) + room, "{text}");
-                assert_text(&paragraph, text, 13, regular, true);
+                assert_text(&drawn_open, &paragraph, text, 13, regular, true);
                 last = paragraph;
             }
         }
@@ -687,8 +755,8 @@ mod tests {
             assert_eq!(name.x, rule.x);
             assert_eq!(time.x, rule.x + widest + 10.0);
             assert_eq!(name.y, time.y);
-            assert_text(name, label, 12, regular, false);
-            assert_text(time, text, 12, regular, true);
+            assert_text(&drawn_open, name, label, 12, regular, false);
+            assert_text(&drawn_open, time, text, 12, regular, true);
         }
         let area_label = next();
         assert_eq!(area_label.y, bottom(times.last().unwrap()) + 10.0);
@@ -697,6 +765,7 @@ mod tests {
         let issued = next();
         assert_eq!(issued.y, bottom(&area) + 8.0);
         assert_text(
+            &drawn_open,
             &issued,
             statement.issued_by.as_ref().unwrap(),
             12,
@@ -705,7 +774,14 @@ mod tests {
         );
         let hide = next();
         assert_eq!((hide.x, hide.y), (rule.x, bottom(&issued) + 8.0));
-        assert_text(&hide, popup::HIDE_STATEMENT, 13, semibold, false);
+        assert_text(
+            &drawn_open,
+            &hide,
+            popup::HIDE_STATEMENT,
+            13,
+            semibold,
+            false,
+        );
         let chevron = next();
         assert_eq!((chevron.width, chevron.height), (14.0, 14.0));
         assert!(rest.next().is_none());
@@ -720,6 +796,7 @@ mod tests {
         ));
         assert_eq!(line.len(), 1);
         assert_text(
+            &texts_in(more_line("and 3 more alerts".to_owned()), 1000.0),
             &line[0],
             "and 3 more alerts",
             13,
