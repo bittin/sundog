@@ -517,10 +517,10 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
     match inputs.model {
         Some(model) => {
             let hourly = hourly_columns(model, inputs);
-            let days = days_ahead(model, inputs.now);
             // The place's date of now, not the UTC date: in the evening west
             // of Greenwich the UTC date is already tomorrow's.
             let today = date_in(inputs.now, inputs.zone);
+            let days = days_ahead(model, inputs.now, today);
             let bars = bars(&days);
             let daily = days
                 .iter()
@@ -765,14 +765,18 @@ fn hour_view(entry: &HourlyEntry, inputs: &Inputs) -> HourView {
 }
 
 /// The days that the row and the text blocks show: the first days, in date
-/// order, that have not ended at `now`. As with the hours, a day that ended
-/// is left out rather than shown as if it were still ahead.
-fn days_ahead(model: &Forecast, now: Time) -> Vec<&DailyEntry> {
+/// order, that have not ended at `now` and are not before `today`, the
+/// place's date of now. As with the hours, a day that ended is left out
+/// rather than shown as if it were still ahead. A day of the forecast ends
+/// at 6 AM of the next day, so after midnight yesterday has not ended yet;
+/// without the date the row would start with yesterday and put `Today`
+/// second, under a card that already gives today's high and low.
+fn days_ahead(model: &Forecast, now: Time, today: Option<Date>) -> Vec<&DailyEntry> {
     let mut ahead: Vec<&DailyEntry> = model
         .daily
         .entries
         .iter()
-        .filter(|entry| entry.end > now)
+        .filter(|entry| entry.end > now && today.is_none_or(|today| entry.date >= today))
         .collect();
     ahead.sort_by_key(|entry| entry.date);
     ahead.truncate(DAILY_COLUMNS);
@@ -1199,7 +1203,7 @@ mod tests {
     }
 
     /// The cases of the expected forecast pages of version 0.2.
-    const FORECAST_CASES: [&str; 10] = [
+    const FORECAST_CASES: [&str; 11] = [
         "denver",
         "leadville",
         "denver-named",
@@ -1210,6 +1214,7 @@ mod tests {
         "denver-24h-comma",
         "denver-morning",
         "denver-morning-failed",
+        "denver-after-midnight",
     ];
 
     /// The forecast page of one expected forecast file of version 0.2, in
