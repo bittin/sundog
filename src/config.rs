@@ -515,39 +515,43 @@ impl Transactions for cosmic_config::Config {
 /// that a write asked for later has written already. A write that is never
 /// run holds up no other.
 #[derive(Clone, Debug, Default)]
-pub struct WriteOrder(std::sync::Arc<Mutex<OrderState>>);
+pub struct WriteOrder(std::sync::Arc<OrderState>);
 
 #[derive(Debug, Default)]
 struct OrderState {
-    /// The number of the last write asked for.
-    asked: u64,
-    /// The number of the write that last wrote each key.
-    written: std::collections::HashMap<&'static str, u64>,
+    /// The number of the last write asked for. It is kept apart from the
+    /// lock that a running write holds, so that the applet's update, which
+    /// takes a number, never waits for a slow disk.
+    asked: std::sync::atomic::AtomicU64,
+    /// The number of the write that last wrote each key. A write holds
+    /// this lock while it runs, which keeps the writes one at a time.
+    written: Mutex<std::collections::HashMap<&'static str, u64>>,
 }
 
 impl WriteOrder {
     /// The number of a new write, called when the applet asks for it.
     pub fn ticket(&self) -> u64 {
-        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        state.asked += 1;
-        state.asked
+        self.0
+            .asked
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1
     }
 
     /// Runs the write numbered `ticket` of `keys`, which `write` writes
     /// given the keys it may still write; it is not called when none is
     /// left.
     fn run(&self, ticket: u64, keys: &[&'static str], write: impl FnOnce(&[&'static str])) {
-        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut written = self.0.written.lock().unwrap_or_else(|e| e.into_inner());
         let fresh: Vec<&'static str> = keys
             .iter()
             .copied()
-            .filter(|key| state.written.get(key).is_none_or(|&last| last < ticket))
+            .filter(|key| written.get(key).is_none_or(|&last| last < ticket))
             .collect();
         if fresh.is_empty() {
             return;
         }
         for key in &fresh {
-            state.written.insert(key, ticket);
+            written.insert(key, ticket);
         }
         write(&fresh);
     }
@@ -1175,6 +1179,46 @@ mod tests {
         let (settings, _) = Settings::read(folder_of(&config));
         assert_eq!(settings.places, []);
         assert_eq!(settings.place(), None);
+    }
+
+    // A write that hangs, as on a slow or stuck disk, is still running when
+    // the applet asks for the next write. The new number comes back at once
+    // rather than after the hanging write ends, because the applet takes it
+    // in its update, which must not wait for a disk.
+    #[test]
+    fn a_new_write_gets_its_number_while_an_older_write_still_runs() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let order = WriteOrder::default();
+        let first = order.ticket();
+        let (started, has_started) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let writer = {
+            let order = order.clone();
+            std::thread::spawn(move || {
+                order.run(first, &["unit"], |_| {
+                    started.send(()).unwrap();
+                    released.recv().ok();
+                });
+            })
+        };
+        has_started.recv().unwrap();
+
+        let (numbered, number) = mpsc::channel();
+        let asker = {
+            let order = order.clone();
+            std::thread::spawn(move || numbered.send(order.ticket()).unwrap())
+        };
+        let got = number.recv_timeout(Duration::from_secs(5));
+        release.send(()).unwrap();
+        writer.join().unwrap();
+        asker.join().unwrap();
+        assert_eq!(
+            got,
+            Ok(first + 1),
+            "the number waited for the running write"
+        );
     }
 
     /// The folder of the settings of `config`, which a test made.
