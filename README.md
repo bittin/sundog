@@ -153,7 +153,9 @@ that were opened across a restart.
 
 An alert is shown until its end, also when no new answer arrives, for
 example when the network is down: the applet keeps the last alerts it
-received, and drops each one once its end has passed. When the alerts could
+received, and drops each one once its end has passed. An alert that the
+service sends with no end is shown until its message expires, and one
+with neither for a day after it was received. When the alerts could
 not be updated, the popup says so under the alerts it still shows.
 
 ## Testing

@@ -232,8 +232,9 @@ fn readme_names_the_keys_of_0_2_and_where_the_system_values_come_from() {
 // also from the settings page; that the blink stops once the statement is
 // opened while the "!" stays, and an update blinks again; that the opened
 // alerts are kept across a restart; and that an alert stays until its end,
-// also when no new answer arrives. It no longer tells of a second icon
-// beside the weather icon, which the "!" replaced.
+// also when no new answer arrives, or, with no end, until its message
+// expires. It no longer tells of a second icon beside the weather icon,
+// which the "!" replaced.
 #[test]
 fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
     let alerts = flowed(&has_section(&readme(), "Alerts"));
@@ -255,6 +256,7 @@ fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
         "blinks again",
         "across a restart",
         "shown until its end, also when no new answer arrives",
+        "with no end is shown until its message expires",
     ] {
         assert_says(&alerts, part, words);
     }
