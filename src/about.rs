@@ -249,12 +249,13 @@ pub(crate) mod tests {
     use serde_json::Value;
 
     /// The cases of the expected About pages.
-    pub(crate) const CASES: [&str; 5] = [
+    pub(crate) const CASES: [&str; 6] = [
         "flatpak-in-use",
         "source-dev-waiting",
         "deb-no-place",
         "other-package-errors",
         "empty-package-data-errors",
+        "no-result",
     ];
 
     /// The error that an expected file writes as its kind and status.

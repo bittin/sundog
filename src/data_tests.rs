@@ -37,12 +37,13 @@ const SEQUENCES: [&str; 7] = [
 ];
 
 /// The cases of the About page.
-const ABOUT_CASES: [&str; 5] = [
+const ABOUT_CASES: [&str; 6] = [
     "flatpak-in-use",
     "source-dev-waiting",
     "deb-no-place",
     "other-package-errors",
     "empty-package-data-errors",
+    "no-result",
 ];
 
 /// The tables of the settings and of the texts of the forecast page.

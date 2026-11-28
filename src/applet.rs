@@ -1173,11 +1173,14 @@ impl Sundog {
     }
 
     /// Starts a search of the search field's text, unless it is too short.
-    /// Only the last search's answer is shown.
+    /// Only the last search's answer is shown. The count moves only when a
+    /// request is sent: a text too short to search sends none, and moving
+    /// it then would drop the answer of the search still under way from
+    /// the About page.
     fn search(&mut self) -> Option<SearchJob> {
         self.popup?;
+        let text = self.settings_page.begin_search(self.last_search + 1)?;
         self.last_search += 1;
-        let text = self.settings_page.begin_search(self.last_search)?;
         Some(SearchJob {
             id: self.last_search,
             text,

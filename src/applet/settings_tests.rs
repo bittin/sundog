@@ -301,6 +301,52 @@ fn only_the_last_search_is_shown() {
     }
 }
 
+/// The state line of the place search on the About page.
+fn search_line(applet: &Sundog) -> String {
+    applet.about_view().sources[1].state.clone()
+}
+
+// A search sent, then a text too short to search, which sends nothing,
+// before the first answer arrives: the About page still takes that answer
+// and says `Last search just now`, since it is the answer of the last
+// search that went out. An answer that finds no place is an answer too:
+// the settings page says no place was found, and the About page gives the
+// age of that search and not a failure.
+#[test]
+fn the_about_page_keeps_the_answer_of_the_last_search_sent() {
+    let denver = search_url("geo/live/denver");
+    let none = search_url("geo/live/no-match");
+    let pairs = [
+        (denver.as_str(), "geo/live/denver"),
+        (none.as_str(), "geo/live/no-match"),
+    ];
+    let mut applet = applet_with(denver_settings(), &pairs);
+    open_settings(&mut applet);
+    assert_eq!(search_line(&applet), "No search since start");
+    let held = search_for(&mut applet, "Denver").run();
+    let _ = applet.update(Message::SearchInput("D".to_owned()));
+    assert!(applet.search().is_none(), "a one-letter text is searched");
+    let _ = applet.update(held);
+    assert_eq!(search_line(&applet), "Last search just now");
+
+    let mut applet = applet_with(denver_settings(), &pairs);
+    open_settings(&mut applet);
+    let answer = search_for(&mut applet, "Qxzvbnmk").run();
+    let _ = applet.update(answer);
+    let shown = applet.settings_view();
+    assert!(shown.results.is_empty(), "{:?}", shown.results);
+    assert!(
+        shown
+            .search_message
+            .as_deref()
+            .is_some_and(|m| m.starts_with("No place found")),
+        "{:?}",
+        shown.search_message
+    );
+    assert_eq!(search_line(&applet), "Last search just now");
+    assert!(applet.about_view().sources[1].ok);
+}
+
 // With a place search that never answers, sending a search returns at
 // once: the request runs off the update, which only shows `Searching…`.
 #[test]
