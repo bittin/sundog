@@ -163,7 +163,21 @@ mkdir -m 700 "$base/runtime"
 mkdir "$base/config" "$base/cache" "$base/state" "$base/data"
 # Xwayland is not needed and is often not installed; turning it off keeps a
 # missing binary out of the log.
-printf 'xwayland disable\n' >"$base/sway.conf"
+#
+# The applet's window floats from the moment it maps. Left to itself, sway
+# floats a window only when its minimum size equals its maximum at its
+# first frame. libcosmic fixes the window's size, minimum and maximum
+# alike, when it first fits the window to the applet's content, and that
+# now and then comes after the first frame is drawn: sway then tiles
+# the window and keeps its own frame around it for good, although the
+# applet asked for none. A floating window gets sway's frame only when it
+# asks for one, so with this rule the check reads what the applet asked
+# for and not the order of those two events. The panel does not tile its
+# applets, so the order matters to this check alone.
+{
+	printf 'xwayland disable\n'
+	printf 'for_window [app_id="%s"] floating enable\n' "$app_id"
+} >"$base/sway.conf"
 
 # The display and IPC variables of the caller's own session are removed, so
 # that neither sway nor the applet can reach a compositor outside this run.
@@ -283,13 +297,12 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 	if [ "$borders" != csd ]; then
 		lacking="the window of $app_id has the border \"$borders\", not \"csd\": it has a frame"
 		# sway reports "csd" only for a floating window that asked to draw
-		# its own decorations; a tiled window keeps sway's frame. It floats
-		# the applet's window because the window's size is fixed, its
-		# minimum equal to its maximum, when its first frame is committed. A
-		# first frame that came before those size hints would leave the
-		# window tiled, and framed, for good. What sway knows of the window
-		# is printed when the run fails for this reason: its type tells a
-		# floating window ("floating_con") from a tiled one ("con").
+		# its own decorations; a tiled window keeps sway's frame. The rule
+		# in sway's config floats the applet's window, so a frame here means
+		# that the applet asked for one, or that something tiled the window
+		# after all. What sway knows of the window is printed when the run
+		# fails for this reason: its type tells a floating window
+		# ("floating_con") from a tiled one ("con").
 		window_facts=$(python3 -c '
 import json, sys
 app_id = sys.argv[1]
