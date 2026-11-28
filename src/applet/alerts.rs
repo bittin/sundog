@@ -671,7 +671,7 @@ mod tests {
     // the columns, the sender at 12 px, and `Hide full statement` with its
     // chevron 8 px under the sender.
     #[test]
-    fn a_card_has_the_sizes_and_the_room_of_the_mocks() {
+    fn a_card_has_its_sizes_and_its_room() {
         let wide = 100_000.0;
         let card = card_of(Tint::Destructive);
         let what = card.what.clone().expect("the warning says what it is");
@@ -805,10 +805,10 @@ mod tests {
         );
     }
 
-    // The three glyphs that the cards draw are byte for byte the files of
-    // the test data that were cut from the mocks.
+    // The three glyphs that the cards draw are byte for byte the glyph
+    // files of the test data.
     #[test]
-    fn the_card_glyphs_equal_the_files_of_the_mocks() {
+    fn the_card_glyphs_equal_the_files_of_the_test_data() {
         for (name, bytes) in [
             ("warning", glyphs::WARNING),
             ("chevron-down", glyphs::CHEVRON_DOWN),

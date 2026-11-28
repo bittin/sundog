@@ -420,7 +420,7 @@ mod tests {
     // On 2026-11-28 Denver sees the sun rise at 13:58:47Z and set at
     // 23:37:48Z, each cut to the whole second.
     #[test]
-    fn denver_sees_the_sun_of_the_mocks_on_november_28() {
+    fn denver_sees_the_sun_rise_and_set_on_november_28() {
         let SunDay::Normal { sunrise, sunset } = sun_day(39.74, -104.99, date("2026-11-28")) else {
             panic!("Denver has a sunrise and a sunset in November");
         };
