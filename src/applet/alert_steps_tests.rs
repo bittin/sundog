@@ -434,8 +434,10 @@ fn the_settings_page_draws_the_alert_block_first_with_the_same_cards() {
             let shown = page_of(&applet).alerts;
             assert!(shown.shown);
             let block = leaves(&layout_in(alerts::alert_block(&shown), CONTENT_WIDTH));
+            // The page that the applet itself hands to the popup, so that a
+            // settings page built without the forecast page's alerts fails.
             let page = leaves(&layout_in(
-                settings_page(applet.settings_view(), &shown),
+                applet.popup_content(Page::Settings),
                 CONTENT_WIDTH,
             ));
             let without = leaves(&layout_in(

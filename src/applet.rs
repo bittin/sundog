@@ -1058,19 +1058,23 @@ impl Sundog {
         }
     }
 
-    /// The popup with its frame, sized to its content.
-    fn popup_view(&self, page: Page) -> Element<'_, Message> {
+    /// The page that the popup shows, without its frame.
+    fn popup_content(&self, page: Page) -> Element<'_, Message> {
         // The alert block is the same on every page: the forecast page's,
         // computed once for the open popup.
         let forecast = self
             .forecast_page
             .clone()
             .unwrap_or_else(|| self.forecast_view());
-        let content = match page {
+        match page {
             Page::Forecast => forecast_page(forecast),
             Page::Settings => settings_page(self.settings_view(), &forecast.alerts),
-        };
-        let frame = widget::container(content)
+        }
+    }
+
+    /// The popup with its frame, sized to its content.
+    fn popup_view(&self, page: Page) -> Element<'_, Message> {
+        let frame = widget::container(self.popup_content(page))
             .padding(POPUP_PADDING)
             .width(Length::Fixed(applet_window::POPUP_WIDTH))
             .class(theme::Container::custom(applet_window::popup_frame));
