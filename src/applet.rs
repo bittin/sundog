@@ -1042,16 +1042,20 @@ impl Sundog {
         )
     }
 
+    /// Makes the applet's own change, which `own` gives, in the reading of
+    /// the watch that still waits for its quiet time. That reading was read
+    /// before the change: applied as read, it would undo the user's choice,
+    /// and dropped, it would lose what another writer changed in the other
+    /// keys. Normally the watch sees the applet's write and reads again,
+    /// but when the write fails no new reading comes, and the pending one
+    /// is all the applet will get.
+    fn keep_in_watched(&mut self, own: impl FnOnce(&Settings) -> Settings) {
+        self.watched = self.watched.take().map(|watched| own(&watched));
+    }
+
     /// Runs a write of the settings on a blocking thread, since it touches
     /// the disk and the update must return at once.
-    ///
-    /// A reading of the watch that still waits for its quiet time is
-    /// dropped: it was read before this change, and applying it would undo
-    /// the change. Normally the watch sees this write and reads again, but
-    /// when the write fails no new reading comes, and the old one would
-    /// then win.
     fn write(&mut self, write: impl FnOnce(&Folder) + Send + 'static) -> Task<Message> {
-        self.watched = None;
         let folder = self.config_folder.clone();
         cosmic::Task::future(async move {
             let _ = tokio::task::spawn_blocking(move || write(&folder)).await;
@@ -1153,6 +1157,7 @@ impl Sundog {
         match applied {
             Some((write, job)) => {
                 let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
+                self.keep_in_watched(|watched| write.applied_to(watched));
                 let written = self.write(move |folder| order.places(ticket, &write, folder));
                 cosmic::task::batch([written, self.after(job)])
             }
@@ -1165,6 +1170,7 @@ impl Sundog {
     fn choose_key(&mut self, write: KeyWrite) -> Task<Message> {
         self.settings_page.clear_message();
         let (write, job) = self.set_key(write);
+        self.keep_in_watched(|watched| write.applied_to(watched));
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
         let written = self.write(move |folder| order.key(ticket, write, folder));
         cosmic::task::batch([written, self.after(job)])
@@ -1175,13 +1181,7 @@ impl Sundog {
     /// decimal mark or alert mark only changes what is shown; a new
     /// interval moves the next round, as from the config.
     fn set_key(&mut self, write: KeyWrite) -> (KeyWrite, Option<Job>) {
-        let settings = self.changed(|s| match write {
-            KeyWrite::Unit(unit) => s.unit = unit,
-            KeyWrite::Clock(clock) => s.clock = clock,
-            KeyWrite::DecimalMark(mark) => s.decimal_mark = mark,
-            KeyWrite::RefreshMinutes(minutes) => s.refresh_minutes = minutes,
-            KeyWrite::AlertMark(mark) => s.alert_mark = mark,
-        });
+        let settings = write.applied_to(&self.changed(|_| {}));
         (write, self.apply_settings(settings))
     }
 

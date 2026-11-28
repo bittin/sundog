@@ -601,6 +601,20 @@ impl KeyWrite {
         }
     }
 
+    /// The settings with the change made, as the applet applies them
+    /// before the key is written.
+    pub fn applied_to(self, settings: &Settings) -> Settings {
+        let mut changed = settings.clone();
+        match self {
+            KeyWrite::Unit(unit) => changed.unit = unit,
+            KeyWrite::Clock(clock) => changed.clock = clock,
+            KeyWrite::DecimalMark(mark) => changed.decimal_mark = mark,
+            KeyWrite::RefreshMinutes(minutes) => changed.refresh_minutes = minutes,
+            KeyWrite::AlertMark(mark) => changed.alert_mark = mark,
+        }
+        changed
+    }
+
     /// Writes the key's value as RON: the name of the value, never the
     /// words of its entry on the page, which no reader of the key knows.
     /// As with a place, this touches the disk, so the applet runs it off
