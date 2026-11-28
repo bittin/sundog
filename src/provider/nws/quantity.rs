@@ -156,14 +156,23 @@ mod tests {
 
     // Each row of the expected quantity table gives its model value: every
     // unit in every namespace and with none, and an unknown unit, a unit of
-    // another quantity and a value that is not a number give nothing.
+    // another quantity and a value that is not a number give nothing. A
+    // value that is a JSON object holds the quantity's own keys, such as
+    // the two ends of a range, beside its unit; a plain value is the
+    // quantity's `value`.
     #[test]
     fn each_unit_code_namespace_and_value_gives_its_model_value() {
         let rows = read_tsv("expected/quantities.tsv");
-        assert!(rows.len() >= 23);
+        assert!(rows.len() >= 25);
         for row in rows {
             let value: Value = serde_json::from_str(&row["value"]).unwrap();
-            let object = serde_json::json!({"unitCode": row["unit_code"], "value": value});
+            let object = match value {
+                Value::Object(mut keys) => {
+                    keys.insert("unitCode".into(), row["unit_code"].clone().into());
+                    Value::Object(keys)
+                }
+                value => serde_json::json!({"unitCode": row["unit_code"], "value": value}),
+            };
             let got = quantity(&object, kind_named(&row["kind"]));
             let expected: Option<f64> = match row["model"].as_str() {
                 "null" => None,

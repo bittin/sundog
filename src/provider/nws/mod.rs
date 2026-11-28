@@ -654,17 +654,28 @@ mod tests {
         }
     }
 
-    // The hourly answer with one start time that lacks its offset is a data
-    // error, not a time read in UTC.
+    // Each recorded hourly answer with one start time in a form that sundog
+    // does not read is a data error, not a time read some other way: a
+    // time without its offset, an offset of hours only, the second 60, a
+    // lower-case `t` or `z`, and the hour 24.
     #[test]
-    fn a_time_without_an_offset_is_a_data_error() {
-        let files = Files {
-            hourly: "nws/derived/hourly-no-offset",
-            ..denver_files()
-        };
-        let result = model_at(date_of("nws/denver/observation-kapa"), &files);
-        let error = result.unwrap_err();
-        assert_eq!(error.kind(), "data", "{error:?}");
+    fn each_hourly_answer_with_a_time_of_another_form_is_a_data_error() {
+        for hourly in [
+            "nws/derived/hourly-no-offset",
+            "nws/derived/hourly-offset-hours",
+            "nws/derived/hourly-second-60",
+            "nws/derived/hourly-lower-t",
+            "nws/derived/hourly-lower-z",
+            "nws/derived/hourly-hour-24",
+        ] {
+            let files = Files {
+                hourly,
+                ..denver_files()
+            };
+            let result = model_at(date_of("nws/denver/observation-kapa"), &files);
+            let error = result.unwrap_err();
+            assert_eq!(error.kind(), "data", "{hourly}: {error:?}");
+        }
     }
 
     // Without the grid answer the model is still made, and every value that
@@ -761,7 +772,7 @@ mod tests {
     #[test]
     fn every_recorded_answer_has_the_form_of_a_recorded_answer() {
         let files = crate::testing::overlay_files("nws", "meta");
-        assert_eq!(files.len(), 45);
+        assert_eq!(files.len(), 50);
         assert!(files.contains(&"nws/derived/observation-ice-pellets.meta".to_owned()));
         for name in files {
             let (_, _, kind, _) = meta_form(&crate::testing::overlay(&name));
