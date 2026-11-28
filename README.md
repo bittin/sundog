@@ -69,8 +69,12 @@ applies at once, with no button to save and no restart.
 - `Place`: type a place name and press `Search`, then pick one of the
   results; or type the coordinates as latitude and longitude, such as
   `39.74, -104.99`, and press `Use`.
-- `Units`: `°F, mph, in` or `°C, km/h, cm`.
-- `Refresh`: how often the forecast is read again, in `Refresh every`.
+- `Units`: the units, the clock and the decimal mark of snow amounts, each
+  `System settings` (what the desktop uses, named in the entry) or a fixed
+  choice: `°F, mph, in` or `°C, km/h, cm`; 12-hour or 24-hour; `0.6` or
+  `0,6`.
+- `Refresh`: how often the forecast is read again, in `Refresh every`, and
+  how the panel marks an active alert, in `Alert mark on the panel`.
 
 Without the page, for example on a machine set up by a script, the same
 settings are files in `~/.config/cosmic/io.github.elalonde.sundog/v1/`, one
@@ -88,7 +92,9 @@ in degrees Celsius:
 | --- | --- | --- |
 | `latitude` | `Some(<degrees>)`, from -90 to 90, north positive | none |
 | `longitude` | `Some(<degrees>)`, from -180 to 180, east positive | none |
-| `unit` | `Celsius` or `Fahrenheit` | `Fahrenheit` |
+| `unit` | `System`, `Celsius` or `Fahrenheit` | `System` |
+| `clock` | `System`, `TwelveHour` or `TwentyFourHour` | `System` |
+| `decimal_mark` | `System`, `Point` or `Comma` | `System` |
 | `refresh_minutes` | minutes between two updates, such as `15` | `15` |
 | `place_name` | `Some("<name>")` or `None`: the name shown for the place | none |
 
@@ -98,6 +104,12 @@ gives that setting its default. The search writes the name of the place it
 found to `place_name`; typed coordinates write `None`, and the popup then
 names the place by the nearest town that the forecast gives. `place_name` is
 not read when no place is set.
+
+`System` follows the desktop: the unit takes the measurement locale of the
+session (°F for the territory `US` or a locale with none, else °C), the
+clock takes the switch "24-hour time" of COSMIC's panel clock at once, and
+the decimal mark takes the numeric locale. A new locale applies after the
+next login.
 
 ## Alerts
 

@@ -1,5 +1,5 @@
-//! The user's settings: the place, the unit, the refresh interval and how
-//! the panel tells of an active alert.
+//! The user's settings: the place, the unit, the clock, the decimal mark,
+//! the refresh interval and how the panel tells of an active alert.
 //!
 //! The settings live where every COSMIC application keeps its own, one file
 //! per key under `~/.config/cosmic/<app ID>/v<version>/`, each holding one
@@ -13,7 +13,9 @@ use std::sync::Mutex;
 
 use cosmic::cosmic_config::{self, ConfigSet, CosmicConfigEntry};
 
+use crate::popup::{Clock, DecimalMark};
 use crate::provider::Place;
+use crate::system::System;
 use crate::units::Unit;
 
 /// The version of the settings' layout. It goes up only when a key changes
@@ -25,14 +27,84 @@ pub const VERSION: u64 = 1;
 pub const DEFAULT_REFRESH_MINUTES: u32 = 15;
 
 /// The names of the keys, which are also the names of their files.
-pub const KEYS: [&str; 6] = [
+pub const KEYS: [&str; 8] = [
     "latitude",
     "longitude",
     "unit",
     "refresh_minutes",
     "place_name",
     "alert_mark",
+    "clock",
+    "decimal_mark",
 ];
+
+/// The units the user chose: those of the system's locale, or one of the
+/// two sets. Following the system is the default, so that a user who
+/// never chose sees the units of the rest of the desktop; a file written
+/// by an older version holds `Fahrenheit` or `Celsius` and keeps that
+/// choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum UnitSetting {
+    #[default]
+    System,
+    Fahrenheit,
+    Celsius,
+}
+
+impl UnitSetting {
+    /// The unit shown: the system's when the setting follows it.
+    pub fn applied(self, system: &System) -> Unit {
+        match self {
+            UnitSetting::System => system.unit,
+            UnitSetting::Fahrenheit => Unit::Fahrenheit,
+            UnitSetting::Celsius => Unit::Celsius,
+        }
+    }
+}
+
+/// The clock the user chose for every time the applet shows: the panel
+/// clock's, or one of the two.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ClockSetting {
+    #[default]
+    System,
+    TwelveHour,
+    TwentyFourHour,
+}
+
+impl ClockSetting {
+    /// The clock that times are written on: the system's when the setting
+    /// follows it.
+    pub fn applied(self, system: &System) -> Clock {
+        match self {
+            ClockSetting::System => system.clock,
+            ClockSetting::TwelveHour => Clock::Twelve,
+            ClockSetting::TwentyFourHour => Clock::TwentyFour,
+        }
+    }
+}
+
+/// The mark the user chose between the whole part and the decimals of a
+/// snow amount: the locale's, or one of the two.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DecimalMarkSetting {
+    #[default]
+    System,
+    Point,
+    Comma,
+}
+
+impl DecimalMarkSetting {
+    /// The mark that snow amounts are written with: the system's when the
+    /// setting follows it.
+    pub fn applied(self, system: &System) -> DecimalMark {
+        match self {
+            DecimalMarkSetting::System => system.decimal_mark,
+            DecimalMarkSetting::Point => DecimalMark::Point,
+            DecimalMarkSetting::Comma => DecimalMark::Comma,
+        }
+    }
+}
 
 /// How the panel button tells of an active weather alert: by a "!" badge
 /// on its weather icon that blinks slowly until the user has read every
@@ -56,7 +128,7 @@ pub enum AlertMark {
 pub struct Settings {
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
-    pub unit: Unit,
+    pub unit: UnitSetting,
     /// The interval as written; the refresh holds it to its bounds.
     pub refresh_minutes: u32,
     /// The name of the place that the place search chose; none for
@@ -65,19 +137,24 @@ pub struct Settings {
     /// set.
     pub place_name: Option<String>,
     pub alert_mark: AlertMark,
+    pub clock: ClockSetting,
+    pub decimal_mark: DecimalMarkSetting,
 }
 
 impl Default for Settings {
-    /// No place, since there is no place that suits everyone; Fahrenheit,
-    /// since the one weather service of this version covers the USA.
+    /// No place, since there is no place that suits everyone; the unit,
+    /// the clock and the decimal mark of the system, so that the applet
+    /// matches the rest of the desktop until the user chooses otherwise.
     fn default() -> Settings {
         Settings {
             latitude: None,
             longitude: None,
-            unit: Unit::Fahrenheit,
+            unit: UnitSetting::default(),
             refresh_minutes: DEFAULT_REFRESH_MINUTES,
             place_name: None,
             alert_mark: AlertMark::default(),
+            clock: ClockSetting::default(),
+            decimal_mark: DecimalMarkSetting::default(),
         }
     }
 }
@@ -137,6 +214,8 @@ impl Settings {
                 }
                 "place_name" => self.place_name = ron::from_str(&text).map_err(problem)?,
                 "alert_mark" => self.alert_mark = ron::from_str(&text).map_err(problem)?,
+                "clock" => self.clock = ron::from_str(&text).map_err(problem)?,
+                "decimal_mark" => self.decimal_mark = ron::from_str(&text).map_err(problem)?,
                 _ => {}
             }
             Ok(())
@@ -149,6 +228,8 @@ impl Settings {
                 "refresh_minutes" => self.refresh_minutes = defaults.refresh_minutes,
                 "place_name" => self.place_name = defaults.place_name,
                 "alert_mark" => self.alert_mark = defaults.alert_mark,
+                "clock" => self.clock = defaults.clock,
+                "decimal_mark" => self.decimal_mark = defaults.decimal_mark,
                 _ => {}
             }
         }
@@ -334,8 +415,11 @@ impl Transactions for cosmic_config::Config {
 /// one key on its own, so it needs no transaction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KeyWrite {
-    Unit(Unit),
+    Unit(UnitSetting),
+    Clock(ClockSetting),
+    DecimalMark(DecimalMarkSetting),
     RefreshMinutes(u32),
+    AlertMark(AlertMark),
 }
 
 impl KeyWrite {
@@ -343,17 +427,25 @@ impl KeyWrite {
     pub fn key(self) -> &'static str {
         match self {
             KeyWrite::Unit(_) => "unit",
+            KeyWrite::Clock(_) => "clock",
+            KeyWrite::DecimalMark(_) => "decimal_mark",
             KeyWrite::RefreshMinutes(_) => "refresh_minutes",
+            KeyWrite::AlertMark(_) => "alert_mark",
         }
     }
 
-    /// Writes the key. As with a place, this touches the disk, so the
-    /// applet runs it off its update, and a write that fails gives one log
-    /// line and leaves the value the applet applied.
+    /// Writes the key's value as RON: the name of the value, never the
+    /// words of its entry on the page, which no reader of the key knows.
+    /// As with a place, this touches the disk, so the applet runs it off
+    /// its update, and a write that fails gives one log line and leaves
+    /// the value the applet applied.
     pub fn run(self, folder: &Folder) {
         let written = folder.open().and_then(|config| match self {
             KeyWrite::Unit(unit) => config.set(self.key(), unit),
+            KeyWrite::Clock(clock) => config.set(self.key(), clock),
+            KeyWrite::DecimalMark(mark) => config.set(self.key(), mark),
             KeyWrite::RefreshMinutes(minutes) => config.set(self.key(), minutes),
+            KeyWrite::AlertMark(mark) => config.set(self.key(), mark),
         });
         if let Err(e) = written {
             crate::log(&format!(
@@ -378,6 +470,8 @@ impl CosmicConfigEntry for Settings {
         transaction.set("refresh_minutes", self.refresh_minutes)?;
         transaction.set("place_name", &self.place_name)?;
         transaction.set("alert_mark", self.alert_mark)?;
+        transaction.set("clock", self.clock)?;
+        transaction.set("decimal_mark", self.decimal_mark)?;
         transaction.commit()
     }
 
@@ -432,23 +526,27 @@ mod tests {
 
     // With a config root under target/, the settings live in the applet's
     // folder of version 1. With no key files every key takes its default:
-    // no place, Fahrenheit and 15 minutes, with one message per key.
+    // no place, 15 minutes, and the unit, the clock and the decimal mark
+    // of the system, with one message per key.
     #[test]
     fn missing_keys_take_their_defaults_in_the_folder_of_version_1() {
         let root = scratch("config-defaults");
         let config = config_in(&root);
         let folder = folder(&config).unwrap();
+        assert_eq!(VERSION, 1);
         assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
 
         let (settings, problems) = Settings::read(folder);
         assert_eq!(settings.latitude, None);
         assert_eq!(settings.longitude, None);
-        assert_eq!(settings.unit, Unit::Fahrenheit);
+        assert_eq!(settings.unit, UnitSetting::System);
         assert_eq!(settings.refresh_minutes, 15);
         assert_eq!(settings.place(), None);
         assert_eq!(settings.place_name, None);
         assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
-        assert_eq!(problems.len(), 6);
+        assert_eq!(settings.clock, ClockSetting::System);
+        assert_eq!(settings.decimal_mark, DecimalMarkSetting::System);
+        assert_eq!(problems.len(), 8);
         assert_eq!(Settings::get_entry(&config).unwrap(), Settings::default());
     }
 
@@ -465,7 +563,7 @@ mod tests {
         std::fs::write(folder.join("unit"), "Celsius").unwrap();
         let settings = settings_at_start(Ok(config));
         assert_eq!(settings.place().unwrap().text, "39.74,-104.99");
-        assert_eq!(settings.unit, Unit::Celsius);
+        assert_eq!(settings.unit, UnitSetting::Celsius);
 
         let none = settings_at_start(Err(cosmic_config::Error::NoConfigDirectory));
         assert_eq!(none, Settings::default());
@@ -480,10 +578,12 @@ mod tests {
         let written = Settings {
             latitude: Some(39.7392),
             longitude: Some(-104.9903),
-            unit: Unit::Celsius,
+            unit: UnitSetting::Celsius,
             refresh_minutes: 30,
             place_name: Some("Denver, Colorado, United States".to_owned()),
             alert_mark: AlertMark::Off,
+            clock: ClockSetting::TwentyFourHour,
+            decimal_mark: DecimalMarkSetting::Comma,
         };
         written.write_entry(&config).unwrap();
         let (settings, problems) = Settings::read(folder(&config).unwrap());
@@ -526,14 +626,75 @@ mod tests {
         std::fs::write(folder.join("refresh_minutes"), "-5").unwrap();
         std::fs::write(folder.join("place_name"), "None").unwrap();
         std::fs::write(folder.join("alert_mark"), "Steady").unwrap();
+        std::fs::write(folder.join("clock"), "24").unwrap();
+        std::fs::write(folder.join("decimal_mark"), "Dot").unwrap();
         let (settings, problems) = Settings::read(&folder);
         assert_eq!(settings.latitude, Some(39.74));
         assert_eq!(settings.longitude, None);
-        assert_eq!(settings.unit, Unit::Fahrenheit);
+        assert_eq!(settings.unit, UnitSetting::System);
         assert_eq!(settings.refresh_minutes, 15);
-        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert_eq!(settings.alert_mark, AlertMark::Steady);
+        assert_eq!(settings.clock, ClockSetting::System);
+        assert_eq!(settings.decimal_mark, DecimalMarkSetting::System);
+        assert_eq!(problems.len(), 4, "{problems:?}");
         assert!(problems[0].starts_with("setting unit:"), "{problems:?}");
         assert!(problems[1].starts_with("setting refresh_minutes:"));
+        assert!(problems[2].starts_with("setting clock:"));
+        assert!(problems[3].starts_with("setting decimal_mark:"));
+    }
+
+    // The unit of an older version, which knew only `Fahrenheit` and
+    // `Celsius`, is kept as the user's explicit choice and does not follow
+    // the system; `System` reads as following it. Each value of the clock
+    // and of the decimal mark reads as written, and a new value written
+    // while the applet runs is read again and reported, so that it applies
+    // with no restart. The folder stays that of version 1, since no older
+    // file changes its meaning.
+    #[test]
+    fn the_unit_of_an_older_version_stays_explicit_and_the_new_keys_read() {
+        let root = scratch("config-follow-system");
+        let config = config_in(&root);
+        let folder = folder(&config).unwrap().to_owned();
+        assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
+        let system = System {
+            unit: Unit::Celsius,
+            clock: Clock::TwentyFour,
+            decimal_mark: DecimalMark::Comma,
+        };
+        for (text, value, applied) in [
+            ("Fahrenheit", UnitSetting::Fahrenheit, Unit::Fahrenheit),
+            ("Celsius", UnitSetting::Celsius, Unit::Celsius),
+            ("System", UnitSetting::System, Unit::Celsius),
+        ] {
+            std::fs::write(folder.join("unit"), text).unwrap();
+            let (settings, _) = Settings::read(&folder);
+            assert_eq!(settings.unit, value, "{text}");
+            assert_eq!(settings.unit.applied(&system), applied, "{text}");
+        }
+        for (text, value) in [
+            ("System", ClockSetting::System),
+            ("TwelveHour", ClockSetting::TwelveHour),
+            ("TwentyFourHour", ClockSetting::TwentyFourHour),
+        ] {
+            std::fs::write(folder.join("clock"), text).unwrap();
+            assert_eq!(Settings::read(&folder).0.clock, value, "{text}");
+        }
+        for (text, value) in [
+            ("System", DecimalMarkSetting::System),
+            ("Point", DecimalMarkSetting::Point),
+            ("Comma", DecimalMarkSetting::Comma),
+        ] {
+            std::fs::write(folder.join("decimal_mark"), text).unwrap();
+            assert_eq!(Settings::read(&folder).0.decimal_mark, value, "{text}");
+        }
+
+        let mut settings = Settings::read(&folder).0;
+        std::fs::write(folder.join("clock"), "TwelveHour").unwrap();
+        std::fs::write(folder.join("decimal_mark"), "Point").unwrap();
+        let (_, changed) = settings.update_keys(&config, &["clock", "decimal_mark"]);
+        assert_eq!(changed, ["clock", "decimal_mark"]);
+        assert_eq!(settings.clock, ClockSetting::TwelveHour);
+        assert_eq!(settings.decimal_mark, DecimalMarkSetting::Point);
     }
 
     // A name written with a place reads back with it; the same name with
@@ -751,12 +912,12 @@ mod tests {
         let folder = folder(&config).unwrap().to_owned();
         std::fs::write(folder.join("unit"), "Celsius").unwrap();
         let mut settings = Settings::get_entry(&config).unwrap();
-        assert_eq!(settings.unit, Unit::Celsius);
+        assert_eq!(settings.unit, UnitSetting::Celsius);
 
         std::fs::write(folder.join("unit"), "Fahrenheit").unwrap();
         let (_, changed) = settings.update_keys(&config, &["unit", "unknown"]);
         assert_eq!(changed, ["unit"]);
-        assert_eq!(settings.unit, Unit::Fahrenheit);
+        assert_eq!(settings.unit, UnitSetting::Fahrenheit);
 
         std::fs::write(folder.join("refresh_minutes"), "30").unwrap();
         settings.update_keys(&config, &["refresh_minutes"]);

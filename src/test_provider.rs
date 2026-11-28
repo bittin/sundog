@@ -339,7 +339,6 @@ mod tests {
     use crate::refresh::tests::at;
     use crate::refresh::{Job, Refresh};
     use crate::testing::scratch;
-    use crate::units::Unit;
     use crate::view;
     use serde_json::Value;
     use std::fs;
@@ -750,7 +749,7 @@ mod tests {
         assert_eq!(shown(&refresh, 86_400).text, "71°F");
 
         let celsius = Settings {
-            unit: Unit::Celsius,
+            unit: crate::config::UnitSetting::Celsius,
             ..here()
         };
         assert!(refresh.settings_changed(celsius, at(86_410)).is_none());
@@ -758,7 +757,7 @@ mod tests {
         assert_eq!(transport.asked().len(), 2);
 
         let elsewhere = Settings {
-            unit: Unit::Celsius,
+            unit: crate::config::UnitSetting::Celsius,
             ..there()
         };
         let round = refresh.settings_changed(elsewhere, at(86_420));

@@ -21,20 +21,26 @@ fn search_url(file: &str) -> String {
 /// The applet with the Denver place applied and no job running, whose
 /// rounds are counted, and whose geocoder serves `pairs`.
 fn applet_with(settings: Settings, pairs: &[(&str, &str)]) -> Sundog {
+    let mut applet = applet_showing(crate::provider::sample_model(), settings);
+    applet.geocoder = geocoder::recorded(Box::new(Scenario::new(pairs)));
+    applet
+}
+
+/// The applet with `settings` applied and no job running, whose rounds are
+/// counted and give `model`.
+fn applet_showing(model: crate::provider::Forecast, settings: Settings) -> Sundog {
     let provider = Arc::new(Counting {
         rounds: std::sync::Mutex::new(0),
         results: vec![Ok(())],
-        model: crate::provider::sample_model(),
+        model: model.clone(),
     });
     let mut core = Core::default();
     core.set_main_window_id(Some(window::Id::unique()));
     let (mut applet, _) = Sundog::new(core, PanelInputs::default(), Refresh::new(provider, None));
-    applet.geocoder = geocoder::recorded(Box::new(Scenario::new(pairs)));
     // The applet reads the system's clocks, so the first rounds run at the
     // boot time of now, and the next one is due a whole interval later.
     let now = Clocks::read();
     let load = applet.refresh.settings_changed(settings, now);
-    let model = crate::provider::sample_model();
     let second = now.boot.as_secs();
     let wall = model.now.unix() - second as i64;
     crate::refresh::tests::drive(&mut applet.refresh, load, second, wall);
@@ -511,25 +517,33 @@ fn coordinates_of_the_current_place_write_nothing() {
     assert_eq!(applet.refresh.settings(), Some(&named_denver()));
 }
 
-// Each choice of unit is applied at once and its task writes the key
-// `unit`: the panel text and the forecast page change to the new unit,
-// the page shows the choice, and no round starts.
+// Each entry of the unit's list, the system's among them, is applied at
+// once and its task writes the key `unit` with the entry's value: the
+// panel text and the forecast page change to the unit that applies, the
+// list shows the entry, and no round starts. The system gives Celsius
+// here, so that its entry changes the texts after the Fahrenheit one.
 #[test]
 fn each_unit_choice_is_written_and_changes_the_texts_at_once() {
     let mut applet = applet_with(denver_settings(), &[]);
+    applet.refresh.set_system(System {
+        unit: Unit::Celsius,
+        ..System::default()
+    });
     applet.wall = || crate::provider::sample_model().now;
     open_settings(&mut applet);
     let now = crate::provider::sample_model().now;
     let files = write_denver(&applet);
 
-    for (unit, suffix, file) in [
-        (Unit::Celsius, "°C", "Celsius"),
-        (Unit::Fahrenheit, "°F", "Fahrenheit"),
+    for (index, suffix, file) in [
+        (2, "°C", "Celsius"),
+        (1, "°F", "Fahrenheit"),
+        (0, "°C", "System"),
     ] {
+        let unit = page::UNIT_SETTINGS[index];
         let task = applet.update(Message::Unit(unit));
         assert!(applet.refresh.idle(), "{unit:?} started a round");
         assert_eq!(applet.refresh.settings().unwrap().unit, unit);
-        assert_eq!(applet.settings_view().unit, unit);
+        assert_eq!(applet.settings_view().unit.shown, index);
         let panel = view::panel(&applet.refresh.view_state(), now);
         assert!(panel.text.ends_with(suffix), "{}", panel.text);
         // The large temperature is the one text of the page with the
@@ -593,7 +607,7 @@ fn a_change_by_another_writer_updates_the_open_page() {
     let leadville = Settings {
         latitude: Some(39.2508),
         longitude: Some(-106.2925),
-        unit: Unit::Celsius,
+        unit: UnitSetting::Celsius,
         refresh_minutes: 60,
         place_name: Some("Leadville, Colorado, United States".to_owned()),
         ..Settings::default()
@@ -606,7 +620,7 @@ fn a_change_by_another_writer_updates_the_open_page() {
         ["Leadville, Colorado, United States", "39.25,-106.29"]
     );
     assert_eq!(shown.coordinates_field, "39.25, -106.29");
-    assert_eq!(shown.unit, Unit::Celsius);
+    assert_eq!(shown.unit.shown, 2);
     assert_eq!(shown.refresh_shown, 60);
     assert_eq!(shown.search_field, "Denver");
     assert_eq!(shown.results.len(), 10);
@@ -614,13 +628,13 @@ fn a_change_by_another_writer_updates_the_open_page() {
 
     let _ = applet.update(Message::CoordinatesInput("39.5, -106".to_owned()));
     let fahrenheit = Settings {
-        unit: Unit::Fahrenheit,
+        unit: UnitSetting::Fahrenheit,
         ..leadville
     };
     let _ = applet.update(Message::Watched(fahrenheit));
     let _ = applet.update(Message::Settled(applet.last_watched));
     let shown = applet.settings_view();
-    assert_eq!(shown.unit, Unit::Fahrenheit);
+    assert_eq!(shown.unit.shown, 1);
     assert_eq!(shown.coordinates_field, "39.5, -106");
 }
 
@@ -662,4 +676,398 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
     assert_eq!(size.height, POPUP_MAX_HEIGHT);
     assert_eq!(list.y, POPUP_PADDING + TOP_ROW + POPUP_SPACING);
     assert!(list.y + list.height <= POPUP_MAX_HEIGHT - POPUP_PADDING);
+}
+
+/// The Denver forecast at the place of the tooltip's cases, with clear
+/// skies and 0.6 in of snow, so that its tooltip holds a sunrise time and
+/// its snow amount a decimal mark.
+fn clear_denver() -> (crate::provider::Forecast, Settings) {
+    let mut model = crate::provider::sample_model();
+    let current = model.current.as_mut().unwrap();
+    current.condition = crate::provider::Condition::from_name("clear").unwrap();
+    current.snow_mm = Some(15.24);
+    let settings = Settings {
+        latitude: Some(39.74),
+        longitude: Some(-104.99),
+        ..Settings::default()
+    };
+    (model, settings)
+}
+
+/// The tooltip case of the expected table that is named `name`.
+fn tooltip_case(name: &str) -> serde_json::Value {
+    let cases = crate::testing::v02::expected("expected/panel/tooltip.json");
+    let case = cases.as_array().unwrap().iter().find(|c| c["case"] == name);
+    case.expect("the case is in the table").clone()
+}
+
+/// The times of the hours of the forecast page, `Now` left out.
+fn hour_times(applet: &Sundog) -> Vec<String> {
+    let page = applet.forecast_view();
+    let times = page.hourly.iter().map(|hour| hour.time.clone());
+    times.filter(|time| time != popup::NOW).collect()
+}
+
+/// The value of the snow tile of the forecast page.
+fn snow_tile(applet: &Sundog) -> String {
+    let page = applet.forecast_view();
+    let current = page.current.expect("the page has a forecast");
+    let tile = current.tiles.iter().find(|tile| tile.label == "Snow");
+    tile.expect("the page has a snow tile").value.clone()
+}
+
+// Each row of the table of choices for the unit, the clock and the
+// decimal mark, with the system value of the row and the key's value set
+// as another writer would: the settings page shows the row's entries in
+// order, the first saying what the system gives, and the row's entry as
+// chosen, and the value that applies is the row's. Each configured value
+// of the table of intervals gives its list in `Refresh every`. A choice
+// of the clock and of the decimal mark then writes its key with its value
+// and changes the times and the snow amount of the forecast page and the
+// tooltip's sunrise at once, with no round; so does a choice of interval
+// on the page.
+#[test]
+fn each_choice_shows_its_entries_and_applies_at_once() {
+    let (model, settings) = clear_denver();
+    let mut applet = applet_showing(model, settings.clone());
+    applet.wall = super::tests::test_wall;
+    let now = super::tests::at(
+        tooltip_case("denver-clear-sunrise")["input"]["now"]
+            .as_str()
+            .unwrap(),
+    );
+    super::tests::set_wall(now);
+    open_settings(&mut applet);
+
+    for row in crate::testing::v02::read_tsv("expected/settings/choices.tsv") {
+        let (key, config, system) = (&row["setting"], &row["config"], &row["system"]);
+        let mut values = System::default();
+        let mut changed = settings.clone();
+        let (shown, applied) = match key.as_str() {
+            "unit" => {
+                values.unit = if system == "celsius" {
+                    Unit::Celsius
+                } else {
+                    Unit::Fahrenheit
+                };
+                changed.unit = ron::from_str(config).unwrap();
+                applet.refresh.set_system(values);
+                let _ = applet.apply_settings(changed);
+                let applied = match applet.refresh.unit() {
+                    Unit::Fahrenheit => "fahrenheit",
+                    Unit::Celsius => "celsius",
+                };
+                (applet.settings_view().unit, applied)
+            }
+            "clock" => {
+                values.clock = if system == "24" {
+                    popup::Clock::TwentyFour
+                } else {
+                    popup::Clock::Twelve
+                };
+                changed.clock = ron::from_str(config).unwrap();
+                applet.refresh.set_system(values);
+                let _ = applet.apply_settings(changed);
+                let applied = match applet.refresh.clock() {
+                    popup::Clock::Twelve => "12",
+                    popup::Clock::TwentyFour => "24",
+                };
+                (applet.settings_view().clock, applied)
+            }
+            "decimal_mark" => {
+                values.decimal_mark = if system == "comma" {
+                    popup::DecimalMark::Comma
+                } else {
+                    popup::DecimalMark::Point
+                };
+                changed.decimal_mark = ron::from_str(config).unwrap();
+                applet.refresh.set_system(values);
+                let _ = applet.apply_settings(changed);
+                let applied = match applet.refresh.decimal_mark() {
+                    popup::DecimalMark::Point => "point",
+                    popup::DecimalMark::Comma => "comma",
+                };
+                (applet.settings_view().decimal_mark, applied)
+            }
+            other => panic!("unknown setting {other}"),
+        };
+        let name = format!("{key} {config} {system}");
+        assert_eq!(shown.entries.join(" | "), row["entries"], "{name}");
+        assert_eq!(shown.shown.to_string(), row["shown"], "{name}");
+        assert_eq!(applied, row["applied"], "{name}");
+    }
+
+    for row in crate::testing::v02::read_tsv("expected/settings/intervals.tsv") {
+        let minutes: u32 = row["config"].parse().unwrap();
+        let _ = applet.apply_settings(Settings {
+            refresh_minutes: minutes,
+            ..settings.clone()
+        });
+        let shown = applet.settings_view();
+        let texts: Vec<String> = shown
+            .refresh_choices
+            .iter()
+            .map(|m| page::minutes_text(*m))
+            .collect();
+        assert_eq!(texts.join(", "), row["options"], "{minutes}");
+        assert_eq!(
+            page::minutes_text(shown.refresh_shown),
+            row["selected"],
+            "{minutes}"
+        );
+    }
+
+    let _ = applet.apply_settings(settings.clone());
+    applet.refresh.set_system(System::default());
+    let files = write_denver(&applet);
+    let twelve = (hour_times(&applet), applet.panel_view(now).tooltip);
+    assert!(
+        twelve.0.iter().all(|time| time.ends_with('M')),
+        "{twelve:?}"
+    );
+    assert_eq!(snow_tile(&applet), "0.6 in");
+
+    let steps = [
+        (
+            Message::Clock(ClockSetting::TwentyFourHour),
+            "clock",
+            "TwentyFourHour",
+        ),
+        (
+            Message::DecimalMark(DecimalMarkSetting::Comma),
+            "decimal_mark",
+            "Comma",
+        ),
+        (Message::RefreshMinutes(30), "refresh_minutes", "30"),
+    ];
+    for (message, key, file) in steps {
+        let task = applet.update(message);
+        assert!(applet.refresh.idle(), "{key} started a round");
+        let sent = run_task(task);
+        assert_eq!(rounds_in(&sent), 0, "{key} started a round");
+        assert_eq!(std::fs::read_to_string(files.join(key)).unwrap(), file);
+    }
+    let shown = applet.settings_view();
+    assert_eq!(
+        (
+            shown.clock.shown,
+            shown.decimal_mark.shown,
+            shown.refresh_shown
+        ),
+        (2, 2, 30)
+    );
+    let times = hour_times(&applet);
+    assert_eq!(times.len(), twelve.0.len());
+    assert!(
+        times
+            .iter()
+            .all(|time| time.len() == 5 && time.as_bytes()[2] == b':'),
+        "{times:?}"
+    );
+    assert_eq!(snow_tile(&applet), "0,6 in");
+    let tooltip = applet.panel_view(now).tooltip;
+    assert_ne!(tooltip, twelve.1);
+}
+
+// The tooltip of the clear Denver forecast at its sunrise, with the clock
+// set to 12 hours and then to 24, is the case `denver-clear-sunrise` and
+// then `denver-clear-sunrise-24-hour` of the table of tooltips, line by
+// line: the sunrise time follows the setting at once. No other line of the
+// tooltip changes with the clock, and none changes with the decimal mark,
+// since the tooltip shows no snow amount. With the clock on the system's
+// and the system on 24 hours, the tooltip is the 24-hour one.
+#[test]
+fn the_sunrise_time_of_the_tooltip_follows_the_clock_setting() {
+    let (model, settings) = clear_denver();
+    let mut applet = applet_showing(model, settings);
+    applet.wall = super::tests::test_wall;
+    let lines = |name: &str| -> Vec<String> {
+        let case = tooltip_case(name);
+        let lines = case["lines"].as_array().unwrap();
+        lines
+            .iter()
+            .map(|line| line.as_str().unwrap().to_owned())
+            .collect()
+    };
+    // The two cases differ in their clock alone.
+    let mut input = tooltip_case("denver-clear-sunrise")["input"].clone();
+    assert_eq!(input["clock"], "12");
+    input["clock"] = "24".into();
+    assert_eq!(input, tooltip_case("denver-clear-sunrise-24-hour")["input"]);
+    let now = super::tests::at(input["now"].as_str().unwrap());
+    super::tests::set_wall(now);
+
+    let tooltip = |applet: &mut Sundog, clock, mark| {
+        let _ = applet.update(Message::Clock(clock));
+        let _ = applet.update(Message::DecimalMark(mark));
+        applet.panel_view(now).tooltip
+    };
+    let twelve = tooltip(
+        &mut applet,
+        ClockSetting::TwelveHour,
+        DecimalMarkSetting::Point,
+    );
+    assert_eq!(twelve, lines("denver-clear-sunrise"));
+    let twenty_four = tooltip(
+        &mut applet,
+        ClockSetting::TwentyFourHour,
+        DecimalMarkSetting::Point,
+    );
+    assert_eq!(twenty_four, lines("denver-clear-sunrise-24-hour"));
+    let differing: Vec<usize> = (0..twelve.len())
+        .filter(|i| twelve[*i] != twenty_four[*i])
+        .collect();
+    assert_eq!(differing, [1]);
+    for mark in [DecimalMarkSetting::Comma, DecimalMarkSetting::System] {
+        assert_eq!(
+            tooltip(&mut applet, ClockSetting::TwelveHour, mark),
+            twelve,
+            "{mark:?}"
+        );
+        assert_eq!(
+            tooltip(&mut applet, ClockSetting::TwentyFourHour, mark),
+            twenty_four,
+            "{mark:?}"
+        );
+    }
+
+    applet.refresh.set_system(System {
+        clock: popup::Clock::TwentyFour,
+        ..System::default()
+    });
+    assert_eq!(
+        tooltip(
+            &mut applet,
+            ClockSetting::System,
+            DecimalMarkSetting::System
+        ),
+        twenty_four
+    );
+}
+
+// Each entry of the list `Alert mark on the panel`, with a severe alert
+// that is active and not read: the choice writes the key `alert_mark` as
+// the name of its value, never the words of the entry, reads back as that
+// value, shows as chosen, and the panel's frames are at once those of the
+// table of marks for that setting, with no round.
+#[test]
+fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
+    let mut applet = applet_with(denver_settings(), &[]);
+    let fetched = super::tests::at("2026-11-24T20:36:49Z");
+    applet.wall = super::tests::test_wall;
+    super::tests::set_wall(fetched);
+    let alerts =
+        crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched);
+    applet.refresh.hold_alerts(Some(alerts), None);
+    open_settings(&mut applet);
+    let files = write_denver(&applet);
+    let marks = crate::testing::v02::read_tsv("expected/panel/mark.tsv");
+
+    for (index, case) in [(1, "steady-new"), (2, "off-new"), (0, "severe-new")] {
+        let row = marks.iter().find(|row| row["case"] == case).unwrap();
+        let value = page::ALERT_MARKS[index];
+        let task = applet.update(Message::AlertMark(value));
+        let sent = run_task(task);
+        assert_eq!(rounds_in(&sent), 0, "{case}");
+        let written = std::fs::read_to_string(files.join("alert_mark")).unwrap();
+        assert_eq!(written, row["setting"], "{case}");
+        assert_eq!(
+            ron::from_str::<AlertMark>(&written).unwrap(),
+            value,
+            "{case}"
+        );
+        assert_eq!(
+            applet.refresh.settings().unwrap().alert_mark,
+            value,
+            "{case}"
+        );
+        let shown = applet.settings_view().alert_mark;
+        assert_eq!(shown.entries, ["Slow blink", "Steady", "Off"]);
+        assert_eq!(shown.shown, index, "{case}");
+        let mark: serde_json::Value = serde_json::from_str(&row["mark"]).unwrap();
+        let frames = applet
+            .mark_frames(fetched)
+            .expect("a severe alert is active");
+        assert_eq!(frames.name(), mark["frames"], "{case}");
+    }
+}
+
+/// The applet showing the alert case `several` of the 0.2 view cases at
+/// Ocean Shores, whose forecast names the zone of the case, with the popup
+/// open on the forecast page.
+fn ocean_shores_applet(clock: ClockSetting) -> (Sundog, serde_json::Value) {
+    let input = crate::testing::v02::expected("expected/alerts/view/several.json")["input"].clone();
+    let mut model = crate::provider::sample_model();
+    model.time_zone = Some(input["time_zone"].as_str().unwrap().to_owned());
+    let settings = Settings {
+        latitude: Some(46.97),
+        longitude: Some(-124.16),
+        clock,
+        ..Settings::default()
+    };
+    let mut applet = applet_showing(model, settings);
+    let fetched = super::tests::at(input["fetched_at"].as_str().unwrap());
+    applet.wall = super::tests::test_wall;
+    super::tests::set_wall(super::tests::at(input["now"].as_str().unwrap()));
+    let alerts = crate::provider::sample_alerts_v02(input["answer"].as_str().unwrap(), fetched);
+    applet.refresh.hold_alerts(Some(alerts), None);
+    let _ = applet.update(Message::Pressed(Rectangle::new(
+        cosmic::iced::Point::new(0.0, 0.0),
+        Size::new(40.0, 30.0),
+    )));
+    (applet, input)
+}
+
+/// Whether the alert block of the open popup equals the alert block of
+/// the view case `name`, field by field; the differences otherwise.
+fn alert_block_differences(applet: &Sundog, name: &str) -> Vec<String> {
+    let case = crate::testing::v02::expected(&format!("expected/alerts/view/{name}.json"));
+    let got = crate::testing::to_json(&super::tests::page_of(applet).alerts);
+    let mut out = Vec::new();
+    crate::testing::differences(&got, &case["alerts"], "$", &mut out);
+    out
+}
+
+// With the clock set to 24 hours, the alert cards of the open popup equal
+// the view case `several-24-hour` field by field, and with 12 hours the
+// case `several`. A change of the setting while the popup is open changes
+// the times at the next computation of the page. With the clock on the
+// system's, the panel clock's switch decides: when its watch reports the
+// 24-hour clock, the cards are those of `several-24-hour` with no restart
+// and no round, and when it reports 12 hours again, those of `several`.
+#[test]
+fn the_alert_times_follow_the_clock_setting() {
+    let (mut applet, input) = ocean_shores_applet(ClockSetting::TwentyFourHour);
+    assert_eq!(input["clock"], "12");
+    assert_eq!(
+        alert_block_differences(&applet, "several-24-hour"),
+        Vec::<String>::new()
+    );
+    let _ = applet.update(Message::Clock(ClockSetting::TwelveHour));
+    assert_eq!(
+        alert_block_differences(&applet, "several"),
+        Vec::<String>::new()
+    );
+    let _ = applet.update(Message::Clock(ClockSetting::TwentyFourHour));
+    assert_eq!(
+        alert_block_differences(&applet, "several-24-hour"),
+        Vec::<String>::new()
+    );
+
+    let (mut applet, _) = ocean_shores_applet(ClockSetting::System);
+    assert_eq!(
+        alert_block_differences(&applet, "several"),
+        Vec::<String>::new()
+    );
+    let _ = applet.update(Message::PanelClock(PanelClock(popup::Clock::TwentyFour)));
+    assert!(applet.refresh.idle());
+    assert_eq!(
+        alert_block_differences(&applet, "several-24-hour"),
+        Vec::<String>::new()
+    );
+    let _ = applet.update(Message::PanelClock(PanelClock(popup::Clock::Twelve)));
+    assert_eq!(
+        alert_block_differences(&applet, "several"),
+        Vec::<String>::new()
+    );
 }

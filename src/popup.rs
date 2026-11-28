@@ -278,9 +278,7 @@ pub enum DecimalMark {
     /// `0.6 in`.
     #[default]
     Point,
-    /// `0,6 in`. No setting picks this mark yet, so only the tests
-    /// construct it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// `0,6 in`.
     Comma,
 }
 
@@ -290,9 +288,7 @@ pub enum Clock {
     /// `11 PM`, `5:30 PM`.
     #[default]
     Twelve,
-    /// `23:00`, `17:30`. No setting picks this clock yet, so only the tests
-    /// construct it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// `23:00`, `17:30`.
     TwentyFour,
 }
 

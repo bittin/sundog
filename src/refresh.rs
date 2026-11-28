@@ -18,10 +18,12 @@ use std::time::Duration;
 use crate::cache::MemoryCache;
 use crate::config::Settings;
 use crate::disk_cache::{self, DiskCache};
+use crate::popup::{Clock, DecimalMark};
 #[cfg(test)]
 use crate::provider::alerts::Alert;
 use crate::provider::{AlertList, Forecast, Place, Provider, ProviderError};
 use crate::schedule::{Clocks, MAX_ERROR_WAIT_SECONDS, Outcome, Schedule};
+use crate::system::System;
 use crate::time::Time;
 use crate::units::Unit;
 use crate::view;
@@ -192,6 +194,9 @@ pub struct Refresh {
     disk: Option<DiskCache>,
     /// The settings, once the first reading of them has arrived.
     settings: Option<Settings>,
+    /// The unit, clock and decimal mark that the settings on "System
+    /// settings" take.
+    system: System,
     place: Option<Place>,
     schedule: Schedule,
     /// The memory cache, while no job holds it.
@@ -231,6 +236,7 @@ impl Refresh {
             provider,
             disk,
             settings: None,
+            system: System::default(),
             place: None,
             schedule: Schedule::new(crate::config::DEFAULT_REFRESH_MINUTES),
             cache: Some(MemoryCache::new()),
@@ -369,19 +375,45 @@ impl Refresh {
         self.cache.as_ref()?.get(url)
     }
 
+    /// What the system gives the settings that follow it. A new value
+    /// changes only what is shown, so it starts no round.
+    pub fn set_system(&mut self, system: System) {
+        self.system = system;
+    }
+
+    pub fn system(&self) -> &System {
+        &self.system
+    }
+
+    /// One value of the settings as read, or of their defaults until the
+    /// first reading.
+    fn setting<T>(&self, value: impl Fn(&Settings) -> T) -> T {
+        match &self.settings {
+            Some(settings) => value(settings),
+            None => value(&Settings::default()),
+        }
+    }
+
     /// The unit to show temperatures in.
     pub fn unit(&self) -> Unit {
-        self.settings
-            .as_ref()
-            .map_or(Settings::default().unit, |s| s.unit)
+        self.setting(|s| s.unit).applied(&self.system)
+    }
+
+    /// The clock that times are written on.
+    pub fn clock(&self) -> Clock {
+        self.setting(|s| s.clock).applied(&self.system)
+    }
+
+    /// The mark that snow amounts are written with.
+    pub fn decimal_mark(&self) -> DecimalMark {
+        self.setting(|s| s.decimal_mark).applied(&self.system)
     }
 
     /// What the panel shows, from memory only. Until the settings are read
     /// the applet counts as waiting for the forecast, not as having no
     /// place, since the place may be in the files not read yet. The refresh
-    /// knows neither the clock nor the system's zone, which the applet
-    /// holds; it gives the 12-hour clock and no zone, and the applet sets
-    /// both.
+    /// does not know the system's zone, which the applet holds; it gives no
+    /// zone, and the applet sets it.
     pub fn view_state(&self) -> view::State<'_> {
         view::State {
             model: self.model(),
@@ -401,7 +433,7 @@ impl Refresh {
                 .settings
                 .as_ref()
                 .map_or_else(Default::default, |s| s.alert_mark),
-            clock: crate::popup::Clock::Twelve,
+            clock: self.clock(),
             system_zone: None,
         }
     }
@@ -799,7 +831,7 @@ pub mod tests {
         assert!(refresh.poll(at(86399)).is_none());
 
         let celsius = Settings {
-            unit: Unit::Celsius,
+            unit: crate::config::UnitSetting::Celsius,
             ..denver_settings()
         };
         assert!(refresh.settings_changed(celsius.clone(), at(100)).is_none());

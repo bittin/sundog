@@ -16,7 +16,10 @@ use cosmic::widget::wayland::tooltip::widget::Tooltip;
 use cosmic::widget::{self, autosize};
 use cosmic::{Element, theme};
 
-use crate::config::{Folder, KeyWrite, PlaceWrite, Settings};
+use crate::config::{
+    AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlaceWrite, Settings,
+    UnitSetting,
+};
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
 use crate::panel::{Metrics, PanelInputs, TextStyle};
@@ -25,7 +28,9 @@ use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK};
 use crate::settings::{self as page, SettingsPage, SettingsView};
+use crate::system::{PANEL_CLOCK_ID, PanelClock, System};
 use crate::time::Time;
+#[cfg(test)]
 use crate::units::Unit;
 use crate::view::{self, Frames};
 use crate::viewed::{self, Viewed};
@@ -68,6 +73,8 @@ pub struct Start {
     pub open: Option<Page>,
     /// The name of the system's time zone, when it is known.
     pub system_zone: Option<String>,
+    /// The unit and the decimal mark of the session's locale.
+    pub system: System,
 }
 
 /// The popup while it is open: its surface and the page it shows.
@@ -232,10 +239,20 @@ pub enum Message {
     CoordinatesInput(String),
     /// Enter in the coordinates field, or its button: use the coordinates.
     UseCoordinates,
-    /// A unit was chosen on the settings page.
-    Unit(Unit),
+    /// A unit, or the system's, was chosen on the settings page.
+    Unit(UnitSetting),
+    /// A clock, or the system's, was chosen on the settings page.
+    Clock(ClockSetting),
+    /// A decimal mark, or the system's, was chosen on the settings page.
+    DecimalMark(DecimalMarkSetting),
     /// A refresh interval, in minutes, was chosen on the settings page.
     RefreshMinutes(u32),
+    /// How the panel tells of an active alert was chosen on the settings
+    /// page.
+    AlertMark(AlertMark),
+    /// The watch of COSMIC's panel clock read the clock its switch
+    /// "24-hour time" gives, at start or after a change.
+    PanelClock(PanelClock),
     /// The clocks are read every 30 s, to see a resume and to update the
     /// age of the data.
     Tick,
@@ -338,6 +355,7 @@ impl cosmic::Application for Sundog {
         let (mut applet, resizable) = Self::new(core, start.panel, Refresh::new(provider, disk));
         applet.open_at_start = start.open;
         applet.system_zone = start.system_zone;
+        applet.refresh.set_system(start.system);
         applet.viewed_store = folder.map(viewed::Store::new);
         // The settings are read once here rather than taken only from the
         // watcher, which sends nothing when it cannot start. The reading
@@ -416,6 +434,16 @@ impl cosmic::Application for Sundog {
             self.core
                 .watch_config::<Settings>(APP_ID)
                 .map(|update| Message::Watched(update.config)),
+            // The panel clock's settings are read where cosmic-config keeps
+            // them and watched, so that a change of its switch "24-hour
+            // time" applies at once. With no such settings the watch gives
+            // nothing and the 12-hour clock stays.
+            cosmic::cosmic_config::config_subscription::<_, PanelClock>(
+                std::any::TypeId::of::<PanelClock>(),
+                PANEL_CLOCK_ID.into(),
+                <PanelClock as cosmic::cosmic_config::CosmicConfigEntry>::VERSION,
+            )
+            .map(|update| Message::PanelClock(update.config)),
             cosmic::iced::time::every(TICK).map(|_| Message::Tick),
         ];
         // The timer of the blink exists only while the mark blinks, so that
@@ -628,15 +656,19 @@ impl Sundog {
                     return cosmic::task::batch([written, self.after(job)]);
                 }
             }
-            Message::Unit(unit) => {
-                let (write, job) = self.set_key(KeyWrite::Unit(unit));
-                let written = self.write(move |folder| write.run(folder));
-                return cosmic::task::batch([written, self.after(job)]);
-            }
+            Message::Unit(unit) => return self.choose_key(KeyWrite::Unit(unit)),
+            Message::Clock(clock) => return self.choose_key(KeyWrite::Clock(clock)),
+            Message::DecimalMark(mark) => return self.choose_key(KeyWrite::DecimalMark(mark)),
             Message::RefreshMinutes(minutes) => {
-                let (write, job) = self.set_key(KeyWrite::RefreshMinutes(minutes));
-                let written = self.write(move |folder| write.run(folder));
-                return cosmic::task::batch([written, self.after(job)]);
+                return self.choose_key(KeyWrite::RefreshMinutes(minutes));
+            }
+            Message::AlertMark(mark) => return self.choose_key(KeyWrite::AlertMark(mark)),
+            Message::PanelClock(PanelClock(clock)) => {
+                let system = System {
+                    clock,
+                    ..*self.refresh.system()
+                };
+                self.refresh.set_system(system);
             }
             Message::Done(done) => {
                 let from_disk = done.is_load();
@@ -842,12 +874,11 @@ impl Sundog {
     }
 
     /// What the panel button shows at `now`, with the system's zone for a
-    /// forecast that names none. There is no setting for the clock yet, so
-    /// the sunrise and sunset times of the tooltip are on the 12-hour
-    /// clock, as the times of the popup are.
+    /// forecast that names none. The sunrise and sunset times of the
+    /// tooltip are on the clock of the settings, as the times of the popup
+    /// are.
     fn panel_view(&self, now: Time) -> view::Panel {
         let state = view::State {
-            clock: popup::Clock::Twelve,
             system_zone: self.system_zone.as_deref(),
             ..self.refresh.view_state()
         };
@@ -971,13 +1002,25 @@ impl Sundog {
         Some((write, job))
     }
 
-    /// Applies a unit or a refresh interval chosen on the settings page at
-    /// once and hands it back to be written. A new unit only changes the
-    /// texts; a new interval moves the next round, as from the config.
+    /// Applies a setting chosen on the settings page and gives the task
+    /// that writes its key, with the job that the change starts, if any.
+    fn choose_key(&mut self, write: KeyWrite) -> Task<Message> {
+        let (write, job) = self.set_key(write);
+        let written = self.write(move |folder| write.run(folder));
+        cosmic::task::batch([written, self.after(job)])
+    }
+
+    /// Applies a setting other than the place, chosen on the settings
+    /// page, at once and hands it back to be written. A new unit, clock,
+    /// decimal mark or alert mark only changes what is shown; a new
+    /// interval moves the next round, as from the config.
     fn set_key(&mut self, write: KeyWrite) -> (KeyWrite, Option<Job>) {
         let settings = self.changed(|s| match write {
             KeyWrite::Unit(unit) => s.unit = unit,
+            KeyWrite::Clock(clock) => s.clock = clock,
+            KeyWrite::DecimalMark(mark) => s.decimal_mark = mark,
             KeyWrite::RefreshMinutes(minutes) => s.refresh_minutes = minutes,
+            KeyWrite::AlertMark(mark) => s.alert_mark = mark,
         });
         (write, self.apply_settings(settings))
     }
@@ -1028,9 +1071,8 @@ impl Sundog {
                 ),
                 place,
                 attribution: self.geocoder.attribution(),
-                unit: settings.map_or(Settings::default().unit, |s| s.unit),
-                refresh_minutes: settings
-                    .map_or(Settings::default().refresh_minutes, |s| s.refresh_minutes),
+                settings: &settings.cloned().unwrap_or_default(),
+                system: self.refresh.system(),
             },
         )
     }
@@ -1055,11 +1097,8 @@ impl Sundog {
             alert_error: self.refresh.alert_error(),
             expanded: &self.expanded_alerts,
             all_alerts: self.all_alerts,
-            // There are no settings for the clock and the decimal mark
-            // yet; every time of the popup is on the 12-hour clock, and
-            // snow takes the point.
-            clock: popup::Clock::Twelve,
-            decimal_mark: popup::DecimalMark::Point,
+            clock: state.clock,
+            decimal_mark: self.refresh.decimal_mark(),
             coordinates: state.place,
             expansions: self.expansions,
         })
@@ -1265,22 +1304,48 @@ fn place_section(shown: &SettingsView) -> Element<'static, Message> {
     section.into()
 }
 
-/// The section `Units`: one choice of the two sets of units.
+/// One setting as a labelled drop-down list, whose entry at an index sends
+/// the message of the value at the same index.
+fn choice_item<T: Copy + Send + Sync + 'static>(
+    label: &'static str,
+    choice: &page::Choice,
+    values: &'static [T],
+    message: fn(T) -> Message,
+) -> Element<'static, Message> {
+    let list = widget::dropdown(choice.entries.clone(), Some(choice.shown), move |index| {
+        message(values[index])
+    });
+    widget::settings::item(label, list).into()
+}
+
+/// The section `Units`: the lists of the unit, the clock and the decimal
+/// mark, each of which can follow the system on its own.
 fn units_section(shown: &SettingsView) -> Element<'static, Message> {
-    let mut section = widget::column::with_capacity(2).spacing(SPACING);
-    for (unit, label) in page::UNITS {
-        section = section.push(widget::radio(
-            widget::text::body(label),
-            unit,
-            Some(shown.unit),
+    widget::column::with_capacity(3)
+        .push(choice_item(
+            page::UNITS_ITEM,
+            &shown.unit,
+            &page::UNIT_SETTINGS,
             Message::Unit,
-        ));
-    }
-    section.into()
+        ))
+        .push(choice_item(
+            page::CLOCK_ITEM,
+            &shown.clock,
+            &page::CLOCK_SETTINGS,
+            Message::Clock,
+        ))
+        .push(choice_item(
+            page::DECIMAL_MARK_ITEM,
+            &shown.decimal_mark,
+            &page::DECIMAL_MARK_SETTINGS,
+            Message::DecimalMark,
+        ))
+        .spacing(SPACING)
+        .into()
 }
 
 /// The section `Refresh`: the list of refresh intervals, with the one in
-/// use chosen.
+/// use chosen, and the list of how the panel tells of an active alert.
 fn refresh_section(shown: &SettingsView) -> Element<'static, Message> {
     let minutes = shown.refresh_choices.clone();
     let texts: Vec<String> = minutes.iter().map(|m| page::minutes_text(*m)).collect();
@@ -1288,7 +1353,16 @@ fn refresh_section(shown: &SettingsView) -> Element<'static, Message> {
     let list = widget::dropdown(texts, chosen, move |index| {
         Message::RefreshMinutes(minutes[index])
     });
-    widget::settings::item(page::REFRESH_EVERY, list).into()
+    widget::column::with_capacity(2)
+        .push(widget::settings::item(page::REFRESH_EVERY, list))
+        .push(choice_item(
+            page::ALERT_MARK_ITEM,
+            &shown.alert_mark,
+            &page::ALERT_MARKS,
+            Message::AlertMark,
+        ))
+        .spacing(SPACING)
+        .into()
 }
 
 /// Picks the events the applet acts on out of all window events: the
@@ -1518,7 +1592,7 @@ mod tests {
                 .unwrap();
             let done = load.run();
             let celsius = Settings {
-                unit: Unit::Celsius,
+                unit: UnitSetting::Celsius,
                 ..place
             };
             let messages = [
@@ -1917,7 +1991,7 @@ mod tests {
 
         // A change of the unit, which starts no round.
         let celsius = Settings {
-            unit: Unit::Celsius,
+            unit: UnitSetting::Celsius,
             ..place
         };
         let _ = applet.update(Message::Settings(celsius));

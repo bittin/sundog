@@ -9,9 +9,12 @@
 
 use serde::Serialize;
 
+use crate::config::{AlertMark, ClockSetting, DecimalMarkSetting, UnitSetting};
 use crate::geocoder::{self, GeoResult, Outcome};
+use crate::popup::{Clock, DecimalMark};
 use crate::provider::Place;
 use crate::schedule::bounded_minutes;
+use crate::system::System;
 use crate::units::Unit;
 
 /// The section titles of the page, from top to bottom.
@@ -138,11 +141,144 @@ fn leading_number(text: &str) -> Option<(&str, &str)> {
     Some(text.split_at(end))
 }
 
-/// The two choices of the unit, in the order shown, with their labels.
-pub const UNITS: [(Unit, &str); 2] = [
-    (Unit::Fahrenheit, "°F, mph, in"),
-    (Unit::Celsius, "°C, km/h, cm"),
+/// The label of the unit's list.
+pub const UNITS_ITEM: &str = "Units";
+
+/// The label of the clock's list.
+pub const CLOCK_ITEM: &str = "Clock";
+
+/// The label of the decimal mark's list.
+pub const DECIMAL_MARK_ITEM: &str = "Decimal mark";
+
+/// The label of the list of how the panel tells of an active alert.
+pub const ALERT_MARK_ITEM: &str = "Alert mark on the panel";
+
+/// The first words of the first entry of a list that can follow the
+/// system. The entry goes on to say what the system gives now, so that the
+/// user knows what the choice means without looking elsewhere.
+pub const SYSTEM_SETTINGS: &str = "System settings";
+
+/// The values of the unit's list, in the order of its entries.
+pub const UNIT_SETTINGS: [UnitSetting; 3] = [
+    UnitSetting::System,
+    UnitSetting::Fahrenheit,
+    UnitSetting::Celsius,
 ];
+
+/// The values of the clock's list, in the order of its entries.
+pub const CLOCK_SETTINGS: [ClockSetting; 3] = [
+    ClockSetting::System,
+    ClockSetting::TwelveHour,
+    ClockSetting::TwentyFourHour,
+];
+
+/// The values of the decimal mark's list, in the order of its entries.
+pub const DECIMAL_MARK_SETTINGS: [DecimalMarkSetting; 3] = [
+    DecimalMarkSetting::System,
+    DecimalMarkSetting::Point,
+    DecimalMarkSetting::Comma,
+];
+
+/// The values of the alert mark's list, in the order of its entries.
+pub const ALERT_MARKS: [AlertMark; 3] = [AlertMark::SlowBlink, AlertMark::Steady, AlertMark::Off];
+
+/// The words of a set of units.
+fn unit_words(unit: Unit) -> &'static str {
+    match unit {
+        Unit::Fahrenheit => "°F, mph, in",
+        Unit::Celsius => "°C, km/h, cm",
+    }
+}
+
+/// The short words of a clock, for what the system gives.
+fn clock_words(clock: Clock) -> &'static str {
+    match clock {
+        Clock::Twelve => "12-hour",
+        Clock::TwentyFour => "24-hour",
+    }
+}
+
+/// A snow amount written with a decimal mark, as an example of the mark.
+fn mark_words(mark: DecimalMark) -> &'static str {
+    match mark {
+        DecimalMark::Point => "0.6",
+        DecimalMark::Comma => "0,6",
+    }
+}
+
+/// The first entry of a list that follows the system, with what the
+/// system gives now.
+fn system_entry(words: &str) -> String {
+    format!("{SYSTEM_SETTINGS} \u{b7} {words}")
+}
+
+/// A drop-down list as it is drawn: its entries in order and the one shown
+/// as chosen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Choice {
+    pub entries: Vec<String>,
+    pub shown: usize,
+}
+
+/// The entry of `value` among `values`. Every value of a setting has its
+/// entry, so the first is only there to give a total function.
+fn position<T: PartialEq>(values: &[T], value: &T) -> usize {
+    values.iter().position(|v| v == value).unwrap_or(0)
+}
+
+/// The unit's list: the system's units first, then the two sets.
+pub fn unit_choice(setting: UnitSetting, system: &System) -> Choice {
+    Choice {
+        entries: vec![
+            system_entry(unit_words(system.unit)),
+            unit_words(Unit::Fahrenheit).to_owned(),
+            unit_words(Unit::Celsius).to_owned(),
+        ],
+        shown: position(&UNIT_SETTINGS, &setting),
+    }
+}
+
+/// The clock's list: the panel clock's first, then the two clocks, each
+/// with a time of the evening written on it.
+pub fn clock_choice(setting: ClockSetting, system: &System) -> Choice {
+    Choice {
+        entries: vec![
+            system_entry(clock_words(system.clock)),
+            "12-hour (6:10 PM)".to_owned(),
+            "24-hour (18:10)".to_owned(),
+        ],
+        shown: position(&CLOCK_SETTINGS, &setting),
+    }
+}
+
+/// The decimal mark's list: the locale's first, then the two marks.
+pub fn decimal_mark_choice(setting: DecimalMarkSetting, system: &System) -> Choice {
+    Choice {
+        entries: vec![
+            system_entry(mark_words(system.decimal_mark)),
+            mark_words(DecimalMark::Point).to_owned(),
+            mark_words(DecimalMark::Comma).to_owned(),
+        ],
+        shown: position(&DECIMAL_MARK_SETTINGS, &setting),
+    }
+}
+
+/// The alert mark's list. The system has no such setting, so there is no
+/// entry that follows it.
+pub fn alert_mark_choice(mark: AlertMark) -> Choice {
+    Choice {
+        entries: ALERT_MARKS
+            .iter()
+            .map(|mark| match mark {
+                AlertMark::SlowBlink => "Slow blink",
+                AlertMark::Steady => "Steady",
+                AlertMark::Off => "Off",
+            })
+            .map(str::to_owned)
+            .collect(),
+        shown: position(&ALERT_MARKS, &mark),
+    }
+}
 
 /// The label of the refresh interval's list.
 pub const REFRESH_EVERY: &str = "Refresh every";
@@ -293,12 +429,17 @@ pub struct SettingsView {
     pub coordinates_field: String,
     /// Why the typed coordinates were refused, when they were.
     pub coordinates_message: Option<&'static str>,
-    /// The configured unit, which the unit's control shows as chosen.
-    pub unit: Unit,
+    /// The lists of the unit, the clock and the decimal mark, each with
+    /// the configured value shown as chosen.
+    pub unit: Choice,
+    pub clock: Choice,
+    pub decimal_mark: Choice,
     /// The refresh intervals offered, in minutes, in order.
     pub refresh_choices: Vec<u32>,
     /// The interval shown as chosen, in minutes.
     pub refresh_shown: u32,
+    /// The list of how the panel tells of an active alert.
+    pub alert_mark: Choice,
 }
 
 /// Everything besides the page's own state that the page shows.
@@ -307,9 +448,11 @@ pub struct Inputs<'a> {
     pub place_line: String,
     pub place: Option<&'a Place>,
     pub attribution: &'static str,
-    pub unit: Unit,
-    /// The configured refresh interval, before it is held to its bounds.
-    pub refresh_minutes: u32,
+    /// The settings as configured, or their defaults before the first
+    /// reading.
+    pub settings: &'a crate::config::Settings,
+    /// What the settings that follow the system take now.
+    pub system: &'a System,
 }
 
 /// The settings page from its state and the applet's.
@@ -328,7 +471,8 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
                 .collect(),
         ),
     };
-    let (refresh_choices, refresh_shown) = refresh_choices(inputs.refresh_minutes);
+    let settings = inputs.settings;
+    let (refresh_choices, refresh_shown) = refresh_choices(settings.refresh_minutes);
     SettingsView {
         sections: SECTIONS.to_vec(),
         place,
@@ -338,9 +482,12 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
         attribution: inputs.attribution,
         coordinates_field: page.coordinates_field.clone(),
         coordinates_message: page.coordinates_message,
-        unit: inputs.unit,
+        unit: unit_choice(settings.unit, inputs.system),
+        clock: clock_choice(settings.clock, inputs.system),
+        decimal_mark: decimal_mark_choice(settings.decimal_mark, inputs.system),
         refresh_choices,
         refresh_shown,
+        alert_mark: alert_mark_choice(settings.alert_mark),
     }
 }
 
@@ -376,18 +523,91 @@ mod tests {
                 "The longitude is a number from -180 to 180",
             ),
             (REFRESH_EVERY, "Refresh every"),
+            (UNITS_ITEM, "Units"),
+            (CLOCK_ITEM, "Clock"),
+            (DECIMAL_MARK_ITEM, "Decimal mark"),
+            (ALERT_MARK_ITEM, "Alert mark on the panel"),
+            (SYSTEM_SETTINGS, "System settings"),
         ];
         for (constant, written) in texts {
             assert_eq!(constant, written);
         }
         assert_eq!(SECTIONS, ["Place", "Units", "Refresh"]);
-        assert_eq!(
-            UNITS,
-            [
-                (Unit::Fahrenheit, "°F, mph, in"),
-                (Unit::Celsius, "°C, km/h, cm"),
-            ]
-        );
+    }
+
+    /// The system value of a row of the table of choices, for the setting
+    /// of that row; the other two values are those of a system that says
+    /// nothing.
+    fn system_of(setting: &str, value: &str) -> System {
+        let mut system = System::default();
+        match (setting, value) {
+            ("unit", "fahrenheit") => system.unit = Unit::Fahrenheit,
+            ("unit", "celsius") => system.unit = Unit::Celsius,
+            ("clock", "12") => system.clock = Clock::Twelve,
+            ("clock", "24") => system.clock = Clock::TwentyFour,
+            ("decimal_mark", "point") => system.decimal_mark = DecimalMark::Point,
+            ("decimal_mark", "comma") => system.decimal_mark = DecimalMark::Comma,
+            other => panic!("unknown system value {other:?}"),
+        }
+        system
+    }
+
+    // Each row of the table of choices, for the unit, the clock and the
+    // decimal mark: with the key's configured value and the system's value
+    // of the row, the list has the row's three entries in order, the first
+    // saying what the system gives, the row's entry is shown as chosen,
+    // and the value that applies is the row's: the system's for `System`,
+    // else the one configured.
+    #[test]
+    fn each_row_of_the_choices_gives_its_entries_and_its_value() {
+        let rows = crate::testing::v02::read_tsv("expected/settings/choices.tsv");
+        assert_eq!(rows.len(), 18);
+        for row in rows {
+            let (key, config) = (row["setting"].as_str(), row["config"].as_str());
+            let system = system_of(key, &row["system"]);
+            let (choice, applied) = match key {
+                "unit" => {
+                    let setting: UnitSetting = ron::from_str(config).unwrap();
+                    let applied = match setting.applied(&system) {
+                        Unit::Fahrenheit => "fahrenheit",
+                        Unit::Celsius => "celsius",
+                    };
+                    (unit_choice(setting, &system), applied)
+                }
+                "clock" => {
+                    let setting: ClockSetting = ron::from_str(config).unwrap();
+                    let applied = match setting.applied(&system) {
+                        Clock::Twelve => "12",
+                        Clock::TwentyFour => "24",
+                    };
+                    (clock_choice(setting, &system), applied)
+                }
+                "decimal_mark" => {
+                    let setting: DecimalMarkSetting = ron::from_str(config).unwrap();
+                    let applied = match setting.applied(&system) {
+                        DecimalMark::Point => "point",
+                        DecimalMark::Comma => "comma",
+                    };
+                    (decimal_mark_choice(setting, &system), applied)
+                }
+                other => panic!("unknown setting {other}"),
+            };
+            let name = format!("{key} {config} {}", row["system"]);
+            assert_eq!(choice.entries.join(" | "), row["entries"], "{name}");
+            assert_eq!(choice.shown.to_string(), row["shown"], "{name}");
+            assert_eq!(applied, row["applied"], "{name}");
+        }
+    }
+
+    // The alert mark's list has the three entries in order, with no entry
+    // for the system, and shows the entry of the configured value.
+    #[test]
+    fn the_alert_mark_list_shows_the_configured_value() {
+        for (index, mark) in ALERT_MARKS.into_iter().enumerate() {
+            let choice = alert_mark_choice(mark);
+            assert_eq!(choice.entries, ["Slow blink", "Steady", "Off"]);
+            assert_eq!(choice.shown, index);
+        }
     }
 
     // Each typed text of the table of typed coordinates is read as the

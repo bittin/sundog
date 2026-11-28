@@ -20,6 +20,7 @@ mod refresh;
 mod schedule;
 mod settings;
 mod sky;
+mod system;
 #[cfg(test)]
 mod test_provider;
 #[cfg(test)]
@@ -52,6 +53,9 @@ pub fn take_logged() -> Vec<String> {
 }
 
 fn main() -> cosmic::iced::Result {
+    // First, while the process has one thread: the reading of the decimal
+    // mark changes the process's locale for a moment.
+    let system = system::System::read_at_start();
     let panel = panel::PanelInputs::from_environment();
     let open = popup::start_page(std::env::var_os(popup::OPEN_VARIABLE).as_deref()).unwrap_or_else(
         |line| {
@@ -63,6 +67,7 @@ fn main() -> cosmic::iced::Result {
         panel,
         open,
         system_zone: popup::system_zone_name(),
+        system,
     };
     cosmic::app::run::<applet::Sundog>(window::app_settings(&start.panel), start)
 }
