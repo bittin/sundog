@@ -343,6 +343,21 @@ pub(crate) mod tests {
         }
     }
 
+    // Each case gives the whole About page of its expected file, written
+    // out as plain data: every field of the file with its value, each
+    // source row and link among them, and no field that the file does not
+    // have. Leaving a field out of the page fails here.
+    #[test]
+    fn each_about_page_matches_its_expected_page_field_by_field() {
+        for case in CASES {
+            let got = crate::testing::to_json(&view_of(case));
+            let expected = expected(case)["view"].clone();
+            let mut out = Vec::new();
+            crate::testing::differences(&got, &expected, "$", &mut out);
+            assert!(out.is_empty(), "{case}: {out:?}");
+        }
+    }
+
     // Each case gives the card of data sources of its expected file, with
     // the name and the credit that the provider and the geocoder give: in
     // use with its age, waiting, with no place, and the message of a

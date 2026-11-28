@@ -294,8 +294,9 @@ pub enum Clock {
     TwentyFour,
 }
 
-/// The forecast page.
-#[derive(Clone, Debug, PartialEq)]
+/// The forecast page, as plain data with no type of the toolkit, so that a
+/// test can compare all of it with an expected page.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ForecastView {
     pub header: Header,
     /// The alert section, which comes before the rest of the body whether
@@ -1311,6 +1312,99 @@ mod tests {
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             assert_eq!(to_json(&view.current), expected["current"], "{name}");
         });
+    }
+
+    /// The fields of the forecast page that the expected forecast files
+    /// hold.
+    const EXPECTED_FIELDS: [&str; 7] = [
+        "header",
+        "current",
+        "hourly",
+        "hourly_note",
+        "daily",
+        "daily_texts",
+        "daily_note",
+    ];
+
+    /// The other fields of the forecast page: the alert block, which the
+    /// alert cases hold, the text of the one card without a forecast, the
+    /// menu, and whether each of the two cards is expanded.
+    const OTHER_FIELDS: [&str; 5] = [
+        "alerts",
+        "message",
+        "menu",
+        "current_expanded",
+        "daily_expanded",
+    ];
+
+    /// The names of the fields of a page as plain data, in name order.
+    fn field_names(page: &Value) -> Vec<String> {
+        let mut names: Vec<String> = page.as_object().unwrap().keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// `names` in name order, to compare with `field_names`.
+    fn sorted(names: &[&str]) -> Vec<String> {
+        let mut names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+        names.sort();
+        names
+    }
+
+    // For every case of the expected forecast pages of 0.2 in both units,
+    // the whole forecast page, written out as plain data, equals the page
+    // of the file field by field: each field of the file is on the page,
+    // down to each tile and each column, with its value, texts exactly and
+    // numbers within the bound. Leaving any field out of the page fails
+    // here. The page has no field beyond those of the file but the alert
+    // block, empty with no alert list, the menu, the text of the card
+    // without a forecast, none here since each case has one, and the two
+    // expansions, both collapsed as when the popup opens.
+    #[test]
+    fn every_forecast_page_matches_its_expected_page_field_by_field() {
+        let mut all = EXPECTED_FIELDS.to_vec();
+        all.extend(OTHER_FIELDS);
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            assert_eq!(field_names(&expected), sorted(&EXPECTED_FIELDS), "{name}");
+            let mut page = to_json(&view);
+            assert_eq!(field_names(&page), sorted(&all), "{name}");
+            let fields = page.as_object_mut().unwrap();
+            assert_eq!(fields["alerts"], to_json(&AlertsView::default()), "{name}");
+            assert_eq!(fields["message"], Value::Null, "{name}");
+            assert_eq!(fields["menu"], Value::Bool(true), "{name}");
+            assert_eq!(fields["current_expanded"], Value::Bool(false), "{name}");
+            assert_eq!(fields["daily_expanded"], Value::Bool(false), "{name}");
+            for other in OTHER_FIELDS {
+                fields.remove(other);
+            }
+            let mut out = Vec::new();
+            crate::testing::differences(&page, &expected, "$", &mut out);
+            assert!(out.is_empty(), "{name}: {out:?}");
+        });
+    }
+
+    // For each alert case of 0.2, with no forecast and with the Denver
+    // forecast, the alert block of the whole forecast page, written out as
+    // plain data, equals the block of the case field by field, down to
+    // each card and its statement: the page holds every field of the case
+    // and no other.
+    #[test]
+    fn every_alert_case_is_the_alert_block_of_the_forecast_page() {
+        let denver = sample_model();
+        for (name, case) in alert_cases() {
+            for model in [None, Some(&denver)] {
+                let page = alert_page(&case["input"], model, &BTreeSet::new(), false);
+                let page = to_json(&page);
+                let mut out = Vec::new();
+                crate::testing::differences(&page["alerts"], &case["alerts"], "$", &mut out);
+                assert!(
+                    out.is_empty(),
+                    "{name}, forecast {}: {out:?}",
+                    model.is_some()
+                );
+                assert_eq!(page["current"].is_null(), model.is_none(), "{name}");
+            }
+        }
     }
 
     /// The differences between a part of the page and its expected value,

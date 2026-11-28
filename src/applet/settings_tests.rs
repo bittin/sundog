@@ -1492,6 +1492,160 @@ fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
     }
 }
 
+/// The fields of the settings page as plain data, in name order.
+const SETTINGS_FIELDS: [&str; 15] = [
+    "alert_mark",
+    "attribution",
+    "clock",
+    "coordinates_field",
+    "coordinates_message",
+    "decimal_mark",
+    "groups",
+    "places",
+    "places_note",
+    "refresh_choices",
+    "refresh_shown",
+    "results",
+    "search_field",
+    "search_message",
+    "unit",
+];
+
+/// Checks the whole settings page of `applet`, written out as plain data:
+/// its fields, the rows and the message that a sequence of My places
+/// expects, and each drop-down as the table of choices and the table of
+/// intervals give it for the settings that the applet holds now.
+fn check_settings_page(
+    applet: &Sundog,
+    rows: &serde_json::Value,
+    message: &serde_json::Value,
+    label: &str,
+) {
+    let page = crate::testing::to_json(&applet.settings_view());
+    let mut fields: Vec<&str> = page
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    fields.sort();
+    assert_eq!(fields, SETTINGS_FIELDS, "{label}");
+    assert_eq!(page["places"], *rows, "{label}");
+    let empty = rows.as_array().unwrap().is_empty();
+    let note = empty.then_some(crate::places::EMPTY);
+    assert_eq!(page["places_note"], serde_json::json!(note), "{label}");
+    assert_eq!(page["coordinates_message"], *message, "{label}");
+    assert_eq!(
+        page["groups"],
+        serde_json::json!(crate::settings::GROUPS),
+        "{label}"
+    );
+    assert_eq!(page["search_message"], serde_json::Value::Null, "{label}");
+
+    let settings = applet.refresh.settings().unwrap();
+    let system = applet.refresh.system();
+    let system_values = [
+        (
+            "unit",
+            ron::to_string(&settings.unit).unwrap(),
+            match system.unit {
+                crate::units::Unit::Fahrenheit => "fahrenheit",
+                crate::units::Unit::Celsius => "celsius",
+            },
+        ),
+        (
+            "clock",
+            ron::to_string(&settings.clock).unwrap(),
+            match system.clock {
+                popup::Clock::Twelve => "12",
+                popup::Clock::TwentyFour => "24",
+            },
+        ),
+        (
+            "decimal_mark",
+            ron::to_string(&settings.decimal_mark).unwrap(),
+            match system.decimal_mark {
+                popup::DecimalMark::Point => "point",
+                popup::DecimalMark::Comma => "comma",
+            },
+        ),
+    ];
+    let choices = crate::testing::v02::read_tsv("expected/settings/choices.tsv");
+    for (key, config, system) in system_values {
+        let row = choices
+            .iter()
+            .find(|r| r["setting"] == key && r["config"] == config && r["system"] == system)
+            .unwrap_or_else(|| panic!("{label}: no choice row for {key} {config} {system}"));
+        let entries: Vec<&str> = page[key]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e.as_str().unwrap())
+            .collect();
+        assert_eq!(entries.join(" | "), row["entries"], "{label}: {key}");
+        assert_eq!(
+            page[key]["shown"].to_string(),
+            row["shown"],
+            "{label}: {key}"
+        );
+    }
+
+    let intervals = crate::testing::v02::read_tsv("expected/settings/intervals.tsv");
+    let minutes = settings.refresh_minutes.to_string();
+    let row = intervals
+        .iter()
+        .find(|r| r["config"] == minutes)
+        .unwrap_or_else(|| panic!("{label}: no interval row for {minutes}"));
+    let offered: Vec<String> = page["refresh_choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| crate::settings::minutes_text(m.as_u64().unwrap() as u32))
+        .collect();
+    assert_eq!(offered.join(", "), row["options"], "{label}");
+    let shown = crate::settings::minutes_text(page["refresh_shown"].as_u64().unwrap() as u32);
+    assert_eq!(shown, row["selected"], "{label}");
+
+    let marks = crate::settings::ALERT_MARKS;
+    let mark = marks
+        .iter()
+        .position(|m| *m == settings.alert_mark)
+        .unwrap();
+    assert_eq!(
+        page["alert_mark"],
+        serde_json::json!({"entries": ["Slow blink", "Steady", "Off"], "shown": mark}),
+        "{label}"
+    );
+}
+
+// The whole settings page, written out as plain data, at the start of each
+// sequence of My places and after each of its steps: the page has its
+// fields and no other, the rows and the message of the sequence, the note
+// of an empty list exactly when it has no row, and the unit, the clock, the
+// decimal mark, the refresh interval and the alert mark as the tables of
+// choices and intervals give them for the settings of that moment.
+#[test]
+fn the_settings_page_of_each_step_of_each_sequence_is_plain_data() {
+    for name in SEQUENCES {
+        let case = crate::testing::v02::expected(&format!("expected/settings/places/{name}.json"));
+        let (settings, _) = start_of(name, &case["start"]);
+        let mut applet = applet_with(settings, &[]);
+        open_settings(&mut applet);
+        let none = serde_json::Value::Null;
+        check_settings_page(
+            &applet,
+            &case["initial"]["rows"],
+            &none,
+            &format!("{name} start"),
+        );
+        for (index, want) in case["steps"].as_array().unwrap().iter().enumerate() {
+            let label = format!("{name} step {index} {}", want["action"]);
+            let _ = step(&mut applet, want);
+            check_settings_page(&applet, &want["after"]["rows"], &want["message"], &label);
+        }
+    }
+}
+
 // A forecast for a place added by its coordinates, with no name, arrives
 // with the name of a place nearby: the entry takes that name, the list is
 // written with it, and `place_name` stays `None`. A second forecast
