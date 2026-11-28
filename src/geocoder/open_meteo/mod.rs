@@ -7,6 +7,7 @@
 use serde_json::{Map, Value};
 
 use super::{GeoResult, Geocoder, MAX_RESULTS, Outcome, SearchError};
+use crate::about::Source;
 use crate::http::{Transport, TransportError, USER_AGENT};
 
 /// The start of every search URL; the text follows it.
@@ -19,6 +20,9 @@ const PARAMETERS: &str = "&count=10&language=en&format=json";
 /// The credit line that the service's terms and the GeoNames licence ask
 /// for.
 const ATTRIBUTION: &str = "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)";
+
+/// The name of the service on the About page and in its copied details.
+const NAME: &str = "Open-Meteo geocoder";
 
 /// The headers of a search, and no others: the same identity as the
 /// weather requests, and the kind of answer wanted. Nothing else that could
@@ -51,6 +55,16 @@ impl Geocoder for OpenMeteo {
 
     fn attribution(&self) -> &'static str {
         ATTRIBUTION
+    }
+
+    // The page names the service without its host, which the name already
+    // makes plain.
+    fn source(&self) -> Source {
+        Source {
+            name: NAME,
+            address: None,
+            attribution: ATTRIBUTION,
+        }
     }
 }
 

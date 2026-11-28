@@ -43,7 +43,9 @@ fn names_in(text: &str) -> Vec<&'static str> {
 // Every source file outside the provider layer is free of the service's
 // names, and there are such files to check. The file of the alert model,
 // which also orders the alert levels, is among them, since the code that
-// holds and orders alerts must work the same for every service.
+// holds and orders alerts must work the same for every service. So are
+// the two files of the About page, which shows the service's name as the
+// provider gives it.
 #[test]
 fn no_source_file_outside_the_provider_layer_names_a_provider() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -64,6 +66,8 @@ fn no_source_file_outside_the_provider_layer_names_a_provider() {
     }
     assert!(checked.len() >= 4, "only {} files checked", checked.len());
     assert!(checked.contains(&Path::new("provider").join("alerts.rs")));
+    assert!(checked.contains(&Path::new("about.rs").to_path_buf()));
+    assert!(checked.contains(&Path::new("applet").join("about_ui.rs")));
     assert!(found.is_empty(), "{found:?}");
 }
 

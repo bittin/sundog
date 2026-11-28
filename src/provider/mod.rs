@@ -484,6 +484,11 @@ pub trait Provider: Send + Sync {
     /// A short fixed text that names the provider in the cache file.
     fn identity(&self) -> &'static str;
 
+    /// How the service names itself on the About page, with its address
+    /// and the credit line that its data asks for, so that the page names
+    /// none.
+    fn source(&self) -> crate::about::Source;
+
     /// Makes the model of a place at `now`, using the answers of the cache
     /// that are still fresh, asking for the others, and keeping the new
     /// answers in the cache.

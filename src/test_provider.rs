@@ -203,6 +203,10 @@ impl Provider for Almanac {
         "almanac"
     }
 
+    fn source(&self) -> crate::about::Source {
+        crate::about::TEST_SOURCE
+    }
+
     fn fetch(
         &self,
         place: &Place,

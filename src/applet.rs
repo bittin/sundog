@@ -16,12 +16,14 @@ use cosmic::widget::wayland::tooltip::widget::Tooltip;
 use cosmic::widget::{self, autosize};
 use cosmic::{Element, theme};
 
+use crate::about;
 use crate::config::{
     AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlacesWrite, Settings,
     UnitSetting,
 };
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
+use crate::links;
 use crate::panel::{Metrics, PanelInputs, TextStyle};
 use crate::places;
 use crate::popup::{self, ForecastView, Page};
@@ -116,6 +118,22 @@ impl SearchJob {
     }
 }
 
+/// What the build says about itself on the About page.
+#[derive(Clone, Copy, Debug)]
+struct Build {
+    version: &'static str,
+    package: Option<&'static str>,
+}
+
+impl Build {
+    /// This binary's version and package value, both fixed when it was
+    /// built.
+    const THIS: Build = Build {
+        version: env!("CARGO_PKG_VERSION"),
+        package: crate::package::VALUE,
+    };
+}
+
 /// The class of the panel button: libcosmic's style for a button in the
 /// panel, which shows its hover and press states the way the panel's own
 /// applets do.
@@ -164,6 +182,16 @@ pub struct Sundog {
     /// The number of the last search sent, which tells its answer from
     /// those of earlier searches.
     last_search: u64,
+    /// When the last search of this run was answered, and its error when it
+    /// failed. The About page tells from it what the search is doing; it
+    /// outlives the popup, unlike the settings page's own state.
+    search_answer: Option<(Time, Option<geocoder::SearchError>)>,
+    /// The version and the package value of the build, which the About
+    /// page shows. A test sets other values to show the page of another
+    /// build.
+    build: Build,
+    /// How a link of the About page is opened.
+    opener: links::Opener,
     /// Where a place chosen on the settings page is written.
     config_folder: Folder,
     /// What the watch of the settings read last, until it has seen no
@@ -305,6 +333,14 @@ pub enum Message {
     /// opening the popup, showing the tooltip, closing a card or showing
     /// the hidden cards do not, so that a glance silences no warning.
     StatementOpened(String),
+    /// A link of the About page was pressed, with its address.
+    OpenLink(String),
+    /// The opener handed the address on.
+    LinkOpened,
+    /// The opener failed for the address, with what went wrong.
+    LinkFailed(String, String),
+    /// `Copy details` was pressed.
+    CopyDetails,
     /// A popup to open or close, passed on to libcosmic.
     Surface(cosmic::surface::Action<Message>),
     /// The 5 s of one frame of the blinking alert mark have passed. It
@@ -568,6 +604,14 @@ impl Sundog {
             geocoder: geocoder::geocoder(),
             settings_page: SettingsPage::default(),
             last_search: 0,
+            search_answer: None,
+            build: Build::THIS,
+            #[cfg(not(test))]
+            opener: links::through_portal,
+            // A test never opens a real link: one that wants a press to
+            // reach an opener sets one of its own.
+            #[cfg(test)]
+            opener: tests::refusing_opener,
             #[cfg(not(test))]
             config_folder: Folder::Account,
             // A test that runs a write lands it in a folder of its own,
@@ -650,7 +694,15 @@ impl Sundog {
                     });
                 }
             }
-            Message::Found(id, text, outcome) => self.settings_page.found(id, &text, outcome),
+            Message::Found(id, text, outcome) => {
+                // Only the answer of the last search sent tells what the
+                // search does now; an earlier one that arrives late is
+                // older news.
+                if id == self.last_search {
+                    self.search_answer = Some(((self.wall)(), outcome.as_ref().err().cloned()));
+                }
+                self.settings_page.found(id, &text, outcome);
+            }
             Message::Choose(index) => {
                 let applied = self.add_result(index);
                 return self.write_places(applied);
@@ -809,6 +861,26 @@ impl Sundog {
             }
             Message::StatementOpened(id) => {
                 self.refresh.statement_opened(&id, (self.wall)());
+            }
+            Message::OpenLink(address) => {
+                // The popup closes at once, whatever the opener does, so
+                // that the browser it opens is not covered; the call runs
+                // as a task of its own, since the portal can be slow.
+                let opener = self.opener;
+                let open = cosmic::task::future(async move {
+                    match opener(address.clone()).await {
+                        Ok(()) => Message::LinkOpened,
+                        Err(error) => Message::LinkFailed(address, error),
+                    }
+                });
+                return cosmic::task::batch([self.close_popup(), open]);
+            }
+            Message::LinkOpened => {}
+            Message::LinkFailed(address, error) => {
+                crate::log(&format!("could not open {address}: {error}"));
+            }
+            Message::CopyDetails => {
+                return cosmic::iced::clipboard::write(self.about_view().copy);
             }
             Message::Blink => {}
             Message::Surface(action) => {
@@ -1125,6 +1197,34 @@ impl Sundog {
         )
     }
 
+    /// The About page at the time of the wall clock, from memory only.
+    fn about_view(&self) -> about::AboutView {
+        let now = (self.wall)();
+        let state = self.refresh.view_state();
+        about::about_view(&about::Inputs {
+            version: self.build.version,
+            package: self.build.package,
+            forecast: about::ForecastState {
+                place: self.refresh.place().is_some(),
+                age_seconds: state.model.map(|model| model.age_seconds(now)),
+                error: state.error.cloned(),
+            },
+            forecast_source: self.refresh.source(),
+            search: about::SearchState {
+                // A clock that moved back gives an answer of just now.
+                age_seconds: self
+                    .search_answer
+                    .as_ref()
+                    .map(|(at, _)| now.seconds_since(*at).max(0)),
+                error: self
+                    .search_answer
+                    .as_ref()
+                    .and_then(|(_, error)| error.clone()),
+            },
+            search_source: self.geocoder.source(),
+        })
+    }
+
     /// The forecast page at the time of the wall clock, from memory only.
     fn forecast_view(&self) -> ForecastView {
         let state = self.refresh.view_state();
@@ -1177,7 +1277,7 @@ impl Sundog {
         match page {
             Page::Forecast => forecast::forecast_page(forecast),
             Page::Settings => settings_page(self.settings_view(), &forecast.alerts),
-            Page::About => forecast::about_page(&forecast.alerts),
+            Page::About => about_ui::about_page(self.about_view(), &forecast.alerts),
         }
     }
 
@@ -1365,11 +1465,14 @@ fn on_background(theme: &cosmic::Theme) -> Color {
     theme.cosmic().background(theme.transparent).on.into()
 }
 
+mod about_ui;
 mod alerts;
 mod forecast;
 mod settings_ui;
 use settings_ui::settings_page;
 
+#[cfg(test)]
+mod about_tests;
 #[cfg(test)]
 mod alert_steps_tests;
 #[cfg(test)]
@@ -1570,6 +1673,26 @@ mod tests {
         if let Some(message) = window_events(event, event::Status::Ignored, id) {
             let _ = applet.update(message);
         }
+    }
+
+    thread_local! {
+        /// The addresses that the test openers of this thread were asked
+        /// to open, in order.
+        pub(super) static OPENED: std::cell::RefCell<Vec<String>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// The opener of every test applet: it opens nothing, keeps the
+    /// address, and fails as a system with no portal would.
+    pub(super) fn refusing_opener(address: String) -> links::Opening {
+        OPENED.with(|opened| opened.borrow_mut().push(address));
+        Box::pin(async { Err("no portal in the tests".to_owned()) })
+    }
+
+    /// An opener that keeps the address and says it was handed on.
+    pub(super) fn accepting_opener(address: String) -> links::Opening {
+        OPENED.with(|opened| opened.borrow_mut().push(address));
+        Box::pin(async { Ok(()) })
     }
 
     /// A config root of its own for each test applet.
@@ -1779,6 +1902,10 @@ mod tests {
     impl crate::provider::Provider for Turns {
         fn identity(&self) -> &'static str {
             "turns"
+        }
+
+        fn source(&self) -> crate::about::Source {
+            crate::about::TEST_SOURCE
         }
 
         fn fetch(

@@ -169,6 +169,10 @@ pub mod glyphs {
     pub const DELETE: &[u8] = glyph!("delete");
     /// A result of the place search, which adds the place when pressed.
     pub const LIST_ADD: &[u8] = glyph!("list-add");
+    /// The end of a link that opens in the browser.
+    pub const EXTERNAL_LINK: &[u8] = glyph!("external-link");
+    /// The button that copies text to the clipboard.
+    pub const COPY: &[u8] = glyph!("copy");
 
     /// Every glyph by the name that the view state gives it, which is the
     /// file name without `-symbolic.svg`. The glyphs that no page draws
@@ -189,8 +193,8 @@ pub mod glyphs {
         ("delete", DELETE),
         ("list-add", LIST_ADD),
         ("search", glyph!("search")),
-        ("external-link", glyph!("external-link")),
-        ("copy", glyph!("copy")),
+        ("external-link", EXTERNAL_LINK),
+        ("copy", COPY),
         ("warning", WARNING),
     ];
 

@@ -96,6 +96,10 @@ pub trait Geocoder: Send + Sync {
     /// The credit line that the service's terms ask to be shown wherever
     /// its results are.
     fn attribution(&self) -> &'static str;
+
+    /// How the service names itself on the About page, so that the page
+    /// names none.
+    fn source(&self) -> crate::about::Source;
 }
 
 /// The geocoder that the applet uses, sending its requests through a real
@@ -120,13 +124,17 @@ pub fn message(text: &str, outcome: &Outcome) -> Option<String> {
     match outcome {
         Ok(results) if results.is_empty() => Some(format!("No place found for \"{text}\"")),
         Ok(_) => None,
-        Err(SearchError::Network) => Some("No connection to the place search".to_owned()),
-        Err(SearchError::Service(status)) => {
-            Some(format!("The place search did not answer (HTTP {status})"))
-        }
-        Err(SearchError::Data) => {
-            Some("The place search sent an answer that could not be read".to_owned())
-        }
+        Err(error) => Some(error_message(error)),
+    }
+}
+
+/// The message of a search that failed, as the settings page and the
+/// About page show it.
+pub fn error_message(error: &SearchError) -> String {
+    match error {
+        SearchError::Network => "No connection to the place search".to_owned(),
+        SearchError::Service(status) => format!("The place search did not answer (HTTP {status})"),
+        SearchError::Data => "The place search sent an answer that could not be read".to_owned(),
     }
 }
 
@@ -190,5 +198,23 @@ mod tests {
         }
         assert!(read > 10, "only {read} source files were read");
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    // The source files of the About page, its state and its drawing, are
+    // read in any case for the words that name the place search; none has
+    // one, so the name on the page comes from the geocoder alone. The test
+    // of the provider's names covers the forecast's service in the same
+    // files.
+    #[test]
+    fn the_about_page_names_no_place_search_in_its_own_code() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for file in ["about.rs", "applet/about_ui.rs"] {
+            let text = std::fs::read_to_string(src.join(file))
+                .unwrap()
+                .to_lowercase();
+            for word in SERVICE_WORDS {
+                assert!(!text.contains(word), "{file}: {word}");
+            }
+        }
     }
 }

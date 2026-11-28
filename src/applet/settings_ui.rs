@@ -76,34 +76,10 @@ pub(super) fn settings_parts(shown: &SettingsView, alerts_shown: bool) -> Vec<Se
     parts
 }
 
-/// The settings page: a top row with the way back and the title over a
-/// divider, then the parts of `settings_parts`. Every change on the page
+/// The settings page: the frame of `page_frame` with the title
+/// `Settings`, then the parts of `settings_parts`. Every change on the page
 /// applies at once; there is nothing to save.
 pub(super) fn settings_page(shown: SettingsView, alerts: &AlertsView) -> Element<'static, Message> {
-    let back = widget::button::custom(
-        widget::row::with_capacity(2)
-            .push(glyph(glyphs::GO_PREVIOUS, BACK_GLYPH, on_background))
-            .push(widget::text::body(popup::BACK))
-            .spacing(TOP_GAP / 2.0)
-            .align_y(Alignment::Center),
-    )
-    .class(theme::Button::Text)
-    .on_press(Message::Show(Page::Forecast));
-    let top = widget::row::with_capacity(2)
-        .push(back)
-        .push(
-            widget::text(popup::SETTINGS)
-                .size(TITLE_SIZE)
-                .font(cosmic::font::bold()),
-        )
-        .spacing(TOP_GAP)
-        .height(Length::Fixed(TOP_ROW))
-        .align_y(Alignment::Center);
-    let divider = widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
-        .width(Length::Fill)
-        .height(Length::Fixed(1.0))
-        .class(theme::Container::custom(divider_style));
-
     let mut body = widget::column::with_capacity(11);
     for part in settings_parts(&shown, alerts.shown) {
         body = match part {
@@ -120,8 +96,40 @@ pub(super) fn settings_page(shown: SettingsView, alerts: &AlertsView) -> Element
                 .push(group_card(group_rows(title, &shown))),
         };
     }
-    // As on the forecast page, a long list scrolls inside the popup's
-    // largest height, below the top row.
+    page_frame(popup::SETTINGS, body)
+}
+
+/// The frame of the settings and the About page: a top row with the way
+/// back and the title over a divider, then `body`, which scrolls inside
+/// the popup's largest height, as on the forecast page.
+pub(super) fn page_frame(
+    title: &'static str,
+    body: widget::Column<'static, Message, cosmic::Theme>,
+) -> Element<'static, Message> {
+    let back = widget::button::custom(
+        widget::row::with_capacity(2)
+            .push(glyph(glyphs::GO_PREVIOUS, BACK_GLYPH, on_background))
+            .push(widget::text::body(popup::BACK))
+            .spacing(TOP_GAP / 2.0)
+            .align_y(Alignment::Center),
+    )
+    .class(theme::Button::Text)
+    .on_press(Message::Show(Page::Forecast));
+    let top = widget::row::with_capacity(2)
+        .push(back)
+        .push(
+            widget::text(title)
+                .size(TITLE_SIZE)
+                .font(cosmic::font::bold()),
+        )
+        .spacing(TOP_GAP)
+        .height(Length::Fixed(TOP_ROW))
+        .align_y(Alignment::Center);
+    let divider = widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
+        .width(Length::Fill)
+        .height(Length::Fixed(1.0))
+        .class(theme::Container::custom(divider_style));
+
     let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - TOP_ROW - 1.0 - 2.0 * TOP_GAP;
     let body = widget::container(
         widget::scrollable(body.width(Length::Fill))
@@ -177,6 +185,15 @@ fn group_rows(title: &str, shown: &SettingsView) -> Vec<Element<'static, Message
 
 /// A group's card: its rows, each padded, with a divider between two rows.
 fn group_card(rows: Vec<Element<'static, Message>>) -> Element<'static, Message> {
+    list_card(rows, ROW_PADDING)
+}
+
+/// A card of rows, each padded by `padding` (top and bottom, then the
+/// sides), with a divider between two rows.
+pub(super) fn list_card(
+    rows: Vec<Element<'static, Message>>,
+    padding: [f32; 2],
+) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(2 * rows.len());
     for (index, row) in rows.into_iter().enumerate() {
         if index > 0 {
@@ -187,11 +204,7 @@ fn group_card(rows: Vec<Element<'static, Message>>) -> Element<'static, Message>
                     .class(theme::Container::custom(card_divider_style)),
             );
         }
-        column = column.push(
-            widget::container(row)
-                .padding(ROW_PADDING)
-                .width(Length::Fill),
-        );
+        column = column.push(widget::container(row).padding(padding).width(Length::Fill));
     }
     widget::container(column)
         .width(Length::Fill)

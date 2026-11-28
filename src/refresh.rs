@@ -284,6 +284,15 @@ impl Refresh {
         self.alert_error = error;
     }
 
+    /// Holds `model` and `error` as the forecast and the error of the last
+    /// round, as the end of a round would, so that a test of what shows
+    /// them needs no round.
+    #[cfg(test)]
+    pub fn hold_forecast(&mut self, model: Option<Forecast>, error: Option<ProviderError>) {
+        self.model = model;
+        self.error = error;
+    }
+
     /// Holds a new alert list of the configured place, and drops from the
     /// read alerts the IDs of this place that the list no longer holds.
     fn hold_list(&mut self, list: AlertList) {
@@ -343,6 +352,11 @@ impl Refresh {
     /// The model to show, when there is one for the configured place.
     pub fn model(&self) -> Option<&Forecast> {
         self.model.as_ref()
+    }
+
+    /// How the forecast's provider names itself on the About page.
+    pub fn source(&self) -> crate::about::Source {
+        self.provider.source()
     }
 
     /// The error of the last round, when it failed.
@@ -690,6 +704,10 @@ pub mod tests {
     impl Provider for Counting {
         fn identity(&self) -> &'static str {
             "counting"
+        }
+
+        fn source(&self) -> crate::about::Source {
+            crate::about::TEST_SOURCE
         }
 
         fn fetch(

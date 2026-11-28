@@ -3,6 +3,7 @@
 //! The panel starts this binary and embeds its one window. The applet shows
 //! an icon for the current weather and the current temperature beside it.
 
+mod about;
 mod applet;
 mod cache;
 mod config;
@@ -12,6 +13,7 @@ mod http;
 mod icons;
 #[cfg(test)]
 mod install_tests;
+mod links;
 mod package;
 mod panel;
 mod places;

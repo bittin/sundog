@@ -45,6 +45,14 @@ impl Provider for Nws {
         "nws"
     }
 
+    fn source(&self) -> crate::about::Source {
+        crate::about::Source {
+            name: "National Weather Service",
+            address: Some("api.weather.gov"),
+            attribution: "Data from the U.S. National Weather Service.",
+        }
+    }
+
     fn fetch(
         &self,
         place: &Place,

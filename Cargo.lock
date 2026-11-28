@@ -902,6 +902,7 @@ dependencies = [
 name = "cosmic-applet-sundog"
 version = "0.2.0-dev"
 dependencies = [
+ "ashpd",
  "jiff 0.2.46",
  "libc",
  "libcosmic",

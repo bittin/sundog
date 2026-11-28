@@ -15,7 +15,7 @@ use cosmic::iced::Point;
 /// The messages that a left click at `point` sends from `element`, laid
 /// out at the width of the popup's content, as the event loop would hand
 /// them to `update`.
-fn click(element: Element<'_, Message>, point: Point) -> Vec<Message> {
+pub(super) fn click(element: Element<'_, Message>, point: Point) -> Vec<Message> {
     use cosmic::iced::core::{Font, Pixels, clipboard, mouse};
     use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
 
@@ -43,7 +43,7 @@ fn click(element: Element<'_, Message>, point: Point) -> Vec<Message> {
 }
 
 /// The middle of a part of a layout.
-fn middle(part: &Rectangle) -> Point {
+pub(super) fn middle(part: &Rectangle) -> Point {
     part.center()
 }
 
@@ -278,6 +278,7 @@ fn play(applet: &mut Sundog, step: &Step) -> Vec<String> {
             opened
         }
         "settings" => send(applet, Message::Show(Page::Settings)),
+        "about" => send(applet, Message::Show(Page::About)),
         "back" => send(applet, Message::Show(Page::Forecast)),
         "now" => {
             set_wall(at(argument));
@@ -471,6 +472,55 @@ fn the_settings_page_draws_the_alert_block_first_with_the_same_cards() {
     }
     // The page itself, then the press on it.
     assert_eq!(on_settings, 2);
+}
+
+// The whole sequence `settings-page`, and from its first `about` on the
+// About page: a card expanded on the settings page is still expanded when
+// the About page opens, `hide` there collapses it, and a press on the line
+// of the others there shows every card, each step with the page, the
+// cards, the expanded ones, the line and the opened statements of the
+// recorded step. On the About page the alert block is drawn first, right
+// under the top row, with the cards in the state of the forecast page,
+// and the page's own content follows unchanged.
+#[test]
+fn the_about_page_draws_the_alert_block_first_with_the_same_cards() {
+    let mut applet = applet_with_case("several", "about-page");
+    let mut on_about = Vec::new();
+    for step in steps("settings-page") {
+        let opened = play(&mut applet, &step);
+        assert_step(&applet, &step, &opened);
+        if step.page != "about" {
+            continue;
+        }
+        on_about.push(step.event.clone());
+        let shown = page_of(&applet).alerts;
+        assert!(shown.shown);
+        let block = leaves(&layout_in(alerts::alert_block(&shown), CONTENT_WIDTH));
+        let page = leaves(&layout_in(applet.popup_content(Page::About), CONTENT_WIDTH));
+        let without = leaves(&layout_in(
+            about_ui::about_page(applet.about_view(), &popup::AlertsView::default()),
+            CONTENT_WIDTH,
+        ));
+        assert_eq!(page.len(), without.len() + block.len());
+        // The top row holds the way back, its glyph and the title, and the
+        // divider under it follows.
+        let top = 4;
+        assert_eq!(page[..top], without[..top]);
+        let first = page[top];
+        assert!(first.y >= without[top - 1].y + without[top - 1].height);
+        for (drawn, alone) in page[top..top + block.len()].iter().zip(&block) {
+            assert_eq!(drawn.size(), alone.size());
+            assert_eq!(drawn.y - first.y, alone.y - block[0].y);
+        }
+        assert_eq!(
+            page[top + block.len()..]
+                .iter()
+                .map(|r| r.size())
+                .collect::<Vec<_>>(),
+            without[top..].iter().map(|r| r.size()).collect::<Vec<_>>()
+        );
+    }
+    assert_eq!(on_about, ["about", "hide 1", "more"]);
 }
 
 // A card that was expanded and that a new list then moved behind the line

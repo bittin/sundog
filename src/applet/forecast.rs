@@ -21,8 +21,8 @@ use cosmic::iced::{Degrees, Gradient};
 use super::{Message, POPUP_PADDING, alerts, file_icon, muted, muted_text, on_background};
 use crate::icons::glyphs;
 use crate::popup::{
-    self, AlertsView, Bar, CurrentView, DayText, DayView, ForecastCard, ForecastView, Header,
-    HourView, Page, Tile,
+    self, Bar, CurrentView, DayText, DayView, ForecastCard, ForecastView, Header, HourView, Page,
+    Tile,
 };
 use crate::window::POPUP_MAX_HEIGHT;
 
@@ -134,10 +134,7 @@ pub(super) const MENU_RADIUS: f32 = 8.0;
 pub(super) const MENU_ENTRY: f32 = MENU_LINE + 2.0 * MENU_PADDING[0];
 /// The height of the whole menu, with the room and the divider above it.
 pub(super) const MENU_HEIGHT: f32 = MENU_ABOVE + DIVIDER + popup::MENU.len() as f32 * MENU_ENTRY;
-/// The size of the texts under the title of the About page.
-pub(super) const ABOUT_TEXT: u16 = 14;
-/// The height of the top row of the About page, as that of the settings
-/// page.
+/// The height of the top row of the settings and the About page.
 pub(super) const TOP_ROW: f32 = 40.0;
 
 /// One part of the forecast page's body, in the order they are drawn.
@@ -320,7 +317,7 @@ pub(super) fn accent_text(theme: &cosmic::Theme) -> text::Style {
     }
 }
 
-fn accent(theme: &cosmic::Theme) -> Color {
+pub(super) fn accent(theme: &cosmic::Theme) -> Color {
     theme.cosmic().accent_color().into()
 }
 
@@ -921,51 +918,6 @@ pub(super) fn menu_entry_style(theme: &cosmic::Theme, hovered: bool) -> widget::
         icon_color: Some(text),
         ..widget::button::Style::new()
     }
-}
-
-/// The About page: a top row with the way back and the title, the alert
-/// block of the open popup when it is shown, then the name and the
-/// version of the applet.
-pub(super) fn about_page(alerts_shown: &AlertsView) -> Element<'static, Message> {
-    let back = widget::button::custom(
-        widget::row::with_capacity(2)
-            .push(glyph(glyphs::GO_PREVIOUS, MENU_GLYPH, on_background))
-            .push(widget::text::body(popup::BACK))
-            .spacing(MENU_GLYPH_GAP / 2.0)
-            .align_y(Alignment::Center),
-    )
-    .class(theme::Button::Text)
-    .on_press(Message::Show(Page::Forecast));
-    let top = widget::row::with_capacity(2)
-        .push(back)
-        .push(widget::text::heading(popup::ABOUT_TITLE))
-        .spacing(CARD_SPACING)
-        .height(Length::Fixed(TOP_ROW))
-        .align_y(Alignment::Center);
-
-    let mut body = widget::column::with_capacity(3)
-        .spacing(CARD_SPACING)
-        .align_x(Alignment::Center);
-    // The alert cards come first here too, in the same state as on the
-    // forecast page, so that a warning never needs the way back to be read.
-    if alerts_shown.shown {
-        body = body.push(alerts::alert_block(alerts_shown));
-    }
-    body = body.push(widget::text::title2("sundog")).push(
-        widget::text::body(format!("Version {}", env!("CARGO_PKG_VERSION"))).size(ABOUT_TEXT),
-    );
-    let body = widget::container(
-        widget::scrollable(body.width(Length::Fill))
-            .height(Length::Shrink)
-            .width(Length::Fill),
-    )
-    .max_height(POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - TOP_ROW - CARD_SPACING);
-
-    widget::column::with_capacity(2)
-        .push(top)
-        .push(body)
-        .spacing(CARD_SPACING)
-        .into()
 }
 
 #[cfg(test)]
