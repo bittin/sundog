@@ -9,104 +9,123 @@
 //! An hourly or a daily entry shows its condition by day or by night. The
 //! current conditions also show where the sun stands: at sunrise and at
 //! sunset the sun sits on the horizon, and at night the moon shows in its
-//! phase. Conditions whose cloud hides the sky have one file for all times.
+//! phase while it is above the horizon, or a star in its place while it is
+//! not. Conditions whose cloud, storm, dust or smoke hides the sky have one
+//! file for all times.
 
+use crate::provider::Condition;
 use crate::provider::alerts::Level;
-use crate::provider::{BroadCondition, Condition};
 use crate::sky::{Phase, TimeOfDay};
 
 /// The file shown when there is nothing to show: before the first forecast,
 /// with no place, and for a forecast that has no current conditions.
 pub const UNKNOWN: &str = "unknown.svg";
 
-/// Each icon file: its name and its bytes.
+/// One icon file: its name, and its bytes built into the binary.
+macro_rules! icon_file {
+    ($stem:literal, $suffix:literal) => {
+        (
+            concat!($stem, $suffix),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/data/icons/weather/",
+                $stem,
+                $suffix
+            )) as &[u8],
+        )
+    };
+}
+
+/// Every icon file, by the kind of sky of each condition's icon: `open`
+/// icons have every version (day, sunrise, sunset, the plain night of the
+/// entries, a night in each phase of the moon and a night with the moon
+/// down), `veiled` icons all but the sunrise and the sunset, and `one` icons
+/// a single file.
 macro_rules! weather_files {
-    ($($name:literal),* $(,)?) => {
+    (
+        open: [$($open:literal),* $(,)?],
+        veiled: [$($veiled:literal),* $(,)?],
+        one: [$($one:literal),* $(,)?] $(,)?
+    ) => {
         const WEATHER: &[(&str, &[u8])] = &[
-            $(($name, include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons/weather/", $name)))),*
+            $(
+                icon_file!($open, "-day.svg"),
+                icon_file!($open, "-sunrise.svg"),
+                icon_file!($open, "-sunset.svg"),
+                icon_file!($open, "-night.svg"),
+                icon_file!($open, "-night-new.svg"),
+                icon_file!($open, "-night-waxing-crescent.svg"),
+                icon_file!($open, "-night-first-quarter.svg"),
+                icon_file!($open, "-night-waxing-gibbous.svg"),
+                icon_file!($open, "-night-full.svg"),
+                icon_file!($open, "-night-waning-gibbous.svg"),
+                icon_file!($open, "-night-last-quarter.svg"),
+                icon_file!($open, "-night-waning-crescent.svg"),
+                icon_file!($open, "-night-moondown.svg"),
+            )*
+            $(
+                icon_file!($veiled, "-day.svg"),
+                icon_file!($veiled, "-night.svg"),
+                icon_file!($veiled, "-night-new.svg"),
+                icon_file!($veiled, "-night-waxing-crescent.svg"),
+                icon_file!($veiled, "-night-first-quarter.svg"),
+                icon_file!($veiled, "-night-waxing-gibbous.svg"),
+                icon_file!($veiled, "-night-full.svg"),
+                icon_file!($veiled, "-night-waning-gibbous.svg"),
+                icon_file!($veiled, "-night-last-quarter.svg"),
+                icon_file!($veiled, "-night-waning-crescent.svg"),
+                icon_file!($veiled, "-night-moondown.svg"),
+            )*
+            $(icon_file!($one, ".svg"),)*
         ];
     };
 }
 
-weather_files![
-    "clear-day.svg",
-    "clear-night.svg",
-    "clear-night-new.svg",
-    "clear-night-waxing-crescent.svg",
-    "clear-night-first-quarter.svg",
-    "clear-night-waxing-gibbous.svg",
-    "clear-night-full.svg",
-    "clear-night-waning-gibbous.svg",
-    "clear-night-last-quarter.svg",
-    "clear-night-waning-crescent.svg",
-    "clear-sunrise.svg",
-    "clear-sunset.svg",
-    "cloudy.svg",
-    "fog.svg",
-    "graupel.svg",
-    "partly_cloudy-day.svg",
-    "partly_cloudy-night.svg",
-    "partly_cloudy-night-new.svg",
-    "partly_cloudy-night-waxing-crescent.svg",
-    "partly_cloudy-night-first-quarter.svg",
-    "partly_cloudy-night-waxing-gibbous.svg",
-    "partly_cloudy-night-full.svg",
-    "partly_cloudy-night-waning-gibbous.svg",
-    "partly_cloudy-night-last-quarter.svg",
-    "partly_cloudy-night-waning-crescent.svg",
-    "partly_cloudy-sunrise.svg",
-    "partly_cloudy-sunset.svg",
-    "rain.svg",
-    "severe.svg",
-    "showers-day.svg",
-    "showers-night.svg",
-    "showers-night-new.svg",
-    "showers-night-waxing-crescent.svg",
-    "showers-night-first-quarter.svg",
-    "showers-night-waxing-gibbous.svg",
-    "showers-night-full.svg",
-    "showers-night-waning-gibbous.svg",
-    "showers-night-last-quarter.svg",
-    "showers-night-waning-crescent.svg",
-    "sleet.svg",
-    "snow.svg",
-    "thunderstorm.svg",
-    "unknown.svg",
-];
-
-/// The night files with the moon, in the order of `Phase::ALL`.
-const CLEAR_NIGHT: [&str; 8] = [
-    "clear-night-new.svg",
-    "clear-night-waxing-crescent.svg",
-    "clear-night-first-quarter.svg",
-    "clear-night-waxing-gibbous.svg",
-    "clear-night-full.svg",
-    "clear-night-waning-gibbous.svg",
-    "clear-night-last-quarter.svg",
-    "clear-night-waning-crescent.svg",
-];
-
-const PARTLY_CLOUDY_NIGHT: [&str; 8] = [
-    "partly_cloudy-night-new.svg",
-    "partly_cloudy-night-waxing-crescent.svg",
-    "partly_cloudy-night-first-quarter.svg",
-    "partly_cloudy-night-waxing-gibbous.svg",
-    "partly_cloudy-night-full.svg",
-    "partly_cloudy-night-waning-gibbous.svg",
-    "partly_cloudy-night-last-quarter.svg",
-    "partly_cloudy-night-waning-crescent.svg",
-];
-
-const SHOWERS_NIGHT: [&str; 8] = [
-    "showers-night-new.svg",
-    "showers-night-waxing-crescent.svg",
-    "showers-night-first-quarter.svg",
-    "showers-night-waxing-gibbous.svg",
-    "showers-night-full.svg",
-    "showers-night-waning-gibbous.svg",
-    "showers-night-last-quarter.svg",
-    "showers-night-waning-crescent.svg",
-];
+weather_files! {
+    open: [
+        "clear",
+        "mostly_clear",
+        "partly_cloudy",
+        "windy_clear",
+        "windy_mostly_clear",
+        "windy_partly_cloudy",
+        "hot",
+        "cold",
+    ],
+    veiled: [
+        "mostly_cloudy",
+        "windy_mostly_cloudy",
+        "showers",
+        "showers_mostly_clear",
+        "thunderstorm_partly_cloudy",
+        "thunderstorm_mostly_clear",
+        "haze",
+    ],
+    one: [
+        "cloudy",
+        "windy_cloudy",
+        "fog",
+        "smoke",
+        "dust",
+        "rain",
+        "freezing_rain",
+        "rain_freezing_rain",
+        "snow",
+        "rain_snow",
+        "blizzard",
+        "ice_pellets",
+        "rain_sleet",
+        "snow_sleet",
+        "snow_freezing_rain",
+        "graupel",
+        "thunderstorm",
+        "tornado",
+        "hurricane",
+        "tropical_storm",
+        "severe",
+        "unknown",
+    ],
+}
 
 /// The bytes of the icon file `name`, or none for a name that is not one
 /// of sundog's icons.
@@ -194,76 +213,164 @@ pub fn badged(file: &[u8], fill: &str, ring: &str) -> Vec<u8> {
     out
 }
 
-/// The file of a condition that looks the same at every time of day,
-/// because its cloud hides the sky; none for those that show the sky. The
-/// files here were drawn for the coarser set of conditions, so each
-/// condition takes the file of the broad condition it refines.
-fn covered(condition: BroadCondition) -> Option<&'static str> {
+/// How much of the sky a condition's icon shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sky {
+    /// The sun stands in an open sky, so it can sit on the horizon at
+    /// sunrise and sunset, and the moon shows at night.
+    Open,
+    /// The sky shows past cloud, rain, lightning or haze, which fill the
+    /// place of the horizon: a day and a night version, but no sun on the
+    /// horizon.
+    Veiled,
+    /// The cloud, storm, dust or smoke hides the sky: one file at all
+    /// times.
+    Hidden,
+}
+
+fn sky(condition: Condition) -> Sky {
+    use Condition::*;
     match condition {
-        BroadCondition::Clear | BroadCondition::PartlyCloudy | BroadCondition::Showers => None,
-        BroadCondition::Cloudy => Some("cloudy.svg"),
-        BroadCondition::Fog => Some("fog.svg"),
-        BroadCondition::Rain => Some("rain.svg"),
-        BroadCondition::Snow => Some("snow.svg"),
-        BroadCondition::Sleet => Some("sleet.svg"),
-        BroadCondition::Graupel => Some("graupel.svg"),
-        BroadCondition::Thunderstorm => Some("thunderstorm.svg"),
-        BroadCondition::Severe => Some("severe.svg"),
-        BroadCondition::Unknown => Some(UNKNOWN),
+        Clear | MostlyClear | PartlyCloudy | WindyClear | WindyMostlyClear | WindyPartlyCloudy
+        | Hot | Cold => Sky::Open,
+        MostlyCloudy
+        | WindyMostlyCloudy
+        | Showers
+        | ShowersMostlyClear
+        | ThunderstormPartlyCloudy
+        | ThunderstormMostlyClear
+        | Haze => Sky::Veiled,
+        Cloudy | WindyCloudy | Fog | Smoke | Dust | Rain | FreezingRain | RainFreezingRain
+        | Snow | RainSnow | Blizzard | Sleet | RainSleet | SnowSleet | SnowFreezingRain
+        | Graupel | Thunderstorm | Tornado | Hurricane | TropicalStorm | Severe | Unknown => {
+            Sky::Hidden
+        }
     }
+}
+
+/// The start of the file names of a condition: its name, except for sleet,
+/// whose icon of ice beads is named for what sleet is in American use, ice
+/// pellets.
+fn stem(condition: Condition) -> &'static str {
+    match condition {
+        Condition::Sleet => "ice_pellets",
+        other => other.name(),
+    }
+}
+
+/// The built-in name equal to `name`. Every name that the functions below
+/// make is one of the set; the file for nothing to show stands in for any
+/// other, so that a gap shows as an unknown sky rather than as no icon.
+fn built_in(name: &str) -> &'static str {
+    WEATHER
+        .iter()
+        .find(|(file, _)| *file == name)
+        .map_or(UNKNOWN, |(file, _)| *file)
 }
 
 /// The file of an hourly or a daily entry, by its condition and whether it
 /// is of the day. A daily entry is of the day period, so it is always shown
-/// by day. These night files show no moon: an hour ahead has its own moon,
-/// which the strip of hours does not work out.
+/// by day. These night files show a plain crescent: an entry stands for an
+/// hour or a period ahead, not for the sky of now, so its moon is not
+/// worked out.
 pub fn entry(condition: Condition, is_day: bool) -> &'static str {
-    let condition = condition.broad();
-    if let Some(file) = covered(condition) {
-        return file;
-    }
-    match (condition, is_day) {
-        (BroadCondition::Clear, true) => "clear-day.svg",
-        (BroadCondition::Clear, false) => "clear-night.svg",
-        (BroadCondition::PartlyCloudy, true) => "partly_cloudy-day.svg",
-        (BroadCondition::PartlyCloudy, false) => "partly_cloudy-night.svg",
-        (_, true) => "showers-day.svg",
-        (_, false) => "showers-night.svg",
+    let stem = stem(condition);
+    match (sky(condition), is_day) {
+        (Sky::Hidden, _) => built_in(&format!("{stem}.svg")),
+        (_, true) => built_in(&format!("{stem}-day.svg")),
+        (_, false) => built_in(&format!("{stem}-night.svg")),
     }
 }
 
-/// The file of the current conditions, by their condition, where the sun
-/// stands at the place now, and the phase of the moon seen there. Showers
-/// have no file with the sun at the horizon, and within half an hour of
-/// sunrise or sunset the sun is up or nearly so, so they show their day
-/// file then.
-pub fn current(condition: Condition, time: TimeOfDay, phase: Phase) -> &'static str {
-    let condition = condition.broad();
-    if let Some(file) = covered(condition) {
-        return file;
+/// Where the sun and the moon stand at the place now, as the icon of the
+/// current conditions needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkyNow {
+    pub time_of_day: TimeOfDay,
+    /// Whether the sun is above the horizon, which matters within half an
+    /// hour of a sunrise or a sunset.
+    pub sun_up: bool,
+    /// The phase of the moon as the place sees it, mirrored south of the
+    /// equator.
+    pub phase: Phase,
+    /// Whether the moon is above the horizon.
+    pub moon_up: bool,
+}
+
+/// What an icon file of the current conditions shows of the sky, so that
+/// the tooltip can say in words what the picture shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+    Day,
+    /// The sun on the horizon, rising.
+    Sunrise,
+    /// The sun on the horizon, setting.
+    Sunset,
+    /// A night with the moon in its phase.
+    Moon,
+    /// A night with the moon below the horizon: a star where the moon would
+    /// be.
+    MoonDown,
+    /// One file for all times, whose weather hides the sky.
+    One,
+}
+
+impl Shows {
+    /// The name that the expected files use.
+    #[cfg(test)]
+    pub fn name(self) -> &'static str {
+        match self {
+            Shows::Day => "day",
+            Shows::Sunrise => "sunrise",
+            Shows::Sunset => "sunset",
+            Shows::Moon => "moon",
+            Shows::MoonDown => "moondown",
+            Shows::One => "one",
+        }
     }
-    let moon = phase.index();
-    match (condition, time) {
-        (BroadCondition::Clear, TimeOfDay::Day) => "clear-day.svg",
-        (BroadCondition::Clear, TimeOfDay::Sunrise) => "clear-sunrise.svg",
-        (BroadCondition::Clear, TimeOfDay::Sunset) => "clear-sunset.svg",
-        (BroadCondition::Clear, TimeOfDay::Night) => CLEAR_NIGHT[moon],
-        (BroadCondition::PartlyCloudy, TimeOfDay::Day) => "partly_cloudy-day.svg",
-        (BroadCondition::PartlyCloudy, TimeOfDay::Sunrise) => "partly_cloudy-sunrise.svg",
-        (BroadCondition::PartlyCloudy, TimeOfDay::Sunset) => "partly_cloudy-sunset.svg",
-        (BroadCondition::PartlyCloudy, TimeOfDay::Night) => PARTLY_CLOUDY_NIGHT[moon],
-        (_, TimeOfDay::Night) => SHOWERS_NIGHT[moon],
-        (_, TimeOfDay::Day | TimeOfDay::Sunrise | TimeOfDay::Sunset) => "showers-day.svg",
+}
+
+/// The file of the current conditions, and what it shows, by their
+/// condition and where the sun and the moon stand at the place now. The
+/// moon is drawn only at night and only while it is above the horizon,
+/// so that the icon never shows a moon that nobody there could see. A
+/// veiled sky has no sun on the horizon, so within half an hour of a
+/// sunrise or a sunset it shows its day file while the sun is up and its
+/// night file once the sun is down.
+pub fn current(condition: Condition, now: SkyNow) -> (&'static str, Shows) {
+    let stem = stem(condition);
+    let night = || {
+        if now.moon_up {
+            (
+                built_in(&format!("{stem}-night-{}.svg", now.phase.name())),
+                Shows::Moon,
+            )
+        } else {
+            (
+                built_in(&format!("{stem}-night-moondown.svg")),
+                Shows::MoonDown,
+            )
+        }
+    };
+    let day = || (built_in(&format!("{stem}-day.svg")), Shows::Day);
+    match (sky(condition), now.time_of_day) {
+        (Sky::Hidden, _) => (built_in(&format!("{stem}.svg")), Shows::One),
+        (_, TimeOfDay::Day) => day(),
+        (_, TimeOfDay::Night) => night(),
+        (Sky::Open, TimeOfDay::Sunrise) => {
+            (built_in(&format!("{stem}-sunrise.svg")), Shows::Sunrise)
+        }
+        (Sky::Open, TimeOfDay::Sunset) => (built_in(&format!("{stem}-sunset.svg")), Shows::Sunset),
+        (Sky::Veiled, TimeOfDay::Sunrise | TimeOfDay::Sunset) if now.sun_up => day(),
+        (Sky::Veiled, TimeOfDay::Sunrise | TimeOfDay::Sunset) => night(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    // These tests compare the icon set of 0.2 before its revision, which
-    // the files and the functions of this module still give.
-    use crate::testing::TWELVE_CONDITIONS;
-    use crate::testing::first::{overlay, overlay_names, read_tsv};
+    use crate::testing::v02::read_tsv;
+    use crate::testing::{overlay, overlay_names};
     use std::collections::BTreeSet;
 
     fn condition(name: &str) -> Condition {
@@ -305,14 +412,23 @@ mod tests {
     }
 
     // The folder of the product's icons holds exactly the files of the
-    // expected icon set, byte for byte. Each of them is built into the
-    // binary with those same bytes, and nothing else is. Every file that
-    // the expected tables name is one of them, and each of them is named
-    // there, so no icon is missing and none is left over.
+    // expected icon set, byte for byte: 203 files, with a night with the
+    // moon down for each icon that shows the sky, and without the old
+    // sleet file of drop, flake and pellet, which no condition takes. Each
+    // of them is built into the binary with those same bytes, and nothing
+    // else is. Every file that the expected tables name is one of them, and
+    // each of them is named there, so no icon is missing and none is left
+    // over.
     #[test]
     fn the_icons_built_in_are_the_expected_files_byte_for_byte() {
         let expected = overlay_names("icons/weather");
-        assert_eq!(expected.len(), 43);
+        assert_eq!(expected.len(), 203);
+        assert!(!expected.iter().any(|name| name == "sleet.svg"));
+        assert!(
+            expected
+                .iter()
+                .any(|name| name == "clear-night-moondown.svg")
+        );
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons/weather");
         let mut shipped: Vec<String> = std::fs::read_dir(folder)
             .unwrap()
@@ -348,46 +464,16 @@ mod tests {
         );
     }
 
-    /// The one of the earlier twelve conditions that `condition` refines.
-    fn earlier(condition: Condition) -> Condition {
-        TWELVE_CONDITIONS
-            .map(|name| Condition::from_name(name).unwrap())
-            .into_iter()
-            .find(|c| c.broad() == condition.broad())
-            .unwrap()
-    }
-
-    // Each of the earlier twelve conditions by day and by night gives the
-    // file of the expected table of the entries, for the strip of hours and
-    // the row of days. Every other condition gives the file of the earlier
-    // condition it refines, at every time of day and phase of the moon, so
-    // the panel shows what it showed before the set grew.
+    // Each of the 37 conditions by day and by night gives the file of the
+    // expected table of the entries, for the strip of hours and the row of
+    // days: the fifteen icons that show the sky have a day and a night
+    // file, sleet takes the ice beads, and the rest have one file.
     #[test]
     fn each_entry_gives_the_file_of_its_condition_by_day_or_night() {
-        for condition in Condition::ALL {
-            let before = earlier(condition);
-            for is_day in [true, false] {
-                assert_eq!(entry(condition, is_day), entry(before, is_day));
-            }
-            for time in [
-                TimeOfDay::Day,
-                TimeOfDay::Sunrise,
-                TimeOfDay::Sunset,
-                TimeOfDay::Night,
-            ] {
-                for phase in Phase::ALL {
-                    assert_eq!(
-                        current(condition, time, phase),
-                        current(before, time, phase)
-                    );
-                }
-            }
-        }
-        assert_eq!(entry(Condition::MostlyClear, true), "partly_cloudy-day.svg");
-        assert_eq!(entry(Condition::Blizzard, false), "snow.svg");
-
         let rows = read_tsv("expected/icons/hourly.tsv");
-        assert_eq!(rows.len(), 2 * TWELVE_CONDITIONS.len());
+        assert_eq!(rows.len(), 2 * Condition::ALL.len());
+        assert_eq!(entry(Condition::Sleet, true), "ice_pellets.svg");
+        assert_eq!(entry(Condition::Showers, false), "showers-night.svg");
         for row in rows {
             let is_day = row["is_day"] == "true";
             assert_eq!(
@@ -400,25 +486,38 @@ mod tests {
         }
     }
 
-    // Each condition at each time of day and in each phase of the moon
-    // gives the file of the expected table of the current conditions.
+    /// Where the sun and the moon stand by a row of the expected table of
+    /// the current conditions.
+    fn sky_of(row: &std::collections::BTreeMap<String, String>) -> SkyNow {
+        SkyNow {
+            time_of_day: time_of_day(&row["version"]),
+            sun_up: row["sun_up"] == "true",
+            phase: phase(&row["phase"]),
+            moon_up: row["moon_up"] == "true",
+        }
+    }
+
+    // Each of the 37 conditions at each time of day, with the sun up and
+    // down in the half hours of sunrise and sunset, in each phase of the
+    // moon and with the moon up and down, gives the file of the expected
+    // table of the current conditions and what that file shows. The moon is
+    // drawn only in a night file and only while it is up, and a veiled sky
+    // shows its night file in a window while the sun is down.
     #[test]
     fn each_current_condition_gives_its_file_by_time_of_day_and_moon() {
         let rows = read_tsv("expected/icons/current.tsv");
-        assert_eq!(rows.len(), TWELVE_CONDITIONS.len() * 4 * 8);
+        assert_eq!(rows.len(), Condition::ALL.len() * 6 * 16);
         for row in rows {
-            assert_eq!(
-                current(
-                    condition(&row["condition"]),
-                    time_of_day(&row["version"]),
-                    phase(&row["phase"]),
-                ),
-                row["file"],
-                "{} {} {}",
-                row["condition"],
-                row["version"],
-                row["phase"]
+            let case = format!(
+                "{} {} sun {} {} moon {}",
+                row["condition"], row["version"], row["sun_up"], row["phase"], row["moon_up"]
             );
+            let (file, shows) = current(condition(&row["condition"]), sky_of(&row));
+            assert_eq!(file, row["file"], "{case}");
+            assert_eq!(shows.name(), row["shows"], "{case}");
+            if shows == Shows::Moon {
+                assert!(sky_of(&row).moon_up && !sky_of(&row).sun_up, "{case}");
+            }
         }
     }
 

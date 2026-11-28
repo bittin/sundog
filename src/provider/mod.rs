@@ -285,8 +285,7 @@ impl Condition {
     }
 }
 
-// The list and the names are for the tests, which compare conditions with
-// the expected files by name.
+// The list is for the tests, which go through every condition.
 #[cfg(test)]
 impl Condition {
     pub const ALL: [Condition; 37] = [
@@ -328,8 +327,11 @@ impl Condition {
         Condition::Severe,
         Condition::Unknown,
     ];
+}
 
-    /// The name of the condition as the expected files write it.
+impl Condition {
+    /// The name of the condition as the expected files write it, which is
+    /// also how its icon files are named.
     pub fn name(self) -> &'static str {
         match self {
             Condition::Clear => "clear",
@@ -373,6 +375,7 @@ impl Condition {
     }
 
     /// The condition of a name of the expected files.
+    #[cfg(test)]
     pub fn from_name(name: &str) -> Option<Condition> {
         Condition::ALL.into_iter().find(|c| c.name() == name)
     }

@@ -3036,17 +3036,15 @@ mod tests {
         applet.shown_icon.get().expect("the view sets the icon")
     }
 
-    /// The file that the expected table gives clear current conditions at a
-    /// time of day and a phase of the moon.
-    fn clear_file(time_of_day: &str, phase: &str) -> String {
-        crate::testing::first::read_tsv("expected/icons/current.tsv")
+    /// The file that the expected table gives clear current conditions at
+    /// the time of day, the sun, the phase and the moon of a row of the
+    /// expected sky table.
+    fn clear_file(sky: &std::collections::BTreeMap<String, String>) -> String {
+        let columns = ["version", "sun_up", "phase", "moon_up"];
+        crate::testing::v02::read_tsv("expected/icons/current.tsv")
             .into_iter()
-            .find(|row| {
-                row["condition"] == "clear"
-                    && row["version"] == time_of_day
-                    && row["phase"] == phase
-            })
-            .unwrap_or_else(|| panic!("clear {time_of_day} {phase}"))["file"]
+            .find(|row| row["condition"] == "clear" && columns.iter().all(|c| row[*c] == sky[*c]))
+            .unwrap_or_else(|| panic!("clear {:?}", columns.map(|c| &sky[c])))["file"]
             .clone()
     }
 
@@ -3054,12 +3052,13 @@ mod tests {
     // at each moment of the expected Denver times of day the file of that
     // time of day and of the moon seen then: the sun at the horizon in the
     // half hours around sunrise and sunset, the day file between them, and
-    // the moon of the moment at night. The clock moves at each tick and no
-    // tick starts a round.
+    // at night the moon of the moment while it is up, else the night with
+    // the moon down. The clock moves at each tick and no tick starts a
+    // round.
     #[test]
     fn the_panel_shows_the_sun_and_moon_of_the_moment_at_the_place() {
         let (mut applet, provider) = denver_applet();
-        let rows: Vec<_> = crate::testing::first::read_tsv("expected/sky/versions.tsv")
+        let rows: Vec<_> = crate::testing::v02::read_tsv("expected/sky/versions.tsv")
             .into_iter()
             .filter(|row| row["place"] == "denver")
             .collect();
@@ -3068,7 +3067,7 @@ mod tests {
         for row in &rows {
             set_wall(at(&row["moment"]));
             let _ = applet.update(Message::Tick);
-            let expected = clear_file(&row["version"], &row["phase"]);
+            let expected = clear_file(row);
             let view::Icon::File(file) = drawn_icon(&applet) else {
                 panic!("{}: a theme icon", row["moment"]);
             };
@@ -3095,6 +3094,54 @@ mod tests {
         set_wall(at("2026-11-24T23:09:50Z"));
         let _ = applet.update(Message::Tick);
         assert_eq!(drawn_icon(&applet), view::Icon::File("clear-sunset.svg"));
+        assert_eq!(*provider.rounds.lock().unwrap(), 1);
+        assert_eq!(applet.refresh.running_job(), None);
+    }
+
+    // The clear Denver forecast at the Denver place, a minute before and a
+    // minute after each moonrise of the expected moon table that falls in
+    // the night: before it the panel shows the clear night with the moon
+    // down, and at the tick after it the clear night in the phase of the
+    // moment, with no new round.
+    #[test]
+    fn the_moon_appears_at_the_tick_after_it_rises() {
+        let (mut applet, provider) = denver_applet();
+        let rows: Vec<_> = crate::testing::v02::read_tsv("expected/sky/moon-altitude.tsv")
+            .into_iter()
+            .filter(|row| row["place"] == "denver")
+            .collect();
+        let mut rises = 0;
+        for pair in rows.windows(2) {
+            let (before, after) = (at(&pair[0]["moment"]), at(&pair[1]["moment"]));
+            let rising = pair[0]["moon_up"] == "false" && pair[1]["moon_up"] == "true";
+            let dark =
+                |t| crate::sky::sun(t, 39.74, -104.99).time_of_day == crate::sky::TimeOfDay::Night;
+            if !(rising && after.seconds_since(before) == 120 && dark(before) && dark(after)) {
+                continue;
+            }
+            set_wall(before);
+            let _ = applet.update(Message::Tick);
+            assert_eq!(
+                drawn_icon(&applet),
+                view::Icon::File("clear-night-moondown.svg"),
+                "{}",
+                pair[0]["moment"]
+            );
+            set_wall(after);
+            let _ = applet.update(Message::Tick);
+            let phase = crate::sky::phase_seen(after, 39.74).name();
+            let view::Icon::File(file) = drawn_icon(&applet) else {
+                panic!("a theme icon");
+            };
+            assert_eq!(
+                file,
+                format!("clear-night-{phase}.svg"),
+                "{}",
+                pair[1]["moment"]
+            );
+            rises += 1;
+        }
+        assert!(rises > 0, "no moonrise at night in the table");
         assert_eq!(*provider.rounds.lock().unwrap(), 1);
         assert_eq!(applet.refresh.running_job(), None);
     }

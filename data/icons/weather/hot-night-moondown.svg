@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Hot (night, moon down)</title>
+  <defs>
+    <linearGradient id="hotnightmoondown-red" x1="0" y1="20" x2="0" y2="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF7A55"/>
+      <stop offset="1" stop-color="#D42E26"/>
+    </linearGradient>
+  </defs>
+  <path d="M38 23.8l1.16 3.04 3.04 1.16-3.04 1.16L38 32.2l-1.16 -3.04-3.04 -1.16 3.04 -1.16z" fill="#FFD966"/>
+  <path d="M54 5l1.5 3.5 3.5 1.5-3.5 1.5L54 15l-1.5-3.5-3.5-1.5 3.5-1.5z" fill="#FFD966"/>
+  <path d="M26 4.5l1.1 2.4 2.4 1.1-2.4 1.1L26 11.5l-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FFD966"/>
+  <path d="M56 42.5l1.1 2.4 2.4 1.1-2.4 1.1L56 49.5l-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FFD966"/>
+  <path d="M6 18.5a4.5 4.5 0 0 1 9 0v26.9a6.5 6.5 0 1 1-9 0Z" fill="#F8FAFD" stroke="#7D8DA6" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M8.7 22a1.8 1.8 0 0 1 3.6 0v26h-3.6Z" fill="url(#hotnightmoondown-red)"/>
+  <circle cx="10.5" cy="50.1" r="4.3" fill="url(#hotnightmoondown-red)"/>
+</svg>

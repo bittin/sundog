@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Mostly cloudy (night, waxing crescent)</title>
+  <defs>
+    <linearGradient id="mostlycloudynightwaxingcrescent-moon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF7D6"/>
+      <stop offset="1" stop-color="#F2C75A"/>
+    </linearGradient>
+    <linearGradient id="mostlycloudynightwaxingcrescent-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A9B4CB" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#6F7C99" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="mostlycloudynightwaxingcrescent-back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#D9E0EA"/>
+      <stop offset="1" stop-color="#A0ADC0"/>
+    </linearGradient>
+    <linearGradient id="mostlycloudynightwaxingcrescent-front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EEF2F7"/>
+      <stop offset="1" stop-color="#BCC7D7"/>
+    </linearGradient>
+  </defs>
+  <circle cx="19" cy="19" r="10" fill="url(#mostlycloudynightwaxingcrescent-dark)"/>
+  <path d="M19 9A10 10 0 0 1 19 29A6.01 10 0 0 0 19 9Z" fill="url(#mostlycloudynightwaxingcrescent-moon)"/>
+  <circle cx="19" cy="19" r="10" fill="none" stroke="#C9952C" stroke-opacity="0.5" stroke-width="1"/>
+  <path d="M44 2.5l1.1 2.4 2.4 1.1-2.4 1.1L44 9.5l-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FFD966"/>
+  <path transform="translate(26 2) scale(0.6)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#mostlycloudynightwaxingcrescent-back)" stroke="#6F7F98" stroke-opacity="0.5" stroke-width="2.4" stroke-linejoin="round"/>
+  <path transform="translate(5 9) scale(0.92)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#mostlycloudynightwaxingcrescent-front)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="1.8" stroke-linejoin="round"/>
+</svg>

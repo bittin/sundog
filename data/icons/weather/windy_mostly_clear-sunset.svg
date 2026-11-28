@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Mostly clear and windy (sunset)</title>
+  <defs>
+    <radialGradient id="wmclsuns-sun" cx="0.5" cy="0.62" r="0.62">
+      <stop offset="0" stop-color="#FFE6A8"/>
+      <stop offset="0.5" stop-color="#FFA040"/>
+      <stop offset="1" stop-color="#F2603A"/>
+    </radialGradient>
+    <clipPath id="wmclsuns-up"><rect x="0" y="0" width="64" height="32"/></clipPath>
+    <linearGradient id="wmclsuns-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D3DCE9"/>
+    </linearGradient>
+  </defs>
+  <path d="M9.01 24.5L4.68 22M14.5 19.01L12 14.68M22 17L22 12M29.5 19.01L32 14.68" stroke="#FF8F3A" stroke-width="3.8" stroke-linecap="round" fill="none"/>
+  <g clip-path="url(#wmclsuns-up)">
+    <circle cx="22" cy="32" r="11" fill="url(#wmclsuns-sun)"/>
+    <circle cx="22" cy="32" r="11" fill="none" stroke="#D9542F" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <path transform="translate(32 11) scale(0.45)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#wmclsuns-cloud)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M4 32H60" stroke="#7D8DA6" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M55 36V47M50 42l5 5 5-5" stroke="#E5603A" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M8 45h32a5 5 0 1 0-5-5M14 52.5h36a4.5 4.5 0 1 1-4.5 4.5M8 60h22" stroke="#7B93B4" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+</svg>

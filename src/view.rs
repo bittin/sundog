@@ -255,11 +255,11 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
     }
 }
 
-/// The icon file of the current conditions at `now`, by their condition,
-/// where the sun stands at the place and the phase of the moon seen there.
+/// The icon file of the current conditions at `now`, by their condition and
+/// where the sun and the moon stand at the place.
 /// It is worked out at each view rather than kept, so that it changes at
-/// sunrise and sunset with no new round. With no current conditions it is
-/// the file for nothing to show.
+/// sunrise, at sunset and when the moon rises or sets, with no new round.
+/// With no current conditions it is the file for nothing to show.
 pub fn current_icon(
     current: Option<&Current>,
     place: Option<(f64, f64)>,
@@ -269,15 +269,25 @@ pub fn current_icon(
         return icons::UNKNOWN;
     };
     match place {
-        Some((latitude, longitude)) => icons::current(
-            current.condition,
-            sky::time_of_day(now, latitude, longitude),
-            sky::phase_seen(now, latitude),
-        ),
+        Some((latitude, longitude)) => {
+            icons::current(current.condition, sky_now(now, latitude, longitude)).0
+        }
         // A forecast is only ever shown for a configured place, so this is
         // not reached; without coordinates the day or night of the data is
         // the best there is.
         None => icons::entry(current.condition, current.is_day),
+    }
+}
+
+/// Where the sun and the moon stand at `now` at the place, as the icon of
+/// the current conditions reads it.
+fn sky_now(now: Time, latitude: f64, longitude: f64) -> icons::SkyNow {
+    let sun = sky::sun(now, latitude, longitude);
+    icons::SkyNow {
+        time_of_day: sun.time_of_day,
+        sun_up: sun.up,
+        phase: sky::phase_seen(now, latitude),
+        moon_up: sky::moon(now, latitude, longitude).up(),
     }
 }
 
@@ -401,36 +411,34 @@ mod tests {
     }
 
     /// The file that the expected table of the current conditions gives
-    /// for a condition, a time of day and a phase of the moon.
-    fn current_file(condition: &str, time_of_day: &str, phase: &str) -> String {
-        // The icon table of 0.2 before its revision, which the panel still
-        // gives.
-        crate::testing::first::read_tsv("expected/icons/current.tsv")
+    /// for a condition at night under a full moon that is up.
+    fn full_moon_file(condition: &str) -> String {
+        v02::read_tsv("expected/icons/current.tsv")
             .into_iter()
             .find(|row| {
                 row["condition"] == condition
-                    && row["version"] == time_of_day
-                    && row["phase"] == phase
+                    && row["version"] == "night"
+                    && row["phase"] == "full"
+                    && row["moon_up"] == "true"
             })
-            .unwrap_or_else(|| panic!("{condition} {time_of_day} {phase}"))["file"]
+            .unwrap_or_else(|| panic!("{condition}"))["file"]
             .clone()
     }
 
     // The recorded Denver forecast, a clear evening at -2 °C under a full
-    // moon, shows the clear night file with the full moon beside `28°F`.
-    // Each of the twelve conditions of the first icon table shows at that
-    // moment the night file that the expected
-    // table gives it, whatever day or night the data itself says, because
-    // where the sun stands comes from the place and the clock. Without a
-    // temperature the text is `--°F`; a forecast with no current conditions
-    // shows the file for nothing to show, not the warning icon of the
-    // theme, and no theme icon at all.
+    // moon that is up, shows the clear night file with the full moon beside
+    // `28°F`. Each of the 37 conditions shows at that moment the night file
+    // that the expected table gives it, whatever day or night the data
+    // itself says, because where the sun and the moon stand comes from the
+    // place and the clock. Without a temperature the text is `--°F`; a
+    // forecast with no current conditions shows the file for nothing to
+    // show, not the warning icon of the theme, and no theme icon at all.
     #[test]
     fn the_panel_shows_the_file_of_the_current_conditions_beside_the_temperature() {
         let recorded = denver();
         let now = recorded.now;
         let shown = panel(&state(Some(&recorded), None), now);
-        let night = current_file("clear", "night", "full");
+        let night = full_moon_file("clear");
         assert_eq!(night, "clear-night-full.svg");
         assert_eq!(shown.icon, Icon::File("clear-night-full.svg"));
         assert_eq!(shown.text, "28°F");
@@ -440,9 +448,8 @@ mod tests {
         };
         assert_eq!(panel(&celsius, now).text, "-2°C");
 
-        for name in crate::testing::TWELVE_CONDITIONS {
-            let condition = Condition::from_name(name).unwrap();
-            let expected = current_file(condition.name(), "night", "full");
+        for condition in Condition::ALL {
+            let expected = full_moon_file(condition.name());
             for is_day in [true, false] {
                 let mut model = denver();
                 let current = model.current.as_mut().unwrap();

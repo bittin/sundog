@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Freezing rain</title>
+  <defs>
+    <linearGradient id="fzr-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DCE3EC"/>
+      <stop offset="1" stop-color="#96A4B8"/>
+    </linearGradient>
+    <linearGradient id="fzr-drop" x1="0" y1="42" x2="0" y2="51" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7CC7FF"/>
+      <stop offset="1" stop-color="#2F78EE"/>
+    </linearGradient>
+    <linearGradient id="fzr-ice" x1="0" y1="54" x2="0" y2="63" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F2FAFF"/>
+      <stop offset="1" stop-color="#9FD6FF"/>
+    </linearGradient>
+  </defs>
+  <path transform="translate(2 -6) scale(0.94)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#fzr-cloud)" stroke="#5F6E86" stroke-opacity="0.55" stroke-width="1.7" stroke-linejoin="round"/>
+  <path d="M21.6 42.5l-3.2 8M33.6 42.5l-3.2 8M45.6 42.5l-3.2 8" stroke="url(#fzr-drop)" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M14 58l2.5 4.5 2.5-4.5ZM29.5 58l2.5 4.5 2.5-4.5ZM45 58l2.5 4.5 2.5-4.5Z" fill="url(#fzr-ice)" stroke="#2E86D8" stroke-width="1.5" stroke-linejoin="round"/>
+  <rect x="8" y="54" width="48" height="4.6" rx="2.3" fill="url(#fzr-ice)" stroke="#2E86D8" stroke-width="1.6"/>
+</svg>

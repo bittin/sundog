@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Blizzard</title>
+  <defs>
+    <linearGradient id="blz-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C6D1E0"/>
+    </linearGradient>
+  </defs>
+  <path transform="translate(4 -6) scale(0.86)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#blz-cloud)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="1.9" stroke-linejoin="round"/>
+  <path d="M47 37.5v9M43.1 39.75l7.8 4.5M43.1 44.25l7.8-4.5M11 49.5v9M7.1 51.75l7.8 4.5M7.1 56.25l7.8-4.5" stroke="#4FA8EE" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+  <path d="M6 44h26a4.5 4.5 0 1 0-4.5-4.5M19 53h29a4.5 4.5 0 1 1-4.5 4.5" stroke="#7B93B4" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+</svg>

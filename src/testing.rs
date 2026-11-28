@@ -94,10 +94,9 @@ const LEVELS: [&str; 2] = ["0.2", "0.2r1"];
 const WHOLE_FOLDER: &str = "icons/weather";
 
 /// Which forms a test of version 0.2 compares: `Revised`, the forms of the
-/// revision, which every test reads unless its code still gives the earlier
-/// forms; `First`, the forms of 0.2 before the revision, for the tests of
-/// the icon files and the sky until the code of the revised icons replaces
-/// them.
+/// revision, which every test of 0.2 reads; `First`, the forms of 0.2
+/// before the revision, which only the tests of this module read, to show
+/// that the two levels below the revision still read as they did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Forms {
     First,
@@ -482,9 +481,8 @@ impl Transport for Scenario {
     }
 }
 
-/// The same helpers for the tests of version 0.2 that compare the first
-/// forms of 0.2, which read every file under `tests/data/` through
-/// `overlay_in` with `Forms::First`.
+/// The overlay in the first forms of 0.2, `overlay_in` with `Forms::First`,
+/// for the tests of the overlay itself.
 pub mod first {
     use super::*;
 
@@ -494,10 +492,6 @@ pub mod first {
 
     pub fn overlay_names(folder: &str) -> Vec<String> {
         overlay_names_in(Forms::First, folder)
-    }
-
-    pub fn read_tsv(name: &str) -> Vec<BTreeMap<String, String>> {
-        read_tsv_in(first_overlay, name)
     }
 }
 

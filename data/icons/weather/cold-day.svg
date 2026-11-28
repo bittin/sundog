@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Cold (day)</title>
+  <defs>
+    <radialGradient id="cldd-sun" cx="0.38" cy="0.36" r="0.72">
+      <stop offset="0" stop-color="#FFF4AE"/>
+      <stop offset="0.45" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#FF9A1F"/>
+    </radialGradient>
+    <linearGradient id="cldd-blue" x1="0" y1="38" x2="0" y2="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7CC7FF"/>
+      <stop offset="1" stop-color="#2F78EE"/>
+    </linearGradient>
+  </defs>
+  <path d="M54.5 26L59 26M49.67 14.33L52.85 11.15M38 9.5L38 5M26.33 14.33L23.15 11.15M21.5 26L18.5 26M26.33 37.67L23.15 40.85M38 42.5L38 47M49.67 37.67L52.85 40.85" stroke="#FFB12E" stroke-width="4.2" stroke-linecap="round" fill="none"/>
+  <circle cx="38" cy="26" r="12" fill="url(#cldd-sun)"/>
+  <circle cx="38" cy="26" r="12" fill="none" stroke="#E8850F" stroke-opacity="0.4" stroke-width="1.2"/>
+  <path d="M10.5 3v8M7.04 5l6.92 4M7.04 9l6.92-4" stroke="#4FA8EE" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+  <path d="M6 18.5a4.5 4.5 0 0 1 9 0v26.9a6.5 6.5 0 1 1-9 0Z" fill="#F8FAFD" stroke="#7D8DA6" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M8.7 40a1.8 1.8 0 0 1 3.6 0v8h-3.6Z" fill="url(#cldd-blue)"/>
+  <circle cx="10.5" cy="50.1" r="4.3" fill="url(#cldd-blue)"/>
+</svg>

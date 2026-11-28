@@ -3,10 +3,13 @@
 //!
 //! The sun times follow the General Solar Position Calculations, a short
 //! method after Jean Meeus that is accurate to about a minute; the panel
-//! only needs to know whether the sun is up, near the horizon or down. The moon's phase comes from the
-//! mean length of the lunar month, counted from a known new moon. Both are
-//! plain arithmetic on the moment and the coordinates, so the panel can
-//! work them out again at every tick without waiting on anything.
+//! only needs to know whether the sun is up, near the horizon or down. The
+//! moon's phase comes from the mean length of the lunar month, counted from
+//! a known new moon, and whether the moon is above the horizon from a short
+//! series for its position, so that the icon never draws a moon that cannot
+//! be seen. All of it is plain arithmetic on the moment and the
+//! coordinates, so the panel can work it out again at every tick without
+//! waiting on anything.
 
 use std::f64::consts::PI;
 
@@ -120,12 +123,25 @@ impl TimeOfDay {
     }
 }
 
-/// The time of day at `moment` at the place. The solar dates before and
-/// after are looked at too, because the half hour around a sunrise or a
-/// sunset can reach across the end of a date. A sunrise window comes before
-/// a sunset window, which only matters where the two meet, near a polar
-/// night.
-pub fn time_of_day(moment: Time, latitude: f64, longitude: f64) -> TimeOfDay {
+/// Where the sun stands at one moment at one place, for the icon of the
+/// current conditions and the line of the tooltip that names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sun {
+    pub time_of_day: TimeOfDay,
+    /// Whether the sun is above the horizon. Within half an hour of a
+    /// sunrise or a sunset this tells the two sides of the event apart.
+    pub up: bool,
+    /// The sunrise or the sunset whose half hour holds the moment, to the
+    /// whole second, cut and not rounded; none outside those windows.
+    pub event: Option<Time>,
+}
+
+/// Where the sun stands at `moment` at the place. The solar dates before
+/// and after are looked at too, because the half hour around a sunrise or
+/// a sunset can reach across the end of a date. A sunrise window comes
+/// before a sunset window, which only matters where the two meet, near a
+/// polar night.
+pub fn sun(moment: Time, latitude: f64, longitude: f64) -> Sun {
     let date = solar_date(moment, longitude);
     let at = moment.unix() as f64;
     let events: Vec<(f64, f64)> = [date.previous_day(), date, date.next_day()]
@@ -138,19 +154,31 @@ pub fn time_of_day(moment: Time, latitude: f64, longitude: f64) -> TimeOfDay {
             SunDay::PolarNight | SunDay::PolarDay => None,
         })
         .collect();
-    let near = |event: f64| (at - event).abs() <= WINDOW_SECONDS;
-    if events.iter().any(|&(sunrise, _)| near(sunrise)) {
-        TimeOfDay::Sunrise
-    } else if events.iter().any(|&(_, sunset)| near(sunset)) {
-        TimeOfDay::Sunset
-    } else if events
+    let polar_day = sun_day(latitude, longitude, date) == SunDay::PolarDay;
+    let up = events
         .iter()
-        .any(|&(sunrise, sunset)| sunrise + WINDOW_SECONDS < at && at < sunset - WINDOW_SECONDS)
-        || sun_day(latitude, longitude, date) == SunDay::PolarDay
-    {
-        TimeOfDay::Day
-    } else {
-        TimeOfDay::Night
+        .any(|&(sunrise, sunset)| sunrise <= at && at < sunset)
+        || polar_day;
+    let near = |event: f64| (at - event).abs() <= WINDOW_SECONDS;
+    let second = |event: f64| moment.plus((event.floor() - at) as i64);
+    let (time_of_day, event) =
+        if let Some(&(sunrise, _)) = events.iter().find(|&&(sunrise, _)| near(sunrise)) {
+            (TimeOfDay::Sunrise, Some(second(sunrise)))
+        } else if let Some(&(_, sunset)) = events.iter().find(|&&(_, sunset)| near(sunset)) {
+            (TimeOfDay::Sunset, Some(second(sunset)))
+        } else if polar_day
+            || events.iter().any(|&(sunrise, sunset)| {
+                sunrise + WINDOW_SECONDS < at && at < sunset - WINDOW_SECONDS
+            })
+        {
+            (TimeOfDay::Day, None)
+        } else {
+            (TimeOfDay::Night, None)
+        };
+    Sun {
+        time_of_day,
+        up,
+        event,
     }
 }
 
@@ -181,7 +209,6 @@ impl Phase {
     ];
 
     /// The name that the icon files and the expected files use.
-    #[cfg(test)]
     pub fn name(self) -> &'static str {
         match self {
             Phase::New => "new",
@@ -234,12 +261,105 @@ pub fn phase_seen(moment: Time, latitude: f64) -> Phase {
     }
 }
 
+/// The sine of an angle in degrees, taken first to 0 up to 360, so that
+/// the large angles of the moon's series lose no precision in the
+/// conversion to radians.
+fn sin_deg(degrees: f64) -> f64 {
+    degrees.rem_euclid(360.0).to_radians().sin()
+}
+
+/// The cosine of an angle in degrees, as `sin_deg`.
+fn cos_deg(degrees: f64) -> f64 {
+    degrees.rem_euclid(360.0).to_radians().cos()
+}
+
+/// The moon as a place sees it at one moment, all angles in degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moon {
+    /// Right ascension and declination, from the centre of the earth.
+    pub right_ascension: f64,
+    pub declination: f64,
+    /// The horizontal parallax: how far the moon seen from the surface
+    /// stands below where it would be seen from the centre of the earth.
+    pub parallax: f64,
+    /// The Greenwich mean sidereal time.
+    pub sidereal: f64,
+    /// The altitude of the moon's centre above the horizon, from the centre
+    /// of the earth.
+    pub altitude: f64,
+    /// The altitude of the centre at which the moon's upper edge touches
+    /// the horizon, once the parallax and the bending of light by the air
+    /// are counted.
+    pub horizon: f64,
+}
+
+impl Moon {
+    /// Whether any of the moon shows above the horizon.
+    pub fn up(&self) -> bool {
+        self.altitude >= self.horizon
+    }
+}
+
+/// Where the moon stands at `moment` for a place at `latitude` and
+/// `longitude` (east positive), by the short series for the moon's position
+/// of the Astronomical Almanac and the sidereal time and the rising
+/// altitude of Meeus. The series err by a few tenths of a degree, which
+/// moves a moonrise by a minute or two: no one sees that on a small icon,
+/// and it is far better than leaving the moon in a sky where it has set.
+/// UTC stands for the astronomers' time scale; their difference of about a
+/// minute moves the moon by less than a hundredth of a degree.
+pub fn moon(moment: Time, latitude: f64, longitude: f64) -> Moon {
+    let jd = moment.unix() as f64 / 86_400.0 + 2_440_587.5;
+    let days = jd - 2_451_545.0;
+    let t = days / 36_525.0;
+
+    // The moon's ecliptic longitude and latitude and its parallax.
+    let lambda = 218.32 + 481_267.883 * t + 6.29 * sin_deg(134.9 + 477_198.85 * t)
+        - 1.27 * sin_deg(259.2 - 413_335.38 * t)
+        + 0.66 * sin_deg(235.7 + 890_534.23 * t)
+        + 0.21 * sin_deg(269.9 + 954_397.70 * t)
+        - 0.19 * sin_deg(357.5 + 35_999.05 * t)
+        - 0.11 * sin_deg(186.6 + 966_404.05 * t);
+    let beta = 5.13 * sin_deg(93.3 + 483_202.03 * t) + 0.28 * sin_deg(228.2 + 960_400.87 * t)
+        - 0.28 * sin_deg(318.3 + 6_003.18 * t)
+        - 0.17 * sin_deg(217.6 - 407_332.20 * t);
+    let parallax = 0.9508
+        + 0.0518 * cos_deg(134.9 + 477_198.85 * t)
+        + 0.0095 * cos_deg(259.2 - 413_335.38 * t)
+        + 0.0078 * cos_deg(235.7 + 890_534.23 * t)
+        + 0.0028 * cos_deg(269.9 + 954_397.70 * t);
+
+    // From the ecliptic to the equator, with the obliquity of the ecliptic
+    // of the year 2000 in the fixed factors.
+    let l = cos_deg(beta) * cos_deg(lambda);
+    let m = 0.9175 * cos_deg(beta) * sin_deg(lambda) - 0.3978 * sin_deg(beta);
+    let n = 0.3978 * cos_deg(beta) * sin_deg(lambda) + 0.9175 * sin_deg(beta);
+    let right_ascension = m.atan2(l).to_degrees().rem_euclid(360.0);
+    let declination = n.asin().to_degrees();
+
+    let sidereal = (280.460_618_37 + 360.985_647_366_29 * days + 0.000_387_933 * t * t
+        - t * t * t / 38_710_000.0)
+        .rem_euclid(360.0);
+    let hour_angle = sidereal + longitude - right_ascension;
+    let sine = (sin_deg(latitude) * sin_deg(declination)
+        + cos_deg(latitude) * cos_deg(declination) * cos_deg(hour_angle))
+    .clamp(-1.0, 1.0);
+    Moon {
+        right_ascension,
+        declination,
+        parallax,
+        sidereal,
+        altitude: sine.asin().to_degrees(),
+        // The parallax lowers the moon seen from the surface; the air lifts
+        // it by 34 minutes of arc at the horizon.
+        horizon: 0.7275 * parallax - 34.0 / 60.0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    // These tests compare the sky tables of 0.2 before its revision, which
-    // this module still gives.
-    use crate::testing::{close, first};
+    use crate::testing::{close, v02};
     use crate::time::parse_iso;
 
     fn moment(text: &str) -> Time {
@@ -268,7 +388,7 @@ mod tests {
     // year are among the dates, and so are a polar night and a polar day.
     #[test]
     fn each_date_has_its_sunrise_and_sunset() {
-        let rows = first::read_tsv("expected/sky/sun.tsv");
+        let rows = v02::read_tsv("expected/sky/sun.tsv");
         assert!(rows.len() >= 20);
         for row in rows {
             let case = format!("{} {}", row["place"], row["date"]);
@@ -312,29 +432,45 @@ mod tests {
 
     // Each moment of the expected file, at 29 and 31 minutes on each side
     // of a sunrise and of a sunset, at the events themselves, at solar noon
-    // and at solar midnight, has its time of day, and the phase of the moon
-    // as that place sees it: mirrored at Pago Pago, south of the equator.
+    // and at solar midnight, has its time of day, whether the sun and the
+    // moon are above the horizon, and the phase of the moon as that place
+    // sees it: mirrored at Pago Pago, south of the equator. In the half
+    // hours of the events the sun is up on one side and down on the other,
+    // and up at the moment of a sunrise itself.
     #[test]
     fn each_moment_has_its_time_of_day_and_the_phase_seen_there() {
-        let rows = first::read_tsv("expected/sky/versions.tsv");
+        let rows = v02::read_tsv("expected/sky/versions.tsv");
         assert!(rows.len() >= 200);
         let mut mirrored = 0;
+        let mut windows = std::collections::BTreeSet::new();
         for row in rows {
             let case = format!("{} {}", row["place"], row["moment"]);
             let at = moment(&row["moment"]);
             let latitude = number(&row["latitude"]);
             let longitude = number(&row["longitude"]);
+            let sun = sun(at, latitude, longitude);
+            assert_eq!(sun.time_of_day.name(), row["version"], "{case}");
+            assert_eq!(sun.up.to_string(), row["sun_up"], "{case}");
             assert_eq!(
-                time_of_day(at, latitude, longitude).name(),
-                row["version"],
+                sun.event.is_some(),
+                matches!(sun.time_of_day, TimeOfDay::Sunrise | TimeOfDay::Sunset),
+                "{case}"
+            );
+            assert_eq!(
+                moon(at, latitude, longitude).up().to_string(),
+                row["moon_up"],
                 "{case}"
             );
             assert_eq!(phase_seen(at, latitude).name(), row["phase"], "{case}");
             if latitude < 0.0 && moon_phase(at) != phase_seen(at, latitude) {
                 mirrored += 1;
             }
+            if sun.event.is_some() {
+                windows.insert((row["version"].clone(), sun.up));
+            }
         }
         assert!(mirrored > 0, "no row shows a mirrored phase");
+        assert_eq!(windows.len(), 4, "a window lacks a side: {windows:?}");
     }
 
     // Each moment of the expected file, from every midnight of the end of
@@ -342,7 +478,7 @@ mod tests {
     // of the moon within the bound of the expected files and its phase.
     #[test]
     fn each_moment_has_its_moon_age_and_phase() {
-        let rows = first::read_tsv("expected/sky/moon.tsv");
+        let rows = v02::read_tsv("expected/sky/moon.tsv");
         assert!(rows.len() >= 50);
         for row in rows {
             let at = moment(&row["moment"]);
@@ -355,6 +491,66 @@ mod tests {
             );
             assert_eq!(moon_phase(at).name(), row["phase"], "{}", row["moment"]);
         }
+    }
+
+    // Each moment of the expected moon table, at Denver and Leadville every
+    // two hours of a week and a minute on each side of each moonrise and
+    // moonset there, and once a day at Pago Pago and Utqiagvik, gives the
+    // moon's right ascension, declination, parallax, the sidereal time, the
+    // altitude and the altitude of its rising within the bound of the
+    // expected files, and whether it is up exactly. The minutes around each
+    // crossing put the moon on both sides of the horizon.
+    #[test]
+    fn each_moment_has_the_moon_where_the_table_puts_it() {
+        let rows = v02::read_tsv("expected/sky/moon-altitude.tsv");
+        assert_eq!(rows.len(), 234);
+        let (mut up, mut down) = (0, 0);
+        for row in rows {
+            let case = format!("{} {}", row["place"], row["moment"]);
+            let got = moon(
+                moment(&row["moment"]),
+                number(&row["latitude"]),
+                number(&row["longitude"]),
+            );
+            for (what, got) in [
+                ("right_ascension_deg", got.right_ascension),
+                ("declination_deg", got.declination),
+                ("parallax_deg", got.parallax),
+                ("sidereal_deg", got.sidereal),
+                ("altitude_deg", got.altitude),
+                ("horizon_deg", got.horizon),
+            ] {
+                let expected = number(&row[what]);
+                assert!(close(got, expected), "{case} {what}: {got} != {expected}");
+            }
+            assert_eq!(got.up().to_string(), row["moon_up"], "{case}");
+            if got.up() {
+                up += 1;
+            } else {
+                down += 1;
+            }
+        }
+        assert!(up > 0 && down > 0);
+    }
+
+    // The Denver sunrise of 2026-11-24 falls at 13:54:30 UTC. Ten minutes
+    // later the moment is in its half hour with the sun up, and the event is
+    // that sunrise to the second; twenty-nine minutes before it the sun is
+    // still down, and at noon there is no event.
+    #[test]
+    fn a_moment_near_a_sunrise_names_that_sunrise() {
+        let after = sun(moment("2026-11-24T14:04:30Z"), 39.74, -104.99);
+        assert_eq!(after.time_of_day, TimeOfDay::Sunrise);
+        assert!(after.up);
+        assert_eq!(after.event, Some(moment("2026-11-24T13:54:30Z")));
+        let before = sun(moment("2026-11-24T13:25:30Z"), 39.74, -104.99);
+        assert_eq!(before.time_of_day, TimeOfDay::Sunrise);
+        assert!(!before.up);
+        let noon = sun(moment("2026-11-24T19:00:00Z"), 39.74, -104.99);
+        assert_eq!(
+            (noon.time_of_day, noon.up, noon.event),
+            (TimeOfDay::Day, true, None)
+        );
     }
 
     // A moment before the new moon that the count starts from still has an

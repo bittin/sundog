@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Clear and windy (sunrise)</title>
+  <defs>
+    <radialGradient id="wclsunr-sun" cx="0.5" cy="0.62" r="0.62">
+      <stop offset="0" stop-color="#FFF4AE"/>
+      <stop offset="0.5" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#FF9A1F"/>
+    </radialGradient>
+    <clipPath id="wclsunr-up"><rect x="0" y="0" width="64" height="32"/></clipPath>
+  </defs>
+  <path d="M12.14 24L7.38 21.25M18 18.14L15.25 13.38M26 16L26 10.5M34 18.14L36.75 13.38M39.86 24L44.62 21.25" stroke="#FFB12E" stroke-width="3.8" stroke-linecap="round" fill="none"/>
+  <g clip-path="url(#wclsunr-up)">
+    <circle cx="26" cy="32" r="12" fill="url(#wclsunr-sun)"/>
+    <circle cx="26" cy="32" r="12" fill="none" stroke="#E8850F" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <path d="M4 32H60" stroke="#7D8DA6" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M55 47V36M50 41l5-5 5 5" stroke="#F08A1C" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M8 45h32a5 5 0 1 0-5-5M14 52.5h36a4.5 4.5 0 1 1-4.5 4.5M8 60h22" stroke="#7B93B4" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+</svg>

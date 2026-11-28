@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Cold (sunset)</title>
+  <defs>
+    <radialGradient id="cldsuns-sun" cx="0.5" cy="0.62" r="0.62">
+      <stop offset="0" stop-color="#FFE6A8"/>
+      <stop offset="0.5" stop-color="#FFA040"/>
+      <stop offset="1" stop-color="#F2603A"/>
+    </radialGradient>
+    <clipPath id="cldsuns-up"><rect x="0" y="0" width="64" height="40"/></clipPath>
+    <linearGradient id="cldsuns-blue" x1="0" y1="38" x2="0" y2="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7CC7FF"/>
+      <stop offset="1" stop-color="#2F78EE"/>
+    </linearGradient>
+  </defs>
+  <path d="M24.84 31.25L19.65 28.25M31.25 24.84L28.25 19.65M40 22.5L40 16.5M48.75 24.84L51.75 19.65M55.16 31.25L60.35 28.25" stroke="#FF8F3A" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <g clip-path="url(#cldsuns-up)">
+    <circle cx="40" cy="40" r="13" fill="url(#cldsuns-sun)"/>
+    <circle cx="40" cy="40" r="13" fill="none" stroke="#D9542F" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <path d="M20 40H60" stroke="#7D8DA6" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M40 46.5V57M35 52l5 5 5-5" stroke="#E5603A" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M10.5 3v8M7.04 5l6.92 4M7.04 9l6.92-4" stroke="#4FA8EE" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+  <path d="M6 18.5a4.5 4.5 0 0 1 9 0v26.9a6.5 6.5 0 1 1-9 0Z" fill="#F8FAFD" stroke="#7D8DA6" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M8.7 40a1.8 1.8 0 0 1 3.6 0v8h-3.6Z" fill="url(#cldsuns-blue)"/>
+  <circle cx="10.5" cy="50.1" r="4.3" fill="url(#cldsuns-blue)"/>
+</svg>

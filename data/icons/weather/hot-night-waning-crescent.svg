@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Hot (night, waning crescent)</title>
+  <defs>
+    <linearGradient id="hotnightwaningcrescent-moon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF7D6"/>
+      <stop offset="1" stop-color="#F2C75A"/>
+    </linearGradient>
+    <linearGradient id="hotnightwaningcrescent-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A9B4CB" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#6F7C99" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="hotnightwaningcrescent-red" x1="0" y1="20" x2="0" y2="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF7A55"/>
+      <stop offset="1" stop-color="#D42E26"/>
+    </linearGradient>
+  </defs>
+  <circle cx="38" cy="28" r="14" fill="url(#hotnightwaningcrescent-dark)"/>
+  <path d="M38 14A14 14 0 0 0 38 42A8.41 14 0 0 1 38 14Z" fill="url(#hotnightwaningcrescent-moon)"/>
+  <circle cx="38" cy="28" r="14" fill="none" stroke="#C9952C" stroke-opacity="0.5" stroke-width="1.2"/>
+  <path d="M54 5l1.5 3.5 3.5 1.5-3.5 1.5L54 15l-1.5-3.5-3.5-1.5 3.5-1.5z" fill="#FFD966"/>
+  <path d="M26 4.5l1.1 2.4 2.4 1.1-2.4 1.1L26 11.5l-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FFD966"/>
+  <path d="M56 42.5l1.1 2.4 2.4 1.1-2.4 1.1L56 49.5l-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FFD966"/>
+  <path d="M6 18.5a4.5 4.5 0 0 1 9 0v26.9a6.5 6.5 0 1 1-9 0Z" fill="#F8FAFD" stroke="#7D8DA6" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M8.7 22a1.8 1.8 0 0 1 3.6 0v26h-3.6Z" fill="url(#hotnightwaningcrescent-red)"/>
+  <circle cx="10.5" cy="50.1" r="4.3" fill="url(#hotnightwaningcrescent-red)"/>
+</svg>
