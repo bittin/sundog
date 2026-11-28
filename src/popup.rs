@@ -527,16 +527,22 @@ pub fn alert_time(time: Time, zone: &TimeZone, on: Clock) -> String {
         // A time this far from the present cannot come from an alert.
         return "--".to_owned();
     };
-    let clock = match on {
-        Clock::Twelve => clock(time, zone),
-        Clock::TwentyFour => clock_24(time, zone),
-    };
     format!(
-        "{} {} {}, {clock}",
+        "{} {} {}, {}",
         WEEKDAYS[date.weekday_from_monday()],
         MONTHS[date.month as usize - 1],
         date.day,
+        time_on(time, zone, on),
     )
+}
+
+/// A time of day in `zone` on the clock `on`, with its seconds dropped:
+/// `6:54 AM` or `06:54`.
+pub fn time_on(time: Time, zone: &TimeZone, on: Clock) -> String {
+    match on {
+        Clock::Twelve => clock(time, zone),
+        Clock::TwentyFour => clock_24(time, zone),
+    }
 }
 
 /// A time on the 24-hour clock in `zone`, the hour and the minute in two
@@ -1288,7 +1294,8 @@ mod tests {
     // Each age row of the expected texts is the popup's status line, and
     // the tooltip's state line, for data of that age: under a minute both
     // read `Updated just now`, never "just now ago". The tooltip never says
-    // `Out of date`, even for data days old.
+    // `Out of date`, even for data days old. With no alert the state line
+    // is the tooltip's last.
     #[test]
     fn age_texts_of_the_popup_and_the_tooltip_match_the_expected_texts() {
         let fetched = Time::from_unix(1_800_000_000);
@@ -1313,6 +1320,8 @@ mod tests {
                 place: Some((39.74, -104.99)),
                 viewed: None,
                 alert_mark: Default::default(),
+                clock: Clock::Twelve,
+                system_zone: None,
             };
             let tooltip = view::panel(&state, fetched.plus(age)).tooltip;
             assert_eq!(tooltip.last(), Some(&row["text"]), "{age}");
@@ -1329,9 +1338,12 @@ mod tests {
             place: Some((39.74, -104.99)),
             viewed: None,
             alert_mark: Default::default(),
+            clock: Clock::Twelve,
+            system_zone: None,
         };
         let tooltip = view::panel(&state, fetched.plus(30)).tooltip;
-        assert_eq!(tooltip, ["Denver, CO", "Updated just now"]);
+        assert_eq!(tooltip.first().map(String::as_str), Some("Denver, CO"));
+        assert_eq!(tooltip.last().map(String::as_str), Some("Updated just now"));
         assert_eq!(updated_line(30, true), "Out of date, updated just now");
     }
 

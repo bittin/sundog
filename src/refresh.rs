@@ -378,7 +378,10 @@ impl Refresh {
 
     /// What the panel shows, from memory only. Until the settings are read
     /// the applet counts as waiting for the forecast, not as having no
-    /// place, since the place may be in the files not read yet.
+    /// place, since the place may be in the files not read yet. The refresh
+    /// knows neither the clock nor the system's zone, which the applet
+    /// holds; it gives the 12-hour clock and no zone, and the applet sets
+    /// both.
     pub fn view_state(&self) -> view::State<'_> {
         view::State {
             model: self.model(),
@@ -398,6 +401,8 @@ impl Refresh {
                 .settings
                 .as_ref()
                 .map_or_else(Default::default, |s| s.alert_mark),
+            clock: crate::popup::Clock::Twelve,
+            system_zone: None,
         }
     }
 

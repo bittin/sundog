@@ -451,7 +451,12 @@ mod tests {
         let panel = shown(&first, 0);
         assert_eq!(panel.icon, view::Icon::File("rain.svg"));
         assert_eq!(panel.text, "71°F");
-        assert_eq!(panel.tooltip, ["Testville", "Updated just now"]);
+        // The tooltip's words come from the provider-neutral model too: the
+        // condition and the temperature; this provider gives no periods.
+        assert_eq!(
+            panel.tooltip,
+            ["Testville", "Rain", "71°F", "Updated just now"]
+        );
 
         let round = first.poll(at(900));
         assert!(round.is_some());
@@ -469,7 +474,10 @@ mod tests {
         assert!(restarted.asked().is_empty());
         let panel = shown(&second, 1200);
         assert_eq!(panel.text, "71°F");
-        assert_eq!(panel.tooltip, ["Testville", "Updated 5 min ago"]);
+        assert_eq!(
+            panel.tooltip,
+            ["Testville", "Rain", "71°F", "Updated 5 min ago"]
+        );
 
         // The restarted run's first round asks again only for the hourly
         // answer, whose two minutes are over; the outlook from disk is

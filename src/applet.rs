@@ -199,6 +199,9 @@ pub struct Sundog {
     /// badged frame was made, so that a test can tell.
     #[cfg(test)]
     shown_frame: std::cell::Cell<Option<Frame>>,
+    /// The tooltip text of the last view, so that a test can tell.
+    #[cfg(test)]
+    shown_tooltip: std::cell::RefCell<String>,
     #[cfg(test)]
     badged_made: std::cell::Cell<u32>,
     /// The number of the last change of the read alerts that was handed to
@@ -427,7 +430,7 @@ impl cosmic::Application for Sundog {
         // The age and the icon's time of day are worked out again at each
         // view; the tick every 30 s makes a view even while no round ends.
         let now = (self.wall)();
-        let shown = view::panel(&self.refresh.view_state(), now);
+        let shown = self.panel_view(now);
         // One line each time the weather icon changes, since the log is the
         // only way to see which icon a headless panel shows.
         if self.shown_icon.replace(Some(shown.icon)) != Some(shown.icon) {
@@ -457,7 +460,12 @@ impl cosmic::Application for Sundog {
         .on_press_down_with_rectange(|_, bounds| Message::Pressed(bounds));
 
         let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
-        let lines = shown.tooltip;
+        // The lines are one text, so that the tooltip reads as one block
+        // and is sized by the text itself, the same in the panel and the
+        // dock.
+        let text = shown.tooltip.join("\n");
+        #[cfg(test)]
+        self.shown_tooltip.replace(text.clone());
         // While the popup is open the tooltip has no settings, which keeps
         // it from showing over the popup.
         let tooltip_settings = self.popup.is_none().then_some(move |button: Rectangle| {
@@ -467,12 +475,8 @@ impl cosmic::Application for Sundog {
             button,
             tooltip_settings,
             move || {
-                let column = lines.iter().fold(
-                    widget::column::with_capacity(lines.len()),
-                    |column, line| column.push(widget::text(line.clone())),
-                );
                 Element::from(autosize::autosize(
-                    widget::layer_container(column)
+                    widget::layer_container(widget::text(text.clone()))
                         .layer(cosmic::cosmic_theme::Layer::Background)
                         .padding(4.0),
                     widget::Id::new("sundog-tooltip"),
@@ -536,6 +540,8 @@ impl Sundog {
             badged: std::cell::RefCell::new(None),
             #[cfg(test)]
             shown_frame: std::cell::Cell::new(None),
+            #[cfg(test)]
+            shown_tooltip: std::cell::RefCell::new(String::new()),
             #[cfg(test)]
             badged_made: std::cell::Cell::new(0),
         };
@@ -636,7 +642,7 @@ impl Sundog {
                 // saved forecast before any request, which is otherwise
                 // hard to tell from a panel that shows data either way.
                 if from_disk {
-                    let shown = view::panel(&self.refresh.view_state(), (self.wall)());
+                    let shown = self.panel_view((self.wall)());
                     if self.refresh.model().is_some() {
                         crate::log(&format!("at start the saved forecast shows {}", shown.text));
                     }
@@ -815,6 +821,19 @@ impl Sundog {
     /// Fills the coordinates field with the configured place.
     fn fill_coordinates(&mut self) {
         self.settings_page.fill_coordinates(self.refresh.place());
+    }
+
+    /// What the panel button shows at `now`, with the system's zone for a
+    /// forecast that names none. There is no setting for the clock yet, so
+    /// the sunrise and sunset times of the tooltip are on the 12-hour
+    /// clock, as the times of the popup are.
+    fn panel_view(&self, now: Time) -> view::Panel {
+        let state = view::State {
+            clock: popup::Clock::Twelve,
+            system_zone: self.system_zone.as_deref(),
+            ..self.refresh.view_state()
+        };
+        view::panel(&state, now)
     }
 
     /// Which frames the alert mark shows at `now`; none with no active
@@ -2461,6 +2480,8 @@ mod tests {
                     place: Some((39.74, -104.99)),
                     viewed: None,
                     alert_mark: crate::config::AlertMark::SlowBlink,
+                    clock: popup::Clock::Twelve,
+                    system_zone: None,
                 };
                 view::panel(&state, fetched)
             })
@@ -3101,8 +3122,9 @@ mod tests {
     // The clear Denver forecast at the Denver place, a minute before and a
     // minute after each moonrise of the expected moon table that falls in
     // the night: before it the panel shows the clear night with the moon
-    // down, and at the tick after it the clear night in the phase of the
-    // moment, with no new round.
+    // down and its tooltip says `Clear` alone, and at the tick after it the
+    // clear night in the phase of the moment, with the tooltip naming that
+    // moon, all with no new round.
     #[test]
     fn the_moon_appears_at_the_tick_after_it_rises() {
         let (mut applet, provider) = denver_applet();
@@ -3127,6 +3149,8 @@ mod tests {
                 "{}",
                 pair[0]["moment"]
             );
+            let dark_sky = applet.shown_tooltip.borrow().clone();
+            assert!(dark_sky.contains("\nClear\n"), "{dark_sky}");
             set_wall(after);
             let _ = applet.update(Message::Tick);
             let phase = crate::sky::phase_seen(after, 39.74).name();
@@ -3139,6 +3163,9 @@ mod tests {
                 "{}",
                 pair[1]["moment"]
             );
+            let moonlit = applet.shown_tooltip.borrow().clone();
+            let words = format!("\nClear, {} moon\n", phase.replace('-', " "));
+            assert!(moonlit.contains(&words), "{moonlit}");
             rises += 1;
         }
         assert!(rises > 0, "no moonrise at night in the table");

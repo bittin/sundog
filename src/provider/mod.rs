@@ -330,6 +330,52 @@ impl Condition {
 }
 
 impl Condition {
+    /// The words for the condition in the tooltip. Each condition has its
+    /// own words, so that the words alone tell every icon from the others:
+    /// graupel, sleet and each mix with ice are named apart, and a windy
+    /// sky names both its sky and the wind.
+    pub fn text(self) -> &'static str {
+        match self {
+            Condition::Clear => "Clear",
+            Condition::MostlyClear => "Mostly clear",
+            Condition::PartlyCloudy => "Partly cloudy",
+            Condition::MostlyCloudy => "Mostly cloudy",
+            Condition::Cloudy => "Cloudy",
+            Condition::WindyClear => "Clear and windy",
+            Condition::WindyMostlyClear => "Mostly clear and windy",
+            Condition::WindyPartlyCloudy => "Partly cloudy and windy",
+            Condition::WindyMostlyCloudy => "Mostly cloudy and windy",
+            Condition::WindyCloudy => "Cloudy and windy",
+            Condition::Fog => "Fog",
+            Condition::Haze => "Haze",
+            Condition::Smoke => "Smoke",
+            Condition::Dust => "Dust",
+            Condition::Showers => "Showers",
+            Condition::ShowersMostlyClear => "Showers, mostly clear",
+            Condition::Hot => "Hot",
+            Condition::Cold => "Cold",
+            Condition::Rain => "Rain",
+            Condition::FreezingRain => "Freezing rain",
+            Condition::RainFreezingRain => "Rain and freezing rain",
+            Condition::Snow => "Snow",
+            Condition::RainSnow => "Rain and snow",
+            Condition::Blizzard => "Blizzard",
+            Condition::Sleet => "Sleet",
+            Condition::RainSleet => "Rain and sleet",
+            Condition::SnowSleet => "Snow and sleet",
+            Condition::SnowFreezingRain => "Snow and freezing rain",
+            Condition::Graupel => "Graupel",
+            Condition::Thunderstorm => "Thunderstorm",
+            Condition::ThunderstormPartlyCloudy => "Thunderstorm, partly cloudy",
+            Condition::ThunderstormMostlyClear => "Thunderstorm, mostly clear",
+            Condition::Tornado => "Tornado",
+            Condition::Hurricane => "Hurricane",
+            Condition::TropicalStorm => "Tropical storm",
+            Condition::Severe => "Severe weather",
+            Condition::Unknown => "Unknown",
+        }
+    }
+
     /// The name of the condition as the expected files write it, which is
     /// also how its icon files are named.
     pub fn name(self) -> &'static str {
