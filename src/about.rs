@@ -362,22 +362,32 @@ pub(crate) mod tests {
     // Each case gives the card of data sources of its expected file, with
     // the name and the credit that the provider and the geocoder give: in
     // use with its age, waiting, with no place, and the message of a
-    // failed round or search, which wins over the age of older data.
+    // failed round or search, which wins over the age of older data. Every
+    // state line but an error has the success dot: also waiting for the
+    // first answer, no place set, no search yet and a search that found
+    // nothing.
     #[test]
     fn the_data_sources_of_each_case() {
         for case in CASES {
             compare(case, &["sources"]);
         }
-        let errors = view_of("other-package-errors");
-        assert_eq!(
-            errors.sources.iter().map(|s| s.ok).collect::<Vec<_>>(),
-            [false, false]
-        );
-        let in_use = view_of("flatpak-in-use");
-        assert_eq!(
-            in_use.sources.iter().map(|s| s.ok).collect::<Vec<_>>(),
-            [true, true]
-        );
+        let dots = [
+            ("flatpak-in-use", [true, true]),
+            ("source-dev-waiting", [true, true]),
+            ("deb-no-place", [true, true]),
+            ("other-package-errors", [false, false]),
+            ("empty-package-data-errors", [false, false]),
+            ("no-result", [true, true]),
+        ];
+        assert_eq!(dots.map(|(case, _)| case), CASES);
+        for (case, want) in dots {
+            let got = view_of(case)
+                .sources
+                .iter()
+                .map(|s| s.ok)
+                .collect::<Vec<_>>();
+            assert_eq!(got, want, "{case}");
+        }
     }
 
     // Each case gives the links of its expected file. The notices of a
