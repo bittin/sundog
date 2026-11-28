@@ -1,9 +1,9 @@
 //! Checks that the README keeps the parts a new user needs: what the applet
 //! is and where its data comes from, how to build it, install and remove it,
 //! add it to the panel, set the place and the unit, read its alerts, and test
-//! it, and the credit for the place search. Each of these is the only written help for
-//! that step, and the credit is a condition of the search's data licence, so a
-//! part that goes missing in an edit fails here.
+//! it, and the credit for the place search. Each of these is the only written
+//! help for that step, and the credit is a condition of the search's data
+//! licence, so a part that goes missing in an edit fails here.
 
 use std::path::Path;
 
@@ -50,10 +50,11 @@ fn readme_says_what_the_applet_does_and_where_its_data_comes_from() {
         .take_while(|line| !line.starts_with("## "))
         .collect::<Vec<_>>()
         .join("\n");
+    let opening = flowed(&opening);
     assert_says(&opening, "the opening", "COSMIC panel");
     assert_says(&opening, "the opening", "temperature");
     assert_says(&opening, "the opening", "US National Weather Service");
-    assert_says(&opening, "the opening", "not made or\nendorsed");
+    assert_says(&opening, "the opening", "not made or endorsed");
 }
 
 // The build section names both make targets, the check and the bundle.

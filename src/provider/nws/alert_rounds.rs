@@ -305,8 +305,8 @@ fn the_model_shows_before_the_alerts_and_a_queued_round_waits_for_them() {
 // request whose `Retry-After` is 300 s after its `Date`, the rounds that
 // follow within 300 s of the boot clock, each started by a resume, ask
 // for the forecast and not for the alerts, up to the one at 299 s; the
-// first round after the 300 s asks for them again. A change of place ends that wait at once, also on the way
-// back to Denver.
+// first round after the 300 s asks for them again. A change of place ends
+// that wait at once, also on the way back to Denver.
 #[test]
 fn an_alert_error_waits_on_its_own_and_a_resume_does_not_end_the_wait() {
     let desk = Desk::new(&denver_and("alerts/hand/unavailable-503"));

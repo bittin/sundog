@@ -8,8 +8,7 @@ an About page.
 
 The forecast and the alerts come from the US National Weather Service
 (api.weather.gov), so the applet works for places in the United States.
-sundog is not made or
-endorsed by the National Weather Service.
+sundog is not made or endorsed by the National Weather Service.
 
 ## Build
 
