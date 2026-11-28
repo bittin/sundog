@@ -1,0 +1,128 @@
+{
+  "text": "Kremmling, CO",
+  "outcome": "results",
+  "status": 200,
+  "message": null,
+  "results": [
+    {
+      "id": 5578775,
+      "name": "Kremmling",
+      "latitude": 40.05887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kremmling, Colorado, United States",
+      "place": "40.06,-106.39"
+    },
+    {
+      "id": 9000201,
+      "name": "Kept 2",
+      "latitude": 40.06887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 2, Colorado, United States",
+      "place": "40.07,-106.39"
+    },
+    {
+      "id": 9000202,
+      "name": "Kept 3",
+      "latitude": 40.07887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 3, Colorado, United States",
+      "place": "40.08,-106.39"
+    },
+    {
+      "id": 9000203,
+      "name": "Kept 4",
+      "latitude": 40.08887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 4, Colorado, United States",
+      "place": "40.09,-106.39"
+    },
+    {
+      "id": 9000204,
+      "name": "Kept 5",
+      "latitude": 40.09887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 5, Colorado, United States",
+      "place": "40.10,-106.39"
+    },
+    {
+      "id": 9000205,
+      "name": "Kept 6",
+      "latitude": 40.10887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 6, Colorado, United States",
+      "place": "40.11,-106.39"
+    },
+    {
+      "id": 9000206,
+      "name": "Kept 7",
+      "latitude": 40.11887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 7, Colorado, United States",
+      "place": "40.12,-106.39"
+    },
+    {
+      "id": 9000207,
+      "name": "Kept 8",
+      "latitude": 40.12887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 8, Colorado, United States",
+      "place": "40.13,-106.39"
+    },
+    {
+      "id": 9000208,
+      "name": "Kept 9",
+      "latitude": 40.13887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 9, Colorado, United States",
+      "place": "40.14,-106.39"
+    },
+    {
+      "id": 9000209,
+      "name": "Kept 10",
+      "latitude": 40.14887,
+      "longitude": -106.38892,
+      "admin1": "Colorado",
+      "country": "United States",
+      "country_code": "US",
+      "timezone": "America/Denver",
+      "label": "Kept 10, Colorado, United States",
+      "place": "40.15,-106.39"
+    }
+  ]
+}

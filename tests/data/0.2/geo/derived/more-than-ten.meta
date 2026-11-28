@@ -1,0 +1,7 @@
+status: 200
+source: derived: geo/live/kremmling-co with twelve more elements: Kept 2 to Kept 12, each 0.01 degree further north, and as the fifth element Too Far North with latitude 91, which is left out; twelve are kept
+kind: search
+url: https://geocoding-api.open-meteo.com/v1/search?name=Kremmling%2C%20CO&count=10&language=en&format=json
+content-type: application/json; charset=utf-8
+date: Tue, 24 Nov 2026 20:15:45 GMT
+cache-control: public, max-age=86400
