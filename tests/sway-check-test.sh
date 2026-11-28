@@ -99,7 +99,7 @@ fi
 # The real applet with a frame that sway draws around its window makes the
 # check fail. The command runs inside the check's session, so it finds the
 # session's sway through the runtime folder that the check set.
-applet="$here/../target/debug/cosmic-applet-sundog"
+applet="${CARGO_TARGET_DIR:-$here/../target}/debug/cosmic-applet-sundog"
 framed='"$0" & sleep 3
 swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)" \
 	"[app_id=io.github.elalonde.sundog] border normal" >/dev/null

@@ -5,7 +5,8 @@
 #
 # usage: sway-check.sh [--from-disk] [--own-home] [<command> [<argument> ...]]
 #
-# The command starts the applet; it is the binary of target/ by default. Every
+# The command starts the applet; it is the debug binary of Cargo's target
+# folder by default (CARGO_TARGET_DIR, else target/). Every
 # folder that sway and the applet read or write is a new, empty folder under
 # one new folder in ~/.cache/jig/sundog/, so the run leaves nothing behind
 # and the applet sees no config: with no place set, it makes no request.
@@ -79,7 +80,9 @@ while [ "$#" -gt 0 ]; do
 	shift
 done
 if [ "$#" -eq 0 ]; then
-	set -- "$here/../target/debug/cosmic-applet-sundog"
+	# Cargo builds into CARGO_TARGET_DIR when it is set, so the binary is
+	# looked for there first; a fixed target/ would run a stale build.
+	set -- "${CARGO_TARGET_DIR:-$here/../target}/debug/cosmic-applet-sundog"
 fi
 
 fail() {
