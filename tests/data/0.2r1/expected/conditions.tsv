@@ -101,6 +101,7 @@ text	A Few Clouds	mostly_clear
 text	Areas Of Smoke	smoke	
 text	Blizzard	blizzard	
 text	Blowing Dust	dust	
+text	Blowing Dust And Smoke	smoke	
 text	Blowing Snow	snow	
 text	Blowing Snow And Blizzard	blizzard	
 text	Breezy	unknown	
@@ -116,6 +117,7 @@ text	Cold	cold
 text	Colder	unknown	
 text	Decreasing Clouds	unknown	
 text	Drizzle	rain	
+text	Drizzle And Snow	rain_snow	
 text	Fair	clear	
 text	Fair And Windy	windy_clear	
 text	Flurries	snow	
@@ -128,7 +130,9 @@ text	Freezing Rain And Snow	snow_freezing_rain
 text	Funnel Cloud	tornado	
 text	Graupel	graupel	
 text	Haze	haze	
+text	Haze And Blowing Dust	dust	
 text	Hot	hot	
+text	Hotter	unknown	
 text	Hurricane Conditions	hurricane	
 text	Hurricane Warning	hurricane	
 text	Ice Pellets	sleet	
@@ -154,6 +158,7 @@ text	Partly Cloudy And Windy	windy_partly_cloudy
 text	Partly Sunny	partly_cloudy	
 text	Patchy Fog	fog	
 text	Rain	rain	
+text	Rain And Fog	rain	
 text	Rain And Freezing Rain	rain_freezing_rain	
 text	Rain And Sleet	rain_sleet	
 text	Rain And Snow	rain_snow	
@@ -164,15 +169,19 @@ text	Rain/Freezing Rain	rain_freezing_rain
 text	Rain/Snow	rain_snow	
 text	Sand	dust	
 text	Scattered Showers	showers	
+text	Scattered Showers And Isolated Thunderstorms	thunderstorm_mostly_clear	
 text	Scattered Thunderstorms	thunderstorm_partly_cloudy	
+text	Shot	unknown	
 text	Showers And Thunderstorms Likely	thunderstorm	
 text	Sleet	sleet	
+text	Sleet And Drizzle	rain_sleet	
 text	Slight Chance Rain Showers	showers_mostly_clear	
 text	Slight Chance Snow Showers	snow	
 text	Slight Chance T-storms	thunderstorm_mostly_clear	
 text	Slight Chance Thunderstorms	thunderstorm_mostly_clear	
 text	Small Hail	graupel	
 text	Smoke	smoke	
+text	Smoke And Fog	fog	
 text	Smoke And Haze	smoke	
 text	Snow	snow	
 text	Snow And Freezing Drizzle	snow_freezing_rain	
@@ -192,6 +201,7 @@ text	Tornado And Graupel	tornado
 text	Tropical Storm Conditions	tropical_storm	
 text	Tropical Storm With Thunderstorms	tropical_storm	
 text	Very Cold	cold	
+text	Widely Scattered Showers	showers_mostly_clear	
 text	Widely Scattered Thunderstorms	thunderstorm_mostly_clear	
 text	Windy	windy_clear	
 text	Wintry Mix	snow_sleet	

@@ -539,6 +539,62 @@
     "icon": "clear-sunrise.svg"
   },
   {
+    "case": "denver-clear-sunrise-minute-0",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "clear"
+        }
+      },
+      "now": "2026-11-30T14:10:51Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, sunrise 7 AM",
+      "28°F, feels like 21°F",
+      "Updated 6 d ago"
+    ],
+    "icon": "clear-sunrise.svg"
+  },
+  {
+    "case": "denver-clear-sunrise-minute-0-24-hour",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "current": {
+          "condition": "clear"
+        }
+      },
+      "now": "2026-11-30T14:10:51Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "24",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, sunrise 07:00",
+      "28°F, feels like 21°F",
+      "Updated 6 d ago"
+    ],
+    "icon": "clear-sunrise.svg"
+  },
+  {
     "case": "denver-partly-cloudy-sunset",
     "input": {
       "model": "expected/denver/model.json",
@@ -773,6 +829,64 @@
       "overrides": {
         "next_period": {
           "short_text": "Chance Rain And Snow Showers then Patchy Freezing Fog And Drizzle Likely"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Mostly clear, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-period-line-64",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "next_period": {
+          "short_text": "Rain And Snow Showers Likely then Patchy Fog"
+        }
+      },
+      "now": "2026-11-24T01:32:25Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Denver, CO",
+      "Clear, full moon",
+      "28°F, feels like 21°F",
+      "Tuesday: Rain And Snow Showers Likely then Patchy Fog, high 52°F",
+      "Updated just now"
+    ],
+    "icon": "clear-night-full.svg"
+  },
+  {
+    "case": "denver-period-line-65",
+    "input": {
+      "model": "expected/denver/model.json",
+      "overrides": {
+        "next_period": {
+          "short_text": "Rain And Snow Likely then Patchy Freezing Fog"
         }
       },
       "now": "2026-11-24T01:32:25Z",
