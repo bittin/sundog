@@ -700,17 +700,6 @@ mod tests {
         assert_eq!(ids.len(), STATIONS_KEPT);
     }
 
-    fn meta_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                meta_files(&path, out);
-            } else if path.extension().is_some_and(|e| e == "meta") {
-                out.push(path);
-            }
-        }
-    }
-
     /// Checks that the `.meta` file at `file` has the form of a recorded
     /// answer, and gives its status, source, kind and URL. Its lines are,
     /// in this order, the status (a number, or timeout for an answer that
@@ -757,16 +746,19 @@ mod tests {
 
     // Every recorded answer of the forecast has the form of a recorded
     // answer, with the kind of a forecast request or of the icons; the
-    // alert answers are in a folder of their own.
+    // alert answers are in a folder of their own. The answers are listed
+    // through the overlay, so that an answer that only a later form of the
+    // test data adds, such as the observation of ice pellets, is checked
+    // too.
     #[test]
     fn every_recorded_answer_has_the_form_of_a_recorded_answer() {
-        let mut files = Vec::new();
-        meta_files(&crate::testing::data("nws"), &mut files);
-        assert!(files.len() >= 29, "only {} .meta files", files.len());
-        for file in files {
-            let (_, _, kind, _) = meta_form(&file);
+        let files = crate::testing::overlay_files("nws", "meta");
+        assert_eq!(files.len(), 45);
+        assert!(files.contains(&"nws/derived/observation-ice-pellets.meta".to_owned()));
+        for name in files {
+            let (_, _, kind, _) = meta_form(&crate::testing::overlay(&name));
             let forecast_kind = Kind::from_name(&kind).is_some_and(|k| k != Kind::Alerts);
-            assert!(kind == "icons" || forecast_kind, "{}", file.display());
+            assert!(kind == "icons" || forecast_kind, "{name}");
         }
     }
 }
