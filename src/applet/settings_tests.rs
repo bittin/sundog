@@ -932,10 +932,13 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
 
     let group = layout_in(settings_ui::add_place(&shown), CONTENT_WIDTH);
     let rows = group.children();
-    assert_eq!(rows.len(), 1 + shown.results.len() + 2);
-    let attribution = &rows[1 + shown.results.len()];
-    let coordinates = &rows[2 + shown.results.len()];
-    assert!(attribution.bounds().y >= rows[shown.results.len()].bounds().y);
+    assert_eq!(rows.len(), 4);
+    let results = &rows[1].children()[0];
+    assert_eq!(results.children().len(), shown.results.len());
+    let attribution = &rows[2];
+    let coordinates = &rows[3];
+    let list = rows[1].bounds();
+    assert!(attribution.bounds().y >= list.y + list.height);
     assert!(coordinates.bounds().y > attribution.bounds().y);
     assert_eq!(leaves(attribution).len(), 1);
 

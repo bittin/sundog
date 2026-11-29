@@ -66,17 +66,28 @@ pub(super) const BUTTON_WEIGHT: Weight = Weight::Semibold;
 const FIELD_GLYPH: u16 = 16;
 /// The width of the border of a field that has the keyboard.
 pub(super) const FIELD_BORDER: f32 = 1.0;
+/// The list of results: no room above, since the search row over it is
+/// padded, a small inset at the sides that brings a result's text in line
+/// with the text of every row, and room under the last result.
+pub(super) const RESULTS_PADDING: [f32; 4] = [0.0, SPACE_XXXS, SPACE_XXS, SPACE_XXXS];
 /// A result of the search: the room between its parts, its padding and
 /// its corner radius.
-const RESULT_GAP: f32 = 8.0;
-const RESULT_PADDING: [f32; 2] = [6.0, 8.0];
+pub(super) const RESULT_GAP: f32 = SPACE_XXS;
+pub(super) const RESULT_PADDING: [f32; 2] = [SPACE_XXS, SPACE_XS];
 const RESULT_RADIUS: f32 = 8.0;
 /// The alpha of the accent colour under a result with the pointer on it:
 /// stronger on a dark theme, where a soft accent is harder to see.
 const RESULT_HOVER_DARK: f32 = 0.16;
 const RESULT_HOVER_LIGHT: f32 = 0.10;
-/// The room between the rows of the group `Add a place`.
-const ADD_GAP: f32 = 8.0;
+/// The rows of the group `Add a place` with a field: their padding, the
+/// same as any row of a card, and the room between the field and its
+/// button.
+pub(super) const FIELD_ROW_PADDING: [f32; 2] = [SPACE_XS, SPACE_S];
+pub(super) const FIELD_GAP: f32 = SPACE_XXS;
+/// The attribution and the messages of `Add a place`: the sides of a row,
+/// so that their text starts where the fields do, and no room above, since
+/// the row over them is already padded.
+pub(super) const MESSAGE_PADDING: [f32; 4] = [0.0, SPACE_S, SPACE_XS, SPACE_S];
 
 /// A part of the body of the settings page, from top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,7 +208,8 @@ pub(super) fn group_rows(
     };
     match title {
         "My places" => rows(place_rows(shown)),
-        "Add a place" => rows(vec![add_place(shown)]),
+        // Each part of the group carries its own padding.
+        "Add a place" => vec![(add_place(shown), Padding::ZERO)],
         "Units and formats" => {
             let mut items = rows(vec![
                 choice_item(
@@ -386,7 +398,10 @@ fn mark(current: bool) -> Element<'static, Message> {
 /// The group `Add a place`: the search with its message or its results
 /// and the attribution, then the coordinates with their message.
 pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(8).spacing(ADD_GAP);
+    let padded = |part: Element<'static, Message>, padding: Padding| {
+        widget::container(part).padding(padding).width(Length::Fill)
+    };
+    let mut column = widget::column::with_capacity(6);
     let search = widget::row::with_capacity(2)
         .push(
             widget::text_input(page::SEARCH_PLACEHOLDER, shown.search_field.clone())
@@ -402,16 +417,26 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
                 .font_weight(BUTTON_WEIGHT)
                 .on_press(Message::Search),
         )
-        .spacing(ADD_GAP)
+        .spacing(FIELD_GAP)
         .align_y(Alignment::Center);
-    column = column.push(search);
+    column = column.push(padded(search.into(), FIELD_ROW_PADDING.into()));
     if let Some(message) = &shown.search_message {
-        column = column.push(widget::text::body(message.clone()));
+        column = column.push(padded(
+            widget::text::body(message.clone()).into(),
+            MESSAGE_PADDING.into(),
+        ));
     }
-    for (index, (label, place)) in shown.results.iter().enumerate() {
-        column = column.push(result_button(index, label, place));
+    if !shown.results.is_empty() {
+        let mut results = widget::column::with_capacity(shown.results.len());
+        for (index, (label, place)) in shown.results.iter().enumerate() {
+            results = results.push(result_button(index, label, place));
+        }
+        column = column.push(padded(results.into(), RESULTS_PADDING.into()));
     }
-    column = column.push(small_text(shown.attribution));
+    column = column.push(padded(
+        small_text(shown.attribution),
+        MESSAGE_PADDING.into(),
+    ));
     let coordinates = widget::row::with_capacity(2)
         .push(
             widget::text_input(
@@ -429,11 +454,14 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
                 .font_weight(BUTTON_WEIGHT)
                 .on_press(Message::AddCoordinates),
         )
-        .spacing(ADD_GAP)
+        .spacing(FIELD_GAP)
         .align_y(Alignment::Center);
-    column = column.push(coordinates);
+    column = column.push(padded(coordinates.into(), FIELD_ROW_PADDING.into()));
     if let Some(message) = shown.coordinates_message {
-        column = column.push(widget::text::body(message));
+        column = column.push(padded(
+            widget::text::body(message).into(),
+            MESSAGE_PADDING.into(),
+        ));
     }
     column.into()
 }
