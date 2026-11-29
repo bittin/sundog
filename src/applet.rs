@@ -2223,6 +2223,11 @@ mod tests {
     /// in.
     pub(super) const CONTENT_WIDTH: f32 = applet_window::POPUP_WIDTH - 2.0 * POPUP_PADDING;
 
+    /// The width of the content of a page's body while it scrolls: the
+    /// width inside the padding less libcosmic's bar, 8 px wide, and the
+    /// gap before it.
+    pub(super) const SCROLLING_WIDTH: f32 = CONTENT_WIDTH - 8.0 - forecast::SCROLLBAR_GAP;
+
     /// Lays out `element` with the renderer that the applet draws with, at
     /// most `width` wide and with no limit on its height.
     pub(super) fn layout_in(
@@ -2303,6 +2308,138 @@ mod tests {
             }
         }
         (texts, glyphs)
+    }
+
+    /// A text as it is drawn: its words, the box of its lines, and the box
+    /// of the pixels its glyphs cover, if any, both in the coordinates of
+    /// the element it was drawn in.
+    #[derive(Debug)]
+    pub(super) struct Ink {
+        pub(super) words: String,
+        pub(super) lines: Rectangle,
+        pub(super) ink: Option<Rectangle>,
+    }
+
+    /// The texts that `element` draws, laid out at most `width` wide, each
+    /// with the box of its lines and the box of its glyphs as the font
+    /// rasterises them, in the order they are drawn.
+    ///
+    /// The layout gives a text only the height of its lines. A glyph that
+    /// is taller than its line is drawn past that box over whatever the
+    /// layout put next to it, which the bounds of the layout never show, so
+    /// the glyphs are rasterised here with the fonts the popup draws with.
+    pub(super) fn inks_in(element: Element<'_, Message>, width: f32) -> Vec<Ink> {
+        use cosmic::iced::advanced::graphics::text::{Text, cosmic_text, font_system};
+        use cosmic::iced::core::widget::Tree;
+        use cosmic::iced::core::{Font, Pixels, layout::Layout, mouse, renderer};
+
+        let mut element = element;
+        let mut tree = Tree::new(element.as_widget());
+        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        let node = element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits);
+        let theme = cosmic::Theme::dark();
+        let style = renderer::Style {
+            icon_color: on_background(&theme),
+            text_color: on_background(&theme),
+            scale_factor: 1.0,
+        };
+        element.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &theme,
+            &style,
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(node.size()),
+        );
+
+        let mut fonts = font_system().write().expect("the font system is usable");
+        let mut glyphs = cosmic_text::SwashCache::new();
+        let mut out = Vec::new();
+        for layer in renderer.layers() {
+            for drawn in layer.text.iter().flat_map(|item| item.as_slice()) {
+                let Text::Paragraph {
+                    paragraph,
+                    position,
+                    ..
+                } = drawn
+                else {
+                    continue;
+                };
+                let Some(paragraph) = paragraph.upgrade() else {
+                    continue;
+                };
+                let buffer = paragraph.buffer();
+                let words = buffer.lines.iter().map(|line| line.text());
+                let words = words.collect::<Vec<_>>().join("\n");
+                let (mut lines, mut ink): (Option<Rectangle>, Option<Rectangle>) = (None, None);
+                for run in buffer.layout_runs() {
+                    let line = Rectangle {
+                        x: position.x,
+                        y: position.y + run.line_top,
+                        width: run.line_w,
+                        height: run.line_height,
+                    };
+                    lines = Some(lines.map_or(line, |l| l.union(&line)));
+                    for glyph in run.glyphs {
+                        let physical = glyph.physical((0.0, 0.0), 1.0);
+                        let Some(image) = glyphs.get_image(fonts.raw(), physical.cache_key) else {
+                            continue;
+                        };
+                        let place = image.placement;
+                        if place.width == 0 || place.height == 0 {
+                            continue;
+                        }
+                        let covered = Rectangle {
+                            x: position.x + (physical.x + place.left) as f32,
+                            y: position.y + run.line_y + (physical.y - place.top) as f32,
+                            width: place.width as f32,
+                            height: place.height as f32,
+                        };
+                        ink = Some(ink.map_or(covered, |i| i.union(&covered)));
+                    }
+                }
+                if let Some(lines) = lines {
+                    out.push(Ink { words, lines, ink });
+                }
+            }
+        }
+        out
+    }
+
+    /// Asserts that `element`, laid out at most `width` wide, draws the
+    /// glyphs of each text inside the box of the text's own lines, and that
+    /// no two texts cover the same pixels. A glyph's pixels are whole, so
+    /// they may reach a pixel past the exact edge of its line.
+    pub(super) fn assert_no_text_over_another(element: Element<'_, Message>, width: f32) {
+        const PIXEL: f32 = 1.0;
+        let drawn = inks_in(element, width);
+        let inked: Vec<(&Ink, Rectangle)> = drawn
+            .iter()
+            .filter_map(|text| text.ink.map(|ink| (text, ink)))
+            .collect();
+        assert!(!inked.is_empty(), "no text is drawn");
+        for (text, ink) in &inked {
+            let (top, bottom) = (text.lines.y, text.lines.y + text.lines.height);
+            assert!(
+                ink.y >= top - PIXEL && ink.y + ink.height <= bottom + PIXEL,
+                "the glyphs of {:?} leave their lines: {text:?}",
+                text.words
+            );
+        }
+        for (at, (one, ink)) in inked.iter().enumerate() {
+            for (other, other_ink) in &inked[at + 1..] {
+                assert!(
+                    ink.intersection(other_ink).is_none(),
+                    "{:?} and {:?} are drawn over each other: {one:?} {other:?}",
+                    one.words,
+                    other.words
+                );
+            }
+        }
     }
 
     /// The bounds of the innermost parts of a layout, the texts and icons,

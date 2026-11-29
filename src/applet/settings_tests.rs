@@ -2004,3 +2004,110 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
     let (texts, _) = colours_in(alerts::alert_block(&alerts), CONTENT_WIDTH, &theme);
     assert_eq!(colour_of(&texts, "Alerts could not be loaded."), on_page);
 }
+
+// My places holds a place with a name, the current one, and a place typed
+// as coordinates. In a dark and in a light theme, the title of each row is
+// drawn in the card's text colour. A row is a button, and libcosmic's
+// transparent button style hands the texts inside it a colour with no
+// opacity, so a title that took the button's colour would not show at all.
+#[test]
+fn the_title_of_each_place_shows_in_the_text_colour_of_the_card() {
+    use crate::applet::tests::colours_in;
+
+    let applet = applet_with(
+        Settings {
+            places: vec![
+                named_denver_entry(),
+                PlaceEntry {
+                    name: None,
+                    latitude: 48.26,
+                    longitude: -113.91,
+                },
+            ],
+            ..denver_settings()
+        },
+        &[],
+    );
+    let titles: Vec<String> = applet
+        .settings_view()
+        .places
+        .iter()
+        .map(|row| row.title.clone())
+        .collect();
+    assert_eq!(titles.len(), 2, "{titles:?}");
+    for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
+        let page = settings_page(applet.settings_view(), &popup::AlertsView::default());
+        let (texts, _) = colours_in(page, CONTENT_WIDTH, &theme);
+        for title in &titles {
+            let drawn = texts.iter().find(|(words, _)| words == title);
+            let (_, colour) = drawn.unwrap_or_else(|| panic!("{title} is not drawn: {texts:?}"));
+            assert_eq!(*colour, on_card(&theme), "{title}");
+        }
+    }
+}
+
+/// The bounds of a page's scrolling body and of the content inside it, in
+/// the layout of the settings or About page, whose body is the third part
+/// of the page under its top row and the divider.
+fn scrolled_body(node: &cosmic::iced::core::layout::Node) -> (Rectangle, Rectangle) {
+    let scrollable = &node.children()[2].children()[0];
+    (scrollable.bounds(), scrollable.children()[0].bounds())
+}
+
+// The settings page with ten places, and the About page, have bodies taller
+// than the popup, so their bodies scroll. The content of each body leaves
+// free, at its right, the width of the scroll bar and a gap before it, so
+// that no card, button or value runs under the bar. The forecast page with
+// its cards folded fits, shows no bar, and its body takes the whole width;
+// with both cards open it scrolls and leaves the same room.
+#[test]
+fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
+    let room = CONTENT_WIDTH - crate::applet::tests::SCROLLING_WIDTH;
+    let places = (0..10)
+        .map(|n| PlaceEntry {
+            name: Some(format!("Place {n}")),
+            latitude: 39.0 + f64::from(n) / 10.0,
+            longitude: -105.0,
+        })
+        .collect();
+    let applet = applet_with(
+        Settings {
+            places,
+            ..denver_settings()
+        },
+        &[],
+    );
+    let alerts = popup::AlertsView::default();
+    let settings = layout_in(
+        settings_page(applet.settings_view(), &alerts),
+        CONTENT_WIDTH,
+    );
+    let about = layout_in(
+        about_ui::about_page(applet.about_view(), &alerts),
+        CONTENT_WIDTH,
+    );
+    for (page, node) in [("settings", settings), ("About", about)] {
+        let (body, content) = scrolled_body(&node);
+        assert!(content.height > body.height, "{page} does not scroll");
+        assert_eq!(content.width, body.width - room, "{page}");
+    }
+
+    let forecast_body = |node: &cosmic::iced::core::layout::Node| {
+        let scrollable = &node.children()[0].children()[0].children()[1];
+        (scrollable.bounds(), scrollable.children()[0].bounds())
+    };
+    let mut shown = crate::applet::tests::denver_page();
+    let node = layout_in(forecast::forecast_page(shown.clone()), CONTENT_WIDTH);
+    let (body, content) = forecast_body(&node);
+    assert!(content.height <= body.height, "the folded page scrolls");
+    assert_eq!(content.width, body.width);
+    shown.current_expanded = true;
+    shown.daily_expanded = true;
+    let node = layout_in(forecast::forecast_page(shown), CONTENT_WIDTH);
+    let (body, content) = forecast_body(&node);
+    assert!(
+        content.height > body.height,
+        "the open page does not scroll"
+    );
+    assert_eq!(content.width, body.width - room);
+}

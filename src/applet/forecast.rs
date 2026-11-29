@@ -36,6 +36,13 @@ use crate::window::POPUP_MAX_HEIGHT;
 pub(super) const HEADER_PADDING: [f32; 4] = [2.0, 4.0, 10.0, 4.0];
 pub(super) const PLACE_SIZE: u16 = 17;
 pub(super) const WARNING_SIZE: u16 = 12;
+/// The gap between the content of a scrolling body and its bar. libcosmic
+/// draws the bar over the content by default, and the cards, buttons and
+/// values at the right edge of a page ran under it. With a gap the bar
+/// stands in a strip of its own: while the body scrolls, its content is
+/// narrower by the bar's width and the gap, and a body that fits keeps the
+/// whole width.
+pub(super) const SCROLLBAR_GAP: f32 = 4.0;
 /// The room between two cards of the body.
 pub(super) const CARD_SPACING: f32 = 8.0;
 /// The padding inside a card.
@@ -48,6 +55,11 @@ pub(super) const HERO_ICON: u16 = 76;
 /// The room between the large icon and the temperature.
 pub(super) const HERO_GAP: f32 = 12.0;
 pub(super) const TEMPERATURE_SIZE: u16 = 46;
+/// The line of the temperature, as tall as its size. Digits, the degree
+/// sign and the unit reach neither above the size nor under the baseline,
+/// so the glyphs stay inside the line, and the condition under it starts
+/// right below them.
+pub(super) const TEMPERATURE_LINE: f32 = 1.0;
 pub(super) const CONDITION_SIZE: u16 = 15;
 /// The size of today's high and low at the right end of the hero row.
 pub(super) const RANGE_SIZE: u16 = 13;
@@ -99,12 +111,19 @@ pub(super) const DAY_ICON: u16 = 42;
 pub(super) const HIGH_SIZE: u16 = 15;
 pub(super) const LOW_SIZE: u16 = 13;
 pub(super) const HIGH_LOW_GAP: f32 = 3.0;
+/// The room above and under each column of the row of the days, and above
+/// and under its icon, which keeps the icon clear of the day's name and of
+/// the high and the low.
+pub(super) const DAY_PADDING: f32 = 4.0;
+pub(super) const DAY_ICON_MARGIN: f32 = 2.0;
 /// The track of a day's bar: the room above it, its height and corner
 /// radius, and how far it stays from each side of its column.
 pub(super) const BAR_ABOVE: f32 = 4.0;
 pub(super) const BAR_HEIGHT: f32 = 4.0;
 pub(super) const BAR_RADIUS: f32 = 2.0;
 pub(super) const BAR_INSET: f32 = 8.0;
+/// The room between the track and the chance under it.
+pub(super) const BAR_BELOW: f32 = 2.0;
 /// The two ends of the bar's gradient, from the cold end at the left to
 /// the warm end at the right.
 pub(super) const BAR_COLD: Color = Color::from_rgb8(0x6F, 0xB8, 0xFF);
@@ -228,6 +247,7 @@ pub(super) fn forecast_layout<'a>(
     menu: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let body = widget::scrollable(body)
+        .spacing(SCROLLBAR_GAP)
         .height(Length::Shrink)
         .width(Length::Fill);
     let above_menu = widget::container(widget::column::with_capacity(2).push(header).push(body))
@@ -241,8 +261,7 @@ pub(super) fn forecast_layout<'a>(
 /// The header: the place line, and the warning line when there is one.
 fn header(shown: &Header) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(2).push(
-        widget::text::body(shown.place.clone())
-            .size(PLACE_SIZE)
+        text_at(shown.place.clone(), PLACE_SIZE)
             .font(cosmic::font::bold())
             .width(Length::Fill),
     );
@@ -457,10 +476,29 @@ pub(super) fn card_divider_style(theme: &cosmic::Theme) -> container::Style {
     }
 }
 
-/// A text in the muted style at `size`.
-fn muted_line(text: impl Into<String>, size: u16) -> Element<'static, Message> {
+/// The line of a body text, which libcosmic's body preset sets for its
+/// 14 px text, and the line of any larger text as a multiple of its size.
+pub(super) const BODY_LINE: f32 = 21.0;
+pub(super) const LINE_HEIGHT: f32 = 1.4;
+
+/// A text at `size`. libcosmic's body preset keeps its 21 px line whatever
+/// the size, and the glyphs of a larger text, centred on that line, then
+/// reach out of it over the text above or under it. Here the line grows
+/// with the size, 1.4 times it, so a text up to 15 px keeps the body's
+/// line and a larger one gets a line that holds its glyphs.
+pub(super) fn text_at(
+    text: impl Into<String>,
+    size: u16,
+) -> cosmic::iced::widget::Text<'static, cosmic::Theme, cosmic::Renderer> {
+    let line = (f32::from(size) * LINE_HEIGHT).max(BODY_LINE);
     widget::text::body(text.into())
         .size(size)
+        .line_height(LineHeight::Absolute(line.into()))
+}
+
+/// A text in the muted style at `size`.
+fn muted_line(text: impl Into<String>, size: u16) -> Element<'static, Message> {
+    text_at(text, size)
         .class(theme::Text::Custom(card_muted_text))
         .into()
 }
@@ -469,8 +507,7 @@ fn muted_line(text: impl Into<String>, size: u16) -> Element<'static, Message> {
 /// empty line of the same height, so that the columns of a row stay
 /// aligned whether a day has a chance or not.
 fn chance_line(chance: Option<&str>) -> Element<'static, Message> {
-    widget::text::body(chance.unwrap_or_default().to_owned())
-        .size(CHANCE_SIZE)
+    text_at(chance.unwrap_or_default(), CHANCE_SIZE)
         .font(cosmic::font::semibold())
         .class(theme::Text::Custom(|_| text::Style {
             color: Some(CHANCE_COLOUR),
@@ -561,13 +598,10 @@ fn hero_row(current: &CurrentView) -> Element<'static, Message> {
         .push(
             widget::text::body(current.temperature.clone())
                 .size(TEMPERATURE_SIZE)
+                .line_height(LineHeight::Relative(TEMPERATURE_LINE))
                 .font(cosmic::font::light()),
         )
-        .push(
-            widget::text::body(current.condition.clone())
-                .size(CONDITION_SIZE)
-                .font(cosmic::font::semibold()),
-        );
+        .push(text_at(current.condition.clone(), CONDITION_SIZE).font(cosmic::font::semibold()));
     let mut range = widget::column::with_capacity(2).align_x(Alignment::End);
     for line in [&current.high, &current.low].into_iter().flatten() {
         range = range.push(range_line(line));
@@ -703,28 +737,25 @@ pub(super) fn days_row(days: &[DayView]) -> Element<'static, Message> {
 }
 
 /// One column of the row of the days: the day's name, its icon, the high
-/// and the low, the bar of its range, and the chance or an empty line.
+/// and the low, the bar of its range, and the chance or an empty line, with
+/// room above and under the column, around the icon and around the bar, so
+/// that the parts of a narrow column do not crowd each other.
 fn day_column(day: &DayView) -> Element<'static, Message> {
     let high_low = widget::row::with_capacity(2)
-        .push(
-            widget::text::body(day.high.clone())
-                .size(HIGH_SIZE)
-                .font(cosmic::font::bold()),
-        )
+        .push(text_at(day.high.clone(), HIGH_SIZE).font(cosmic::font::bold()))
         .push(muted_line(day.low.clone(), LOW_SIZE))
         .spacing(HIGH_LOW_GAP)
         .align_y(Alignment::Center);
-    widget::column::with_capacity(5)
-        .push(
-            widget::text::body(day.day.clone())
-                .size(DAY_NAME_SIZE)
-                .font(cosmic::font::bold()),
-        )
-        .push(file_icon(day.icon, DAY_ICON))
+    let column = widget::column::with_capacity(5)
+        .push(text_at(day.day.clone(), DAY_NAME_SIZE).font(cosmic::font::bold()))
+        .push(widget::container(file_icon(day.icon, DAY_ICON)).padding([DAY_ICON_MARGIN, 0.0]))
         .push(high_low)
-        .push(widget::container(bar_track(day.bar)).padding([BAR_ABOVE, 0.0, 0.0, 0.0]))
+        .push(widget::container(bar_track(day.bar)).padding([BAR_ABOVE, 0.0, BAR_BELOW, 0.0]))
         .push(chance_line(day.precipitation.as_deref()))
         .align_x(Alignment::Center)
+        .width(Length::Fill);
+    widget::container(column)
+        .padding([DAY_PADDING, 0.0])
         .width(Length::FillPortion(1))
         .into()
 }
@@ -947,6 +978,59 @@ mod tests {
             .into_iter()
             .map(|text| text.content)
             .collect()
+    }
+
+    // The forecast page with its cards folded, and each of its two cards
+    // alone with its expansion open, is drawn with the fonts of the test
+    // system. The glyphs of every text stay inside the box of the text's own
+    // lines, and no two texts cover the same pixels. The 46 px temperature
+    // is the text that once ran down over the condition under it, when its
+    // line was the fixed line of a 14 px body text.
+    #[test]
+    fn no_text_of_the_forecast_page_is_drawn_over_another() {
+        use crate::applet::tests::assert_no_text_over_another;
+
+        let mut shown = denver_page();
+        shown.menu = true;
+        assert_no_text_over_another(forecast_page(shown.clone()), CONTENT_WIDTH);
+        shown.current_expanded = true;
+        shown.daily_expanded = true;
+        let current = shown
+            .current
+            .clone()
+            .expect("the Denver page has conditions");
+        assert_no_text_over_another(conditions_card(&current, &shown), CONTENT_WIDTH);
+        assert_no_text_over_another(days_card(&shown), CONTENT_WIDTH);
+        assert_no_text_over_another(hero_row(&current), CONTENT_WIDTH);
+    }
+
+    // A column of the row of the days, for a day with no bar, is laid out
+    // as the mocks draw it: 4 px of room above the day's name and under the
+    // chance, 2 px above and under the icon, the track 4 px under the high
+    // and the low, and the chance 2 px under the track.
+    #[test]
+    fn a_day_of_the_row_has_room_around_its_icon_and_its_bar() {
+        use crate::applet::tests::{layout_in, leaves};
+
+        let mut day = denver_page().daily[0].clone();
+        day.bar = None;
+        day.precipitation = Some("40%".to_owned());
+        let node = layout_in(day_column(&day), 62.0);
+        let parts = leaves(&node);
+        let [name, icon, high, low, track, chance] = parts[..] else {
+            panic!("{parts:?}");
+        };
+        let bottom = |part: cosmic::iced::Rectangle| part.y + part.height;
+        assert_eq!(name.y, DAY_PADDING, "{parts:?}");
+        assert_eq!(icon.y, bottom(name) + DAY_ICON_MARGIN, "{parts:?}");
+        assert_eq!(icon.height, f32::from(DAY_ICON));
+        let high_low = high.y.min(low.y);
+        assert_eq!(high_low, bottom(icon) + DAY_ICON_MARGIN, "{parts:?}");
+        let under = bottom(high).max(bottom(low));
+        assert_eq!(track.y, under + BAR_ABOVE, "{parts:?}");
+        assert_eq!(track.height, BAR_HEIGHT);
+        assert_eq!(chance.y, bottom(track) + BAR_BELOW, "{parts:?}");
+        assert_eq!(node.bounds().height, bottom(chance) + DAY_PADDING);
     }
 
     // A header taller than one line, as when a long place name or warning

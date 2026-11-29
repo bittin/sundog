@@ -6,8 +6,8 @@
 use super::*;
 
 use super::tests::{
-    CONTENT_WIDTH, at, button, denver_applet, layout_in, leaves, page_of, run_task, set_wall,
-    test_wall,
+    CONTENT_WIDTH, SCROLLING_WIDTH, at, button, denver_applet, layout_in, leaves, page_of,
+    run_task, set_wall, test_wall,
 };
 use cosmic::Application;
 use cosmic::iced::Point;
@@ -439,7 +439,9 @@ fn the_settings_page_draws_the_alert_block_first_with_the_same_cards() {
             on_settings += 1;
             let shown = page_of(&applet).alerts;
             assert!(shown.shown);
-            let block = leaves(&layout_in(alerts::alert_block(&shown), CONTENT_WIDTH));
+            // The page with the block scrolls, so its content is as wide as
+            // a scrolling body leaves it.
+            let block = leaves(&layout_in(alerts::alert_block(&shown), SCROLLING_WIDTH));
             // The page that the applet itself hands to the popup, so that a
             // settings page built without the forecast page's alerts fails.
             let page = leaves(&layout_in(
@@ -495,7 +497,9 @@ fn the_about_page_draws_the_alert_block_first_with_the_same_cards() {
         on_about.push(step.event.clone());
         let shown = page_of(&applet).alerts;
         assert!(shown.shown);
-        let block = leaves(&layout_in(alerts::alert_block(&shown), CONTENT_WIDTH));
+        // The page with the block scrolls, so its content is as wide as a
+        // scrolling body leaves it.
+        let block = leaves(&layout_in(alerts::alert_block(&shown), SCROLLING_WIDTH));
         let page = leaves(&layout_in(applet.popup_content(Page::About), CONTENT_WIDTH));
         let without = leaves(&layout_in(
             about_ui::about_page(applet.about_view(), &popup::AlertsView::default()),

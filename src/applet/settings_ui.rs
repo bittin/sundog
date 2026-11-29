@@ -3,13 +3,13 @@
 //! over a card of rows.
 
 use cosmic::iced::font::Weight;
-use cosmic::iced::widget::container;
+use cosmic::iced::widget::{container, text};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::widget::text_input;
 use cosmic::{Element, theme};
 
-use super::forecast::{TOP_ROW, card_divider_style, divider_style, glyph};
+use super::forecast::{SCROLLBAR_GAP, TOP_ROW, card_divider_style, divider_style, glyph};
 use super::{
     Message, POPUP_PADDING, Page, alerts, card_muted, card_muted_text, on_background, on_card,
 };
@@ -142,6 +142,7 @@ pub(super) fn page_frame(
     let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - TOP_ROW - 1.0 - 2.0 * TOP_GAP;
     let body = widget::container(
         widget::scrollable(body.width(Length::Fill))
+            .spacing(SCROLLBAR_GAP)
             .height(Length::Shrink)
             .width(Length::Fill),
     )
@@ -259,9 +260,21 @@ fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
 
 /// One row of My places: the round mark, the title over its second line,
 /// and the delete button. A press on the row makes its place current.
+///
+/// The title sets the card's text colour itself: the row is a button of
+/// libcosmic's transparent style, which hands the texts inside it a colour
+/// with no opacity, so a title that took the button's colour would not
+/// show at all.
 fn place_row(index: usize, row: &Row) -> Element<'static, Message> {
     let lines = widget::column::with_capacity(2)
-        .push(widget::text::body(row.title.clone()).font(cosmic::font::semibold()))
+        .push(
+            widget::text::body(row.title.clone())
+                .font(cosmic::font::semibold())
+                .class(theme::Text::Custom(|theme| text::Style {
+                    color: Some(on_card(theme)),
+                    ..Default::default()
+                })),
+        )
         .push(
             widget::text(row.subtitle.clone())
                 .size(PLACE_SUB_SIZE)
