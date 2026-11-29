@@ -1382,6 +1382,199 @@ fn the_page_has_the_alert_block_then_its_groups_and_an_empty_field() {
     assert_eq!(applet.settings_view().coordinates_field, "");
 }
 
+/// The room between two laid-out parts that sit side by side or one under
+/// the other.
+fn gap_after(first: Rectangle, second: Rectangle, across: bool) -> f32 {
+    if across {
+        second.x - (first.x + first.width)
+    } else {
+        second.y - (first.y + first.height)
+    }
+}
+
+/// The padding of `node` around its only child: top, right, bottom, left.
+fn padding_of(node: &cosmic::iced::core::layout::Node) -> [f32; 4] {
+    let (outer, inner) = (node.bounds(), node.children()[0].bounds());
+    [
+        inner.y,
+        outer.width - inner.x - inner.width,
+        outer.height - inner.y - inner.height,
+        inner.x,
+    ]
+}
+
+// The settings page with two places, one result of a search, and then a
+// search message and a coordinates message, is measured part by part
+// without drawing it. The top row sits 12 px over its divider and the
+// body 12 px under it, with `Back` 8 px from the title and its glyph 4 px
+// from its word. A group title has no room above when it is the first
+// part of the body and 24 px above otherwise, 8 px under it and 4 px in.
+// Every row of a card is padded 12 px at the top and the bottom and 16 px
+// at both sides, the parts of a row of My places are 12 px apart, and the
+// note under the units has 8 px above it. In `Add a place` the field rows
+// are padded 12 by 16 px with a field 8 px from its button, the result
+// list 4 px at the sides and 8 px under it, a result 8 by 12 px with its
+// glyph 16 px in, as the text of every row is, and the attribution and
+// the messages 16 px at the sides and 12 px under them. Every mismatch is
+// listed at once, so that a change of the spacing shows all it moves.
+#[test]
+fn the_settings_page_and_its_rows_have_the_room_of_the_spacing_scale() {
+    use cosmic::iced::core::layout::Node;
+
+    let places = vec![
+        PlaceEntry {
+            name: Some("Denver, CO".to_owned()),
+            latitude: 39.74,
+            longitude: -104.99,
+        },
+        PlaceEntry {
+            name: None,
+            latitude: 32.78,
+            longitude: -96.8,
+        },
+    ];
+    let applet = applet_with(
+        Settings {
+            places,
+            ..denver_settings()
+        },
+        &[],
+    );
+    let mut shown = applet.settings_view();
+    shown.results = vec![("Leadville".to_owned(), "39.25, -106.29".to_owned())];
+    assert_eq!(shown.places.len(), 2);
+
+    let mut wrong = Vec::new();
+    let mut check = |what: &str, got: f32, want: f32| {
+        if (got - want).abs() > 0.01 {
+            wrong.push(format!("{what}: {got}, not {want}"));
+        }
+    };
+
+    let frame = layout_in(
+        settings_page(shown.clone(), &popup::AlertsView::default()),
+        CONTENT_WIDTH,
+    );
+    let [top, divider, body] = [0, 1, 2].map(|n| frame.children()[n].bounds());
+    check("top row to divider", gap_after(top, divider, false), 12.0);
+    check("divider to body", gap_after(divider, body, false), 12.0);
+    let top_row = &frame.children()[0];
+    let back = top_row.children()[0].bounds();
+    let title = top_row.children()[1].bounds();
+    check("Back to the title", gap_after(back, title, true), 8.0);
+    let back_parts = leaves(&top_row.children()[0]);
+    check(
+        "Back's glyph to its word",
+        gap_after(back_parts[0], back_parts[1], true),
+        4.0,
+    );
+
+    let body = layout_in(
+        settings_ui::settings_body(shown.clone(), &popup::AlertsView::default()).into(),
+        CONTENT_WIDTH,
+    );
+    let parts = body.children();
+    assert_eq!(parts.len(), 2 * shown.groups.len());
+    for (index, title) in shown.groups.iter().enumerate() {
+        let [above, _, under, inset] = padding_of(&parts[2 * index]);
+        let first = index == 0;
+        check(
+            &format!("above {title}"),
+            above,
+            if first { 0.0 } else { 24.0 },
+        );
+        check(&format!("under {title}"), under, 8.0);
+        check(&format!("{title} in"), inset, 4.0);
+        let in_card = &parts[2 * index + 1].children()[0];
+        if *title == "Add a place" {
+            continue;
+        }
+        let rows: Vec<&Node> = in_card.children().iter().step_by(2).collect();
+        let last = rows.len() - 1;
+        for (n, row) in rows.into_iter().enumerate() {
+            let [top, right, bottom, left] = padding_of(row);
+            let note = *title == "Units and formats" && n == last;
+            check(
+                &format!("{title} row {n} top"),
+                top,
+                if note { 8.0 } else { 12.0 },
+            );
+            check(&format!("{title} row {n} bottom"), bottom, 12.0);
+            check(&format!("{title} row {n} left"), left, 16.0);
+            if !note {
+                check(&format!("{title} row {n} right"), right, 16.0);
+            }
+            if *title == "My places" {
+                let items = row.children()[0].children()[0].children();
+                let [mark, lines, delete] = [0, 1, 2].map(|n| items[n].bounds());
+                check("mark to the lines", gap_after(mark, lines, true), 12.0);
+                check("lines to delete", gap_after(lines, delete, true), 12.0);
+            }
+        }
+    }
+
+    let add_place = |shown: &SettingsView| layout_in(settings_ui::add_place(shown), CONTENT_WIDTH);
+    let field_row = |check: &mut dyn FnMut(&str, f32, f32), name: &str, node: &Node| {
+        let [top, right, bottom, left] = padding_of(node);
+        check(&format!("{name} top"), top, 12.0);
+        check(&format!("{name} bottom"), bottom, 12.0);
+        check(&format!("{name} left"), left, 16.0);
+        check(&format!("{name} right"), right, 16.0);
+        let items = node.children()[0].children();
+        check(
+            &format!("{name} field to button"),
+            gap_after(items[0].bounds(), items[1].bounds(), true),
+            8.0,
+        );
+    };
+    let message = |check: &mut dyn FnMut(&str, f32, f32), name: &str, node: &Node| {
+        let [top, _, bottom, left] = padding_of(node);
+        check(&format!("{name} top"), top, 0.0);
+        check(&format!("{name} bottom"), bottom, 12.0);
+        check(&format!("{name} left"), left, 16.0);
+    };
+    // A text narrower than its line leaves room at its right that is not
+    // padding, so the right side of a text's padding is read from the
+    // constant the view pads it with.
+    check("message right", settings_ui::MESSAGE_PADDING[1], 16.0);
+    check("units note right", settings_ui::NOTE_PADDING[1], 16.0);
+
+    let group = add_place(&shown);
+    let parts = group.children();
+    assert_eq!(parts.len(), 4);
+    field_row(&mut check, "search row", &parts[0]);
+    let [top, right, bottom, left] = padding_of(&parts[1]);
+    check("results top", top, 0.0);
+    check("results left", left, 4.0);
+    check("results right", right, 4.0);
+    check("results bottom", bottom, 8.0);
+    // A result's padding is one value for both sides, so its left side
+    // stands for its right.
+    let result = &parts[1].children()[0].children()[0];
+    let [top, _, bottom, left] = padding_of(result);
+    check("result top", top, 8.0);
+    check("result bottom", bottom, 8.0);
+    check("result sides", left, 12.0);
+    let glyph = leaves(&group)
+        .into_iter()
+        .find(|leaf| leaf.y >= parts[1].bounds().y)
+        .unwrap();
+    check("a result's glyph in", glyph.x, 16.0);
+    message(&mut check, "attribution", &parts[2]);
+    field_row(&mut check, "coordinates row", &parts[3]);
+
+    shown.results.clear();
+    shown.search_message = Some("No places found".to_owned());
+    shown.coordinates_message = Some("Type the latitude, then the longitude");
+    let group = add_place(&shown);
+    let parts = group.children();
+    assert_eq!(parts.len(), 5);
+    message(&mut check, "search message", &parts[1]);
+    message(&mut check, "coordinates message", &parts[4]);
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 // With the dark and the light theme of libcosmic, the search and the
 // coordinates field are rounded fully, in the component colour of the
 // card, with no border until they have the keyboard and then a 1 px border
