@@ -52,7 +52,7 @@ Settings.
 
 Requested by: the maintainer, from his look at 0.1.
 
-Units: 14 minor, 11 patch, 48 none
+Units: 14 minor, 11 patch, 49 none
 
 ## 0.1.0
 
