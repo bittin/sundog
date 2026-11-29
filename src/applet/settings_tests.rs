@@ -941,7 +941,10 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
 
     let (size, list) = popup_layout(settings_page(shown, &popup::AlertsView::default()));
     assert_eq!(size.height, POPUP_MAX_HEIGHT);
-    assert_eq!(list.y, POPUP_PADDING + TOP_ROW + 1.0 + 2.0 * POPUP_SPACING);
+    assert_eq!(
+        list.y,
+        POPUP_PADDING + TOP_ROW + 1.0 + 2.0 * settings_ui::TOP_GAP
+    );
     assert!(list.y + list.height <= POPUP_MAX_HEIGHT - POPUP_PADDING);
 }
 

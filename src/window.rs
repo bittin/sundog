@@ -226,8 +226,11 @@ pub fn popup_settings(
     }
 }
 
-/// The width of the forecast popup, in logical pixels.
-pub const POPUP_WIDTH: f32 = 360.0;
+/// The width of the forecast popup, in logical pixels. The row of the five
+/// days is its narrowest part: at this width each day's column has room
+/// for a 3-digit high and low with space to spare, where a narrower popup
+/// let the values of two days touch.
+pub const POPUP_WIDTH: f32 = 480.0;
 
 /// The most height the forecast popup takes; past it, its body scrolls.
 pub const POPUP_MAX_HEIGHT: f32 = 640.0;

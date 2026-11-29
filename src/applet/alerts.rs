@@ -16,7 +16,8 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
-use super::{Message, POPUP_SPACING, card_muted, card_muted_text, muted_text, on_background};
+use super::forecast::CARD_SPACING;
+use super::{Message, card_muted, card_muted_text, muted_text, on_background};
 use crate::icons::glyphs;
 use crate::popup::{self, AlertCard, AlertsView, Statement, Tint};
 
@@ -201,7 +202,7 @@ fn glyph(bytes: &'static [u8], size: u16, tint: Tint) -> Element<'static, Messag
 /// line that stands for the hidden ones, then the line of a failed alert
 /// request in the muted style, outside every card.
 pub(super) fn alert_block(alerts: &AlertsView) -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(alerts.cards.len() + 2).spacing(POPUP_SPACING);
+    let mut column = widget::column::with_capacity(alerts.cards.len() + 2).spacing(CARD_SPACING);
     for card in alerts.cards.iter().filter(|card| !card.hidden) {
         column = column.push(alert_card(card));
     }

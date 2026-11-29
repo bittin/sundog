@@ -64,11 +64,9 @@ static TOOLTIP_WINDOW: LazyLock<window::Id> = LazyLock::new(window::Id::unique);
 static POPUP_AUTOSIZE_ID: LazyLock<widget::Id> =
     LazyLock::new(|| widget::Id::new("sundog-popup-autosize"));
 
-/// The space between the popup's frame and its content, in logical pixels.
-const POPUP_PADDING: f32 = 12.0;
-
-/// The space between the parts of the popup, in logical pixels.
-const POPUP_SPACING: f32 = 8.0;
+/// The space between the popup's frame and its content, in logical pixels,
+/// the same on every side.
+const POPUP_PADDING: f32 = spacing::SPACE_S;
 
 /// The height of the top row of the settings and the About page, which
 /// holds the way back and the title.
@@ -1511,6 +1509,7 @@ mod about_ui;
 mod alerts;
 mod forecast;
 mod settings_ui;
+mod spacing;
 use settings_ui::settings_page;
 
 #[cfg(test)]
@@ -1704,7 +1703,7 @@ mod tests {
             let open = started.popup.expect("the start option opens the popup");
             assert_eq!(open.page, page);
             let _ = crate::take_logged();
-            let _ = started.update(Message::Opened(open.id, Size::new(360.0, 400.0)));
+            let _ = started.update(Message::Opened(open.id, Size::new(480.0, 400.0)));
             assert_eq!(crate::take_logged(), [line]);
         }
     }
@@ -2130,7 +2129,7 @@ mod tests {
     // to its right, 4 px off it, against the rectangle that the press gave,
     // with the grab; opened by the start option once the panel window is
     // shown, it takes no grab and is placed against the whole window. It is
-    // 360 px wide and at most 640 px tall, and the compositor's close of its
+    // 480 px wide and at most 640 px tall, and the compositor's close of its
     // surface leaves it closed.
     #[test]
     fn the_popup_opens_away_from_the_panel_with_the_right_size() {
@@ -2161,8 +2160,8 @@ mod tests {
                 ),
                 (2, 0, 60, 36)
             );
-            assert_eq!(positioner.size_limits.min().width, 360.0);
-            assert_eq!(positioner.size_limits.max().width, 360.0);
+            assert_eq!(positioner.size_limits.min().width, 480.0);
+            assert_eq!(positioner.size_limits.max().width, 480.0);
             assert_eq!(positioner.size_limits.max().height, 640.0);
             close_surface(&mut applet, open.id);
             assert_eq!(applet.popup, None);

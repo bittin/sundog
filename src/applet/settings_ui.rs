@@ -20,7 +20,7 @@ use crate::settings::{self as page, SettingsView};
 use crate::window::POPUP_MAX_HEIGHT;
 
 /// The room between the parts of the top row, and under its divider.
-const TOP_GAP: f32 = 8.0;
+pub(super) const TOP_GAP: f32 = 8.0;
 /// The size of the title `Settings`.
 const TITLE_SIZE: u16 = 15;
 /// The size of the glyph of `Back`.

@@ -21,6 +21,7 @@ use cosmic::{Element, theme};
 use cosmic::iced::gradient::Linear;
 use cosmic::iced::{Degrees, Gradient};
 
+use super::spacing::{SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{
     Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon, muted, on_background,
 };
@@ -42,11 +43,11 @@ pub(super) const WARNING_SIZE: u16 = 12;
 /// stands in a strip of its own: while the body scrolls, its content is
 /// narrower by the bar's width and the gap, and a body that fits keeps the
 /// whole width.
-pub(super) const SCROLLBAR_GAP: f32 = 4.0;
+pub(super) const SCROLLBAR_GAP: f32 = SPACE_XXXS;
 /// The room between two cards of the body.
-pub(super) const CARD_SPACING: f32 = 8.0;
+pub(super) const CARD_SPACING: f32 = SPACE_XXS;
 /// The padding inside a card.
-pub(super) const CARD_PADDING: f32 = 12.0;
+pub(super) const CARD_PADDING: f32 = SPACE_XS;
 /// The width of a card's border, which is seen only under the pointer on
 /// a card that takes a press. Every card has it, so that a card keeps its
 /// size when the border shows.
