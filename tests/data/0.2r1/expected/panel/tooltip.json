@@ -19,7 +19,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -44,7 +44,7 @@
       "Leadville, CO",
       "Clear, full moon",
       "19°F, feels like 13°F",
-      "Tuesday: Sunny, high 35°F, 3% chance",
+      "Tuesday: Mostly clear, high 35°F",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -69,7 +69,7 @@
       "Denver, CO",
       "Clear, full moon",
       "-2°C, feels like -6°C",
-      "Tuesday: Sunny, high 11°C",
+      "Tuesday: Mostly clear, high 11°C",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -98,7 +98,7 @@
       "Denver, CO",
       "Graupel",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "graupel.svg"
@@ -127,7 +127,7 @@
       "Denver, CO",
       "Snow and sleet",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "snow_sleet.svg"
@@ -156,7 +156,7 @@
       "Denver, CO",
       "Sleet",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "ice_pellets.svg"
@@ -185,7 +185,7 @@
       "Denver, CO",
       "Rain and sleet",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "rain_sleet.svg"
@@ -214,7 +214,7 @@
       "Denver, CO",
       "Freezing rain",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "freezing_rain.svg"
@@ -243,7 +243,7 @@
       "Denver, CO",
       "Mostly clear and windy, full moon",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "windy_mostly_clear-night-full.svg"
@@ -272,7 +272,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -301,7 +301,7 @@
       "Denver, CO",
       "Haze, full moon",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "haze-night-full.svg"
@@ -330,7 +330,7 @@
       "Denver, CO",
       "Tornado",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "tornado.svg"
@@ -359,7 +359,7 @@
       "Denver, CO",
       "Clear",
       "28°F, feels like 21°F",
-      "Wednesday Night: Partly Cloudy, low 27°F",
+      "Wednesday Night: Partly cloudy, low 27°F",
       "Updated 46 h ago"
     ],
     "icon": "clear-night-moondown.svg"
@@ -388,7 +388,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F, feels like 21°F",
-      "Wednesday Night: Partly Cloudy, low 27°F",
+      "Wednesday Night: Partly cloudy, low 27°F",
       "Updated 46 h ago"
     ],
     "icon": "clear-night-full.svg"
@@ -417,7 +417,7 @@
       "Denver, CO",
       "Mostly cloudy",
       "28°F, feels like 21°F",
-      "Wednesday Night: Partly Cloudy, low 27°F",
+      "Wednesday Night: Partly cloudy, low 27°F",
       "Updated 46 h ago"
     ],
     "icon": "mostly_cloudy-night-moondown.svg"
@@ -446,7 +446,7 @@
       "Denver, CO",
       "Mostly cloudy, full moon",
       "28°F, feels like 21°F",
-      "Wednesday Night: Partly Cloudy, low 27°F",
+      "Wednesday Night: Partly cloudy, low 27°F",
       "Updated 46 h ago"
     ],
     "icon": "mostly_cloudy-night-full.svg"
@@ -475,7 +475,7 @@
       "Denver, CO",
       "Clear, waning gibbous moon",
       "28°F, feels like 21°F",
-      "Thursday Night: Partly Cloudy, low 34°F",
+      "Thursday Night: Partly cloudy, low 34°F",
       "Updated 2 d ago"
     ],
     "icon": "clear-night-waxing-gibbous.svg"
@@ -504,7 +504,7 @@
       "Denver, CO",
       "Clear, sunrise 6:54 AM",
       "28°F, feels like 21°F",
-      "Tuesday Night: Mostly Clear, low 26°F",
+      "Tuesday Night: Mostly clear, low 26°F",
       "Updated 12 h ago"
     ],
     "icon": "clear-sunrise.svg"
@@ -533,7 +533,7 @@
       "Denver, CO",
       "Clear, sunrise 06:54",
       "28°F, feels like 21°F",
-      "Tuesday Night: Mostly Clear, low 26°F",
+      "Tuesday Night: Mostly clear, low 26°F",
       "Updated 12 h ago"
     ],
     "icon": "clear-sunrise.svg"
@@ -618,7 +618,7 @@
       "Denver, CO",
       "Partly cloudy, sunset 4:39 PM",
       "28°F, feels like 21°F",
-      "Tuesday Night: Mostly Clear, low 26°F",
+      "Tuesday Night: Mostly clear, low 26°F",
       "Updated 21 h ago"
     ],
     "icon": "partly_cloudy-sunset.svg"
@@ -647,7 +647,7 @@
       "Denver, CO",
       "Showers, full moon",
       "28°F, feels like 21°F",
-      "Tuesday Night: Mostly Clear, low 26°F",
+      "Tuesday Night: Mostly clear, low 26°F",
       "Updated 22 h ago"
     ],
     "icon": "showers-night-full.svg"
@@ -676,7 +676,7 @@
       "Denver, CO",
       "Showers",
       "28°F, feels like 21°F",
-      "Tuesday Night: Mostly Clear, low 26°F",
+      "Tuesday Night: Mostly clear, low 26°F",
       "Updated 21 h ago"
     ],
     "icon": "showers-day.svg"
@@ -705,7 +705,7 @@
       "Denver, CO",
       "Snow",
       "28°F, feels like 21°F",
-      "Tuesday Night: Mostly Clear, low 26°F",
+      "Tuesday Night: Mostly clear, low 26°F",
       "Updated 12 h ago"
     ],
     "icon": "snow.svg"
@@ -734,7 +734,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -763,7 +763,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -791,7 +791,7 @@
     "lines": [
       "Denver, CO",
       "Clear, full moon",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -817,7 +817,7 @@
     "lines": [
       "Denver, CO",
       "No current conditions",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "unknown.svg"
@@ -875,7 +875,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F, feels like 21°F",
-      "Tuesday: Rain And Snow Showers Likely then Patchy Fog, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -934,7 +934,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F, feels like 21°F",
-      "Sunny, high 52°F",
+      "Mostly clear, high 52°F",
       "Updated just now"
     ],
     "icon": "clear-night-full.svg"
@@ -989,7 +989,7 @@
       "Denver, CO",
       "Clear",
       "28°F, feels like 21°F",
-      "Tuesday Night: Mostly Clear, low 26°F",
+      "Tuesday Night: Mostly clear, low 26°F",
       "Updated 18 h ago"
     ],
     "icon": "clear-day.svg"
@@ -1040,7 +1040,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "The weather service did not answer (HTTP 503)"
     ],
     "icon": "clear-night-full.svg"
@@ -1065,7 +1065,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "Updated just now",
       "Winter Storm Warning and 1 more"
     ],
@@ -1092,7 +1092,7 @@
       "Denver, CO",
       "Clear, full moon",
       "28°F, feels like 21°F",
-      "Tuesday: Sunny, high 52°F",
+      "Tuesday: Mostly clear, high 52°F",
       "No connection to the weather service",
       "Wind Advisory"
     ],
