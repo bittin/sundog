@@ -21,7 +21,7 @@ use cosmic::{Element, theme};
 use cosmic::iced::gradient::Linear;
 use cosmic::iced::{Degrees, Gradient};
 
-use super::spacing::{SPACE_XS, SPACE_XXS, SPACE_XXXS};
+use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{
     Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon, muted, on_background,
 };
@@ -32,9 +32,10 @@ use crate::popup::{
 };
 use crate::window::POPUP_MAX_HEIGHT;
 
-/// The padding of the header, from the top clockwise. The 10 px at the
-/// bottom are the room between the header and the first card.
-pub(super) const HEADER_PADDING: [f32; 4] = [2.0, 4.0, 10.0, 4.0];
+/// The padding of the header, above and below, and at the sides. The sides
+/// match a card's padding, so that the header's text starts where the text
+/// inside a card starts.
+pub(super) const HEADER_PADDING: [f32; 2] = [SPACE_XXXS, SPACE_S];
 pub(super) const PLACE_SIZE: u16 = 17;
 pub(super) const WARNING_SIZE: u16 = 12;
 /// The gap between the content of a scrolling body and its bar. libcosmic
@@ -44,17 +45,18 @@ pub(super) const WARNING_SIZE: u16 = 12;
 /// narrower by the bar's width and the gap, and a body that fits keeps the
 /// whole width.
 pub(super) const SCROLLBAR_GAP: f32 = SPACE_XXXS;
-/// The room between two cards of the body.
-pub(super) const CARD_SPACING: f32 = SPACE_XXS;
+/// The room between two cards of the body, and above the first card, under
+/// the header.
+pub(super) const CARD_SPACING: f32 = SPACE_XS;
 /// The padding inside a card.
-pub(super) const CARD_PADDING: f32 = SPACE_XS;
+pub(super) const CARD_PADDING: f32 = SPACE_S;
 /// The width of a card's border, which is seen only under the pointer on
 /// a card that takes a press. Every card has it, so that a card keeps its
 /// size when the border shows.
 pub(super) const CARD_BORDER: f32 = 1.0;
 pub(super) const HERO_ICON: u16 = 76;
 /// The room between the large icon and the temperature.
-pub(super) const HERO_GAP: f32 = 12.0;
+pub(super) const HERO_GAP: f32 = SPACE_S;
 pub(super) const TEMPERATURE_SIZE: u16 = 46;
 /// The line of the temperature, as tall as its size. Digits, the degree
 /// sign and the unit reach neither above the size nor under the baseline,
@@ -64,40 +66,49 @@ pub(super) const TEMPERATURE_LINE: f32 = 1.0;
 pub(super) const CONDITION_SIZE: u16 = 15;
 /// The size of today's high and low at the right end of the hero row.
 pub(super) const RANGE_SIZE: u16 = 13;
+/// How far today's high and low sit below the top of the hero row.
+pub(super) const RANGE_ABOVE: f32 = SPACE_XXXS;
 /// The room between the hero row and the tiles.
-pub(super) const GRID_ABOVE: f32 = 12.0;
-/// The tiles are in rows of three, 6 px apart both ways.
+pub(super) const GRID_ABOVE: f32 = SPACE_XS;
+/// The tiles are in rows of three, the same room apart both ways.
 pub(super) const TILE_COLUMNS: usize = 3;
-pub(super) const TILE_GAP: f32 = 6.0;
+pub(super) const TILE_GAP: f32 = SPACE_XXS;
 /// The padding inside a tile, above and below, and at the sides.
-pub(super) const TILE_PADDING: [f32; 2] = [7.0, 9.0];
+pub(super) const TILE_PADDING: [f32; 2] = [SPACE_XXS, SPACE_XS];
 pub(super) const TILE_LABEL_SIZE: u16 = 11;
 pub(super) const TILE_GLYPH: u16 = 13;
 /// The room between a tile's glyph and its label.
-pub(super) const TILE_GLYPH_GAP: f32 = 4.0;
+pub(super) const TILE_GLYPH_GAP: f32 = SPACE_XXXS;
 pub(super) const TILE_VALUE_SIZE: u16 = 15;
 pub(super) const TILE_SUB_SIZE: u16 = 11;
 /// The room between the tiles and the line that says where the values
 /// come from.
-pub(super) const SOURCE_ABOVE: f32 = 8.0;
+pub(super) const SOURCE_ABOVE: f32 = SPACE_XXS;
 pub(super) const SOURCE_SIZE: u16 = 11;
-/// The heading line of a card: its title, and at its right end the text of
-/// its button with a chevron 2 px after it.
+/// The heading line of a card: its title, the room under it, and at its
+/// right end the text of its button with a chevron after it.
 pub(super) const HEADING_SIZE: u16 = 12;
-pub(super) const HEADING_BELOW: f32 = 6.0;
+pub(super) const HEADING_BELOW: f32 = SPACE_XXS;
 pub(super) const HEADING_CHEVRON: u16 = 13;
+/// The chevron sits 2 px after its text. This sets the glyph against the
+/// word it belongs to, like a letter, so it is not a step of the spacing
+/// scale.
 pub(super) const HEADING_CHEVRON_GAP: f32 = 2.0;
 /// The size of the note that stands in for the hours or the days when the
 /// forecast has none left, the base size of the page's texts.
 pub(super) const NOTE_SIZE: u16 = 14;
 /// The room above and under the divider over the strip of the hours.
-pub(super) const STRIP_DIVIDER_ROOM: f32 = 10.0;
+pub(super) const STRIP_DIVIDER_ROOM: f32 = SPACE_XS;
 /// One column of the strip: its width, the room between two columns, and
-/// the sizes of its time, icon and temperature.
-pub(super) const HOUR_COLUMN: f32 = 46.0;
-pub(super) const HOUR_GAP: f32 = 4.0;
+/// the sizes of its time, icon and temperature. The width is a size, not a
+/// step of the spacing scale: it holds the widest time, `12 PM`, with 8 px
+/// at each side, and the icon with 12 px at each side.
+pub(super) const HOUR_COLUMN: f32 = 52.0;
+pub(super) const HOUR_GAP: f32 = SPACE_XXS;
 pub(super) const HOUR_TIME_SIZE: u16 = 12;
 pub(super) const HOUR_ICON: u16 = 28;
+/// The room above and under the icon of an hour.
+pub(super) const HOUR_ICON_MARGIN: f32 = SPACE_XXXS;
 pub(super) const HOUR_TEMPERATURE_SIZE: u16 = 14;
 /// The size of a chance of precipitation, in the strip and the row of the
 /// days, and its colour, which is the same in a dark and a light theme.
@@ -106,25 +117,23 @@ pub(super) const CHANCE_COLOUR: Color = Color::from_rgb8(0x3D, 0x8D, 0xF5);
 /// The row of the days: the room between two columns, and the sizes of the
 /// day's name, its icon, its high and its low, with the room between the
 /// high and the low.
-pub(super) const DAY_GAP: f32 = 2.0;
+pub(super) const DAY_GAP: f32 = SPACE_XXS;
 pub(super) const DAY_NAME_SIZE: u16 = 12;
 pub(super) const DAY_ICON: u16 = 42;
 pub(super) const HIGH_SIZE: u16 = 15;
 pub(super) const LOW_SIZE: u16 = 13;
-pub(super) const HIGH_LOW_GAP: f32 = 3.0;
-/// The room above and under each column of the row of the days, and above
-/// and under its icon, which keeps the icon clear of the day's name and of
-/// the high and the low.
-pub(super) const DAY_PADDING: f32 = 4.0;
-pub(super) const DAY_ICON_MARGIN: f32 = 2.0;
+pub(super) const HIGH_LOW_GAP: f32 = SPACE_XXXS;
+/// The room above and under the icon of a day, which keeps the icon clear
+/// of the day's name and of the high and the low.
+pub(super) const DAY_ICON_MARGIN: f32 = SPACE_XXXS;
 /// The track of a day's bar: the room above it, its height and corner
 /// radius, and how far it stays from each side of its column.
-pub(super) const BAR_ABOVE: f32 = 4.0;
+pub(super) const BAR_ABOVE: f32 = SPACE_XXS;
 pub(super) const BAR_HEIGHT: f32 = 4.0;
 pub(super) const BAR_RADIUS: f32 = 2.0;
-pub(super) const BAR_INSET: f32 = 8.0;
+pub(super) const BAR_INSET: f32 = SPACE_XXS;
 /// The room between the track and the chance under it.
-pub(super) const BAR_BELOW: f32 = 2.0;
+pub(super) const BAR_BELOW: f32 = SPACE_XXXS;
 /// The two ends of the bar's gradient, from the cold end at the left to
 /// the warm end at the right.
 pub(super) const BAR_COLD: Color = Color::from_rgb8(0x6F, 0xB8, 0xFF);
@@ -134,15 +143,18 @@ pub(super) const BAR_WARM: Color = Color::from_rgb8(0xFF, 0xC2, 0x3A);
 const BAR_PARTS: f64 = 1000.0;
 /// A text block of the days: the room above and under it, its icon and
 /// the column the icon sits in, the room after that column, the size of
-/// its texts and the room between the title and the first text.
-pub(super) const BLOCK_ROOM: f32 = 10.0;
+/// its texts and the room above each text, under the title or the text
+/// before it.
+pub(super) const BLOCK_ROOM: f32 = SPACE_XS;
 pub(super) const BLOCK_ICON: u16 = 40;
 pub(super) const BLOCK_ICON_COLUMN: f32 = 44.0;
-pub(super) const BLOCK_GAP: f32 = 10.0;
+pub(super) const BLOCK_GAP: f32 = SPACE_XS;
 pub(super) const BLOCK_TEXT_SIZE: u16 = 13;
-pub(super) const BLOCK_TEXT_ABOVE: f32 = 2.0;
-/// The room between the body and the divider over the menu.
-pub(super) const MENU_ABOVE: f32 = 10.0;
+pub(super) const BLOCK_TEXT_ABOVE: f32 = SPACE_XXXS;
+/// The room between the body and the divider over the menu, and between
+/// the divider and the first entry.
+pub(super) const MENU_ABOVE: f32 = SPACE_XS;
+pub(super) const MENU_BELOW_DIVIDER: f32 = SPACE_XXXS;
 pub(super) const DIVIDER: f32 = 1.0;
 pub(super) const MENU_TEXT: u16 = 14;
 /// The line height of a menu entry's text. It is fixed, so that the menu
@@ -150,15 +162,16 @@ pub(super) const MENU_TEXT: u16 = 14;
 /// before the layout.
 pub(super) const MENU_LINE: f32 = 20.0;
 /// The padding of a menu entry, above and below, and at the sides.
-pub(super) const MENU_PADDING: [f32; 2] = [7.0, 8.0];
+pub(super) const MENU_PADDING: [f32; 2] = [SPACE_XXS, SPACE_S];
 pub(super) const MENU_GLYPH: u16 = 16;
 /// The room between a menu entry's glyph and its text.
-pub(super) const MENU_GLYPH_GAP: f32 = 10.0;
+pub(super) const MENU_GLYPH_GAP: f32 = SPACE_XS;
 pub(super) const MENU_RADIUS: f32 = 8.0;
 /// The height of one menu entry.
 pub(super) const MENU_ENTRY: f32 = MENU_LINE + 2.0 * MENU_PADDING[0];
 /// The height of the whole menu, with the room and the divider above it.
-pub(super) const MENU_HEIGHT: f32 = MENU_ABOVE + DIVIDER + popup::MENU.len() as f32 * MENU_ENTRY;
+pub(super) const MENU_HEIGHT: f32 =
+    MENU_ABOVE + DIVIDER + MENU_BELOW_DIVIDER + popup::MENU.len() as f32 * MENU_ENTRY;
 /// The height of the top row of the settings and the About page.
 pub(super) const TOP_ROW: f32 = 40.0;
 
@@ -228,6 +241,9 @@ pub(super) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
     } else {
         widget::space::vertical().height(0).into()
     };
+    // The first card keeps the same room under the header as every card
+    // has under the one before it.
+    let body = widget::container(body).padding([CARD_SPACING, 0.0, 0.0, 0.0]);
     forecast_layout(header(&shown.header), body.into(), menu)
 }
 
@@ -578,7 +594,7 @@ pub(super) fn hours_strip(shown: &ForecastView) -> Element<'static, Message> {
 fn hour_column(hour: &HourView) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(4)
         .push(widget::text::body(hour.time.clone()).size(HOUR_TIME_SIZE))
-        .push(file_icon(hour.icon, HOUR_ICON))
+        .push(widget::container(file_icon(hour.icon, HOUR_ICON)).padding([HOUR_ICON_MARGIN, 0.0]))
         .push(
             widget::text::body(hour.temperature.clone())
                 .size(HOUR_TEMPERATURE_SIZE)
@@ -611,7 +627,7 @@ fn hero_row(current: &CurrentView) -> Element<'static, Message> {
         .push(file_icon(current.icon, HERO_ICON))
         .push(summary)
         .push(widget::space::horizontal())
-        .push(range)
+        .push(widget::container(range).padding([RANGE_ABOVE, 0.0, 0.0, 0.0]))
         .spacing(HERO_GAP)
         .align_y(Alignment::Start)
         .width(Length::Fill)
@@ -739,8 +755,8 @@ pub(super) fn days_row(days: &[DayView]) -> Element<'static, Message> {
 
 /// One column of the row of the days: the day's name, its icon, the high
 /// and the low, the bar of its range, and the chance or an empty line, with
-/// room above and under the column, around the icon and around the bar, so
-/// that the parts of a narrow column do not crowd each other.
+/// room around the icon and around the bar, so that the parts of a narrow
+/// column do not crowd each other.
 fn day_column(day: &DayView) -> Element<'static, Message> {
     let high_low = widget::row::with_capacity(2)
         .push(text_at(day.high.clone(), HIGH_SIZE).font(cosmic::font::bold()))
@@ -754,11 +770,8 @@ fn day_column(day: &DayView) -> Element<'static, Message> {
         .push(widget::container(bar_track(day.bar)).padding([BAR_ABOVE, 0.0, BAR_BELOW, 0.0]))
         .push(chance_line(day.precipitation.as_deref()))
         .align_x(Alignment::Center)
-        .width(Length::Fill);
-    widget::container(column)
-        .padding([DAY_PADDING, 0.0])
-        .width(Length::FillPortion(1))
-        .into()
+        .width(Length::FillPortion(1));
+    column.into()
 }
 
 /// The track under a day's high and low, and on it the bar of the day's
@@ -881,9 +894,13 @@ fn text_block(block: &DayText) -> Element<'static, Message> {
     let words = widget::column::with_capacity(2)
         .push(title)
         .push(
-            widget::container(widget::column::with_children(lines).width(Length::Fill))
-                .padding([BLOCK_TEXT_ABOVE, 0.0, 0.0, 0.0])
-                .width(Length::Fill),
+            widget::container(
+                widget::column::with_children(lines)
+                    .spacing(BLOCK_TEXT_ABOVE)
+                    .width(Length::Fill),
+            )
+            .padding([BLOCK_TEXT_ABOVE, 0.0, 0.0, 0.0])
+            .width(Length::Fill),
         )
         .width(Length::Fill);
     widget::row::with_capacity(2)
@@ -905,6 +922,7 @@ fn menu() -> Element<'static, Message> {
             .height(Length::Fixed(DIVIDER))
             .class(theme::Container::custom(divider_style)),
     );
+    column = column.push(widget::space::vertical().height(Length::Fixed(MENU_BELOW_DIVIDER)));
     for (label, glyph_name, page) in popup::MENU {
         column = column.push(menu_entry(label, glyph_name, page));
     }
@@ -1005,10 +1023,11 @@ mod tests {
         assert_no_text_over_another(hero_row(&current), CONTENT_WIDTH);
     }
 
-    // A column of the row of the days, for a day with no bar, is laid out
-    // as the mocks draw it: 4 px of room above the day's name and under the
-    // chance, 2 px above and under the icon, the track 4 px under the high
-    // and the low, and the chance 2 px under the track.
+    // A column of the row of the days, for a day with no bar, at the width
+    // that a fifth of a card's content leaves, is laid out as the mocks draw
+    // it: the day's name at the top and the chance at the bottom with no
+    // room of their own, 4 px above and under the icon, the track 8 px under
+    // the high and the low, and the chance 4 px under the track.
     #[test]
     fn a_day_of_the_row_has_room_around_its_icon_and_its_bar() {
         use crate::applet::tests::{layout_in, leaves};
@@ -1016,13 +1035,13 @@ mod tests {
         let mut day = denver_page().daily[0].clone();
         day.bar = None;
         day.precipitation = Some("40%".to_owned());
-        let node = layout_in(day_column(&day), 62.0);
+        let node = layout_in(day_column(&day), 76.8);
         let parts = leaves(&node);
         let [name, icon, high, low, track, chance] = parts[..] else {
             panic!("{parts:?}");
         };
         let bottom = |part: cosmic::iced::Rectangle| part.y + part.height;
-        assert_eq!(name.y, DAY_PADDING, "{parts:?}");
+        assert_eq!(name.y, 0.0, "{parts:?}");
         assert_eq!(icon.y, bottom(name) + DAY_ICON_MARGIN, "{parts:?}");
         assert_eq!(icon.height, f32::from(DAY_ICON));
         let high_low = high.y.min(low.y);
@@ -1031,7 +1050,7 @@ mod tests {
         assert_eq!(track.y, under + BAR_ABOVE, "{parts:?}");
         assert_eq!(track.height, BAR_HEIGHT);
         assert_eq!(chance.y, bottom(track) + BAR_BELOW, "{parts:?}");
-        assert_eq!(node.bounds().height, bottom(chance) + DAY_PADDING);
+        assert_eq!(node.bounds().height, bottom(chance));
     }
 
     // A header taller than one line, as when a long place name or warning
