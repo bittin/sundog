@@ -1520,6 +1520,8 @@ mod alert_steps_tests;
 mod expansion_tests;
 #[cfg(test)]
 mod settings_tests;
+#[cfg(test)]
+mod spacing_tests;
 
 #[cfg(test)]
 mod tests {
