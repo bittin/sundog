@@ -1964,7 +1964,7 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
     let attribution = settings.attribution;
     let subtitle = settings.places[1].subtitle.clone();
     let (texts, glyphs) = colours_in(
-        settings_page(settings, &popup::AlertsView::default()),
+        settings_ui::settings_body(settings, &popup::AlertsView::default()).into(),
         CONTENT_WIDTH,
         &theme,
     );

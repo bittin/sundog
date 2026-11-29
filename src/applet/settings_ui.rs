@@ -4,12 +4,13 @@
 
 use cosmic::iced::font::Weight;
 use cosmic::iced::widget::{container, text};
-use cosmic::iced::{Alignment, Background, Border, Color, Length};
+use cosmic::iced::{Alignment, Background, Border, Color, Length, Padding};
 use cosmic::widget;
 use cosmic::widget::text_input;
 use cosmic::{Element, theme};
 
 use super::forecast::{SCROLLBAR_GAP, TOP_ROW, card_divider_style, divider_style, glyph};
+use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{
     Message, POPUP_PADDING, Page, alerts, card_muted, card_muted_text, on_background, on_card,
 };
@@ -19,21 +20,34 @@ use crate::popup::{self, AlertsView};
 use crate::settings::{self as page, SettingsView};
 use crate::window::POPUP_MAX_HEIGHT;
 
-/// The room between the parts of the top row, and under its divider.
-pub(super) const TOP_GAP: f32 = 8.0;
+/// The room between `Back` and the title in the top row.
+pub(super) const TOP_ROW_GAP: f32 = SPACE_XXS;
+/// The room between the top row and its divider, and between the divider
+/// and the body.
+pub(super) const TOP_GAP: f32 = SPACE_XS;
 /// The size of the title `Settings`.
 const TITLE_SIZE: u16 = 15;
-/// The size of the glyph of `Back`.
+/// The size of the glyph of `Back`, and the room between it and the word.
 const BACK_GLYPH: u16 = 16;
-/// The size of a group's title, with the room above and under it.
+pub(super) const BACK_GLYPH_GAP: f32 = SPACE_XXXS;
+/// The size of a group's title, and its padding: room above it to set the
+/// group apart from the one before, less room under it so that it reads
+/// with its own card, and a small inset at both sides. The first title of
+/// the body has no room above, since the divider of the top row already
+/// leaves room.
 const GROUP_TITLE_SIZE: u16 = 13;
-const GROUP_TITLE_PADDING: [f32; 4] = [12.0, 0.0, 6.0, 0.0];
+pub(super) const GROUP_TITLE_PADDING: [f32; 4] = [SPACE_M, SPACE_XXXS, SPACE_XXS, SPACE_XXXS];
+pub(super) const FIRST_GROUP_TITLE_PADDING: [f32; 4] = [0.0, SPACE_XXXS, SPACE_XXS, SPACE_XXXS];
 /// The corner radius of a group's card of rows.
 const GROUP_RADIUS: f32 = 12.0;
 /// The padding of a row in a group's card, top and bottom, then the sides.
-const ROW_PADDING: [f32; 2] = [9.0, 12.0];
+pub(super) const ROW_PADDING: [f32; 2] = [SPACE_XS, SPACE_S];
+/// The padding of the line under the items of `Units and formats`: less
+/// room above than a row, so that the line reads as a note on the items,
+/// and the sides of a row, so that its text starts where theirs does.
+pub(super) const NOTE_PADDING: [f32; 4] = [SPACE_XXS, SPACE_S, SPACE_XS, SPACE_S];
 /// The room between the parts of a row of My places.
-const PLACE_GAP: f32 = 10.0;
+pub(super) const PLACE_GAP: f32 = SPACE_XS;
 /// The size of the round mark of a row of My places, and its ring.
 const MARK: f32 = 18.0;
 const MARK_RING: f32 = 2.0;
@@ -89,8 +103,16 @@ pub(super) fn settings_parts(shown: &SettingsView, alerts_shown: bool) -> Vec<Se
 /// `Settings`, then the parts of `settings_parts`. Every change on the page
 /// applies at once; there is nothing to save.
 pub(super) fn settings_page(shown: SettingsView, alerts: &AlertsView) -> Element<'static, Message> {
+    page_frame(popup::SETTINGS, settings_body(shown, alerts))
+}
+
+/// The body of the settings page, as it scrolls under the top row.
+pub(super) fn settings_body(
+    shown: SettingsView,
+    alerts: &AlertsView,
+) -> widget::Column<'static, Message, cosmic::Theme> {
     let mut body = widget::column::with_capacity(11);
-    for part in settings_parts(&shown, alerts.shown) {
+    for (index, part) in settings_parts(&shown, alerts.shown).into_iter().enumerate() {
         body = match part {
             SettingsPart::Alerts => body.push(alerts::alert_block(alerts)),
             SettingsPart::Group(title) => body
@@ -100,12 +122,16 @@ pub(super) fn settings_page(shown: SettingsView, alerts: &AlertsView) -> Element
                             .size(GROUP_TITLE_SIZE)
                             .font(cosmic::font::bold()),
                     )
-                    .padding(GROUP_TITLE_PADDING),
+                    .padding(if index == 0 {
+                        FIRST_GROUP_TITLE_PADDING
+                    } else {
+                        GROUP_TITLE_PADDING
+                    }),
                 )
-                .push(group_card(group_rows(title, &shown))),
+                .push(padded_card(group_rows(title, &shown))),
         };
     }
-    page_frame(popup::SETTINGS, body)
+    body
 }
 
 /// The frame of the settings and the About page: a top row with the way
@@ -119,7 +145,7 @@ pub(super) fn page_frame(
         widget::row::with_capacity(2)
             .push(glyph(glyphs::GO_PREVIOUS, BACK_GLYPH, on_background))
             .push(widget::text::body(popup::BACK))
-            .spacing(TOP_GAP / 2.0)
+            .spacing(BACK_GLYPH_GAP)
             .align_y(Alignment::Center),
     )
     .class(theme::Button::Text)
@@ -131,7 +157,7 @@ pub(super) fn page_frame(
                 .size(TITLE_SIZE)
                 .font(cosmic::font::bold()),
         )
-        .spacing(TOP_GAP)
+        .spacing(TOP_ROW_GAP)
         .height(Length::Fixed(TOP_ROW))
         .align_y(Alignment::Center);
     let divider = widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
@@ -156,46 +182,55 @@ pub(super) fn page_frame(
         .into()
 }
 
-/// The rows of the group `title`.
-fn group_rows(title: &str, shown: &SettingsView) -> Vec<Element<'static, Message>> {
+/// The rows of the group `title`, each with its padding in the group's
+/// card: the padding of a row for every item, and less room above the
+/// note under the items of `Units and formats`.
+pub(super) fn group_rows(
+    title: &str,
+    shown: &SettingsView,
+) -> Vec<(Element<'static, Message>, Padding)> {
+    let rows = |items: Vec<Element<'static, Message>>| {
+        items
+            .into_iter()
+            .map(|item| (item, Padding::from(ROW_PADDING)))
+            .collect::<Vec<_>>()
+    };
     match title {
-        "My places" => place_rows(shown),
-        "Add a place" => vec![add_place(shown)],
-        "Units and formats" => vec![
-            choice_item(
-                page::UNITS_ITEM,
-                &shown.unit,
-                &page::UNIT_SETTINGS,
-                Message::Unit,
-            ),
-            choice_item(
-                page::CLOCK_ITEM,
-                &shown.clock,
-                &page::CLOCK_SETTINGS,
-                Message::Clock,
-            ),
-            choice_item(
-                page::DECIMAL_MARK_ITEM,
-                &shown.decimal_mark,
-                &page::DECIMAL_MARK_SETTINGS,
-                Message::DecimalMark,
-            ),
-            small_text(page::FOLLOWS_SYSTEM),
-        ],
-        "Refresh" => vec![refresh_item(shown)],
-        "Alerts" => vec![choice_item(
+        "My places" => rows(place_rows(shown)),
+        "Add a place" => rows(vec![add_place(shown)]),
+        "Units and formats" => {
+            let mut items = rows(vec![
+                choice_item(
+                    page::UNITS_ITEM,
+                    &shown.unit,
+                    &page::UNIT_SETTINGS,
+                    Message::Unit,
+                ),
+                choice_item(
+                    page::CLOCK_ITEM,
+                    &shown.clock,
+                    &page::CLOCK_SETTINGS,
+                    Message::Clock,
+                ),
+                choice_item(
+                    page::DECIMAL_MARK_ITEM,
+                    &shown.decimal_mark,
+                    &page::DECIMAL_MARK_SETTINGS,
+                    Message::DecimalMark,
+                ),
+            ]);
+            items.push((small_text(page::FOLLOWS_SYSTEM), NOTE_PADDING.into()));
+            items
+        }
+        "Refresh" => rows(vec![refresh_item(shown)]),
+        "Alerts" => rows(vec![choice_item(
             page::ALERT_MARK_ITEM,
             &shown.alert_mark,
             &page::ALERT_MARKS,
             Message::AlertMark,
-        )],
+        )]),
         _ => Vec::new(),
     }
-}
-
-/// A group's card: its rows, each padded, with a divider between two rows.
-fn group_card(rows: Vec<Element<'static, Message>>) -> Element<'static, Message> {
-    list_card(rows, ROW_PADDING)
 }
 
 /// A card of rows, each padded by `padding` (top and bottom, then the
@@ -204,8 +239,20 @@ pub(super) fn list_card(
     rows: Vec<Element<'static, Message>>,
     padding: [f32; 2],
 ) -> Element<'static, Message> {
+    padded_card(
+        rows.into_iter()
+            .map(|row| (row, Padding::from(padding)))
+            .collect(),
+    )
+}
+
+/// A card of rows, each with its own padding, with a divider between two
+/// rows.
+pub(super) fn padded_card(
+    rows: Vec<(Element<'static, Message>, Padding)>,
+) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(2 * rows.len());
-    for (index, row) in rows.into_iter().enumerate() {
+    for (index, (row, padding)) in rows.into_iter().enumerate() {
         if index > 0 {
             column = column.push(
                 widget::container(widget::space::vertical().height(Length::Fixed(1.0)))

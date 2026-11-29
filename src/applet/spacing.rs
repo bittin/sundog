@@ -22,3 +22,6 @@ pub(super) const SPACE_XXS: f32 = 8.0;
 pub(super) const SPACE_XS: f32 = 12.0;
 /// The padding of the page and of a card, and the sides of a row.
 pub(super) const SPACE_S: f32 = 16.0;
+/// Above the title of a group on the settings page, so that each group
+/// reads as its own block.
+pub(super) const SPACE_M: f32 = 24.0;
