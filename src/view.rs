@@ -19,14 +19,8 @@ use crate::provider::{AlertList, Current, Forecast, ProviderError};
 use crate::schedule;
 use crate::sky::{self, Phase};
 use crate::time::Time;
-use crate::units::{Unit, temperature_text, whole};
+use crate::units::{Unit, temperature_text};
 use crate::viewed::Viewed;
-
-/// The longest line of the next period that the tooltip shows with the
-/// service's own short forecast, in characters. A longer short forecast
-/// gives way to the words of its condition, so that the tooltip stays
-/// narrow.
-const PERIOD_LINE_CHARS: usize = 64;
 
 /// The icon of the theme when a round has failed and there is no earlier
 /// forecast to show instead. It is the only theme icon the panel uses for
@@ -397,38 +391,23 @@ fn temperature_line(celsius: f64, feels_like: Option<f64>, unit: Unit) -> String
 }
 
 /// The line of the first period of the forecast that starts after `now`,
-/// `Tonight: Chance Snow Showers, low 9°F, 40% chance`, or none when every
-/// period has started. A period with no short forecast, or whose line would
-/// be too long, takes the words of its condition instead.
+/// `Tonight: Partly cloudy, low 9°F`, or none when every period has
+/// started. It names the period's condition in the same short words as the
+/// condition line above it, never the service's own short forecast: that
+/// text and the chance of rain belong to the popup, and here they made the
+/// tooltip too long to read at a glance.
 fn next_period_line(model: &Forecast, now: Time, unit: Unit) -> Option<String> {
     let period = model.daily.periods.iter().find(|p| p.start > now)?;
-    let line = |text: &str| {
-        let mut line = match &period.name {
-            Some(name) => format!("{name}: {text}"),
-            None => text.to_owned(),
-        };
-        if let Some(celsius) = period.temperature_c {
-            let word = if period.is_day { "high" } else { "low" };
-            line.push_str(&format!(", {word} {}", temperature_text(celsius, unit)));
-        }
-        // A chance that rounds to 0 says nothing worth the room.
-        if let Some(chance) = period.precip_chance_pct.map(whole).filter(|c| c != "0") {
-            line.push_str(&format!(", {chance}% chance"));
-        }
-        line
+    let text = period.condition.text();
+    let mut line = match &period.name {
+        Some(name) => format!("{name}: {text}"),
+        None => text.to_owned(),
     };
-    let condition = || line(period.condition.text());
-    Some(match &period.short_text {
-        Some(text) => {
-            let own = line(text);
-            if own.chars().count() > PERIOD_LINE_CHARS {
-                condition()
-            } else {
-                own
-            }
-        }
-        None => condition(),
-    })
+    if let Some(celsius) = period.temperature_c {
+        let word = if period.is_day { "high" } else { "low" };
+        line.push_str(&format!(", {word} {}", temperature_text(celsius, unit)));
+    }
+    Some(line)
 }
 
 /// The temperature text when there is no temperature: `--°C` or `--°F`.
