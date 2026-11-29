@@ -17,21 +17,22 @@ use cosmic::widget;
 use cosmic::{Element, theme};
 
 use super::forecast::CARD_SPACING;
+use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, card_muted, card_muted_text, muted_text, on_background};
 use crate::icons::glyphs;
 use crate::popup::{self, AlertCard, AlertsView, Statement, Tint};
 
 /// The padding inside a card's border, top and bottom.
-pub(super) const CARD_PADDING_Y: f32 = 10.0;
+pub(super) const CARD_PADDING_Y: f32 = SPACE_XS;
 /// The padding inside a card's border, at the sides.
-pub(super) const CARD_PADDING_X: f32 = 12.0;
+pub(super) const CARD_PADDING_X: f32 = SPACE_S;
 /// The width of a card's border. A plain card has a border of the same
 /// width in a transparent colour, so that every card has the same size.
 pub(super) const CARD_BORDER: f32 = 1.0;
 /// The size of the warning triangle at the start of the top line.
 pub(super) const GLYPH: u16 = 18;
 /// The room between the parts of the top line.
-pub(super) const TOP_GAP: f32 = 8.0;
+pub(super) const TOP_GAP: f32 = SPACE_XXS;
 /// How far the lines under the top line are indented: the width of the
 /// triangle and its gap, so that they line up with the title.
 pub(super) const INDENT: f32 = GLYPH as f32 + TOP_GAP;
@@ -44,33 +45,35 @@ pub(super) const CHIP_PADDING: [f32; 2] = [1.0, 8.0];
 const CHIP_RADIUS: f32 = 99.0;
 pub(super) const WHAT_SIZE: u16 = 14;
 /// The room above and below the line that says what the alert is.
-pub(super) const WHAT_ABOVE: f32 = 4.0;
-pub(super) const WHAT_BELOW: f32 = 2.0;
+pub(super) const WHAT_ABOVE: f32 = SPACE_XXXS;
+pub(super) const WHAT_BELOW: f32 = SPACE_XXXS;
 pub(super) const WHEN_SIZE: u16 = 12;
 /// The size of the texts that a press acts on: the button text of a card
 /// and the line of the others.
 pub(super) const PROMPT_SIZE: u16 = 13;
 /// The size of the chevron after a button text.
 pub(super) const CHEVRON: u16 = 14;
-/// The room between a button text and its chevron.
+/// The room between a button text and its chevron. This sets the glyph
+/// against the word it belongs to, like a letter, so it is not a step of
+/// the spacing scale.
 pub(super) const CHEVRON_GAP: f32 = 2.0;
 /// The room between the time line and the button text under it.
-pub(super) const PROMPT_ABOVE: f32 = 6.0;
+pub(super) const PROMPT_ABOVE: f32 = SPACE_XXS;
 /// The room between the time line and the divider over the full
 /// statement, and again between the divider and the statement's first
 /// text.
-pub(super) const FULL_ABOVE: f32 = 8.0;
+pub(super) const FULL_ABOVE: f32 = SPACE_XS;
 /// The thickness of that divider.
 pub(super) const DIVIDER: f32 = 1.0;
 pub(super) const FULL_SIZE: u16 = 13;
 /// The room after each paragraph of the statement.
-pub(super) const PARAGRAPH_GAP: f32 = 8.0;
+pub(super) const PARAGRAPH_GAP: f32 = SPACE_XXS;
 pub(super) const LABEL_SIZE: u16 = 11;
-pub(super) const LABEL_ABOVE: f32 = 10.0;
-pub(super) const LABEL_BELOW: f32 = 2.0;
+pub(super) const LABEL_ABOVE: f32 = SPACE_XS;
+pub(super) const LABEL_BELOW: f32 = SPACE_XXXS;
 pub(super) const TIMES_SIZE: u16 = 12;
 /// The room between the column of the time labels and that of the times.
-pub(super) const TIMES_GAP: f32 = 10.0;
+pub(super) const TIMES_GAP: f32 = SPACE_XS;
 pub(super) const ISSUED_SIZE: u16 = 12;
 
 /// The opacity of a tinted card's background and border in a dark and in a
@@ -669,12 +672,12 @@ pub(super) mod tests {
     // border, the title starts 8 px after it, and the chip ends at the
     // padding with its text at 11 px bold, 1 px and 8 px inside its edges.
     // Under the top line, 26 px in, the line of what the alert is at 14 px
-    // comes 4 px down, the time line at 12 px 2 px under it, and the button
-    // text at 13 px semibold 6 px under that, with a chevron of 14 px 2 px
-    // after it. Expanded, the divider of 1 px comes 8 px under the time
-    // line, the headline in bold at 13 px 8 px under it, each label at 11
-    // px bold 10 px above its first line and 2 px over it, each paragraph
-    // at 13 px with 8 px after it, the times at 12 px with 10 px between
+    // comes 4 px down, the time line at 12 px 4 px under it, and the button
+    // text at 13 px semibold 8 px under that, with a chevron of 14 px 2 px
+    // after it. Expanded, the divider of 1 px comes 12 px under the time
+    // line, the headline in bold at 13 px 12 px under it, each label at 11
+    // px bold 12 px above its first line and 4 px over it, each paragraph
+    // at 13 px with 8 px after it, the times at 12 px with 12 px between
     // the columns, the sender at 12 px, and `Hide full statement` with its
     // chevron 8 px under the sender.
     #[test]
@@ -705,9 +708,9 @@ pub(super) mod tests {
         assert_eq!(what_line.x, glyph.x + 26.0);
         assert_eq!(what_line.y, top_bottom + 4.0);
         assert_text(&drawn, &what_line, &what, 14, regular, true);
-        assert_eq!((when.x, when.y), (what_line.x, bottom(&what_line) + 2.0));
+        assert_eq!((when.x, when.y), (what_line.x, bottom(&what_line) + 4.0));
         assert_text(&drawn, &when, &card.when, 12, regular, true);
-        assert_eq!((button.x, button.y), (what_line.x, bottom(&when) + 6.0));
+        assert_eq!((button.x, button.y), (what_line.x, bottom(&when) + 8.0));
         assert_text(&drawn, &button, &card.button, 13, semibold, false);
         assert_eq!((chevron.width, chevron.height), (14.0, 14.0));
         assert_eq!(chevron.x, right(&button) + 2.0);
@@ -725,9 +728,9 @@ pub(super) mod tests {
         let mut next = || *rest.next().expect("a part of the statement");
         let rule = next();
         assert_eq!((rule.x, rule.height), (what_line.x, 1.0));
-        assert_eq!(rule.y, bottom(&when) + 8.0);
+        assert_eq!(rule.y, bottom(&when) + 12.0);
         let headline = next();
-        assert_eq!(headline.y, bottom(&rule) + 8.0);
+        assert_eq!(headline.y, bottom(&rule) + 12.0);
         assert_text(
             &drawn_open,
             &headline,
@@ -742,33 +745,33 @@ pub(super) mod tests {
             (popup::WHAT_TO_DO, &statement.instruction),
         ] {
             let label = next();
-            assert_eq!(label.y, bottom(&last) + 10.0, "{name}");
+            assert_eq!(label.y, bottom(&last) + 12.0, "{name}");
             assert_text(&drawn_open, &label, &name.to_uppercase(), 11, bold, false);
             last = label;
             for (index, text) in paragraphs.iter().enumerate() {
                 let paragraph = next();
-                let room = if index == 0 { 2.0 } else { 8.0 };
+                let room = if index == 0 { 4.0 } else { 8.0 };
                 assert_eq!(paragraph.y, bottom(&last) + room, "{text}");
                 assert_text(&drawn_open, &paragraph, text, 13, regular, true);
                 last = paragraph;
             }
         }
         let label = next();
-        assert_eq!(label.y, bottom(&last) + 10.0);
+        assert_eq!(label.y, bottom(&last) + 12.0);
         let names: Vec<Rectangle> = statement.times.iter().map(|_| next()).collect();
         let times: Vec<Rectangle> = statement.times.iter().map(|_| next()).collect();
         let widest = names.iter().map(|name| name.width).fold(0.0, f32::max);
         for ((name, time), (label, text)) in names.iter().zip(&times).zip(&statement.times) {
             assert_eq!(name.x, rule.x);
-            assert_eq!(time.x, rule.x + widest + 10.0);
+            assert_eq!(time.x, rule.x + widest + 12.0);
             assert_eq!(name.y, time.y);
             assert_text(&drawn_open, name, label, 12, regular, false);
             assert_text(&drawn_open, time, text, 12, regular, true);
         }
         let area_label = next();
-        assert_eq!(area_label.y, bottom(times.last().unwrap()) + 10.0);
+        assert_eq!(area_label.y, bottom(times.last().unwrap()) + 12.0);
         let area = next();
-        assert_eq!(area.y, bottom(&area_label) + 2.0);
+        assert_eq!(area.y, bottom(&area_label) + 4.0);
         let issued = next();
         assert_eq!(issued.y, bottom(&area) + 8.0);
         assert_text(
