@@ -9,8 +9,9 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
-use super::forecast::{CARD_SPACING, accent, accent_text, glyph};
-use super::settings_ui::{list_card, page_frame};
+use super::forecast::{accent, accent_text, glyph};
+use super::settings_ui::{GROUP_TITLE_PADDING, list_card, page_frame};
+use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXXS};
 use super::{Message, alerts, card_muted_text, muted_text};
 use crate::about::{AboutView, SourceRow};
 use crate::icons::glyphs;
@@ -18,26 +19,42 @@ use crate::popup::{self, AlertsView};
 
 /// The size of the version line and of the summary.
 const ABOUT_TEXT: u16 = 14;
+/// The room around the title, the version line and the summary: 12 px
+/// above the title, which adds to the room under the top row's divider,
+/// and 16 px under the summary, where the card of facts starts. The parts
+/// of the body have no room of their own between them, so each part
+/// carries the room it needs above it.
+pub(super) const HEADING_PADDING: [f32; 4] = [SPACE_XS, 0.0, SPACE_S, 0.0];
+/// Between the title, the version line and the summary.
+pub(super) const HEADING_GAP: f32 = SPACE_XXXS;
 /// The padding of a row of a card, top and bottom, then the sides.
-const ROW_PADDING: [f32; 2] = [8.0, 12.0];
+pub(super) const ROW_PADDING: [f32; 2] = [SPACE_XS, SPACE_S];
+/// The least room between a label and its value, so that a long value
+/// never runs into its label.
+pub(super) const LABEL_GAP: f32 = SPACE_S;
 /// The size of a label at the left of a row.
 const LABEL_SIZE: u16 = 13;
 /// The sizes of the state line and of the credit line of a data source.
 const STATE_SIZE: u16 = 12;
 const CREDIT_SIZE: u16 = 11;
+/// Between the name, the state and the credit line of a data source.
+pub(super) const SOURCE_LINE_GAP: f32 = SPACE_XXXS;
 /// The dot before the state of a source that works, and the room after it.
 const DOT: f32 = 8.0;
-const DOT_GAP: f32 = 6.0;
+pub(super) const DOT_GAP: f32 = SPACE_XXXS;
 /// The size of the glyphs at the end of a link and in the copy button.
 const LINK_GLYPH: u16 = 14;
-/// The size of a card's title, with the room above and under it.
+/// The size of a card's title. The title has the room of a group title of
+/// the settings page, so that both pages set their cards apart alike.
 const CARD_TITLE_SIZE: u16 = 13;
-const CARD_TITLE_PADDING: [f32; 4] = [4.0, 0.0, 0.0, 0.0];
+pub(super) const CARD_TITLE_PADDING: [f32; 4] = GROUP_TITLE_PADDING;
 /// The room above the copy button, under the last card.
-const COPY_ABOVE: f32 = 10.0;
-/// The room inside the copy button, and between its glyph and its text.
-const COPY_PADDING: [f32; 2] = [8.0, 12.0];
-const COPY_GAP: f32 = 6.0;
+pub(super) const COPY_ABOVE: f32 = SPACE_S;
+/// The room inside the copy button, top and bottom, then the sides: as
+/// tall as the rows of the cards above it. Then the room between its
+/// glyph and its text.
+pub(super) const COPY_PADDING: [f32; 2] = [SPACE_XS, SPACE_XS];
+pub(super) const COPY_GAP: f32 = SPACE_XXXS;
 
 /// A part of the body of the About page, from top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +97,7 @@ pub(super) fn about_body(
     shown: AboutView,
     alerts: &AlertsView,
 ) -> widget::Column<'static, Message, cosmic::Theme> {
-    let mut body = widget::column::with_capacity(8).spacing(CARD_SPACING);
+    let mut body = widget::column::with_capacity(8);
     for part in about_parts(alerts.shown) {
         body = match part {
             AboutPart::Alerts => body.push(alerts::alert_block(alerts)),
@@ -105,12 +122,9 @@ pub(super) fn about_body(
                     .collect(),
                 ROW_PADDING,
             )),
-            AboutPart::Copy => body.push(widget::container(copy_button()).padding([
-                COPY_ABOVE - CARD_SPACING,
-                0.0,
-                0.0,
-                0.0,
-            ])),
+            AboutPart::Copy => body.push(
+                widget::container(copy_button()).padding([COPY_ABOVE, 0.0, 0.0, 0.0]),
+            ),
         };
     }
     body
@@ -118,18 +132,22 @@ pub(super) fn about_body(
 
 /// The title, then the version line and the summary under it, all centred.
 fn heading(shown: &AboutView) -> Element<'static, Message> {
-    widget::column::with_capacity(3)
-        .push(widget::text::title2(shown.title))
-        .push(widget::text::body(shown.version.clone()).size(ABOUT_TEXT))
-        .push(
-            widget::text::body(shown.summary)
-                .size(ABOUT_TEXT)
-                .class(theme::Text::Custom(muted_text)),
-        )
-        .spacing(2.0)
-        .width(Length::Fill)
-        .align_x(Alignment::Center)
-        .into()
+    widget::container(
+        widget::column::with_capacity(3)
+            .push(widget::text::title2(shown.title))
+            .push(widget::text::body(shown.version.clone()).size(ABOUT_TEXT))
+            .push(
+                widget::text::body(shown.summary)
+                    .size(ABOUT_TEXT)
+                    .class(theme::Text::Custom(muted_text)),
+            )
+            .spacing(HEADING_GAP)
+            .width(Length::Fill)
+            .align_x(Alignment::Center),
+    )
+    .padding(HEADING_PADDING)
+    .width(Length::Fill)
+    .into()
 }
 
 /// The title over a card, as the groups of the settings page have.
@@ -150,12 +168,18 @@ fn label(text: &'static str) -> widget::Text<'static, cosmic::Theme> {
         .class(theme::Text::Custom(card_muted_text))
 }
 
-/// A row of facts: the label at the left, the value at the right.
+/// A row of facts: the label at the left, the value at the right. The
+/// value takes the rest of the row and keeps to its right end, so the gap
+/// between the two is the least room between them.
 fn fact_row(name: &'static str, value: &str) -> Element<'static, Message> {
-    widget::row::with_capacity(3)
+    widget::row::with_capacity(2)
         .push(label(name))
-        .push(widget::space::horizontal().width(Length::Fill))
-        .push(widget::text::body(value.to_owned()))
+        .push(
+            widget::container(widget::text::body(value.to_owned()))
+                .width(Length::Fill)
+                .align_x(Alignment::End),
+        )
+        .spacing(LABEL_GAP)
         .align_y(Alignment::Center)
         .into()
 }
@@ -187,13 +211,13 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
                 .size(CREDIT_SIZE)
                 .class(theme::Text::Custom(card_muted_text)),
         )
-        .spacing(2.0)
+        .spacing(SOURCE_LINE_GAP)
+        .width(Length::Fill)
         .align_x(Alignment::End);
-    widget::row::with_capacity(3)
+    widget::row::with_capacity(2)
         .push(label(source.title))
-        .push(widget::space::horizontal().width(Length::Fill))
         .push(right)
-        .spacing(CARD_SPACING)
+        .spacing(LABEL_GAP)
         .align_y(Alignment::Start)
         .into()
 }
