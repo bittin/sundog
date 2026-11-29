@@ -122,9 +122,9 @@ pub(super) fn about_body(
                     .collect(),
                 ROW_PADDING,
             )),
-            AboutPart::Copy => body.push(
-                widget::container(copy_button()).padding([COPY_ABOVE, 0.0, 0.0, 0.0]),
-            ),
+            AboutPart::Copy => {
+                body.push(widget::container(copy_button()).padding([COPY_ABOVE, 0.0, 0.0, 0.0]))
+            }
         };
     }
     body
