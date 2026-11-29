@@ -5,6 +5,7 @@
 use super::*;
 
 use super::alert_steps_tests::{click, middle};
+use super::settings_tests::{gap_after, padding_of};
 use super::tests::{
     CONTENT_WIDTH, OPENED, accepting_opener, button, denver_applet, layout_in, leaves, run_task,
     set_wall, test_wall,
@@ -384,4 +385,152 @@ fn copy_details_writes_the_text_of_each_case_to_the_clipboard() {
         assert_eq!(clipboard_writes(task), [wanted], "{case}");
         assert!(applet.popup.is_some(), "{case}");
     }
+}
+
+// The About page of each recorded case is measured part by part without
+// drawing it. With no alert, the title `sundog` sits 24 px under the top
+// row's divider: the 12 px under the divider and 12 px of its own. The
+// title, the version line and the summary are 4 px apart, with 16 px
+// under the summary before the card of facts. The titles `Data sources`
+// and `Links` have the room of a settings group title, 24 px above, 8 px
+// under and 4 px in at both sides. Every row of the three cards is padded
+// 12 px at the top and the bottom and 16 px at both sides, and a label
+// stands 16 px from its value. The lines of a data source are 4 px apart,
+// and the dot of a working source is 4 px before its state. The copy
+// button sits 16 px under the last card, is padded 12 px all round, and
+// has its glyph 4 px from its text. Every mismatch is listed at once, so
+// that a change of the spacing shows all it moves.
+#[test]
+fn the_about_page_and_its_rows_have_the_room_of_the_spacing_scale() {
+    use cosmic::iced::core::layout::Node;
+
+    let mut wrong = Vec::new();
+    let mut check = |what: String, got: f32, want: f32| {
+        if (got - want).abs() > 0.01 {
+            wrong.push(format!("{what}: {got}, not {want}"));
+        }
+    };
+    let mut dots = 0;
+    for case in CASES {
+        let applet = applet_in_case(case);
+
+        let frame = layout_in(
+            about_ui::about_page(applet.about_view(), &popup::AlertsView::default()),
+            CONTENT_WIDTH,
+        );
+        let drawn = leaves(&frame);
+        // The top row holds the glyph of `Back`, its word and the page's
+        // title; the divider is the next part, and the title of the body
+        // the one after it.
+        check(
+            format!("{case}: divider to the title"),
+            gap_after(drawn[3], drawn[4], false),
+            24.0,
+        );
+
+        let body = layout_in(
+            about_ui::about_body(applet.about_view(), &popup::AlertsView::default()).into(),
+            CONTENT_WIDTH,
+        );
+        let parts = body.children();
+        assert_eq!(parts.len(), 7, "{case}");
+
+        let [above, _, under, _] = padding_of(&parts[0]);
+        check(format!("{case}: above the title"), above, 12.0);
+        check(format!("{case}: under the summary"), under, 16.0);
+        let lines = parts[0].children()[0].children();
+        for n in 1..3 {
+            check(
+                format!("{case}: heading line {n} to the one before"),
+                gap_after(lines[n - 1].bounds(), lines[n].bounds(), false),
+                4.0,
+            );
+        }
+
+        for (index, title) in [(2, "Data sources"), (4, "Links")] {
+            let [above, _, under, left] = padding_of(&parts[index]);
+            check(format!("{case}: above {title}"), above, 24.0);
+            check(format!("{case}: under {title}"), under, 8.0);
+            check(format!("{case}: {title} in at the left"), left, 4.0);
+            // The title's box is as wide as its text, so the room at its
+            // right is the rest of the line and is read from the constant.
+            check(
+                format!("{case}: {title} in at the right"),
+                about_ui::CARD_TITLE_PADDING[1],
+                4.0,
+            );
+        }
+
+        for (index, card) in [(1, "facts"), (3, "sources"), (5, "links")] {
+            let rows: Vec<&Node> = parts[index].children()[0]
+                .children()
+                .iter()
+                .step_by(2)
+                .collect();
+            for (n, row) in rows.into_iter().enumerate() {
+                let [top, right, bottom, left] = padding_of(row);
+                check(format!("{case}: {card} row {n} top"), top, 12.0);
+                check(format!("{case}: {card} row {n} bottom"), bottom, 12.0);
+                check(format!("{case}: {card} row {n} left"), left, 16.0);
+                check(format!("{case}: {card} row {n} right"), right, 16.0);
+                let items = row.children()[0].children();
+                if card == "links" {
+                    continue;
+                }
+                check(
+                    format!("{case}: {card} row {n} label to value"),
+                    gap_after(items[0].bounds(), items[1].bounds(), true),
+                    16.0,
+                );
+                if card == "sources" {
+                    let lines = items[1].children();
+                    for line in 1..3 {
+                        check(
+                            format!("{case}: source {n} line {line} to the one before"),
+                            gap_after(lines[line - 1].bounds(), lines[line].bounds(), false),
+                            4.0,
+                        );
+                    }
+                    if applet.about_view().sources[n].ok {
+                        dots += 1;
+                        let state = lines[1].children();
+                        check(
+                            format!("{case}: source {n} dot to its state"),
+                            gap_after(state[0].bounds(), state[1].bounds(), true),
+                            4.0,
+                        );
+                    }
+                }
+            }
+        }
+
+        let copy = &parts[6];
+        check(
+            format!("{case}: above Copy details"),
+            padding_of(copy)[0],
+            16.0,
+        );
+        let button = &copy.children()[0];
+        // The glyph and the text are only as wide as they are, so the room
+        // at the button's right is the rest of the line and is read from
+        // the constant.
+        let [top, _, bottom, left] = padding_of(button);
+        let right = about_ui::COPY_PADDING[1];
+        for (side, room) in [
+            ("top", top),
+            ("right", right),
+            ("bottom", bottom),
+            ("left", left),
+        ] {
+            check(format!("{case}: Copy details padding {side}"), room, 12.0);
+        }
+        let inside = button.children()[0].children();
+        check(
+            format!("{case}: Copy details glyph to text"),
+            gap_after(inside[0].bounds(), inside[1].bounds(), true),
+            4.0,
+        );
+    }
+    assert!(dots > 0, "no case has a working source with its dot");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

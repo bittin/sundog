@@ -1384,7 +1384,7 @@ fn the_page_has_the_alert_block_then_its_groups_and_an_empty_field() {
 
 /// The room between two laid-out parts that sit side by side or one under
 /// the other.
-fn gap_after(first: Rectangle, second: Rectangle, across: bool) -> f32 {
+pub(super) fn gap_after(first: Rectangle, second: Rectangle, across: bool) -> f32 {
     if across {
         second.x - (first.x + first.width)
     } else {
@@ -1393,7 +1393,7 @@ fn gap_after(first: Rectangle, second: Rectangle, across: bool) -> f32 {
 }
 
 /// The padding of `node` around its only child: top, right, bottom, left.
-fn padding_of(node: &cosmic::iced::core::layout::Node) -> [f32; 4] {
+pub(super) fn padding_of(node: &cosmic::iced::core::layout::Node) -> [f32; 4] {
     let (outer, inner) = (node.bounds(), node.children()[0].bounds());
     [
         inner.y,
