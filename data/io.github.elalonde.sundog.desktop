@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=sundog
+Name=Sundog
 Comment=Weather and alerts in the panel
 Type=Application
 Exec=cosmic-applet-sundog

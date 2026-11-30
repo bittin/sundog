@@ -3,13 +3,13 @@
   <id>io.github.elalonde.sundog</id>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
-  <name>sundog</name>
+  <name>Sundog</name>
   <summary>Weather and alerts in the panel</summary>
   <developer id="io.github.elalonde">
-    <name>the sundog authors</name>
+    <name>the Sundog authors</name>
   </developer>
   <description>
-    <p>sundog is a weather applet for the COSMIC panel. It shows the current temperature and weather of a place in the United States, the next hours and days, and the active alerts of the US National Weather Service, which is the source of the data and does not endorse the applet.</p>
+    <p>Sundog is a weather applet for the COSMIC panel. It shows the current temperature and weather of a place in the United States, the next hours and days, and the active alerts of the US National Weather Service, which is the source of the data and does not endorse the applet.</p>
   </description>
   <launchable type="desktop-id">io.github.elalonde.sundog.desktop</launchable>
   <icon type="stock">io.github.elalonde.sundog</icon>

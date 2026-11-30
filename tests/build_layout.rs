@@ -182,9 +182,11 @@ fn toolchain_names_its_version_and_components() {
 }
 
 // The desktop entry holds exactly the keys that make COSMIC Settings list
-// the applet under the name sundog with its own icon, and the panel start
+// the applet under the name Sundog with its own icon, and the panel start
 // it, and nothing else, such as the key that would hand the applet the
-// host's display. The word "weather" stays findable by the comment and the
+// host's display. The name is capitalized because a person reads it, while
+// `Exec` and `Icon` keep the lower-case binary name and app ID that the
+// panel looks up. The word "weather" stays findable by the comment and the
 // keywords.
 #[test]
 fn desktop_entry_has_exactly_its_keys() {
@@ -194,7 +196,7 @@ fn desktop_entry_has_exactly_its_keys() {
     let mut keys: Vec<&str> = lines.collect();
     keys.sort_unstable();
     let mut expected = vec![
-        "Name=sundog",
+        "Name=Sundog",
         "Comment=Weather and alerts in the panel",
         "Type=Application",
         "Exec=cosmic-applet-sundog",
@@ -219,13 +221,13 @@ const METAINFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   <id>io.github.elalonde.sundog</id>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
-  <name>sundog</name>
+  <name>Sundog</name>
   <summary>Weather and alerts in the panel</summary>
   <developer id="io.github.elalonde">
-    <name>the sundog authors</name>
+    <name>the Sundog authors</name>
   </developer>
   <description>
-    <p>sundog is a weather applet for the COSMIC panel. It shows the current temperature and weather of a place in the United States, the next hours and days, and the active alerts of the US National Weather Service, which is the source of the data and does not endorse the applet.</p>
+    <p>Sundog is a weather applet for the COSMIC panel. It shows the current temperature and weather of a place in the United States, the next hours and days, and the active alerts of the US National Weather Service, which is the source of the data and does not endorse the applet.</p>
   </description>
   <launchable type="desktop-id">io.github.elalonde.sundog.desktop</launchable>
   <icon type="stock">io.github.elalonde.sundog</icon>
