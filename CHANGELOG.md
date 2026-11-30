@@ -1,12 +1,12 @@
 # Changes
 
-The changes of each release of sundog, the newest first.
+The changes of each release of Sundog, the newest first.
 
 ## 0.2.0
 
-What changed: the applet is now named sundog in Add applet and in COSMIC
+What changed: the applet is now named Sundog in Add applet and in COSMIC
 Settings, with the sun pup as its app icon. The panel and the popup use
-sundog's own icons, one for each kind of weather that the National Weather
+Sundog's own icons, one for each kind of weather that the National Weather
 Service reports, graupel among them, in a light and a dark version; weather
 of two kinds, such as snow and sleet, shows both. The icon of the current
 conditions follows the time of day at the place, with a sunrise, a day, a
@@ -26,7 +26,7 @@ now shows, from the top, the alerts, each with one line that says what it
 is and a click that opens its full statement in place; the current
 conditions, whose click opens the next 24 hours; and a row of 5 days with
 icon, high and low, whose click opens the text forecast of each day and
-night. It ends with the entries Settings and About sundog. The settings
+night. It ends with the entries Settings and About Sundog. The settings
 page holds My places, to add, remove and choose the current place, and
 typed coordinates also take the forms 48.26°N 113.91°W, 48.26N 113.91W and
 48.26, -113.91. The unit, the clock and the decimal mark start at System
@@ -56,7 +56,7 @@ Units: 14 minor, 11 patch, 49 none
 
 ## 0.1.0
 
-What changed: the first release of sundog, a weather applet for the COSMIC
+What changed: the first release of Sundog, a weather applet for the COSMIC
 panel, for places in the United States. The panel shows the current
 temperature and an icon for the current weather of one place, with a mark
 when the data is too old to trust, and a tooltip with the age of the data.

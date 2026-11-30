@@ -4,7 +4,9 @@
 //! to set the place and the unit, read its alerts, and test it, and the credit
 //! for the place search. Each of these is the only written
 //! help for that step, and the credit is a condition of the search's data
-//! licence, so a part that goes missing in an edit fails here.
+//! licence, so a part that goes missing in an edit fails here. It also
+//! checks that the README and the change log write the applet's name as a
+//! person reads it, Sundog, outside code and paths.
 
 use std::path::Path;
 
@@ -65,7 +67,7 @@ fn readme_says_what_the_applet_does_and_where_its_data_comes_from() {
 fn readme_opens_with_the_name_sundog_and_its_app_icon() {
     let readme = readme();
     assert!(
-        readme.starts_with("# sundog\n"),
+        readme.starts_with("# Sundog\n"),
         "the README does not start with its name"
     );
     let opening: String = readme
@@ -78,7 +80,7 @@ fn readme_opens_with_the_name_sundog_and_its_app_icon() {
     assert_says(
         &opening,
         "the opening",
-        &format!("![The app icon of sundog, a sun pup]{icon}"),
+        &format!("![The app icon of Sundog, a sun pup]{icon}"),
     );
     assert!(
         Path::new(ROOT).join(&icon[1..icon.len() - 1]).is_file(),
@@ -91,7 +93,90 @@ fn readme_opens_with_the_name_sundog_and_its_app_icon() {
     );
 }
 
-// The section on the panel icon says that the icons are sundog's own, that
+/// The places in `text` where the word sundog is written in lower case as
+/// a name that a person reads, each as `file:line: line`. The lower case
+/// is the identifier of the binary, the app ID and the files, so it is
+/// left alone in a fenced or indented code block, in a code span, and in
+/// a word that is an address or a file path, which holds a slash, a dot,
+/// a colon, a tilde or an at sign once its outer punctuation is trimmed.
+fn lower_case_names(file: &str, text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut fenced = false;
+    for (index, line) in text.lines().enumerate() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || line.starts_with("    ") || line.starts_with('\t') {
+            continue;
+        }
+        // The text between backticks is code; a link's text and its
+        // address are split so that the address cannot hide the text.
+        let prose = line
+            .split('`')
+            .step_by(2)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace("](", "] (");
+        let named = prose.split_whitespace().any(|token| {
+            let word = token.trim_matches(|c: char| !c.is_alphanumeric());
+            !word.contains(['/', '.', ':', '~', '@'])
+                && word
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|part| part == "sundog")
+        });
+        if named {
+            found.push(format!("{file}:{}: {line}", index + 1));
+        }
+    }
+    found
+}
+
+// The search for the lower-case name finds it in a heading, a sentence, a
+// possessive and a link's text, and leaves it in code, an address and file
+// paths, so the check of the README and the change log can fail at all and
+// does not flag identifiers.
+#[test]
+fn the_name_check_finds_lower_case_names_and_leaves_identifiers() {
+    let text = "# sundog\n\
+                Settings and About sundog.\n\
+                The icons are sundog's own.\n\
+                See [sundog](https://github.com/elalonde/sundog).\n\
+                Run `cosmic-applet-sundog` or open ~/.config/cosmic/io.github.elalonde.sundog/v1/.\n\
+                The bundle sundog-0.2.0.flatpak and https://github.com/elalonde/sundog.\n\
+                \n\
+                \x20   flatpak uninstall --user io.github.elalonde.sundog\n\
+                ```\n\
+                sundog\n\
+                ```\n\
+                The name Sundog, as COSMIC Settings lists it.\n";
+    let found: Vec<usize> = lower_case_names("t", text)
+        .iter()
+        .map(|place| place.split(':').nth(1).unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(found, [1, 2, 3, 4]);
+}
+
+// The README and the change log write the applet's name as Sundog wherever
+// it is a word of a sentence or a heading, as COSMIC Settings lists it; the
+// lower case stays only where it is an identifier: in code, an address or
+// a file path. The README's first line is the heading of that name.
+#[test]
+fn readme_and_change_log_write_the_name_with_a_capital_s() {
+    let readme = readme();
+    assert_eq!(readme.lines().next(), Some("# Sundog"));
+    let changes = std::fs::read_to_string(Path::new(ROOT).join("CHANGELOG.md"))
+        .expect("cannot read CHANGELOG.md");
+    let mut found = lower_case_names("README.md", &readme);
+    found.extend(lower_case_names("CHANGELOG.md", &changes));
+    assert!(
+        found.is_empty(),
+        "the name is written in lower case:\n{}",
+        found.join("\n")
+    );
+}
+
+// The section on the panel icon says that the icons are Sundog's own, that
 // the icon of the current conditions follows the time of day with the moon
 // in its phase at night, that all of it is computed on the device, and that
 // an active alert puts a "!" in the level's colour on the icon, blinking
@@ -102,7 +187,7 @@ fn readme_has_a_section_on_the_panel_icon() {
     let icon = flowed(&has_section(&readme(), "The panel icon"));
     let part = "the section on the panel icon";
     for words in [
-        "are sundog's own",
+        "are Sundog's own",
         "graupel",
         "follows the time of day",
         "sunrise, day, sunset and night",
@@ -164,12 +249,12 @@ fn readme_shows_how_to_install_and_remove_the_bundle() {
 }
 
 // The panel section says where in COSMIC Settings the applet is added, under
-// the name sundog that Add applet lists, not the name Weather of 0.1.
+// the name Sundog that Add applet lists, not the name Weather of 0.1.
 #[test]
 fn readme_shows_how_to_add_the_applet_to_the_panel() {
     let panel = flowed(&has_section(&readme(), "Add the applet to the panel"));
     assert_says(&panel, "the panel section", "COSMIC Settings");
-    assert_says(&panel, "the panel section", "pick sundog");
+    assert_says(&panel, "the panel section", "pick Sundog");
     assert!(
         !panel.contains("pick Weather"),
         "the panel section still names the applet Weather"

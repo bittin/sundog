@@ -1,8 +1,8 @@
-# sundog
+# Sundog
 
-![The app icon of sundog, a sun pup](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
+![The app icon of Sundog, a sun pup](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
 
-sundog is a weather applet for the COSMIC panel, listed under that name in
+Sundog is a weather applet for the COSMIC panel, listed under that name in
 COSMIC Settings, with the sun pup above as its app icon. It shows the
 current temperature and an icon for the current weather of one place, and a
 tooltip with a brief forecast and the age of the data. A click on it opens a popup with the active weather alerts, the
@@ -11,7 +11,7 @@ an About page.
 
 The forecast and the alerts come from the US National Weather Service
 (api.weather.gov), so the applet works for places in the United States.
-sundog is not made or endorsed by the National Weather Service.
+Sundog is not made or endorsed by the National Weather Service.
 
 ## Build
 
@@ -61,13 +61,13 @@ To remove it:
 ## Add the applet to the panel
 
 Open COSMIC Settings, go to Desktop, then Panel, then Configure panel
-applets, choose Add applet, and pick sundog; a search for "weather" finds it
+applets, choose Add applet, and pick Sundog; a search for "weather" finds it
 too. The applet shows `--°F` until a place is set and the first forecast is
 read.
 
 ## The panel icon
 
-The icons on the panel and in the popup are sundog's own, one for each kind
+The icons on the panel and in the popup are Sundog's own, one for each kind
 of weather that the National Weather Service reports, graupel among them, in
 a light and a dark version for the panel's theme. Weather of two kinds, such
 as snow and sleet, shows both.
