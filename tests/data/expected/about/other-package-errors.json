@@ -19,7 +19,7 @@
     }
   },
   "view": {
-    "title": "sundog",
+    "title": "Sundog",
     "version": "Version 0.2.1",
     "summary": "Weather and alerts in the panel",
     "facts": [
@@ -33,7 +33,7 @@
       ],
       [
         "Copyright",
-        "Copyright (c) 2026 the sundog authors"
+        "Copyright (c) 2026 the Sundog authors"
       ]
     ],
     "sources": [
@@ -68,6 +68,6 @@
         "https://github.com/elalonde/sundog/blob/v0.2.1/THIRD-PARTY.md"
       ]
     ],
-    "copy": "sundog 0.2.1\nPackage: Built from source\nApp ID: io.github.elalonde.sundog\nForecast and alerts (National Weather Service): No connection to the weather service\nPlace search (Open-Meteo geocoder): The place search did not answer (HTTP 503)\n"
+    "copy": "Sundog 0.2.1\nPackage: Built from source\nApp ID: io.github.elalonde.sundog\nForecast and alerts (National Weather Service): No connection to the weather service\nPlace search (Open-Meteo geocoder): The place search did not answer (HTTP 503)\n"
   }
 }
