@@ -408,6 +408,29 @@ pub(crate) mod tests {
         );
     }
 
+    // The third line of the product's LICENSE, its holder line, is the
+    // copyright line that every expected About page shows, with the name
+    // Sundog as a person reads it. Reading the file itself catches a
+    // licence edited without the page, or the page without the licence.
+    #[test]
+    fn the_licence_holder_line_is_the_copyright_fact_of_each_case() {
+        let licence = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/LICENSE"))
+            .expect("cannot read LICENSE");
+        let holder = licence.lines().nth(2);
+        assert_eq!(holder, Some("Copyright (c) 2026 the Sundog authors"));
+        assert_eq!(holder, Some(COPYRIGHT));
+        for case in CASES {
+            let facts = expected(case)["view"]["facts"].clone();
+            let copyright = facts
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|fact| fact[0] == "Copyright")
+                .and_then(|fact| fact[1].as_str().map(str::to_owned));
+            assert_eq!(copyright.as_deref(), holder, "{case}");
+        }
+    }
+
     // Each case gives the copied text of its expected file byte for byte,
     // one line feed after each line, with no host, coordinates or place.
     #[test]
