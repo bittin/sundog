@@ -1861,7 +1861,7 @@ mod tests {
         assert_eq!(applet.refresh.due(), due);
     }
 
-    // The menu holds `Settings` and then `About sundog`, and each shows
+    // The menu holds `Settings` and then `About Sundog`, and each shows
     // its page. A popup closed on the About page, by a press or by the
     // compositor, or on the settings page, opens again on the forecast
     // page with both forecast cards collapsed, also when they were
@@ -1869,7 +1869,7 @@ mod tests {
     #[test]
     fn each_menu_entry_shows_its_page_and_each_opening_starts_on_the_forecast() {
         let labels: Vec<&str> = popup::MENU.iter().map(|(label, _, _)| *label).collect();
-        assert_eq!(labels, ["Settings", "About sundog"]);
+        assert_eq!(labels, ["Settings", "About Sundog"]);
         let mut applet = idle_applet(Anchor::Top);
         let press = |applet: &mut Sundog| {
             let _ = applet.update(Message::Pressed(button()));

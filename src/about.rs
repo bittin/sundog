@@ -15,12 +15,12 @@ use crate::provider::ProviderError;
 use crate::view;
 
 /// The title of the page's first line.
-pub const TITLE: &str = "sundog";
+pub const TITLE: &str = "Sundog";
 /// The summary under the version, the same as in the metainfo file.
 pub const SUMMARY: &str = "Weather and alerts in the panel";
 /// The licence and the copyright line of the product's `LICENSE`.
 pub const LICENSE: &str = "MIT License";
-pub const COPYRIGHT: &str = "Copyright (c) 2026 the sundog authors";
+pub const COPYRIGHT: &str = "Copyright (c) 2026 the Sundog authors";
 /// The applet's ID, as the desktop file and the Flatpak name it.
 pub const APP_ID: &str = "io.github.elalonde.sundog";
 /// The project's home, which three of the links share.

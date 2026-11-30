@@ -207,7 +207,7 @@ fn presses_of_the_body(applet: &Sundog) -> Vec<String> {
     sent.into_iter().map(|(message, _)| message).collect()
 }
 
-// The entry `About sundog` of the menu shows the About page in the popup,
+// The entry `About Sundog` of the menu shows the About page in the popup,
 // with the top row of the settings page under the title `About`: a press
 // on `Back` there shows the forecast page again, and opens nothing else.
 #[test]
@@ -216,7 +216,7 @@ fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
     let _ = applet.update(Message::Pressed(button()));
     let entry = popup::MENU
         .iter()
-        .find(|(label, _, _)| *label == "About sundog")
+        .find(|(label, _, _)| *label == "About Sundog")
         .unwrap();
     let _ = applet.update(Message::Show(entry.2));
     assert_eq!(applet.popup.map(|open| open.page), Some(Page::About));
@@ -388,7 +388,7 @@ fn copy_details_writes_the_text_of_each_case_to_the_clipboard() {
 }
 
 // The About page of each recorded case is measured part by part without
-// drawing it. With no alert, the title `sundog` sits 24 px under the top
+// drawing it. With no alert, the title `Sundog` sits 24 px under the top
 // row's divider: the 12 px under the divider and 12 px of its own. The
 // title, the version line and the summary are 4 px apart, with 16 px
 // under the summary before the card of facts. The titles `Data sources`

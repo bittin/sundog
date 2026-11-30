@@ -139,7 +139,7 @@ pub const SETTINGS: &str = "Settings";
 pub const BACK: &str = "Back";
 
 /// The menu entry that shows the About page.
-pub const ABOUT: &str = "About sundog";
+pub const ABOUT: &str = "About Sundog";
 
 /// The title of the About page, in its top row beside `Back`.
 pub const ABOUT_TITLE: &str = "About";

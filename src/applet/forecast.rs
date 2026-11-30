@@ -1128,7 +1128,7 @@ mod tests {
             assert!(!texts.iter().any(|t| t == heading), "{heading}: {texts:?}");
         }
         assert!(texts.iter().any(|t| t == "5 DAYS"), "{texts:?}");
-        assert_eq!(texts[texts.len() - 2..], ["Settings", "About sundog"]);
+        assert_eq!(texts[texts.len() - 2..], ["Settings", "About Sundog"]);
 
         let without = page_with_alerts(None);
         let message = without.message.clone().unwrap();
@@ -1139,7 +1139,7 @@ mod tests {
         assert_eq!(at("46.97,-124.16"), Some(0), "{texts:?}");
         assert_eq!(at(&first_title), Some(1), "{texts:?}");
         assert_eq!(at(&message), Some(texts.len() - 3), "{texts:?}");
-        assert_eq!(texts[texts.len() - 2..], ["Settings", "About sundog"]);
+        assert_eq!(texts[texts.len() - 2..], ["Settings", "About Sundog"]);
     }
 
     // The tiles of the conditions card name glyphs that are built in, and
