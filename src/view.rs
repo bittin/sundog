@@ -15,7 +15,7 @@ use crate::config::AlertMark;
 use crate::icons::{self, Shows};
 use crate::popup::{self, Clock};
 use crate::provider::alerts::{Alert, Level};
-use crate::provider::{AlertList, Current, Forecast, ProviderError};
+use crate::provider::{AlertList, Condition, Current, Forecast, ProviderError};
 use crate::schedule;
 use crate::sky::{self, Phase};
 use crate::time::Time;
@@ -346,6 +346,14 @@ pub fn current_file(current: &Current, place: Option<(f64, f64)>, now: Time) -> 
     current_shown(current, place, now).file
 }
 
+/// The words shown for the condition of an entry, wherever the tooltip or
+/// the popup names it: the provider's own words for the entry when it gave
+/// some, such as "Light drizzle", which say more than the condition they
+/// share an icon with, else the condition's own words.
+pub fn condition_words(condition: Condition, own: Option<&str>) -> &str {
+    own.unwrap_or(condition.text())
+}
+
 /// The tooltip's words for what the icon shows: the words of the
 /// condition, then the moon in its phase when the file draws it, or the
 /// time of the sunrise or the sunset when the file puts the sun on the
@@ -356,7 +364,7 @@ fn condition_line(
     zone: &jiff::tz::TimeZone,
     clock: Clock,
 ) -> String {
-    let text = current.condition.text();
+    let text = condition_words(current.condition, current.condition_text.as_deref());
     let event = |word: &str| match shown.event {
         Some(at) => format!("{text}, {word} {}", popup::time_on(at, zone, clock)),
         None => format!("{text}, {word}"),
@@ -396,12 +404,13 @@ fn temperature_line(celsius: f64, feels_like: Option<f64>, unit: Unit) -> String
 /// The line of the first period of the forecast that starts after `now`,
 /// `Tonight: Partly cloudy, low 9°F`, or none when every period has
 /// started. It names the period's condition in the same short words as the
-/// condition line above it, never the service's own short forecast: that
-/// text and the chance of rain belong to the popup, and here they made the
-/// tooltip too long to read at a glance.
+/// condition line above it, the provider's own words for the condition when
+/// it gave some, never the service's longer short forecast: that text and
+/// the chance of rain belong to the popup, and here they made the tooltip
+/// too long to read at a glance.
 fn next_period_line(model: &Forecast, now: Time, unit: Unit) -> Option<String> {
     let period = model.daily.periods.iter().find(|p| p.start > now)?;
-    let text = period.condition.text();
+    let text = condition_words(period.condition, period.condition_text.as_deref());
     let mut line = match &period.name {
         Some(name) => format!("{name}: {text}"),
         None => text.to_owned(),
@@ -501,7 +510,7 @@ pub fn error_message(error: &ProviderError) -> String {
 mod tests {
     use super::*;
     use crate::provider::Condition;
-    use crate::provider::{Source, sample_model, second_sample_model};
+    use crate::provider::{Source, sample_model, sample_model_with_own_words, second_sample_model};
     use crate::testing::{assert_matches_expected, to_json, v02};
     use crate::time::parse_iso;
     use serde_json::{Value, json};
@@ -1051,7 +1060,7 @@ mod tests {
     #[test]
     fn each_current_condition_gives_its_file_and_the_words_for_it() {
         let rows = v02::read_tsv("expected/icons/current.tsv");
-        assert_eq!(rows.len(), 3552);
+        assert_eq!(rows.len(), 3936);
         let current = denver().current.unwrap();
         let zone = jiff::tz::TimeZone::UTC;
         for row in rows {
@@ -1098,6 +1107,10 @@ mod tests {
         );
         assert_eq!(Condition::SnowSleet.text(), "Snow and sleet");
         assert_eq!(Condition::Sleet.text(), "Sleet");
+        assert_eq!(Condition::Drizzle.text(), "Drizzle");
+        assert_eq!(Condition::SnowShowers.text(), "Snow showers");
+        assert_eq!(Condition::SnowGrains.text(), "Snow grains");
+        assert_eq!(Condition::Hail.text(), "Thunderstorm with hail");
     }
 
     /// The model that a tooltip case names, made from the same recorded
@@ -1107,6 +1120,10 @@ mod tests {
         let model = match file {
             "expected/denver/model.json" => sample_model(),
             "expected/leadville/model.json" => second_sample_model(),
+            "expected/om/london/model.json" => sample_model_with_own_words("om/london/forecast"),
+            "expected/om/derived/wrong-types.json" => {
+                sample_model_with_own_words("om/derived/wrong-types")
+            }
             other => panic!("no recorded model for {other}"),
         };
         assert_matches_expected(&to_json(&model), &v02::expected(file));
@@ -1209,7 +1226,7 @@ mod tests {
     fn tooltip_cases() -> Vec<(String, Value, Panel)> {
         let cases = v02::expected("expected/panel/tooltip.json");
         let cases = cases.as_array().unwrap();
-        assert_eq!(cases.len(), 43);
+        assert_eq!(cases.len(), 46);
         cases
             .iter()
             .map(|case| {
@@ -1265,7 +1282,10 @@ mod tests {
     // times on both clocks with their seconds dropped; the feels-like left
     // out when it reads as the temperature; the next period, not the one
     // under way, with its line kept at 64 characters and replaced at 65;
-    // the state line before the alert line.
+    // the state line before the alert line; and the provider's own words for
+    // a condition, "Light drizzle" and "Overcast", in place of the words of
+    // the condition, in the condition line and in the next period's line,
+    // with the condition's own words where the provider gave none.
     #[test]
     fn each_tooltip_case_gives_its_lines_and_icon() {
         for (name, case, shown) in tooltip_cases() {

@@ -351,8 +351,9 @@ pub struct DayView {
     /// The day's icon file, always the daytime one.
     pub icon: &'static str,
     /// The words shown when the pointer rests on the icon: the name of the
-    /// day's condition, the same words the panel's tooltip uses.
-    pub tooltip: &'static str,
+    /// day's condition, or the provider's own words for it, the same words
+    /// the panel's tooltip uses.
+    pub tooltip: String,
     /// The high and the low without the unit's letter.
     pub high: String,
     pub low: String,
@@ -800,7 +801,7 @@ fn day_view(entry: &DailyEntry, today: Option<Date>, unit: Unit, bar: Option<Bar
         // A day's icon is always the daytime one: the column stands for the
         // whole day, not for the hour that is under way.
         icon: icons::entry(entry.condition, true),
-        tooltip: day_tooltip(entry.condition),
+        tooltip: day_tooltip(entry.condition, entry.condition_text.as_deref()).to_owned(),
         high: degrees(entry.temp_high_c, unit),
         low: degrees(entry.temp_low_c, unit),
         precipitation: chance(entry.precip_chance_pct),
@@ -808,12 +809,13 @@ fn day_view(entry: &DailyEntry, today: Option<Date>, unit: Unit, bar: Option<Bar
     }
 }
 
-/// The tooltip of a day's icon: the name of its condition. The words come
-/// from the condition, not from the icon's file name or the forecast's own
-/// text of the day, so that one icon always has the same words, and the
-/// words tell every icon from the others.
-pub fn day_tooltip(condition: Condition) -> &'static str {
-    condition.text()
+/// The tooltip of a day's icon: the name of its condition, or the
+/// provider's own words for the day's condition when it gave some. The
+/// words never come from the icon's file name or the forecast's longer text
+/// of the day, so that without the provider's words one icon always has the
+/// same words, and the words tell every icon from the others.
+pub fn day_tooltip(condition: Condition, own: Option<&str>) -> &str {
+    view::condition_words(condition, own)
 }
 
 /// The bar of each of `days`, in the same order. The scale runs from the
@@ -1032,7 +1034,8 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
         // The tooltip's words for the condition, without the moon's phase
         // or the sunrise that the tooltip adds: the icon beside it shows
         // those.
-        condition: current.condition.text().to_owned(),
+        condition: view::condition_words(current.condition, current.condition_text.as_deref())
+            .to_owned(),
         high,
         low,
         tiles: vec![
@@ -1232,7 +1235,9 @@ pub fn system_zone_name() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::{Condition, sample_model, second_sample_model};
+    use crate::provider::{
+        Condition, sample_model, sample_model_with_own_words, second_sample_model,
+    };
     use crate::testing::{close, read_tsv, to_json, v02};
     use serde_json::Value;
 
@@ -1242,6 +1247,7 @@ mod tests {
         match name {
             "denver/model.json" => sample_model(),
             "leadville/model.json" => second_sample_model(),
+            "om/london/model.json" => sample_model_with_own_words("om/london/forecast"),
             "denver/model.json with current null" => Forecast {
                 current: None,
                 ..sample_model()
@@ -1718,7 +1724,7 @@ mod tests {
                 .iter()
                 .map(|day| day["tooltip"].as_str().unwrap())
                 .collect();
-            let got: Vec<&str> = view.daily.iter().map(|day| day.tooltip).collect();
+            let got: Vec<&str> = view.daily.iter().map(|day| day.tooltip.as_str()).collect();
             assert_eq!(got, want, "{name}");
             tooltips += got.len();
         });
@@ -1774,6 +1780,10 @@ mod tests {
             (Condition::Hurricane, "Hurricane"),
             (Condition::TropicalStorm, "Tropical storm"),
             (Condition::Severe, "Severe weather"),
+            (Condition::Drizzle, "Drizzle"),
+            (Condition::SnowShowers, "Snow showers"),
+            (Condition::SnowGrains, "Snow grains"),
+            (Condition::Hail, "Thunderstorm with hail"),
         ];
         assert_eq!(words.len(), Condition::ALL.len());
         for condition in Condition::ALL {
@@ -1781,10 +1791,70 @@ mod tests {
             assert_eq!(rows.count(), 1, "{condition:?} is in the table once");
         }
         for (condition, text) in words {
-            assert_eq!(day_tooltip(condition), text, "{condition:?}");
+            assert_eq!(day_tooltip(condition, None), text, "{condition:?}");
         }
-        let distinct: BTreeSet<&str> = Condition::ALL.into_iter().map(day_tooltip).collect();
+        let distinct: BTreeSet<&str> = Condition::ALL
+            .into_iter()
+            .map(|condition| day_tooltip(condition, None))
+            .collect();
         assert_eq!(distinct.len(), Condition::ALL.len(), "{distinct:?}");
+    }
+
+    // The London page in both units, from the recorded answer of a provider
+    // that gives its own words for each condition: the conditions card names
+    // the current conditions by those words, `Light drizzle`, and each day's
+    // icon tooltip names its day by them, so that a day of light drizzle
+    // reads `Light drizzle` and not the condition's `Drizzle`. The expected
+    // page after each press of a day holds the same words, since a press
+    // opens the hours of that day and changes neither the card nor the row
+    // of days. The days are matched by their names, so that each day's
+    // words are checked whichever day the row starts on.
+    #[test]
+    fn the_conditions_card_and_the_days_show_the_providers_own_words() {
+        for unit in ["celsius", "fahrenheit"] {
+            let name = format!("london-{unit}");
+            let (view, _) = forecast_of(&name);
+            let file = v02::expected(&format!("expected/forecast/{name}.json"));
+            let presses = file["presses"].as_array().unwrap();
+            assert_eq!(presses.len(), 5, "{name}");
+            let tooltips: std::collections::BTreeMap<&str, &str> = view
+                .daily
+                .iter()
+                .map(|day| (day.day.as_str(), day.tooltip.as_str()))
+                .collect();
+            let hero = view.current.as_ref().unwrap().condition.as_str();
+            assert_eq!(hero, "Light drizzle", "{name}");
+            assert_eq!(tooltips.get("Wed"), Some(&"Moderate rain"), "{name}");
+            assert_eq!(tooltips.get("Thu"), Some(&"Drizzle"), "{name}");
+            assert_eq!(tooltips.get("Fri"), Some(&"Overcast"), "{name}");
+            assert_eq!(tooltips.get("Sat"), Some(&"Light drizzle"), "{name}");
+            let pages = std::iter::once(&file["view"]).chain(presses.iter().map(|p| &p["view"]));
+            for page in pages {
+                assert_eq!(hero, page["current"]["condition"], "{name}");
+                let mut matched = 0;
+                for day in page["daily"].as_array().unwrap() {
+                    if let Some(got) = tooltips.get(day["day"].as_str().unwrap()) {
+                        assert_eq!(*got, day["tooltip"], "{name} {}", day["day"]);
+                        matched += 1;
+                    }
+                }
+                assert!(matched >= 4, "{name}: {matched} days matched");
+            }
+        }
+    }
+
+    // A day whose provider gave its own words for the condition shows those
+    // words in place of the condition's: "Light drizzle" for a day of
+    // drizzle, never "Drizzle". A day without them shows the condition's
+    // words, never an empty tooltip.
+    #[test]
+    fn a_day_with_the_providers_own_words_shows_them() {
+        assert_eq!(
+            day_tooltip(Condition::Drizzle, Some("Light drizzle")),
+            "Light drizzle"
+        );
+        assert_eq!(day_tooltip(Condition::Cloudy, Some("Overcast")), "Overcast");
+        assert_eq!(day_tooltip(Condition::Drizzle, None), "Drizzle");
     }
 
     // The bars are worked out from the forecast's values in °C, so each
@@ -1897,7 +1967,7 @@ mod tests {
     /// sky shows have a day and a night file, sleet has the file of ice
     /// pellets, and every other condition one file for both.
     fn file_of(name: &str, is_day: bool) -> String {
-        const SKY_SHOWS: [&str; 15] = [
+        const SKY_SHOWS: [&str; 16] = [
             "clear",
             "mostly_clear",
             "partly_cloudy",
@@ -1908,6 +1978,7 @@ mod tests {
             "windy_mostly_cloudy",
             "showers",
             "showers_mostly_clear",
+            "snow_showers",
             "thunderstorm_partly_cloudy",
             "thunderstorm_mostly_clear",
             "haze",
@@ -1925,7 +1996,7 @@ mod tests {
     // For every case of the revised expected pages in both units, each
     // column of the strip, each day of the row and each text block has the
     // icon of the expected page. With the hours and the days of a forecast
-    // given each of the 37 conditions in turn, a column shows the plain file
+    // given each of the 41 conditions in turn, a column shows the plain file
     // of its hour's condition by day or by night, never a file of the
     // moon's phase, and a day and its text block always the day file.
     #[test]

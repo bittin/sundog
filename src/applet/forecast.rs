@@ -793,7 +793,7 @@ fn day_column(day: &DayView) -> Element<'static, Message> {
 fn day_icon(day: &DayView) -> Element<'static, Message> {
     widget::tooltip(
         file_icon(day.icon, DAY_ICON),
-        widget::text(day.tooltip),
+        widget::text(day.tooltip.clone()),
         widget::tooltip::Position::Bottom,
     )
     .gap(DAY_TOOLTIP_GAP)
