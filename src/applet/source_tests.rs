@@ -442,11 +442,19 @@ fn the_source_of_new_places_is_written_alone() {
     let mut applet = applet_with(denver_and_london());
     let folder = settings_files(&applet);
     let shown = applet.settings_view();
-    let names = ["Default", "US National Weather Service", "Open-Meteo"];
+    // The full names, in order, as the expected files give the entries of
+    // a row's open list.
+    let entries = &case("choose-source")["initial"]["rows"][0]["entries"];
+    let names: Vec<&str> = entries
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
     assert_eq!(shown.new_place_source.entries, names);
     assert_eq!(shown.new_place_source.shown, 0);
-    let open_meteo = Some(crate::provider::SOURCES[1]);
-    let _ = run_task(applet.update(Message::NewPlaceSource(open_meteo)));
+    let other = Some(crate::provider::SOURCES[1]);
+    let _ = run_task(applet.update(Message::NewPlaceSource(other)));
     let keys: Vec<_> = std::fs::read_dir(&folder)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -459,7 +467,7 @@ fn the_source_of_new_places_is_written_alone() {
     );
 
     std::fs::remove_file(folder.join("new_place_source")).unwrap();
-    let _ = run_task(applet.update(Message::NewPlaceSource(open_meteo)));
+    let _ = run_task(applet.update(Message::NewPlaceSource(other)));
     assert!(!folder.join("new_place_source").exists());
 }
 
