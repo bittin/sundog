@@ -1,0 +1,884 @@
+//! Tests of the source and the area of each place: how the list keeps
+//! them on disk, which provider they give the current place, when the
+//! area of a place is asked, and how a change of the provider starts the
+//! refresh over.
+//!
+//! The source of a place is the provider chosen for it, or none for the
+//! default; the area says whether the US service covers the place, by the
+//! answer of its point request. The default gives the US service inside
+//! that area, Open-Meteo outside it, and no provider while the area is
+//! not known.
+//!
+//! These tests sit inside the refresh so that they can see which job it
+//! hands out and which one it abandons.
+
+use super::tests::at;
+use super::*;
+use crate::config::{CurrentWrite, Folder};
+use crate::http::{Response, Transport, TransportError};
+use crate::provider::nws::recorded::{DENVER, DENVER_ALERTS, LEADVILLE, POINTS, denver_now};
+use crate::testing::{Scenario, assert_matches_expected, recorded, scratch};
+use crate::time::parse_http_date;
+use serde_json::{Value, json};
+
+/// The sequences of the expected source files.
+const SEQUENCES: [&str; 6] = [
+    "from-0.2-config",
+    "area-answers",
+    "choose-source",
+    "new-places",
+    "hand-edited",
+    "broken-area",
+];
+
+/// The point request of London, which the US service does not cover.
+const LONDON_POINTS: &str = "https://api.weather.gov/points/51.51,-0.13";
+
+/// The recorded 404 of a point request outside the US service's area.
+const OUTSIDE: &str = "nws/errors/points-outside-us";
+
+/// The recorded answer that never came: a request that timed out.
+const TIMEOUT: &str = "nws/hand/timeout";
+
+fn case(name: &str) -> Value {
+    crate::testing::v02::expected(&format!("expected/settings/sources/{name}.json"))
+}
+
+/// A place as the expected files write it: its name and coordinates, and
+/// its source and area only when they are not at their default.
+fn entry_value(entry: &PlaceEntry) -> Value {
+    let mut value = json!({
+        "name": entry.name,
+        "latitude": entry.latitude,
+        "longitude": entry.longitude,
+    });
+    if let Some(source) = &entry.source {
+        value["source"] = json!(source);
+    }
+    if entry.area != Area::Unknown {
+        value["area"] = serde_json::to_value(entry.area).unwrap();
+    }
+    value
+}
+
+fn list_value(list: &[PlaceEntry]) -> Value {
+    Value::Array(list.iter().map(entry_value).collect())
+}
+
+/// The folder where a write under the config root `root` puts the keys of
+/// the applet.
+fn key_folder(root: &std::path::Path) -> std::path::PathBuf {
+    root.join("cosmic").join(crate::applet::APP_ID).join("v1")
+}
+
+/// The settings of a sequence's start: its files written in a test config
+/// folder, each as the sequence gives its text, then read as the applet
+/// reads them. Gives the problems of the reading too.
+fn start_of(name: &str, start: &Value) -> (Settings, Vec<String>) {
+    let folder = scratch(&format!("sources-start-{name}"));
+    if let Some(text) = start["places_file"].as_str() {
+        std::fs::write(folder.join("places"), text).unwrap();
+    }
+    for key in ["latitude", "longitude"] {
+        if let Some(value) = start[key].as_f64() {
+            std::fs::write(folder.join(key), ron::to_string(&Some(value)).unwrap()).unwrap();
+        }
+    }
+    if let Some(text) = start["place_name"].as_str() {
+        let value = ron::to_string(&Some(text)).unwrap();
+        std::fs::write(folder.join("place_name"), value).unwrap();
+    }
+    if let Some(text) = start["new_place_source_file"].as_str() {
+        std::fs::write(folder.join("new_place_source"), text).unwrap();
+    }
+    Settings::read(&folder)
+}
+
+/// The state that the expected files give after a step: the list as
+/// shown, the source of new places, the provider of the current place and
+/// the places whose area the next round asks.
+fn state_value(settings: &Settings) -> Value {
+    json!({
+        "places": list_value(&places::my_places(settings)),
+        "new_place_source": settings.new_place_source,
+        "provider": places::provider(settings),
+        "area_asks": places::area_asks(settings),
+    })
+}
+
+fn expected_state(after: &Value) -> Value {
+    json!({
+        "places": after["places"],
+        "new_place_source": after["new_place_source"],
+        "provider": after["provider"],
+        "area_asks": after["area_asks"],
+    })
+}
+
+/// The identity text of a source as the actions take it.
+fn source_of(value: &Value) -> Option<&'static str> {
+    value.as_str().map(|text| {
+        crate::provider::SOURCES
+            .into_iter()
+            .find(|s| *s == text)
+            .unwrap_or_else(|| panic!("no source {text}"))
+    })
+}
+
+// Each sequence from the files of its start: the entries of the `places`
+// file with their source and area (none for a broken file, with one log
+// line), and then the list shown, the source of new places, the provider
+// of the current place and the places whose area is still to be asked.
+// A file of 0.2 has every place at the default; a source that names no
+// provider, or the US service for a place outside its area, reads as the
+// default.
+#[test]
+fn each_source_sequence_reads_its_files() {
+    for name in SEQUENCES {
+        let case = case(name);
+        let (settings, problems) = start_of(name, &case["start"]);
+        let broken = problems.iter().any(|p| p.starts_with("setting places:"));
+        if case["read"].is_null() {
+            assert!(settings.places.is_empty(), "{name}");
+            assert!(broken, "{name}: {problems:?}");
+        } else {
+            assert!(!broken, "{name}: {problems:?}");
+            assert_matches_expected(&list_value(&settings.places), &case["read"]);
+        }
+        assert_matches_expected(&state_value(&settings), &expected_state(&case["initial"]));
+    }
+}
+
+// The choice for new places reads from `None`, from `Some(...)` and from
+// the bare quoted text that a hand edit writes. A missing file is the
+// default with no log line; a broken text, or one that names no provider,
+// is the default with one.
+#[test]
+fn the_source_of_new_places_reads_each_way_it_can_be_written() {
+    let cases: [(Option<&str>, Option<&str>, bool); 6] = [
+        (Some("None"), None, false),
+        (Some("Some(\"open-meteo\")"), Some("open-meteo"), false),
+        (Some("\"nws\""), Some("nws"), false),
+        (None, None, false),
+        (Some("Some(5)"), None, true),
+        (Some("Some(\"metno\")"), None, true),
+    ];
+    for (text, want, logged) in cases {
+        let folder = scratch("sources-new-place-source");
+        if let Some(text) = text {
+            std::fs::write(folder.join("new_place_source"), text).unwrap();
+        }
+        let (settings, problems) = Settings::read(&folder);
+        assert_eq!(settings.new_place_source.as_deref(), want, "{text:?}");
+        let said = problems
+            .iter()
+            .any(|p| p.starts_with("setting new_place_source:"));
+        assert_eq!(said, logged, "{text:?}: {problems:?}");
+    }
+}
+
+/// A place as 0.2 kept it, with no source and no area, to write a list as
+/// 0.2 wrote it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct OldEntry {
+    name: Option<String>,
+    latitude: f64,
+    longitude: f64,
+}
+
+// A list whose places are all at the default source with no known area is
+// written byte for byte as 0.2 wrote the same list through the same
+// config writer, so that 0.2 still reads it; the keys go to the folder of
+// version 1. The lists are those of the 0.2 file of the sources and of
+// the three places of My places.
+#[test]
+fn a_list_at_the_default_is_written_as_before() {
+    use cosmic::cosmic_config::ConfigSet;
+    let texts = [
+        case("from-0.2-config")["start"]["places_file"].clone(),
+        crate::testing::v02::expected("expected/settings/places/three-places.json")["start"]
+            ["places_file"]
+            .clone(),
+    ];
+    for text in texts {
+        let text = text.as_str().unwrap().to_owned();
+        let list: Vec<PlaceEntry> = ron::from_str(&text).unwrap();
+        let old: Vec<OldEntry> = ron::from_str(&text).unwrap();
+        let root = scratch("sources-default-bytes");
+        PlacesWrite {
+            places: Some(list),
+            current: CurrentWrite::Kept,
+        }
+        .run(&Folder::Root(root.clone()));
+        let written = std::fs::read(key_folder(&root).join("places")).unwrap();
+
+        let old_root = scratch("sources-default-bytes-0.2");
+        let config = cosmic::cosmic_config::Config::with_custom_path(
+            crate::applet::APP_ID,
+            1,
+            old_root.clone(),
+        )
+        .unwrap();
+        config.set("places", &old).unwrap();
+        let before = std::fs::read(key_folder(&old_root).join("places")).unwrap();
+        assert_eq!(
+            String::from_utf8(written).unwrap(),
+            String::from_utf8(before).unwrap()
+        );
+    }
+}
+
+/// A transport that panics on every request: the steps of the sequences
+/// run no job, so a request would mean that one ran.
+fn no_requests() -> Providers {
+    Providers::over(Box::new(Scenario::new(&[])), Box::new(Scenario::new(&[])))
+}
+
+/// The index of the provider with identity `identity` among `providers`.
+fn index_of(providers: &Providers, identity: Option<&str>) -> Option<usize> {
+    let identity = identity?;
+    providers
+        .all()
+        .iter()
+        .position(|p| p.identity() == identity)
+}
+
+/// The place text of the entry at `index` of the list shown.
+fn text_at(settings: &Settings, index: usize) -> String {
+    places::my_places(settings)[index].place().unwrap().text
+}
+
+/// What an action of a step does, as the settings page gives it.
+fn action_of(settings: &Settings, step: &Value) -> places::Action {
+    let arg = &step["arg"];
+    let index = || arg.as_u64().unwrap() as usize;
+    match step["action"].as_str().unwrap() {
+        "set_source" => {
+            places::Action::SetSource(arg[0].as_u64().unwrap() as usize, source_of(&arg[1]))
+        }
+        "set_new_place_source" => places::Action::SetNewPlaceSource(source_of(arg)),
+        "add_result" => places::Action::Add(PlaceEntry {
+            name: Some(arg["label"].as_str().unwrap().to_owned()),
+            latitude: arg["latitude"].as_f64().unwrap(),
+            longitude: arg["longitude"].as_f64().unwrap(),
+            ..PlaceEntry::default()
+        }),
+        "add_typed" => {
+            let typed = arg.as_str().unwrap();
+            let (latitude, longitude) = typed.split_once(", ").unwrap();
+            places::Action::Add(PlaceEntry {
+                name: None,
+                latitude: latitude.parse().unwrap(),
+                longitude: longitude.parse().unwrap(),
+                ..PlaceEntry::default()
+            })
+        }
+        "choose" => places::Action::Choose(index()),
+        "remove" => places::Action::Remove(index()),
+        other => panic!("{other} is no action on the list: {settings:?}"),
+    }
+}
+
+// Each step of each sequence, from the files of its start, with a round
+// of the current place running: the keys that the step writes, and the
+// files read back after it (the list with each source and area that is
+// not at its default); then the list, the source of new places, the
+// provider of the current place and the places whose area is still to be
+// asked. A step that changes the place or the provider of the current
+// place abandons the running round and starts one of the new provider
+// with the memory cache emptied and no model or error shown; any other
+// step starts none. An answer of the area gives a change of provider only
+// when the place had one before: the first answer for a place at the
+// default only gives it one. An answer `outside` for a place at the US
+// service sets it to the default in the same write.
+#[test]
+fn each_source_step_writes_its_keys_and_changes_the_provider() {
+    for name in SEQUENCES {
+        let case = case(name);
+        let (start, _) = start_of(name, &case["start"]);
+        let root = scratch(&format!("sources-steps-{name}"));
+        let folder = Folder::Root(root.clone());
+        let files = key_folder(&root);
+        let mut refresh = Refresh::with_providers(no_requests(), None);
+        if let Some(load) = refresh.settings_changed(start.clone(), at(0)) {
+            // The load reads no file, since there is no cache folder, and
+            // the round it leads to is left running.
+            let next = refresh.finished(load.run_at(denver_now()), at(0));
+            assert!(
+                next.is_some_and(|job| matches!(job.work, Work::Round)),
+                "{name}"
+            );
+        }
+        let mut settings = start;
+        for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+            let label = format!("{name} step {index} {} {}", step["action"], step["arg"]);
+            if files.exists() {
+                std::fs::remove_dir_all(&files).unwrap();
+            }
+            let place_before = settings.place().map(|p| p.text);
+            let running = refresh.running.clone();
+            let (keys, provider_changed, restarted) = if step["action"] == "area" {
+                // An answer of the area reaches the refresh, which keeps it
+                // with the place and hands the change of the list to the
+                // applet to write.
+                let text = text_at(&settings, step["arg"][0].as_u64().unwrap() as usize);
+                let changed = match step["arg"][1].as_str().unwrap() {
+                    "inside" => refresh.answer_area(&text, Area::Inside),
+                    "outside" => refresh.answer_area(&text, Area::Outside),
+                    _ => false,
+                };
+                let writes = refresh.take_writes();
+                assert!(writes.len() <= 1, "{label}");
+                let keys = writes.first().map(PlacesWrite::keys).unwrap_or_default();
+                for write in &writes {
+                    write.run(&folder);
+                }
+                settings = refresh.settings().unwrap().clone();
+                (keys, changed, false)
+            } else {
+                let before = places::provider(&settings);
+                let (keys, changed) = match places::act(&settings, action_of(&settings, step)) {
+                    places::Outcome::Write(write) => {
+                        write.run(&folder);
+                        (write.keys(), write.applied_to(&settings))
+                    }
+                    places::Outcome::Key(write) => {
+                        write.clone().run(&folder);
+                        (vec![write.clone().key()], write.applied_to(&settings))
+                    }
+                    places::Outcome::Nothing | places::Outcome::Full => {
+                        (Vec::new(), settings.clone())
+                    }
+                };
+                settings = changed;
+                let place_changed = settings.place().map(|p| p.text) != place_before;
+                let provider_changed =
+                    !place_changed && before.is_some() && places::provider(&settings) != before;
+                let job = refresh.settings_changed(settings.clone(), at(1));
+                if let Some(job) = &job {
+                    // The new round is that of the provider the place has
+                    // now, with nothing of the old one.
+                    let want = index_of(&refresh.providers, step["after"]["provider"].as_str());
+                    assert_eq!(job.provider, want, "{label}");
+                    assert!(job.cache.get(POINTS).is_none(), "{label}");
+                    assert!(refresh.model().is_none(), "{label}");
+                    assert!(refresh.error().is_none(), "{label}");
+                }
+                (keys, provider_changed, job.is_some())
+            };
+            assert_eq!(json!(keys), step["written"], "{label}");
+            let place_changed = settings.place().map(|p| p.text) != place_before;
+            assert_eq!(json!(place_changed), step["place_changed"], "{label}");
+            assert_eq!(json!(provider_changed), step["provider_changed"], "{label}");
+            if step["action"] != "area" {
+                assert_eq!(restarted, place_changed || provider_changed, "{label}");
+                if let Some((_, abandoned)) = running {
+                    assert_eq!(abandoned.load(Ordering::SeqCst), restarted, "{label}");
+                }
+            }
+            let after = &step["after"];
+            assert_matches_expected(&state_value(&settings), &expected_state(after));
+            let shown = refresh.current_provider();
+            assert_eq!(
+                shown,
+                index_of(&refresh.providers, after["provider"].as_str()),
+                "{label}"
+            );
+
+            // The files written hold the state after the step.
+            let read = Settings::read(&files).0;
+            if keys.contains(&"places") {
+                assert_matches_expected(&list_value(&read.places), &after["places"]);
+            }
+            if keys.contains(&"new_place_source") {
+                assert_eq!(
+                    json!(read.new_place_source),
+                    after["new_place_source"],
+                    "{label}"
+                );
+            }
+            if keys.contains(&"latitude") {
+                assert_eq!(
+                    read.place().map(|p| p.text),
+                    settings.place().map(|p| p.text),
+                    "{label}"
+                );
+            }
+        }
+    }
+}
+
+/// A transport over a scenario that the test keeps, to see which URLs
+/// both providers asked, in order.
+struct Shared(Arc<Scenario>);
+
+impl Transport for Shared {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        self.0.get(url, headers)
+    }
+}
+
+/// A refresh over the recorded answers of `pairs`, with the cache files
+/// in `folder` when one is given.
+fn refresh_over(
+    pairs: &[(&str, &str)],
+    folder: Option<std::path::PathBuf>,
+) -> (Refresh, Arc<Scenario>) {
+    let scenario = Arc::new(Scenario::new(pairs));
+    let providers = Providers::over(
+        Box::new(Shared(scenario.clone())),
+        Box::new(Shared(scenario.clone())),
+    );
+    (Refresh::with_providers(providers, folder), scenario)
+}
+
+/// The Open-Meteo request of a recorded answer, with that answer.
+fn open_meteo(file: &'static str) -> (String, &'static str) {
+    (recorded(file).meta["url"].clone(), file)
+}
+
+/// The time of a recorded answer, from its `Date` header.
+fn dated(file: &str) -> i64 {
+    parse_http_date(&recorded(file).meta["date"])
+        .unwrap()
+        .unix()
+}
+
+fn entry(
+    name: &str,
+    latitude: f64,
+    longitude: f64,
+    source: Option<&str>,
+    area: Area,
+) -> PlaceEntry {
+    PlaceEntry {
+        name: Some(name.to_owned()),
+        latitude,
+        longitude,
+        source: source.map(str::to_owned),
+        area,
+    }
+}
+
+fn denver(source: Option<&str>, area: Area) -> PlaceEntry {
+    entry("Denver, CO", 39.74, -104.99, source, area)
+}
+
+fn leadville() -> PlaceEntry {
+    entry(
+        "Leadville, Colorado, United States",
+        39.25,
+        -106.29,
+        None,
+        Area::Unknown,
+    )
+}
+
+fn london(source: Option<&str>, area: Area) -> PlaceEntry {
+    entry(
+        "London, England, United Kingdom",
+        51.51,
+        -0.13,
+        source,
+        area,
+    )
+}
+
+/// Settings with `list` as the list and its first entry current.
+fn listing(list: Vec<PlaceEntry>) -> Settings {
+    Settings {
+        latitude: Some(list[0].latitude),
+        longitude: Some(list[0].longitude),
+        place_name: list[0].name.clone(),
+        places: list,
+        ..Settings::default()
+    }
+}
+
+/// The areas that the writes handed to the applet give, by place text.
+fn areas_written(refresh: &mut Refresh) -> Vec<(String, Area)> {
+    refresh
+        .take_writes()
+        .into_iter()
+        .filter_map(|write| write.places)
+        .map(|list| {
+            list.iter()
+                .map(|e| (e.place().unwrap().text, e.area))
+                .collect::<Vec<_>>()
+        })
+        .last()
+        .unwrap_or_default()
+}
+
+/// Runs `job` and every job that follows from it at `now`, the wall clock
+/// at `wall`. Gives the kinds of work that ran, in order.
+fn drive_at(
+    refresh: &mut Refresh,
+    mut job: Option<Job>,
+    now: Clocks,
+    wall: i64,
+) -> Vec<&'static str> {
+    let mut ran = Vec::new();
+    while let Some(next) = job {
+        ran.push(match next.work {
+            Work::Load => "load",
+            Work::Round => "round",
+            Work::Alerts => "alerts",
+            Work::Check => "check",
+        });
+        let done = next.run_at(Time::from_unix(wall));
+        job = refresh.finished(done, now);
+    }
+    ran
+}
+
+// Denver at the default with its area not known: its round asks the point
+// request first, whose answer says inside, and goes on with the US service
+// from that answer, with no second point request and no change of
+// provider. The area is written; the round ends with its alert request.
+#[test]
+fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round", "alerts"]);
+    let urls = scenario.urls();
+    assert_eq!(urls[0], POINTS);
+    assert_eq!(urls.iter().filter(|u| *u == POINTS).count(), 1);
+    assert_eq!(urls.len(), pairs.len());
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    assert_eq!(
+        areas_written(&mut refresh),
+        [("39.74,-104.99".to_owned(), Area::Inside)]
+    );
+    let settings = refresh.settings().unwrap();
+    assert_eq!(places::provider(settings), Some("nws"));
+    assert!(places::area_asks(settings).is_empty());
+}
+
+// London at the default with its area not known: the point request gets
+// the 404 of a place outside the US service, which gives the area outside;
+// the same round goes on with Open-Meteo, whose forecast is shown, and the
+// view never sees the error of a place not covered.
+#[test]
+fn outside_goes_on_with_open_meteo_and_shows_no_error() {
+    let forecast = open_meteo("om/london/forecast");
+    let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(listing(vec![london(None, Area::Unknown)]), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
+    assert_eq!(ran, ["load", "round"]);
+    assert_eq!(scenario.urls(), [LONDON_POINTS, forecast.0.as_str()]);
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    assert_eq!(refresh.failures(), 0);
+    assert_eq!(
+        areas_written(&mut refresh),
+        [("51.51,-0.13".to_owned(), Area::Outside)]
+    );
+    assert_eq!(
+        places::provider(refresh.settings().unwrap()),
+        Some("open-meteo")
+    );
+}
+
+// The point request of Denver at the default times out: the area stays not
+// known, nothing is written, nothing else is asked, and the round fails
+// as a round with no network does: no forecast, so no time, and the text
+// of a service that cannot be reached. The next round asks the area again.
+#[test]
+fn a_timeout_of_the_first_point_request_fails_the_round_and_writes_nothing() {
+    let (mut refresh, scenario) = refresh_over(&[(POINTS, TIMEOUT)], None);
+    let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round"]);
+    assert_eq!(scenario.urls(), [POINTS]);
+    assert!(refresh.model().is_none());
+    assert_eq!(
+        view::error_message(refresh.error().unwrap()),
+        view::NO_NETWORK
+    );
+    assert_eq!(refresh.failures(), 1);
+    assert!(refresh.take_writes().is_empty());
+    let settings = refresh.settings().unwrap();
+    assert_eq!(places::provider(settings), None);
+    assert_eq!(places::area_asks(settings), ["39.74,-104.99"]);
+    assert!(refresh.due().is_some());
+}
+
+// Denver at Open-Meteo with its area not known: its check is a request of
+// its own, and when it times out the round still asks the Open-Meteo
+// forecast and shows it, with no error, no failure counted and nothing
+// written. The place stays to be asked.
+#[test]
+fn a_failed_check_of_a_place_at_open_meteo_is_no_failed_round() {
+    let forecast = open_meteo("om/denver/forecast");
+    let pairs = [(POINTS, TIMEOUT), (forecast.0.as_str(), forecast.1)];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let settings = listing(vec![denver(Some("open-meteo"), Area::Unknown)]);
+    let load = refresh.settings_changed(settings, at(0));
+    let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
+    assert_eq!(ran, ["load", "round"]);
+    assert_eq!(scenario.urls(), [POINTS, forecast.0.as_str()]);
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    assert_eq!(refresh.failures(), 0);
+    assert!(refresh.take_writes().is_empty());
+    assert_eq!(
+        places::area_asks(refresh.settings().unwrap()),
+        ["39.74,-104.99"]
+    );
+    // The answer of a check of its own is kept nowhere.
+    assert!(refresh.kept(POINTS).is_none());
+}
+
+// London at the US service, though its area was last said to be inside:
+// its round gets the 404 of a place outside, which sets the area outside
+// and the source back to the default in one write. That is a change of
+// provider: the round of Open-Meteo starts at once and its forecast is
+// shown with no error.
+#[test]
+fn outside_for_a_place_at_the_us_service_moves_it_to_open_meteo() {
+    let forecast = open_meteo("om/london/forecast");
+    let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(listing(vec![london(Some("nws"), Area::Inside)]), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
+    assert_eq!(ran, ["load", "round", "round"]);
+    assert_eq!(scenario.urls(), [LONDON_POINTS, forecast.0.as_str()]);
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    let writes = refresh.take_writes();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        writes[0].places.as_ref().unwrap(),
+        &[london(None, Area::Outside)]
+    );
+}
+
+// Denver at the default, then Leadville and London with their areas not
+// known: after Denver's round and its alert request, Leadville and then
+// London are asked, each with a request of its own that no cache keeps,
+// and each answer is written. Started again from the files written, no
+// area is asked any more.
+#[test]
+fn the_other_places_are_asked_after_the_round_in_order() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push(LEADVILLE[0]);
+    pairs.push((LONDON_POINTS, OUTSIDE));
+    let list = vec![
+        denver(None, Area::Unknown),
+        leadville(),
+        london(None, Area::Unknown),
+    ];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(listing(list), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
+    let urls = scenario.urls();
+    let tail: Vec<&str> = urls[urls.len() - 3..].iter().map(String::as_str).collect();
+    assert_eq!(tail, [DENVER_ALERTS.0, LEADVILLE[0].0, LONDON_POINTS]);
+    assert!(refresh.kept(LEADVILLE[0].0).is_none());
+    assert!(refresh.kept(LONDON_POINTS).is_none());
+    let settings = refresh.settings().unwrap().clone();
+    let areas: Vec<Area> = settings.places.iter().map(|e| e.area).collect();
+    assert_eq!(areas, [Area::Inside, Area::Inside, Area::Outside]);
+    let writes = refresh.take_writes();
+    assert_eq!(writes.len(), 3);
+
+    // A restart reads the areas from the file and asks none of them.
+    let root = scratch("sources-restart");
+    writes.last().unwrap().run(&Folder::Root(root.clone()));
+    let read = Settings::read(&key_folder(&root)).0;
+    let current = Settings {
+        latitude: Some(39.74),
+        longitude: Some(-104.99),
+        place_name: Some("Denver, CO".to_owned()),
+        ..read
+    };
+    assert!(places::area_asks(&current).is_empty());
+    let (mut again, scenario) = refresh_over(&pairs, None);
+    let load = again.settings_changed(current, at(0));
+    let ran = drive_at(&mut again, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round", "alerts"]);
+    let urls = scenario.urls();
+    assert!(
+        !urls
+            .iter()
+            .any(|u| u == LEADVILLE[0].0 || u == LONDON_POINTS)
+    );
+}
+
+/// The clocks after the system slept `slept` seconds in all, at boot time
+/// `boot`.
+fn slept(boot: u64, slept: u64) -> Clocks {
+    Clocks {
+        boot: Duration::from_secs(boot),
+        monotonic: Duration::from_secs(boot - slept),
+    }
+}
+
+// A resume while Denver's round runs queues one more round. When the first
+// round ends with its alert request, the queued round starts at once,
+// before any area of the other places is asked; those come after it.
+#[test]
+fn a_queued_round_comes_before_the_checks_of_the_other_places() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push(LEADVILLE[0]);
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let wall = denver_now().unix();
+    let load = refresh.settings_changed(
+        listing(vec![denver(None, Area::Inside), leadville()]),
+        at(0),
+    );
+    assert!(refresh.tick(at(0)).is_none());
+    let round = refresh
+        .finished(load.unwrap().run_at(Time::from_unix(wall)), at(0))
+        .unwrap();
+    assert!(matches!(round.work, Work::Round));
+    let alerts = refresh
+        .finished(round.run_at(Time::from_unix(wall)), at(0))
+        .unwrap();
+    assert!(matches!(alerts.work, Work::Alerts));
+    // The system sleeps a minute while the alert request runs.
+    assert!(refresh.tick(slept(90, 60)).is_none());
+    let next = refresh.finished(alerts.run_at(Time::from_unix(wall)), slept(90, 60));
+    assert!(
+        next.as_ref()
+            .is_some_and(|job| matches!(job.work, Work::Round))
+    );
+    assert!(!scenario.urls().iter().any(|u| u == LEADVILLE[0].0));
+    let ran = drive_at(&mut refresh, next, slept(91, 60), wall + 91);
+    assert_eq!(ran, ["round", "alerts", "check"]);
+    assert_eq!(scenario.urls().last().unwrap(), LEADVILLE[0].0);
+}
+
+// A check of Leadville gets a 429 that asks for a wait of 60 s: until the
+// wait ends no area of any place is asked, also at the end of a round of
+// Denver, whose forecast rounds go on. After the wait the end of the next
+// round asks Leadville again.
+#[test]
+fn a_check_that_asks_for_a_wait_holds_back_every_check() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push((LEADVILLE[0].0, "om/hand/too-many-429"));
+    pairs.push((LONDON_POINTS, OUTSIDE));
+    let list = vec![
+        denver(None, Area::Inside),
+        leadville(),
+        london(None, Area::Unknown),
+    ];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let wall = denver_now().unix();
+    let asked =
+        |scenario: &Scenario, url: &str| scenario.urls().iter().filter(|u| *u == url).count();
+    let load = refresh.settings_changed(listing(list), at(0));
+    assert!(refresh.tick(at(0)).is_none());
+    let ran = drive_at(&mut refresh, load, at(0), wall);
+    assert_eq!(ran, ["load", "round", "alerts", "check"]);
+    assert_eq!(asked(&scenario, LEADVILLE[0].0), 1);
+    assert_eq!(asked(&scenario, LONDON_POINTS), 0);
+
+    // A resume within the wait starts a forecast round, and its end asks
+    // no area.
+    let job = refresh.tick(slept(40, 30));
+    assert!(
+        job.as_ref()
+            .is_some_and(|job| matches!(job.work, Work::Round))
+    );
+    let ran = drive_at(&mut refresh, job, slept(40, 30), wall + 40);
+    assert_eq!(ran, ["round", "alerts"]);
+    assert!(refresh.model().is_some());
+    assert_eq!(asked(&scenario, LEADVILLE[0].0), 1);
+    assert_eq!(asked(&scenario, LONDON_POINTS), 0);
+
+    // After the wait, the end of the next round asks the areas again.
+    let job = refresh.tick(slept(100, 60));
+    let ran = drive_at(&mut refresh, job, slept(100, 60), wall + 100);
+    assert_eq!(ran, ["round", "alerts", "check"]);
+    assert_eq!(asked(&scenario, LEADVILLE[0].0), 2);
+    assert_eq!(asked(&scenario, LONDON_POINTS), 0);
+    assert!(refresh.take_writes().is_empty());
+}
+
+/// Runs one round of Denver inside the US service's area, with its cache
+/// files in a new folder named `name`, so that the files of the US service
+/// are there as a round leaves them. Gives the folder.
+fn denver_files(name: &str) -> std::path::PathBuf {
+    let folder = scratch(name);
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let (mut refresh, _) = refresh_over(&pairs, Some(folder.clone()));
+    let load = refresh.settings_changed(listing(vec![denver(None, Area::Inside)]), at(0));
+    drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert!(folder.join("nws-points.json").exists());
+    folder
+}
+
+fn file_names(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+// At start, Denver at the default with its area not known, as after the
+// update from 0.2: the point file that 0.2 kept says inside. The area is
+// written, the files of the US service stay and give the model, and the
+// first round asks no point request while that answer is fresh.
+#[test]
+fn a_usable_point_file_at_start_gives_inside_and_keeps_the_files() {
+    let folder = denver_files("sources-start-usable");
+    let before = file_names(&folder);
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
+    let wall = denver_now().unix() + 60;
+    let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
+    let round = refresh.finished(load.unwrap().run_at(Time::from_unix(wall)), at(0));
+    assert!(refresh.model().is_some());
+    // The recorded alert answer is older than its lifetime by then, and
+    // goes as any stale alert file does at start; every forecast file
+    // stays.
+    let stays = |names: Vec<String>| -> Vec<String> {
+        names
+            .into_iter()
+            .filter(|n| n != "nws-alerts.json")
+            .collect()
+    };
+    assert_eq!(stays(file_names(&folder)), stays(before));
+    assert_eq!(
+        areas_written(&mut refresh),
+        [("39.74,-104.99".to_owned(), Area::Inside)]
+    );
+    assert!(round.as_ref().is_some_and(|job| !job.ask_area));
+    drive_at(&mut refresh, round, at(0), wall);
+    assert!(!scenario.urls().iter().any(|u| u == POINTS));
+}
+
+// The same start with no usable point file: every cache file is removed,
+// nothing is shown, and the first round asks the area first.
+#[test]
+fn no_usable_point_file_at_start_removes_every_cache_file() {
+    let folder = denver_files("sources-start-unusable");
+    std::fs::remove_file(folder.join("nws-points.json")).unwrap();
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
+    let wall = denver_now().unix() + 60;
+    let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
+    let round = refresh.finished(load.unwrap().run_at(Time::from_unix(wall)), at(0));
+    assert!(refresh.model().is_none());
+    assert!(file_names(&folder).is_empty(), "{:?}", file_names(&folder));
+    assert!(refresh.take_writes().is_empty());
+    assert!(round.as_ref().is_some_and(|job| job.ask_area));
+    drive_at(&mut refresh, round, at(0), wall);
+    assert_eq!(scenario.urls()[0], POINTS);
+}

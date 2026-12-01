@@ -1181,6 +1181,12 @@ impl Refresh {
     }
 }
 
+// The tests of the source and the area of each place see the jobs that
+// the refresh hands out, so they sit inside it.
+#[cfg(test)]
+#[path = "source_tests.rs"]
+mod source_tests;
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
