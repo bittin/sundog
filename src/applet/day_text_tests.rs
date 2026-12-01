@@ -19,16 +19,17 @@ use cosmic::iced::core::{Font, Pixels, Point, Vector, clipboard, mouse, renderer
 use cosmic::iced::font::Weight;
 use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
 
+/// The plain-colour quads that a page draws, each with its rectangle and
+/// colour, and the paths that its canvases draw, each with the rectangle
+/// around it on the screen and its debug form.
+type Drawn = (Vec<(Rectangle, Color)>, Vec<(Rectangle, String)>);
+
 /// What `element`, laid out in `room` and drawn in `theme`, puts on the
 /// screen besides its texts: each quad filled with a plain colour, with its
 /// rectangle and colour, and each path that a canvas fills or strokes, with
 /// the rectangle around the path on the screen and its debug form, which
 /// tells a fill from a stroke and holds its paint.
-fn drawn_in(
-    element: Element<'_, Message>,
-    room: Size,
-    theme: &cosmic::Theme,
-) -> (Vec<(Rectangle, Color)>, Vec<(Rectangle, String)>) {
+fn drawn_in(element: Element<'_, Message>, room: Size, theme: &cosmic::Theme) -> Drawn {
     let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
     let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
     let style = renderer::Style {

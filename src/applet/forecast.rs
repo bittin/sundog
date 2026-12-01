@@ -1411,7 +1411,7 @@ pub(super) mod tests {
         assert!(parts.len() > 1, "{parts:?}");
         for part in 0..parts.len() {
             let (shown, _) =
-                tooltip_after_rest(&hour_column, 60.0, part, Duration::from_millis(120));
+                tooltip_after_rest(hour_column, 60.0, part, Duration::from_millis(120));
             assert!(shown.is_none(), "hour part {part}: {shown:?}");
         }
     }
