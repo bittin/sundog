@@ -68,6 +68,23 @@ impl Provider for OpenMeteo {
     }
 }
 
+/// The model of the recorded answer `file`, a path under the test data read
+/// through the overlay of version 0.2, made at the moment the answer arrived
+/// and fresh for the provider's lifetime, for the tests of the code that
+/// shows a model of this provider.
+#[cfg(test)]
+pub(crate) fn recorded_model(file: &str) -> Forecast {
+    let recorded = crate::testing::v02::recorded(file);
+    let body = answer::read(&recorded.body).unwrap();
+    let fetched_at = crate::time::parse_http_date(&recorded.meta["date"]).unwrap();
+    let answer = super::Answer {
+        body: recorded.body,
+        fetched_at,
+        fresh_until: fetched_at.plus(request::LIFETIME_SECONDS),
+    };
+    model::model(&body, &answer, fetched_at)
+}
+
 /// One round for a place: the forecast answer, kept or new, and the model
 /// made from it at `now`. With no transport only the kept answer is used,
 /// fresh or not.

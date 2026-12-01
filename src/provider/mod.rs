@@ -256,7 +256,7 @@ pub enum Condition {
 // The list is for the tests, which go through every condition.
 #[cfg(test)]
 impl Condition {
-    pub const ALL: [Condition; 37] = [
+    pub const ALL: [Condition; 41] = [
         Condition::Clear,
         Condition::MostlyClear,
         Condition::PartlyCloudy,
@@ -273,10 +273,12 @@ impl Condition {
         Condition::Dust,
         Condition::Showers,
         Condition::ShowersMostlyClear,
+        Condition::Drizzle,
         Condition::Rain,
         Condition::FreezingRain,
         Condition::RainFreezingRain,
         Condition::Snow,
+        Condition::SnowShowers,
         Condition::RainSnow,
         Condition::Blizzard,
         Condition::Sleet,
@@ -284,9 +286,11 @@ impl Condition {
         Condition::SnowSleet,
         Condition::SnowFreezingRain,
         Condition::Graupel,
+        Condition::SnowGrains,
         Condition::Thunderstorm,
         Condition::ThunderstormPartlyCloudy,
         Condition::ThunderstormMostlyClear,
+        Condition::Hail,
         Condition::Tornado,
         Condition::Hurricane,
         Condition::TropicalStorm,
@@ -627,6 +631,15 @@ pub fn second_sample_model() -> Forecast {
     nws::leadville_model()
 }
 
+/// The model of a recorded answer of the provider whose entries carry its
+/// own words for each condition, a path under the test data such as
+/// `om/london/forecast`, made at the moment the answer arrived, for the
+/// tests of what the panel and the popup show of those words.
+#[cfg(test)]
+pub fn sample_model_with_own_words(file: &str) -> Forecast {
+    open_meteo::recorded_model(file)
+}
+
 /// The alert list of a recorded alert answer, a path under the test data
 /// read through the overlay of version 0.2, as if it had arrived at
 /// `fetched_at`, for the tests of what the panel and the popup show of the
@@ -683,14 +696,20 @@ mod tests {
         }
     }
 
-    // The condition set has exactly the 37 names, each once, graupel and
-    // the earlier twelve among them, and each is written by its name.
+    // The condition set has exactly the 41 names, each once, graupel, the
+    // earlier twelve and the four that only the weather codes of a second
+    // provider give among them, and each is written by its name.
     #[test]
     fn the_condition_set_has_exactly_its_values() {
         let names: Vec<&str> = Condition::ALL.iter().map(|c| c.name()).collect();
         assert_eq!(names, testing::CONDITIONS);
         assert!(names.contains(&"graupel"));
         assert!(testing::TWELVE_CONDITIONS.iter().all(|n| names.contains(n)));
+        assert!(
+            testing::CODE_ONLY_CONDITIONS
+                .iter()
+                .all(|n| names.contains(n))
+        );
         for condition in Condition::ALL {
             let json = serde_json::to_value(condition).unwrap();
             assert_eq!(json, condition.name());

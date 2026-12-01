@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// The 37 conditions that may reach the view, written out here rather than
-/// taken from the code, so that a 38th value in the code fails the tests
+/// The 41 conditions that may reach the view, written out here rather than
+/// taken from the code, so that a 42nd value in the code fails the tests
 /// instead of joining the list.
-pub const CONDITIONS: [&str; 37] = [
+pub const CONDITIONS: [&str; 41] = [
     "clear",
     "mostly_clear",
     "partly_cloudy",
@@ -33,10 +33,12 @@ pub const CONDITIONS: [&str; 37] = [
     "dust",
     "showers",
     "showers_mostly_clear",
+    "drizzle",
     "rain",
     "freezing_rain",
     "rain_freezing_rain",
     "snow",
+    "snow_showers",
     "rain_snow",
     "blizzard",
     "sleet",
@@ -44,9 +46,11 @@ pub const CONDITIONS: [&str; 37] = [
     "snow_sleet",
     "snow_freezing_rain",
     "graupel",
+    "snow_grains",
     "thunderstorm",
     "thunderstorm_partly_cloudy",
     "thunderstorm_mostly_clear",
+    "hail",
     "tornado",
     "hurricane",
     "tropical_storm",
@@ -55,6 +59,11 @@ pub const CONDITIONS: [&str; 37] = [
     "severe",
     "unknown",
 ];
+
+/// The four conditions that only the WMO weather codes give. No icon code
+/// and no forecast text of the first provider maps to them, so its tables
+/// never hold them.
+pub const CODE_ONLY_CONDITIONS: [&str; 4] = ["drizzle", "snow_showers", "snow_grains", "hail"];
 
 /// The twelve conditions of the earlier, coarser set, which the tables of
 /// the first icon set of 0.2 and the popup's words still cover.
@@ -628,7 +637,7 @@ mod tests {
         };
         let revised_icons = overlay_names("icons/weather");
         assert_eq!(revised_icons, folder("0.2r1/icons/weather"));
-        assert_eq!(revised_icons.len(), 203);
+        assert_eq!(revised_icons.len(), 217);
         assert!(!revised_icons.contains(&"sleet.svg".to_owned()));
         assert_eq!(overlay_names("icons/weather/"), revised_icons);
         let first_icons = first::overlay_names("icons/weather");

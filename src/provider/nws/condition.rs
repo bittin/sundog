@@ -274,7 +274,7 @@ pub fn condition(icon: Option<&str>, text: Option<&str>) -> (Condition, Option<b
 mod tests {
     use super::*;
     use crate::testing::v02::{read_tsv, recorded};
-    use crate::testing::{CONDITIONS, TWELVE_CONDITIONS};
+    use crate::testing::{CODE_ONLY_CONDITIONS, CONDITIONS, TWELVE_CONDITIONS};
     use serde_json::Value;
     use std::collections::BTreeSet;
 
@@ -399,10 +399,11 @@ mod tests {
     // Every code of the NWS icon list, by day and by night, every link and
     // text of the recorded forecasts and observations, and every row of the
     // condition table, and the condition that each recorded observation
-    // gives by itself, present weather included, give one of the 37
+    // gives by itself, present weather included, give one of the 41
     // conditions. Graupel is among those given, and each condition beyond
-    // the earlier twelve occurs in the condition table. Each code of the
-    // list gives a condition of its own.
+    // the earlier twelve occurs in the condition table, except the four
+    // that only the WMO weather codes give, which never occur there. Each
+    // code of the list gives a condition of its own.
     #[test]
     fn every_condition_the_provider_gives_is_one_of_the_set() {
         let mut given = Vec::new();
@@ -458,9 +459,14 @@ mod tests {
             .into_iter()
             .map(|row| row["condition"].clone())
             .collect();
+        for name in CODE_ONLY_CONDITIONS {
+            assert!(!in_table.contains(name), "{name} is in the condition table");
+        }
         let new: Vec<&str> = CONDITIONS
             .into_iter()
-            .filter(|name| !TWELVE_CONDITIONS.contains(name))
+            .filter(|name| {
+                !TWELVE_CONDITIONS.contains(name) && !CODE_ONLY_CONDITIONS.contains(name)
+            })
             .collect();
         assert_eq!(new.len(), 25);
         for name in new {

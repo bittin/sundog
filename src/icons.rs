@@ -97,6 +97,7 @@ weather_files! {
         "windy_mostly_cloudy",
         "showers",
         "showers_mostly_clear",
+        "snow_showers",
         "thunderstorm_partly_cloudy",
         "thunderstorm_mostly_clear",
         "haze",
@@ -107,6 +108,7 @@ weather_files! {
         "fog",
         "smoke",
         "dust",
+        "drizzle",
         "rain",
         "freezing_rain",
         "rain_freezing_rain",
@@ -118,7 +120,9 @@ weather_files! {
         "snow_sleet",
         "snow_freezing_rain",
         "graupel",
+        "snow_grains",
         "thunderstorm",
+        "hail",
         "tornado",
         "hurricane",
         "tropical_storm",
@@ -460,9 +464,10 @@ mod tests {
     }
 
     // The folder of the product's icons holds exactly the files of the
-    // expected icon set, byte for byte: 203 files, with a night with the
-    // moon down for each icon that shows the sky, and without the old
-    // sleet file of drop, flake and pellet, which no condition takes. Each
+    // expected icon set, byte for byte: 217 files, with a night with the
+    // moon down for each icon that shows the sky, the snow showers in every
+    // phase of the moon, and without the old sleet file of drop, flake and
+    // pellet, which no condition takes. Each
     // of them is built into the binary with those same bytes, and nothing
     // else is. Every file that the expected tables name is one of them, and
     // each of them is named there, so no icon is missing and none is left
@@ -470,13 +475,20 @@ mod tests {
     #[test]
     fn the_icons_built_in_are_the_expected_files_byte_for_byte() {
         let expected = overlay_names("icons/weather");
-        assert_eq!(expected.len(), 203);
+        assert_eq!(expected.len(), 217);
         assert!(!expected.iter().any(|name| name == "sleet.svg"));
-        assert!(
-            expected
-                .iter()
-                .any(|name| name == "clear-night-moondown.svg")
-        );
+        for name in [
+            "clear-night-moondown.svg",
+            "drizzle.svg",
+            "snow_grains.svg",
+            "hail.svg",
+            "snow_showers-day.svg",
+            "snow_showers-night.svg",
+            "snow_showers-night-full.svg",
+            "snow_showers-night-moondown.svg",
+        ] {
+            assert!(expected.iter().any(|file| file == name), "{name}");
+        }
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons/weather");
         let mut shipped: Vec<String> = std::fs::read_dir(folder)
             .unwrap()
@@ -512,16 +524,23 @@ mod tests {
         );
     }
 
-    // Each of the 37 conditions by day and by night gives the file of the
+    // Each of the 41 conditions by day and by night gives the file of the
     // expected table of the entries, for the strip of hours and the row of
-    // days: the fifteen icons that show the sky have a day and a night
-    // file, sleet takes the ice beads, and the rest have one file.
+    // days: the sixteen icons that show the sky, snow showers among them,
+    // have a day and a night file, sleet takes the ice beads, and the rest,
+    // drizzle, snow grains and hail among them, have one file.
     #[test]
     fn each_entry_gives_the_file_of_its_condition_by_day_or_night() {
         let rows = read_tsv("expected/icons/hourly.tsv");
+        assert_eq!(rows.len(), 82);
         assert_eq!(rows.len(), 2 * Condition::ALL.len());
         assert_eq!(entry(Condition::Sleet, true), "ice_pellets.svg");
         assert_eq!(entry(Condition::Showers, false), "showers-night.svg");
+        assert_eq!(
+            entry(Condition::SnowShowers, false),
+            "snow_showers-night.svg"
+        );
+        assert_eq!(entry(Condition::Hail, false), "hail.svg");
         for row in rows {
             let is_day = row["is_day"] == "true";
             assert_eq!(
@@ -545,7 +564,7 @@ mod tests {
         }
     }
 
-    // Each of the 37 conditions at each time of day, with the sun up and
+    // Each of the 41 conditions at each time of day, with the sun up and
     // down in the half hours of sunrise and sunset, in each phase of the
     // moon and with the moon up and down, gives the file of the expected
     // table of the current conditions and what that file shows. The moon is
@@ -554,6 +573,7 @@ mod tests {
     #[test]
     fn each_current_condition_gives_its_file_by_time_of_day_and_moon() {
         let rows = read_tsv("expected/icons/current.tsv");
+        assert_eq!(rows.len(), 3936);
         assert_eq!(rows.len(), Condition::ALL.len() * 6 * 16);
         for row in rows {
             let case = format!(
