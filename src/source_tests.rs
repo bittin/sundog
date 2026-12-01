@@ -6,7 +6,7 @@
 //! The source of a place is the provider chosen for it, or none for the
 //! default; the area says whether the US service covers the place, by the
 //! answer of its point request. The default gives the US service inside
-//! that area, Open-Meteo outside it, and no provider while the area is
+//! that area, the other provider outside it, and no provider while the area is
 //! not known.
 //!
 //! These tests sit inside the refresh so that they can see which job it
@@ -157,7 +157,7 @@ fn each_source_sequence_reads_its_files() {
 fn the_source_of_new_places_reads_each_way_it_can_be_written() {
     let cases: [(Option<&str>, Option<&str>, bool); 6] = [
         (Some("None"), None, false),
-        (Some("Some(\"open-meteo\")"), Some("open-meteo"), false),
+        (Some("Some(\"nws\")"), Some("nws"), false),
         (Some("\"nws\""), Some("nws"), false),
         (None, None, false),
         (Some("Some(5)"), None, true),
@@ -432,8 +432,13 @@ fn refresh_over(
     (Refresh::with_providers(providers, folder), scenario)
 }
 
-/// The Open-Meteo request of a recorded answer, with that answer.
-fn open_meteo(file: &'static str) -> (String, &'static str) {
+/// The identity text of the provider that places outside the US
+/// service's area get, as the settings name it.
+const OTHER: &str = crate::provider::SOURCES[1];
+
+/// The request of a recorded answer of the other provider, with that
+/// answer.
+fn other_answer(file: &'static str) -> (String, &'static str) {
     (recorded(file).meta["url"].clone(), file)
 }
 
@@ -561,11 +566,11 @@ fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
 
 // London at the default with its area not known: the point request gets
 // the 404 of a place outside the US service, which gives the area outside;
-// the same round goes on with Open-Meteo, whose forecast is shown, and the
+// the same round goes on with the other provider, whose forecast is shown, and the
 // view never sees the error of a place not covered.
 #[test]
-fn outside_goes_on_with_open_meteo_and_shows_no_error() {
-    let forecast = open_meteo("om/london/forecast");
+fn outside_goes_on_with_the_other_provider_and_shows_no_error() {
+    let forecast = other_answer("om/london/forecast");
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load = refresh.settings_changed(listing(vec![london(None, Area::Unknown)]), at(0));
@@ -579,10 +584,7 @@ fn outside_goes_on_with_open_meteo_and_shows_no_error() {
         areas_written(&mut refresh),
         [("51.51,-0.13".to_owned(), Area::Outside)]
     );
-    assert_eq!(
-        places::provider(refresh.settings().unwrap()),
-        Some("open-meteo")
-    );
+    assert_eq!(places::provider(refresh.settings().unwrap()), Some(OTHER));
 }
 
 // The point request of Denver at the default times out: the area stays not
@@ -609,16 +611,16 @@ fn a_timeout_of_the_first_point_request_fails_the_round_and_writes_nothing() {
     assert!(refresh.due().is_some());
 }
 
-// Denver at Open-Meteo with its area not known: its check is a request of
-// its own, and when it times out the round still asks the Open-Meteo
+// Denver at the other provider with its area not known: its check is a
+// request of its own, and when it times out the round still asks the
 // forecast and shows it, with no error, no failure counted and nothing
 // written. The place stays to be asked.
 #[test]
-fn a_failed_check_of_a_place_at_open_meteo_is_no_failed_round() {
-    let forecast = open_meteo("om/denver/forecast");
+fn a_failed_check_of_a_place_at_the_other_provider_is_no_failed_round() {
+    let forecast = other_answer("om/denver/forecast");
     let pairs = [(POINTS, TIMEOUT), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
-    let settings = listing(vec![denver(Some("open-meteo"), Area::Unknown)]);
+    let settings = listing(vec![denver(Some(OTHER), Area::Unknown)]);
     let load = refresh.settings_changed(settings, at(0));
     let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
     assert_eq!(ran, ["load", "round"]);
@@ -638,11 +640,11 @@ fn a_failed_check_of_a_place_at_open_meteo_is_no_failed_round() {
 // London at the US service, though its area was last said to be inside:
 // its round gets the 404 of a place outside, which sets the area outside
 // and the source back to the default in one write. That is a change of
-// provider: the round of Open-Meteo starts at once and its forecast is
+// provider: the round of the other provider starts at once and its forecast is
 // shown with no error.
 #[test]
-fn outside_for_a_place_at_the_us_service_moves_it_to_open_meteo() {
-    let forecast = open_meteo("om/london/forecast");
+fn outside_for_a_place_at_the_us_service_moves_it_to_the_other_provider() {
+    let forecast = other_answer("om/london/forecast");
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load = refresh.settings_changed(listing(vec![london(Some("nws"), Area::Inside)]), at(0));
