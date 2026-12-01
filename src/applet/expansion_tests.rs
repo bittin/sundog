@@ -288,6 +288,72 @@ fn a_press_on_a_day_presses_it_and_a_second_press_or_back_to_now_lets_it_go() {
     assert_eq!(marks(&moved), [false, true, false, false, false]);
 }
 
+/// Each quad that `element`, laid out in `room` and drawn in `theme`,
+/// fills with a plain colour: its rectangle, its colour and its border.
+fn quads_at(
+    element: Element<'_, Message>,
+    room: Size,
+    theme: &cosmic::Theme,
+) -> Vec<(Rectangle, Color, cosmic::iced::Border)> {
+    use cosmic::iced::core::{Background, renderer};
+
+    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
+    let style = renderer::Style {
+        icon_color: Color::BLACK,
+        text_color: Color::BLACK,
+        scale_factor: 1.0,
+    };
+    ui.draw(&mut renderer, theme, &style, mouse::Cursor::Unavailable);
+    renderer
+        .layers()
+        .iter()
+        .flat_map(|layer| layer.quads.iter())
+        .filter_map(|(quad, background)| match background {
+            Background::Color(colour) => Some((quad.bounds, *colour, quad.border)),
+            Background::Gradient(_) => None,
+        })
+        .collect()
+}
+
+// The card of the days, drawn with libcosmic's dark and light themes:
+// with no day pressed, nothing in it has the accent border of a pressed
+// day. With the third day pressed, exactly one quad has it, with the
+// style of a pressed day, and that quad lies under the third day's name
+// and under no other day's name.
+#[test]
+fn only_the_column_of_the_pressed_day_is_drawn_marked() {
+    let mut applet = open_applet();
+    let shown = page_of(&applet);
+    apply(&mut applet, &[Message::DayPressed(shown.daily[2].date)]);
+    let pressed = page_of(&applet);
+    for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
+        let accent = forecast::accent(&theme);
+        let marked = |page: &ForecastView| {
+            quads_at(forecast::days_card(page), card_room(), &theme)
+                .into_iter()
+                .filter(|(_, _, border)| border.color == accent)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(marked(&shown), []);
+
+        let marks = marked(&pressed);
+        assert_eq!(marks.len(), 1, "{marks:?}");
+        let (bounds, colour, border) = marks[0];
+        let style = forecast::pressed_day_style(&theme, true);
+        assert_eq!(
+            style.background,
+            Some(cosmic::iced::Background::Color(colour))
+        );
+        assert_eq!(border, style.border);
+        let texts = texts_at(forecast::days_card(&pressed), card_room());
+        for (index, day) in pressed.daily.iter().enumerate() {
+            let under = bounds.contains(middle_of(&texts, &day.day));
+            assert_eq!(under, index == 2, "{}: {bounds:?}", day.day);
+        }
+    }
+}
+
 // The third day pressed stays pressed through the 30 s tick, the next
 // round's forecast, a change of the unit, and a visit to the settings and
 // the About page and back. After the popup closes and opens again no day
