@@ -4,7 +4,8 @@
 //! details. Everything it shows comes from the About state; the page has
 //! no app icon.
 
-use cosmic::iced::widget::container;
+use cosmic::iced::widget::text::Span;
+use cosmic::iced::widget::{container, rich_text, span};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
@@ -207,11 +208,7 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
     let right = widget::column::with_capacity(3)
         .push(widget::text::body(source.name.clone()).font(cosmic::font::semibold()))
         .push(state)
-        .push(
-            widget::text(source.attribution)
-                .size(CREDIT_SIZE)
-                .class(theme::Text::Custom(card_muted_text)),
-        )
+        .push(credit(source))
         .spacing(SOURCE_LINE_GAP)
         .width(Length::Fill)
         .align_x(Alignment::End);
@@ -221,6 +218,58 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
         .spacing(LABEL_GAP)
         .align_y(Alignment::Start)
         .into()
+}
+
+/// The credit line of a data source, as one paragraph that wraps in the
+/// width of the row. The parts of it that are links are drawn in the
+/// accent colour and underlined, inside the line, and a press on one opens
+/// its address as the links of the card `Links` do. The rest of the line
+/// is in the muted style of a card.
+pub(super) fn credit(source: &SourceRow) -> Element<'static, Message> {
+    let accent = accent(&cosmic::theme::active());
+    let spans: Vec<Span<'static, &'static str, cosmic::font::Font>> =
+        credit_parts(source.attribution, &source.links)
+            .into_iter()
+            .map(|(text, address)| match address {
+                Some(address) => span(text).link(address).color(accent).underline(true),
+                None => span(text),
+            })
+            .collect();
+    rich_text(spans)
+        .size(CREDIT_SIZE)
+        .class(theme::Text::Custom(card_muted_text))
+        .on_link_click(|address: &'static str| Message::OpenLink(address.to_owned()))
+        .into()
+}
+
+/// The credit line `attribution` cut into its parts, in order, each with
+/// the address it opens when it is one of `links`. Each link is looked for
+/// after the one before it, so the parts never overlap; a link whose text
+/// is not in the line is left out rather than drawn twice.
+pub(super) fn credit_parts(
+    attribution: &'static str,
+    links: &[(&'static str, &'static str)],
+) -> Vec<(&'static str, Option<&'static str>)> {
+    let mut parts = Vec::with_capacity(2 * links.len() + 1);
+    let mut rest = attribution;
+    for (text, address) in links {
+        let Some(start) = rest.find(text) else {
+            continue;
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let (before, from_link) = rest.split_at(start);
+        if !before.is_empty() {
+            parts.push((before, None));
+        }
+        parts.push((&from_link[..text.len()], Some(*address)));
+        rest = &from_link[text.len()..];
+    }
+    if !rest.is_empty() {
+        parts.push((rest, None));
+    }
+    parts
 }
 
 /// The dot before a working source's state: a disc in the theme's
