@@ -1,0 +1,77 @@
+{
+  "start": {
+    "config": {
+      "latitude": "Some(39.74)",
+      "longitude": null,
+      "place_name": null,
+      "places": "[(name: Some(\"Denver, CO\"), latitude: 39.74",
+      "unit": "Kelvin",
+      "refresh_minutes": "fifteen",
+      "clock": null,
+      "decimal_mark": "Point",
+      "alert_mark": "Steady"
+    },
+    "cache_folder": [
+      "nws-hourly.json",
+      "viewed-alerts.json"
+    ],
+    "viewed": []
+  },
+  "group": "Defaults",
+  "views": {
+    "row": {
+      "title": "Restore Defaults",
+      "subtitle": "Reset all Sundog settings to factory values",
+      "buttons": [
+        "Restore…"
+      ]
+    },
+    "question": {
+      "text": "Restore every setting and the saved places to their defaults? This cannot be undone.",
+      "buttons": [
+        "Cancel",
+        "Restore"
+      ]
+    },
+    "done": {
+      "text": "Settings restored to their defaults.",
+      "buttons": []
+    }
+  },
+  "done_ms": 4000,
+  "written": {
+    "latitude": null,
+    "longitude": null,
+    "place_name": null,
+    "places": [],
+    "unit": "System",
+    "refresh_minutes": 15,
+    "clock": "System",
+    "decimal_mark": "System",
+    "alert_mark": "SlowBlink"
+  },
+  "place_changed": false,
+  "round_started": false,
+  "removed": [
+    "nws-hourly.json",
+    "viewed-alerts.json"
+  ],
+  "cache_after": [],
+  "viewed_after": [],
+  "after": {
+    "latitude": null,
+    "longitude": null,
+    "place_name": null,
+    "places": [],
+    "rows": [],
+    "note": "No places yet: search for one or type its coordinates",
+    "settings": {
+      "unit": "System",
+      "refresh_minutes": 15,
+      "clock": "System",
+      "decimal_mark": "System",
+      "alert_mark": "SlowBlink"
+    },
+    "restore": "done"
+  }
+}

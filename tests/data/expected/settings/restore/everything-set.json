@@ -1,0 +1,95 @@
+{
+  "start": {
+    "config": {
+      "latitude": "Some(39.74)",
+      "longitude": "Some(-104.99)",
+      "place_name": "Some(\"Denver, CO\")",
+      "places": "[(name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99), (name: Some(\"Leadville, Colorado, United States\"), latitude: 39.25, longitude: -106.29), (name: None, latitude: 32.78, longitude: -96.8)]",
+      "unit": "Celsius",
+      "refresh_minutes": "30",
+      "clock": "TwentyFourHour",
+      "decimal_mark": "Comma",
+      "alert_mark": "Off"
+    },
+    "cache_folder": [
+      "nws-points.json",
+      "nws-forecast.json",
+      "nws-hourly.json",
+      "nws-griddata.json",
+      "nws-stations.json",
+      "nws-observation.json",
+      "nws-alerts.json",
+      "viewed-alerts.json",
+      "notes.txt"
+    ],
+    "viewed": [
+      "urn:oid:2.49.0.1.840.0.example.1",
+      "urn:oid:2.49.0.1.840.0.example.2"
+    ]
+  },
+  "group": "Defaults",
+  "views": {
+    "row": {
+      "title": "Restore Defaults",
+      "subtitle": "Reset all Sundog settings to factory values",
+      "buttons": [
+        "Restore…"
+      ]
+    },
+    "question": {
+      "text": "Restore every setting and the saved places to their defaults? This cannot be undone.",
+      "buttons": [
+        "Cancel",
+        "Restore"
+      ]
+    },
+    "done": {
+      "text": "Settings restored to their defaults.",
+      "buttons": []
+    }
+  },
+  "done_ms": 4000,
+  "written": {
+    "latitude": null,
+    "longitude": null,
+    "place_name": null,
+    "places": [],
+    "unit": "System",
+    "refresh_minutes": 15,
+    "clock": "System",
+    "decimal_mark": "System",
+    "alert_mark": "SlowBlink"
+  },
+  "place_changed": true,
+  "round_started": false,
+  "removed": [
+    "nws-points.json",
+    "nws-forecast.json",
+    "nws-hourly.json",
+    "nws-griddata.json",
+    "nws-stations.json",
+    "nws-observation.json",
+    "nws-alerts.json",
+    "viewed-alerts.json"
+  ],
+  "cache_after": [
+    "notes.txt"
+  ],
+  "viewed_after": [],
+  "after": {
+    "latitude": null,
+    "longitude": null,
+    "place_name": null,
+    "places": [],
+    "rows": [],
+    "note": "No places yet: search for one or type its coordinates",
+    "settings": {
+      "unit": "System",
+      "refresh_minutes": 15,
+      "clock": "System",
+      "decimal_mark": "System",
+      "alert_mark": "SlowBlink"
+    },
+    "restore": "done"
+  }
+}
