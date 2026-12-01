@@ -735,6 +735,21 @@ mod tests {
             (DECIMAL_MARK_ITEM, "Decimal mark"),
             (ALERT_MARK_ITEM, "Alert mark on the panel"),
             (SYSTEM_SETTINGS, "System settings"),
+            (DEFAULTS, "Defaults"),
+            (RESTORE_TITLE, "Restore Defaults"),
+            (
+                RESTORE_SUBTITLE,
+                "Reset all Sundog settings to factory values",
+            ),
+            (RESTORE_ASK, "Restore\u{2026}"),
+            (
+                RESTORE_QUESTION,
+                "Restore every setting and the saved places to their defaults? \
+                 This cannot be undone.",
+            ),
+            (CANCEL, "Cancel"),
+            (RESTORE, "Restore"),
+            (RESTORED, "Settings restored to their defaults."),
         ];
         for (constant, written) in texts {
             assert_eq!(constant, written);

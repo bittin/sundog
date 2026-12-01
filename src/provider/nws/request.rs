@@ -265,6 +265,16 @@ mod tests {
     use super::*;
     use crate::testing::{Scenario, recorded, v02};
 
+    // The names that a restore of the defaults removes from the cache
+    // folder are the names of every kind, the alert answer among them, in
+    // the order of `ALL`, so that no file of a kind is left behind.
+    #[test]
+    fn the_names_of_the_kinds_are_those_of_every_kind_in_order() {
+        let names: Vec<&str> = Kind::ALL.into_iter().map(Kind::name).collect();
+        assert_eq!(names, Kind::NAMES);
+        assert!(Kind::NAMES.contains(&"alerts"));
+    }
+
     // Each recorded answer, read with the kind of its request, has the
     // lifetime of the expected freshness table: no-cache gives 0, max-age
     // wins over Expires, and s-maxage is not read. The table and the
