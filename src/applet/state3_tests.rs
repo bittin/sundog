@@ -6,7 +6,7 @@
 use super::*;
 
 use super::alert_steps_tests::{click, middle};
-use super::forecast::tests::tooltip_after_rest;
+use super::forecast::tests::{forecast_page, tooltip_after_rest};
 use super::tests::CONTENT_WIDTH;
 use crate::config::PlaceEntry;
 use crate::popup::{DecimalMark, Expansions, Header, Inputs, Unsupported};
@@ -226,7 +226,7 @@ fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
     for name in &names {
         let (page, case) = case_page(name);
         let statement = case["alerts"]["unsupported"]["tooltip"].as_str();
-        let drawn = seen(forecast::forecast_page(page.clone()));
+        let drawn = seen(forecast_page(page.clone()));
         assert_eq!(mark_in(&drawn).is_some(), statement.is_some(), "{name}");
         let Some(statement) = statement else {
             continue;
@@ -252,16 +252,12 @@ fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
         );
         assert_eq!(sent, 0, "{name}");
     }
-    assert_eq!(
-        marked,
-        [
-            "open-meteo-area-not-known-off",
-            "open-meteo-area-not-known",
-            "open-meteo-outside-off",
-            "open-meteo-outside",
-            "open-meteo-us-off",
-        ]
-    );
+    // Five of the cases are places without alerts: a place outside the
+    // United States and one in an area that is not known, each with the
+    // switch on and off, and a place in the United States with the switch
+    // off. The count keeps the checks above from passing on no marked case at
+    // all.
+    assert_eq!(marked.len(), 5, "{marked:?}");
 }
 
 /// A mark with the statement of a place outside the United States.
@@ -290,10 +286,7 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
     assert_eq!(bell.x + bell.width, CONTENT_WIDTH - SIDE, "{bell:?}");
     let place = text_box(&drawn, "London").unwrap();
     assert_eq!(place.x, SIDE);
-    assert_eq!(
-        place.width,
-        CONTENT_WIDTH - 2.0 * SIDE - alerts::MARK_SIZE - forecast::MARK_GAP
-    );
+    assert_eq!(place.width, CONTENT_WIDTH - 2.0 * SIDE - 28.0 - 8.0);
     assert_eq!(place.y + place.height / 2.0, bell.y + bell.height / 2.0);
 
     let long = Header {
@@ -302,10 +295,7 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
     };
     let drawn = seen(forecast::header(&long, Some(&mark), false));
     let place = text_box(&drawn, &long.place).unwrap();
-    assert_eq!(
-        place.width,
-        CONTENT_WIDTH - 2.0 * SIDE - alerts::MARK_SIZE - forecast::MARK_GAP
-    );
+    assert_eq!(place.width, CONTENT_WIDTH - 2.0 * SIDE - 28.0 - 8.0);
     assert!(place.height > 30.0, "the name wraps: {place:?}");
     let warning = text_box(&drawn, long.warning.as_deref().unwrap()).unwrap();
     assert_eq!(

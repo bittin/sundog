@@ -116,7 +116,7 @@ fn the_menu_is_one_row_of_two_buttons_sized_by_the_theme_and_centred() {
 // gap or an overlap.
 #[test]
 fn the_forecast_page_leaves_the_menu_its_height_at_the_theme_spacing() {
-    let (_, menu) = popup_layout(forecast::forecast_page(denver_page()));
+    let (_, menu) = popup_layout(forecast::tests::forecast_page(denver_page()));
     assert_eq!(
         menu.height,
         forecast::menu_height(&cosmic::theme::spacing())

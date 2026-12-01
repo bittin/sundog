@@ -62,6 +62,7 @@ fn spacings() -> Vec<Spacing> {
         // The page, the header and the cards of the forecast page.
         POPUP_PADDING => 16.0_f32,
         forecast::HEADER_PADDING => [4.0_f32, 16.0],
+        forecast::MARK_GAP => 8.0_f32,
         forecast::SCROLLBAR_GAP => 4.0_f32,
         forecast::CARD_SPACING => 12.0_f32,
         forecast::CARD_PADDING => 16.0_f32,
@@ -106,6 +107,9 @@ fn spacings() -> Vec<Spacing> {
         alerts::LABEL_ABOVE => 12.0_f32,
         alerts::LABEL_BELOW => 4.0_f32,
         alerts::TIMES_GAP => 12.0_f32,
+        // The note under the mark of a place that gets no alerts.
+        alerts::NOTE_PADDING => [4.0_f32, 8.0],
+        alerts::NOTE_GAP => 4.0_f32,
         // The settings page, My places and Add a place.
         settings_ui::TOP_ROW_GAP => 8.0_f32,
         settings_ui::TOP_GAP => 12.0_f32,
@@ -163,6 +167,11 @@ const NOT_SPACING: &[&str] = &[
     "alerts::CHIP_RADIUS",
     "alerts::CHEVRON_GAP",
     "alerts::DIVIDER",
+    "alerts::MARK_SIZE",
+    "alerts::MARK_INSET",
+    "alerts::NOTE_WIDTH",
+    "alerts::NOTE_RADIUS",
+    "alerts::NOTE_BORDER",
     "settings_ui::GROUP_RADIUS",
     "settings_ui::MARK",
     "settings_ui::MARK_RING",
@@ -217,8 +226,9 @@ fn the_spacing_scale_has_its_five_steps() {
 // day columns 8 px apart, the settings and About rows padded 12 by 16, a
 // group title 24 px under the group before it, 8 px over its card and
 // 4 px in, the About heading 4 px apart, 12 px above and 16 px under, a
-// label 16 px from its value, and the alert card padded 12 by 16. Every
-// length is a step of the scale or 0 for no room, and a padding of four
+// label 16 px from its value, the alert card padded 12 by 16, and the
+// mark of a place without alerts 8 px right of the place name, with its
+// note 4 px under it and padded 4 by 8. Every length is a step of the scale or 0 for no room, and a padding of four
 // sides has the same room at the left and the right. The width of an hour
 // column is a size, 52 px, and is checked on its own.
 #[test]

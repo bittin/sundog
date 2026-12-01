@@ -2161,7 +2161,7 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
         shown.current_expanded = current;
         shown.daily_expanded = daily;
         let (texts, glyphs) = colours_in(
-            forecast::forecast_page(shown.clone()),
+            forecast::tests::forecast_page(shown.clone()),
             CONTENT_WIDTH,
             &theme,
         );
@@ -2333,13 +2333,13 @@ fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
         (scrollable.bounds(), scrollable.children()[0].bounds())
     };
     let mut shown = crate::applet::tests::denver_page();
-    let node = layout_in(forecast::forecast_page(shown.clone()), CONTENT_WIDTH);
+    let node = layout_in(forecast::tests::forecast_page(shown.clone()), CONTENT_WIDTH);
     let (body, content) = forecast_body(&node);
     assert!(content.height <= body.height, "the folded page scrolls");
     assert_eq!(content.width, body.width);
     shown.current_expanded = true;
     shown.daily_expanded = true;
-    let node = layout_in(forecast::forecast_page(shown), CONTENT_WIDTH);
+    let node = layout_in(forecast::tests::forecast_page(shown), CONTENT_WIDTH);
     let (body, content) = forecast_body(&node);
     assert!(
         content.height > body.height,

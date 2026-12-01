@@ -41,7 +41,7 @@ pub(super) const PLACE_SIZE: u16 = 17;
 pub(super) const WARNING_SIZE: u16 = 12;
 /// The room between the place name and the mark of a place that gets no
 /// alerts, at its right.
-pub(super) const MARK_GAP: f32 = SPACE_XS;
+pub(super) const MARK_GAP: f32 = SPACE_XXS;
 /// The gap between the content of a scrolling body and its bar. libcosmic
 /// draws the bar over the content by default, and the cards, buttons and
 /// values at the right edge of a page ran under it. With a gap the bar
@@ -220,13 +220,6 @@ pub(super) fn body_line(shown: &ForecastView) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// The forecast page with the note of the mark of a place that gets no
-/// alerts closed, as the popup opens.
-#[cfg(test)]
-pub(super) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
-    forecast_page_with(shown, false)
 }
 
 /// The forecast page: the header, the body of cards and the menu. `note`
@@ -1070,6 +1063,12 @@ pub(super) mod tests {
     use crate::applet::tests::{CONTENT_WIDTH, denver_page, page_with_alerts, popup_layout};
     use crate::applet::{muted, on_background};
     use crate::units::Unit;
+
+    /// The forecast page with the note of the mark of a place that gets no
+    /// alerts closed, as the popup opens.
+    pub(in crate::applet) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
+        forecast_page_with(shown, false)
+    }
 
     /// The texts of a drawn page, in the order of the widget tree.
     fn drawn(page: Element<'static, Message>) -> Vec<String> {

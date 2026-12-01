@@ -355,7 +355,7 @@ fn an_expansion_leaves_the_scroll_offset_as_it_was() {
     let mut applet = open_applet();
     apply(&mut applet, &[Message::Expand(popup::ForecastCard::Days)]);
     let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let page = forecast::forecast_page(page_of(&applet));
+    let page = forecast::tests::forecast_page(page_of(&applet));
     let mut ui = UserInterface::build(page, page_room(), Cache::default(), &mut renderer);
     let inside = Point::new(tests::CONTENT_WIDTH / 2.0, 200.0);
     let wheel = [
@@ -379,7 +379,7 @@ fn an_expansion_leaves_the_scroll_offset_as_it_was() {
     assert!(run_task(task).is_empty(), "the press asked for more");
     assert!(page_of(&applet).current_expanded);
     let cache = ui.into_cache();
-    let page = forecast::forecast_page(page_of(&applet));
+    let page = forecast::tests::forecast_page(page_of(&applet));
     let mut ui = UserInterface::build(page, page_room(), cache, &mut renderer);
     assert_eq!(body_offset(&mut ui), scrolled);
 }

@@ -497,11 +497,14 @@ fn times_table(times: &[(&'static str, String)], tint: Tint) -> Element<'static,
 pub(super) const MARK_SIZE: f32 = 28.0;
 /// The size of the crossed-out bell in the mark.
 pub(super) const MARK_GLYPH: u16 = 16;
+/// The room around the bell at each side, which makes the round button
+/// of the mark its full size.
+pub(super) const MARK_INSET: f32 = (MARK_SIZE - MARK_GLYPH as f32) / 2.0;
 /// The width of the note that opens under the mark.
 pub(super) const NOTE_WIDTH: f32 = 250.0;
 pub(super) const NOTE_SIZE: u16 = 12;
 /// The padding inside the note, above and below, and at the sides.
-pub(super) const NOTE_PADDING: [f32; 2] = [SPACE_XXXS, SPACE_XS];
+pub(super) const NOTE_PADDING: [f32; 2] = [SPACE_XXXS, SPACE_XXS];
 pub(super) const NOTE_RADIUS: f32 = 8.0;
 pub(super) const NOTE_BORDER: f32 = 1.0;
 /// The room between the mark and the note under it, the same as between a
@@ -521,7 +524,7 @@ pub(super) fn no_alerts_mark(mark: &popup::Unsupported, note: bool) -> Element<'
     let bell = glyphs::bytes(mark.glyph).unwrap_or_default();
     let button = widget::button::icon(super::forecast::glyph_handle(bell))
         .icon_size(MARK_GLYPH)
-        .padding((MARK_SIZE - f32::from(MARK_GLYPH)) / 2.0)
+        .padding(MARK_INSET)
         .class(theme::Button::Custom {
             active: Box::new(|focused, theme| mark_style(theme, focused, false)),
             disabled: Box::new(|theme| mark_style(theme, false, false)),
