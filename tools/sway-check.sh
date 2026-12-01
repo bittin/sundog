@@ -489,6 +489,11 @@ run() {
 
 if [ -n "$from_disk" ]; then
 	run from-disk ""
+	# Dallas is listed as a US place, so that the place has the US service
+	# by default and its saved alert file is read at start; with its area
+	# not known the place would have no provider until a request answers.
+	printf '%s' '[(name: None, latitude: 32.7767, longitude: -96.797, area: Inside)]' \
+		>"$settings/places"
 	seed_place 32.7767 -96.7970 32.78,-96.80 dallas-one
 	run from-disk-alert popup
 else
