@@ -420,6 +420,233 @@ pub fn alert_mark_choice(mark: AlertMark) -> Choice {
     }
 }
 
+/// The end of the muted part of a place's closed source list when the
+/// place has a forecast but no provider of alerts.
+pub const NO_ALERTS_SUFFIX: &str = " \u{b7} alerts not supported";
+
+/// What the closed source list of a place at the default adds after the
+/// name of the provider that its area gives it.
+pub const DEFAULT_SUFFIX: &str = " (default)";
+
+/// The label of the list that chooses the source of every place added
+/// from now on.
+pub const NEW_PLACES_ITEM: &str = "New places use";
+
+/// One choice in the open source list of a place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SourceEntry {
+    /// The full name of the choice, over its note.
+    pub name: &'static str,
+    /// What the choice gives this place, by the place's area.
+    pub note: &'static str,
+    /// False for a provider that has no forecast where the place is: it is
+    /// listed greyed, so that the user sees why it cannot be chosen, and a
+    /// press on it does nothing.
+    pub enabled: bool,
+    /// Whether this is the place's own source, which the list marks.
+    pub chosen: bool,
+    /// The source the choice sets: a provider's identity text, or none for
+    /// the default.
+    #[serde(skip)]
+    pub source: Option<&'static str>,
+}
+
+/// The source list of one row of My places, closed and open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SourceList {
+    /// The source as the place's entry holds it, and the area it was last
+    /// found in.
+    pub source: Option<String>,
+    pub area: crate::provider::Area,
+    /// The provider of the forecast that the source and the area give, or
+    /// none for a place at the default whose area is not known yet.
+    pub provider: Option<&'static str>,
+    /// The text of the closed list, then the part of it in the muted style:
+    /// whether the default chose the provider, and whether the place has no
+    /// alerts.
+    pub closed: &'static str,
+    pub closed_muted: String,
+    /// The choices of the open list, in order.
+    pub entries: Vec<SourceEntry>,
+    /// Whether this list is the one open.
+    pub open: bool,
+}
+
+/// The source list of `entry`, with its alerts as the switch `with_others`
+/// of the alerts with other sources gives them.
+pub fn source_list(entry: &PlaceEntry, with_others: bool, open: bool) -> SourceList {
+    use crate::provider;
+    let source = entry.source.as_deref().filter(|s| provider::is_source(s));
+    let area = entry.area;
+    let forecast = provider::provider_of(source, area);
+    let (closed, mut closed_muted) = match (source, forecast) {
+        (Some(chosen), _) => (provider::short_name(chosen), String::new()),
+        (None, Some(given)) => (provider::short_name(given), DEFAULT_SUFFIX.to_owned()),
+        (None, None) => (provider::DEFAULT_SOURCE, String::new()),
+    };
+    if no_alerts(forecast, area, with_others) {
+        closed_muted.push_str(NO_ALERTS_SUFFIX);
+    }
+    let entries = provider::SOURCE_CHOICES
+        .into_iter()
+        .map(|choice| SourceEntry {
+            name: provider::choice_name(choice),
+            note: provider::choice_note(choice, area),
+            enabled: choice.is_none_or(|c| provider::allowed(c, area)),
+            chosen: choice == source,
+            source: choice,
+        })
+        .collect();
+    SourceList {
+        source: entry.source.clone(),
+        area,
+        provider: forecast,
+        closed,
+        closed_muted,
+        entries,
+        open,
+    }
+}
+
+/// Whether a place with this forecast provider has no provider of alerts:
+/// it has a forecast, so it is not merely waiting for its area, and still
+/// no alerts.
+fn no_alerts(forecast: Option<&str>, area: crate::provider::Area, with_others: bool) -> bool {
+    forecast.is_some() && crate::provider::alert_provider_of(forecast, area, with_others).is_none()
+}
+
+/// The list of the source that added places start at: the default and
+/// each provider, none greyed, since it belongs to no place.
+pub fn new_place_choice(source: Option<&str>) -> Choice {
+    let choices = crate::provider::SOURCE_CHOICES;
+    Choice {
+        entries: choices
+            .iter()
+            .map(|choice| crate::provider::choice_name(*choice).to_owned())
+            .collect(),
+        shown: position(&choices, &source),
+    }
+}
+
+/// The switch of the alerts with other sources as it is drawn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AlertsSwitch {
+    pub on: bool,
+    /// The line under the label, which says what the state does.
+    pub line: &'static str,
+}
+
+/// The switch for the value `on` of its key.
+pub fn alerts_switch(on: bool) -> AlertsSwitch {
+    AlertsSwitch {
+        on,
+        line: if on {
+            crate::provider::ALERTS_WITH_OTHER_SOURCES_ON
+        } else {
+            crate::provider::ALERTS_WITH_OTHER_SOURCES_OFF
+        },
+    }
+}
+
+/// The item of the alert mark as it is drawn, besides its list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AlertMarkItem {
+    /// False when no listed place has alerts: the item is greyed and its
+    /// list does not open, though it keeps showing the value.
+    pub enabled: bool,
+    /// The line under the label, which names the places the mark serves
+    /// and those that have no alerts.
+    pub line: String,
+}
+
+/// The start of the line of the alert mark when no listed place has
+/// alerts, in place of the places it serves.
+pub const NO_PLACE_HAS_ALERTS: &str = "No place in My places has alerts.";
+
+/// The name of a place in the line of the alert mark: its title up to the
+/// first comma, `Denver` for `Denver, CO`, so that the line stays short.
+/// A place with no name keeps its whole title, the coordinates, whose
+/// comma is no end of a name.
+fn short_title(entry: &PlaceEntry, title: &str) -> String {
+    match &entry.name {
+        Some(_) => title.split(',').next().unwrap_or(title).to_owned(),
+        None => title.to_owned(),
+    }
+}
+
+/// `items` joined by `, ` and by ` and ` before the last.
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Groups `named` by its key, in the order of the first item of each
+/// group, keeping the order of the items in each.
+fn grouped(named: Vec<(&'static str, String)>) -> Vec<(&'static str, Vec<String>)> {
+    let mut groups: Vec<(&'static str, Vec<String>)> = Vec::new();
+    for (key, name) in named {
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, names)) => names.push(name),
+            None => groups.push((key, vec![name])),
+        }
+    }
+    groups
+}
+
+/// The item of the alert mark for the places of `list`, whose rows are
+/// `rows` in the same order, with the switch `with_others`. One sentence
+/// for each provider of alerts names the places it serves; one sentence
+/// names the places that have a forecast and no alerts, after the short
+/// name of their forecast's provider. A place whose area is not known has
+/// no source yet and is in neither. Every place is named, however long the
+/// line gets: it wraps on the page.
+pub fn alert_mark_item(list: &[PlaceEntry], rows: &[Row], with_others: bool) -> AlertMarkItem {
+    use crate::provider;
+    let mut served = Vec::new();
+    let mut unserved = Vec::new();
+    for (entry, row) in list.iter().zip(rows) {
+        let source = entry.source.as_deref().filter(|s| provider::is_source(s));
+        let Some(forecast) = provider::provider_of(source, entry.area) else {
+            continue;
+        };
+        let name = short_title(entry, &row.title);
+        match provider::alert_provider_of(Some(forecast), entry.area, with_others) {
+            Some(alerts) => served.push((alerts, name)),
+            None => unserved.push((forecast, name)),
+        }
+    }
+    let enabled = !served.is_empty();
+    let mut sentences: Vec<String> = grouped(served)
+        .into_iter()
+        .map(|(alerts, names)| {
+            format!(
+                "For places with alerts from {}: {}.",
+                provider::short_name(alerts),
+                names.join(", ")
+            )
+        })
+        .collect();
+    if !enabled {
+        sentences.push(NO_PLACE_HAS_ALERTS.to_owned());
+    }
+    if !unserved.is_empty() {
+        let groups: Vec<String> = grouped(unserved)
+            .into_iter()
+            .map(|(forecast, names)| {
+                format!("{} ({})", and_list(&names), provider::short_name(forecast))
+            })
+            .collect();
+        sentences.push(format!("{}: alerts not supported.", groups.join(", ")));
+    }
+    AlertMarkItem {
+        enabled,
+        line: sentences.join(" "),
+    }
+}
+
 /// The label of the refresh interval's list.
 pub const REFRESH_EVERY: &str = "Refresh every";
 
@@ -481,6 +708,13 @@ pub struct SettingsPage {
     search: Search,
     /// What the row of `Defaults` shows.
     pub restore: Restore,
+    /// The row of My places whose source list is open, if any: one list is
+    /// open at a time.
+    pub source_open: Option<usize>,
+    /// The place of that row as it was when its list opened. The list
+    /// belongs to that place, so it closes when the row comes to hold
+    /// another place or another source, as after a change made elsewhere.
+    open_entry: Option<PlaceEntry>,
 }
 
 impl SettingsPage {
@@ -572,12 +806,15 @@ impl SettingsPage {
         self.coordinates_field.clear();
         self.message = None;
         self.restore = Restore::Row;
+        self.close_source();
     }
 
     /// The page is left for another: a question left open is dropped
-    /// unanswered, and the line after a restore has been seen long enough.
+    /// unanswered, the line after a restore has been seen long enough, and
+    /// an open source list closes.
     pub fn left(&mut self) {
         self.restore = Restore::Row;
+        self.close_source();
     }
 
     /// The settings went back to their defaults: the row says so, and the
@@ -586,6 +823,35 @@ impl SettingsPage {
     pub fn restored(&mut self) {
         self.restore = Restore::Done;
         self.message = None;
+        self.close_source();
+    }
+
+    /// A press on the closed source list of the row at `index`, which holds
+    /// `entry`: it opens that list, and closes any other, or closes it when
+    /// it is the one open.
+    pub fn press_source(&mut self, index: usize, entry: &PlaceEntry) {
+        if self.source_open == Some(index) {
+            self.close_source();
+        } else {
+            self.source_open = Some(index);
+            self.open_entry = Some(entry.clone());
+        }
+    }
+
+    /// Closes the open source list, if any.
+    pub fn close_source(&mut self) {
+        self.source_open = None;
+        self.open_entry = None;
+    }
+
+    /// Closes the open source list when its row of `list` no longer holds
+    /// the place it opened for: the row has changed or gone.
+    pub fn follow_list(&mut self, list: &[PlaceEntry]) {
+        if let Some(index) = self.source_open
+            && list.get(index) != self.open_entry.as_ref()
+        {
+            self.close_source();
+        }
     }
 
     /// Lists `results` as the answer of the last search, as a test needs
@@ -630,6 +896,16 @@ pub struct SettingsView {
     pub refresh_shown: u32,
     /// The list of how the panel tells of an active alert.
     pub alert_mark: Choice,
+    /// Whether that list can be opened, and the line under its label.
+    pub alert_mark_item: AlertMarkItem,
+    /// The switch that lets US places keep the US alerts with another
+    /// forecast, first in `Alerts`.
+    pub alerts_switch: AlertsSwitch,
+    /// The source list of each row of My places, in the order of `places`.
+    pub sources: Vec<SourceList>,
+    /// The list of the source that added places start at, which ends
+    /// `Add a place`.
+    pub new_place_source: Choice,
     /// The row of `Defaults`.
     pub restore: RestoreRow,
 }
@@ -646,7 +922,18 @@ pub struct Inputs<'a> {
 
 /// The settings page from its state and the applet's.
 pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
-    let rows = places::rows(&places::my_places(inputs.settings), inputs.settings);
+    let list = places::my_places(inputs.settings);
+    let rows = places::rows(&list, inputs.settings);
+    let with_others = inputs.settings.alerts_with_other_sources;
+    let sources = list
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let open = page.source_open == Some(index) && page.open_entry.as_ref() == Some(entry);
+            source_list(entry, with_others, open)
+        })
+        .collect();
+    let alert_mark_item = alert_mark_item(&list, &rows, with_others);
     let (search_message, results) = match &page.search {
         Search::None => (None, Vec::new()),
         Search::Running(_) => (Some(geocoder::SEARCHING.to_owned()), Vec::new()),
@@ -677,6 +964,10 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
         refresh_choices,
         refresh_shown,
         alert_mark: alert_mark_choice(settings.alert_mark),
+        alert_mark_item,
+        alerts_switch: alerts_switch(with_others),
+        sources,
+        new_place_source: new_place_choice(settings.new_place_source.as_deref()),
         restore: restore_row(page.restore),
     }
 }

@@ -115,6 +115,7 @@ fn spacings() -> Vec<Spacing> {
         settings_ui::ROW_PADDING => [12.0_f32, 16.0],
         settings_ui::NOTE_PADDING => [8.0_f32, 16.0, 12.0, 16.0],
         settings_ui::PLACE_GAP => 12.0_f32,
+        settings_ui::SOURCE_GAP => 4.0_f32,
         settings_ui::RESTORE_GAP => 8.0_f32,
         settings_ui::RESTORE_LINE_GAP => 4.0_f32,
         settings_ui::RESTORE_QUESTION_GAP => 12.0_f32,
@@ -170,6 +171,16 @@ const NOT_SPACING: &[&str] = &[
     "settings_ui::RESULT_RADIUS",
     "settings_ui::RESULT_HOVER_DARK",
     "settings_ui::RESULT_HOVER_LIGHT",
+    // The inner layout of the source list of a place, which is a
+    // drop-down: its padding and the room before its chevron set the
+    // control's size, and its corners and the opacity of an entry that
+    // cannot be chosen are no room at all.
+    "settings_ui::SOURCE_CHEVRON_GAP",
+    "settings_ui::SOURCE_RADIUS",
+    "settings_ui::SOURCE_PADDING",
+    "settings_ui::SOURCE_ENTRY_PADDING",
+    "settings_ui::SOURCE_MENU_RADIUS",
+    "settings_ui::GREYED_ALPHA",
     "about_ui::DOT",
 ];
 

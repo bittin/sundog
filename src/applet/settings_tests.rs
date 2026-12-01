@@ -872,7 +872,8 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
         decimal_mark: DecimalMarkSetting::Comma,
         refresh_minutes: 60,
         alert_mark: AlertMark::Off,
-        new_place_source: None,
+        new_place_source: Some(crate::provider::SOURCES[1].to_owned()),
+        alerts_with_other_sources: false,
     };
     watched(&mut applet, elsewhere);
     let shown = applet.settings_view();
@@ -890,6 +891,8 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
     assert_eq!(shown.decimal_mark.shown, 2);
     assert_eq!(shown.refresh_shown, 60);
     assert_eq!(shown.alert_mark.shown, 2);
+    assert_eq!(shown.new_place_source.shown, 2);
+    assert!(!shown.alerts_switch.on);
     assert_eq!(shown.search_field, before.search_field);
     assert_eq!(shown.search_field, "Denver");
     assert_eq!(shown.results, before.results);
@@ -941,11 +944,15 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
 
     let group = layout_in(settings_ui::add_place(&shown), CONTENT_WIDTH);
     let rows = group.children();
-    assert_eq!(rows.len(), 4);
+    // The search, the results, the attribution, the coordinates, then a
+    // divider and the item of the source of new places.
+    assert_eq!(rows.len(), 6);
     let results = &rows[1].children()[0];
     assert_eq!(results.children().len(), shown.results.len());
     let attribution = &rows[2];
     let coordinates = &rows[3];
+    assert_eq!(rows[4].bounds().height, 1.0);
+    assert!(rows[5].bounds().y > coordinates.bounds().y);
     let list = rows[1].bounds();
     assert!(attribution.bounds().y >= list.y + list.height);
     assert!(coordinates.bounds().y > attribution.bounds().y);
@@ -1552,7 +1559,7 @@ fn the_settings_page_and_its_rows_have_the_room_of_the_spacing_scale() {
 
     let group = add_place(&shown);
     let parts = group.children();
-    assert_eq!(parts.len(), 4);
+    assert_eq!(parts.len(), 6);
     field_row(&mut check, "search row", &parts[0]);
     let [top, right, bottom, left] = padding_of(&parts[1]);
     check("results top", top, 0.0);
@@ -1573,13 +1580,19 @@ fn the_settings_page_and_its_rows_have_the_room_of_the_spacing_scale() {
     check("a result's glyph in", glyph.x, 16.0);
     message(&mut check, "attribution", &parts[2]);
     field_row(&mut check, "coordinates row", &parts[3]);
+    // The item of the source of new places is a row of the card like any
+    // item, under a divider.
+    let [top, _, bottom, left] = padding_of(&parts[5]);
+    check("new places top", top, 12.0);
+    check("new places bottom", bottom, 12.0);
+    check("new places left", left, 16.0);
 
     shown.results.clear();
     shown.search_message = Some("No places found".to_owned());
     shown.coordinates_message = Some("Type the latitude, then the longitude");
     let group = add_place(&shown);
     let parts = group.children();
-    assert_eq!(parts.len(), 5);
+    assert_eq!(parts.len(), 7);
     message(&mut check, "search message", &parts[1]);
     message(&mut check, "coordinates message", &parts[4]);
 
@@ -1618,7 +1631,7 @@ fn the_fields_and_their_buttons_have_the_look_of_the_page() {
     let shown = applet.settings_view();
     let group = layout_in(settings_ui::add_place(&shown), CONTENT_WIDTH);
     let rows = group.children();
-    let (search, coordinates) = (leaves(&rows[0]), leaves(rows.last().unwrap()));
+    let (search, coordinates) = (leaves(&rows[0]), leaves(&rows[2]));
     assert_eq!(
         search.len(),
         coordinates.len() + 1,
@@ -1894,14 +1907,17 @@ fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
 }
 
 /// The fields of the settings page as plain data, in name order.
-const SETTINGS_FIELDS: [&str; 16] = [
+const SETTINGS_FIELDS: [&str; 20] = [
     "alert_mark",
+    "alert_mark_item",
+    "alerts_switch",
     "attribution",
     "clock",
     "coordinates_field",
     "coordinates_message",
     "decimal_mark",
     "groups",
+    "new_place_source",
     "places",
     "places_note",
     "refresh_choices",
@@ -1910,6 +1926,7 @@ const SETTINGS_FIELDS: [&str; 16] = [
     "results",
     "search_field",
     "search_message",
+    "sources",
     "unit",
 ];
 

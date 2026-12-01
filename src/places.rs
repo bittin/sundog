@@ -127,11 +127,8 @@ pub enum Action {
     Nearby(String),
     /// Give the entry at this index of the list this source: the identity
     /// text of a provider, or none for the default.
-    // Only the tests choose a source until the page has its controls.
-    #[cfg_attr(not(test), allow(dead_code))]
     SetSource(usize, Option<&'static str>),
     /// Make this the source that added places start at.
-    #[cfg_attr(not(test), allow(dead_code))]
     SetNewPlaceSource(Option<&'static str>),
     /// The area check of the place with this place text answered.
     Area(String, Area),

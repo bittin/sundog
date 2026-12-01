@@ -294,6 +294,21 @@ pub enum Message {
     /// How the panel tells of an active alert was chosen on the settings
     /// page.
     AlertMark(AlertMark),
+    /// The switch that lets US places keep the US alerts with another
+    /// forecast was turned on or off.
+    AlertsWithOtherSources(bool),
+    /// The closed source list of a row of My places was pressed, by the
+    /// row's place in the list.
+    SourcePressed(usize),
+    /// A press outside the open source list, which closes it.
+    SourceClosed,
+    /// An entry of the open source list of a row was pressed: the row's
+    /// place in the list, and the identity text of the provider chosen, or
+    /// none for the default.
+    SetSource(usize, Option<&'static str>),
+    /// The source that added places start at was chosen, as for
+    /// `SetSource`.
+    NewPlaceSource(Option<&'static str>),
     /// `Restore…` of the group `Defaults` was pressed: ask first.
     RestoreAsked,
     /// `Cancel` answered the question: nothing changes.
@@ -732,6 +747,29 @@ impl Sundog {
                 return self.choose_key(KeyWrite::RefreshMinutes(minutes));
             }
             Message::AlertMark(mark) => return self.choose_key(KeyWrite::AlertMark(mark)),
+            Message::AlertsWithOtherSources(on) => {
+                return self.choose_key(KeyWrite::AlertsWithOtherSources(on));
+            }
+            Message::SourcePressed(index) => {
+                let list = places::my_places(&self.changed(|_| {}));
+                if let Some(entry) = list.get(index) {
+                    self.settings_page.press_source(index, entry);
+                }
+            }
+            Message::SourceClosed => self.settings_page.close_source(),
+            Message::SetSource(index, source) => {
+                let applied = self.set_source(index, source);
+                return self.write_places(applied);
+            }
+            Message::NewPlaceSource(source) => {
+                self.settings_page.clear_message();
+                // The source already chosen is not written again.
+                if let places::Outcome::Key(write) =
+                    self.places_outcome(places::Action::SetNewPlaceSource(source))
+                {
+                    return self.choose_key(write);
+                }
+            }
             // The question is asked only on the settings page of an open
             // popup, which is the only place its row is drawn.
             Message::RestoreAsked => {
@@ -834,7 +872,13 @@ impl Sundog {
             }
             Message::Escape(id) => {
                 if self.popup.is_some_and(|p| p.id == id) {
-                    return self.close_popup();
+                    // Escape closes the innermost thing open: an open
+                    // source list first, and the popup only after it.
+                    if self.settings_page.source_open.is_some() {
+                        self.settings_page.close_source();
+                    } else {
+                        return self.close_popup();
+                    }
                 }
             }
             Message::Closed(id) => {
@@ -979,6 +1023,10 @@ impl Sundog {
     /// Applies settings read from the files or chosen on the settings page,
     /// as one change. The fields of the settings page are left as typed.
     fn apply_settings(&mut self, settings: Settings) -> Option<Job> {
+        // An open source list belongs to the place its row held, so it
+        // closes when a change from anywhere alters or removes that row.
+        self.settings_page
+            .follow_list(&places::my_places(&settings));
         self.refresh.settings_changed(settings, Clocks::read())
     }
 
@@ -1169,6 +1217,23 @@ impl Sundog {
     fn choose_place(&mut self, index: usize) -> Option<Applied> {
         self.settings_page.clear_message();
         self.act_on_places(places::Action::Choose(index))
+    }
+
+    /// A press on an entry of the open source list of the row at `index`.
+    /// An entry that cannot serve the place is drawn with no press, and
+    /// if its press came anyway it would leave the list open and change
+    /// nothing. Any other entry closes the list, and sets the source when
+    /// it is not the place's own already; a change that gives the current
+    /// place another provider starts its forecast over.
+    fn set_source(&mut self, index: usize, source: Option<&'static str>) -> Option<Applied> {
+        let list = places::my_places(&self.changed(|_| {}));
+        let entry = list.get(index)?;
+        if source.is_some_and(|s| !crate::provider::allowed(s, entry.area)) {
+            return None;
+        }
+        self.settings_page.close_source();
+        self.settings_page.clear_message();
+        self.act_on_places(places::Action::SetSource(index, source))
     }
 
     /// A press on the delete button of the row at `index` removes it.

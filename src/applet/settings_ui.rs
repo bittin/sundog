@@ -80,6 +80,26 @@ const RESULT_RADIUS: f32 = 8.0;
 /// stronger on a dark theme, where a soft accent is harder to see.
 const RESULT_HOVER_DARK: f32 = 0.16;
 const RESULT_HOVER_LIGHT: f32 = 0.10;
+/// The closed source list under the two lines of a row of My places: the
+/// room above it, the size of its text and of its chevron, the room
+/// between the two, its corner radius and its padding. Like the inner
+/// padding of any drop-down, the padding and the chevron's room set the
+/// size of the control rather than room on the page, so they are not
+/// steps of the spacing scale.
+pub(super) const SOURCE_GAP: f32 = SPACE_XXXS;
+const SOURCE_TEXT: u16 = 13;
+const SOURCE_CHEVRON_GAP: f32 = 6.0;
+const SOURCE_RADIUS: f32 = 8.0;
+const SOURCE_PADDING: [f32; 2] = [4.0, 10.0];
+/// The open source list: the size of a note under an entry's name, the
+/// padding of an entry, the list's corner radius, and the opacity of an
+/// entry that cannot be chosen.
+const SOURCE_NOTE_TEXT: u16 = 12;
+const SOURCE_ENTRY_PADDING: [f32; 2] = [8.0, 12.0];
+const SOURCE_MENU_RADIUS: f32 = 10.0;
+const GREYED_ALPHA: f32 = 0.45;
+/// The size of the line under the label of an item of `Alerts`.
+const ITEM_LINE_TEXT: u16 = 12;
 /// The rows of the group `Add a place` with a field: their padding, the
 /// same as any row of a card, and the room between the field and its
 /// button.
@@ -236,12 +256,10 @@ pub(super) fn group_rows(
             items
         }
         "Refresh" => rows(vec![refresh_item(shown)]),
-        "Alerts" => rows(vec![choice_item(
-            page::ALERT_MARK_ITEM,
-            &shown.alert_mark,
-            &page::ALERT_MARKS,
-            Message::AlertMark,
-        )]),
+        "Alerts" => rows(vec![
+            alerts_switch(&shown.alerts_switch),
+            alert_mark_item(shown),
+        ]),
         page::DEFAULTS => rows(vec![restore_row(&shown.restore)]),
         _ => Vec::new(),
     }
@@ -383,20 +401,22 @@ fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
     shown
         .places
         .iter()
+        .zip(&shown.sources)
         .enumerate()
-        .map(|(index, row)| place_row(index, row))
+        .map(|(index, (row, source))| place_row(index, row, source))
         .collect()
 }
 
-/// One row of My places: the round mark, the title over its second line,
-/// and the delete button. A press on the row makes its place current.
+/// One row of My places: the round mark, the title over its second line
+/// and its source list, and the delete button. A press on the row makes
+/// its place current; a press on the source list opens it instead.
 ///
 /// The title sets the card's text colour itself: the row is a button of
 /// libcosmic's transparent style, which hands the texts inside it a colour
 /// with no opacity, so a title that took the button's colour would not
 /// show at all.
-fn place_row(index: usize, row: &Row) -> Element<'static, Message> {
-    let lines = widget::column::with_capacity(2)
+fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'static, Message> {
+    let lines = widget::column::with_capacity(3)
         .push(
             widget::text::body(row.title.clone())
                 .font(cosmic::font::semibold())
@@ -410,6 +430,7 @@ fn place_row(index: usize, row: &Row) -> Element<'static, Message> {
                 .size(PLACE_SUB_SIZE)
                 .class(theme::Text::Custom(card_muted_text)),
         )
+        .push(widget::container(source_list(index, source)).padding(Padding::ZERO.top(SOURCE_GAP)))
         .width(Length::Fill);
     let delete = widget::button::custom(
         widget::container(glyph(glyphs::DELETE, DELETE_GLYPH, card_muted))
@@ -466,8 +487,261 @@ fn mark(current: bool) -> Element<'static, Message> {
         .into()
 }
 
+/// The source list of the row at `index`: a small button that shows the
+/// source, with its muted part and a chevron, and when it is the list open,
+/// the list of choices under it.
+///
+/// The toolkit's own drop-down shows one line for each entry and cannot
+/// show an entry that is listed but cannot be pressed, so the open list is
+/// a popover that holds one button for each choice.
+pub(super) fn source_list(index: usize, list: &page::SourceList) -> Element<'static, Message> {
+    let mut label =
+        widget::row::with_capacity(3).push(widget::text(list.closed).size(SOURCE_TEXT).class(
+            theme::Text::Custom(|theme| text::Style {
+                color: Some(on_card(theme)),
+                ..Default::default()
+            }),
+        ));
+    if !list.closed_muted.is_empty() {
+        label = label.push(
+            widget::text(list.closed_muted.clone())
+                .size(SOURCE_TEXT)
+                .class(theme::Text::Custom(card_muted_text)),
+        );
+    }
+    let closed = widget::button::custom(
+        widget::row::with_capacity(2)
+            .push(label)
+            .push(glyph(glyphs::CHEVRON_DOWN, SOURCE_TEXT, on_card))
+            .spacing(SOURCE_CHEVRON_GAP)
+            .align_y(Alignment::Center),
+    )
+    .padding(SOURCE_PADDING)
+    .class(theme::Button::Custom {
+        active: Box::new(|_, theme| source_button_style(theme)),
+        disabled: Box::new(source_button_style),
+        hovered: Box::new(|_, theme| source_button_style(theme)),
+        pressed: Box::new(|_, theme| source_button_style(theme)),
+    })
+    .on_press(Message::SourcePressed(index));
+    let mut popover = widget::popover(closed).position(widget::popover::Position::Bottom);
+    if list.open {
+        popover = popover
+            .popup(source_menu(index, &list.entries))
+            .on_close(Message::SourceClosed);
+    }
+    popover.into()
+}
+
+/// The style of the closed source list: the component colour of the card
+/// under the text, with rounded corners.
+fn source_button_style(theme: &cosmic::Theme) -> widget::button::Style {
+    let primary = theme.cosmic().primary(theme.transparent);
+    let text: Color = primary.on.into();
+    widget::button::Style {
+        background: Some(Background::Color(primary.component.base.into())),
+        border_radius: SOURCE_RADIUS.into(),
+        text_color: Some(text),
+        icon_color: Some(text),
+        ..widget::button::Style::new()
+    }
+}
+
+/// The message that a press on `entry` of the source list of the row at
+/// `index` sends: none for an entry that cannot serve the place, which is
+/// drawn disabled, takes no hover and leaves the list open when pressed.
+pub(super) fn entry_press(index: usize, entry: &page::SourceEntry) -> Option<Message> {
+    entry
+        .enabled
+        .then_some(Message::SetSource(index, entry.source))
+}
+
+/// The open source list of the row at `index`: one button for each choice,
+/// its name over its note, with a divider between two, on a card with a
+/// border. The place's own source has the soft accent fill and its name in
+/// semibold.
+///
+/// The list takes every press inside it, so that a press on a greyed entry
+/// is not seen as a press outside the list, which would close it.
+fn source_menu(index: usize, entries: &[page::SourceEntry]) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(2 * entries.len());
+    for (position, entry) in entries.iter().enumerate() {
+        if position > 0 {
+            column = column.push(
+                widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
+                    .width(Length::Fill)
+                    .height(Length::Fixed(1.0))
+                    .class(theme::Container::custom(card_divider_style)),
+            );
+        }
+        let (name_style, note_style): (TextStyle, TextStyle) = if entry.enabled {
+            (card_text, card_muted_text)
+        } else {
+            (greyed_text, greyed_muted_text)
+        };
+        let name = widget::text(entry.name)
+            .size(SOURCE_TEXT)
+            .class(theme::Text::Custom(name_style));
+        let name = if entry.chosen {
+            name.font(cosmic::font::semibold())
+        } else {
+            name
+        };
+        let note = widget::text(entry.note)
+            .size(SOURCE_NOTE_TEXT)
+            .class(theme::Text::Custom(note_style));
+        let chosen = entry.chosen;
+        column = column.push(
+            widget::button::custom(widget::column::with_capacity(2).push(name).push(note))
+                .padding(SOURCE_ENTRY_PADDING)
+                .width(Length::Fill)
+                .class(theme::Button::Custom {
+                    active: Box::new(move |_, theme| entry_style(theme, chosen, false)),
+                    disabled: Box::new(move |theme| entry_style(theme, chosen, false)),
+                    hovered: Box::new(move |_, theme| entry_style(theme, chosen, true)),
+                    pressed: Box::new(move |_, theme| entry_style(theme, chosen, true)),
+                })
+                .on_press_maybe(entry_press(index, entry)),
+        );
+    }
+    let menu = widget::container(column)
+        .width(Length::Shrink)
+        .class(theme::Container::custom(source_menu_style));
+    cosmic::iced::widget::mouse_area(menu).into()
+}
+
+/// A function that gives the style of a text from the theme.
+type TextStyle = fn(&cosmic::Theme) -> text::Style;
+
+/// The card's own text colour.
+fn card_text(theme: &cosmic::Theme) -> text::Style {
+    text::Style {
+        color: Some(on_card(theme)),
+        ..Default::default()
+    }
+}
+
+/// The name and the note of an entry that cannot be chosen: their usual
+/// colours at a lower opacity, which reads as unavailable in both themes.
+fn greyed_text(theme: &cosmic::Theme) -> text::Style {
+    let colour = on_card(theme);
+    text::Style {
+        color: Some(Color {
+            a: colour.a * GREYED_ALPHA,
+            ..colour
+        }),
+        ..Default::default()
+    }
+}
+
+fn greyed_muted_text(theme: &cosmic::Theme) -> text::Style {
+    let colour = card_muted(theme);
+    text::Style {
+        color: Some(Color {
+            a: colour.a * GREYED_ALPHA,
+            ..colour
+        }),
+        ..Default::default()
+    }
+}
+
+/// The style of an entry of the open source list: the soft accent fill for
+/// the place's own source and under the pointer, else none.
+fn entry_style(theme: &cosmic::Theme, chosen: bool, hovered: bool) -> widget::button::Style {
+    let mut style = result_style(theme, chosen || hovered);
+    style.border_radius = 0.0.into();
+    style
+}
+
+/// The card of the open source list: the card colour, a thin border in the
+/// colour of the dividers, and rounded corners.
+fn source_menu_style(theme: &cosmic::Theme) -> container::Style {
+    let primary = theme.cosmic().primary(theme.transparent);
+    container::Style {
+        background: Some(Background::Color(primary.base.into())),
+        border: Border {
+            color: primary.divider.into(),
+            width: 1.0,
+            radius: SOURCE_MENU_RADIUS.into(),
+        },
+        ..Default::default()
+    }
+}
+
+/// An item of `Alerts`: its label over a line in the muted style, and its
+/// control at the right. A greyed item has its label muted too.
+fn alerts_item(
+    label: &'static str,
+    line: String,
+    greyed: bool,
+    control: Element<'static, Message>,
+) -> Element<'static, Message> {
+    let title = widget::text::body(label);
+    let title = if greyed {
+        title.class(theme::Text::Custom(card_muted_text))
+    } else {
+        title
+    };
+    let texts = widget::column::with_capacity(2)
+        .push(title)
+        .push(
+            widget::text(line)
+                .size(ITEM_LINE_TEXT)
+                .class(theme::Text::Custom(card_muted_text)),
+        )
+        .width(Length::Fill);
+    widget::settings::item_row(vec![texts.into(), control]).into()
+}
+
+/// The switch that lets US places keep the US alerts with another
+/// forecast, with the line that says what its state does. It is always
+/// there and always enabled, so that it can be set before the place it is
+/// for is added.
+fn alerts_switch(switch: &page::AlertsSwitch) -> Element<'static, Message> {
+    alerts_item(
+        crate::provider::ALERTS_WITH_OTHER_SOURCES,
+        switch.line.to_owned(),
+        false,
+        widget::toggler(switch.on)
+            .on_toggle(Message::AlertsWithOtherSources)
+            .into(),
+    )
+}
+
+/// The item `Alert mark on the panel` with the line that names the places
+/// it serves. With no listed place that has alerts it is greyed: its value
+/// is still shown, muted, but nothing opens the list.
+fn alert_mark_item(shown: &SettingsView) -> Element<'static, Message> {
+    let item = &shown.alert_mark_item;
+    let choice = &shown.alert_mark;
+    let control: Element<'static, Message> = if item.enabled {
+        widget::dropdown(choice.entries.clone(), Some(choice.shown), |index| {
+            Message::AlertMark(page::ALERT_MARKS[index])
+        })
+        .into()
+    } else {
+        let value = choice.entries[choice.shown].clone();
+        widget::button::custom(
+            widget::row::with_capacity(2)
+                .push(widget::text::body(value).class(theme::Text::Custom(card_muted_text)))
+                .push(glyph(glyphs::CHEVRON_DOWN, SOURCE_TEXT, card_muted))
+                .spacing(SOURCE_CHEVRON_GAP)
+                .align_y(Alignment::Center),
+        )
+        .class(theme::Button::Transparent)
+        .into()
+    };
+    alerts_item(
+        page::ALERT_MARK_ITEM,
+        item.line.clone(),
+        !item.enabled,
+        control,
+    )
+}
+
 /// The group `Add a place`: the search with its message or its results
-/// and the attribution, then the coordinates with their message.
+/// and the attribution, then the coordinates with their message, and last,
+/// under a divider, the source that added places start at.
 pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     let padded = |part: Element<'static, Message>, padding: Padding| {
         widget::container(part).padding(padding).width(Length::Fill)
@@ -536,6 +810,22 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
             MESSAGE_PADDING.into(),
         ));
     }
+    column = column.push(
+        widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
+            .width(Length::Fill)
+            .height(Length::Fixed(1.0))
+            .class(theme::Container::custom(card_divider_style)),
+    );
+    let choices = crate::provider::SOURCE_CHOICES;
+    let list = widget::dropdown(
+        shown.new_place_source.entries.clone(),
+        Some(shown.new_place_source.shown),
+        move |index| Message::NewPlaceSource(choices[index]),
+    );
+    column = column.push(padded(
+        widget::settings::item(page::NEW_PLACES_ITEM, list).into(),
+        ROW_PADDING.into(),
+    ));
     column.into()
 }
 

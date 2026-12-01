@@ -27,7 +27,7 @@ pub const VERSION: u64 = 1;
 pub const DEFAULT_REFRESH_MINUTES: u32 = 15;
 
 /// The names of the keys, which are also the names of their files.
-pub const KEYS: [&str; 10] = [
+pub const KEYS: [&str; 11] = [
     "latitude",
     "longitude",
     "unit",
@@ -38,6 +38,7 @@ pub const KEYS: [&str; 10] = [
     "decimal_mark",
     "places",
     "new_place_source",
+    "alerts_with_other_sources",
 ];
 
 /// One place of the user's list of places, as the key `places` holds it:
@@ -216,6 +217,11 @@ pub struct Settings {
     /// The source that a place added to the list starts at: the identity
     /// text of a provider, or none for the default.
     pub new_place_source: Option<String>,
+    /// Whether a place in the area of the service that covers one country
+    /// gets that service's alerts while its forecast comes from another
+    /// provider. On by default, so that a user who never looks at it keeps
+    /// every warning the service gives.
+    pub alerts_with_other_sources: bool,
 }
 
 impl Default for Settings {
@@ -234,6 +240,7 @@ impl Default for Settings {
             decimal_mark: DecimalMarkSetting::default(),
             places: Vec::new(),
             new_place_source: None,
+            alerts_with_other_sources: true,
         }
     }
 }
@@ -279,10 +286,15 @@ impl Settings {
     /// and says why.
     fn read_key(&mut self, folder: &Path, key: &str) -> Result<(), String> {
         let defaults = Settings::default();
-        // The choice for new places is missing from every config written
-        // before it existed, and is none then: that is no problem to log.
+        // The choice for new places and the switch of the alerts are
+        // missing from every config written before they existed, and take
+        // their defaults then: that is no problem to log.
         if key == "new_place_source" && !folder.join(key).exists() {
             self.new_place_source = defaults.new_place_source;
+            return Ok(());
+        }
+        if key == "alerts_with_other_sources" && !folder.join(key).exists() {
+            self.alerts_with_other_sources = defaults.alerts_with_other_sources;
             return Ok(());
         }
         let text = std::fs::read_to_string(folder.join(key))
@@ -321,6 +333,9 @@ impl Settings {
                     }
                     self.new_place_source = source;
                 }
+                "alerts_with_other_sources" => {
+                    self.alerts_with_other_sources = ron::from_str(&text).map_err(problem)?
+                }
                 _ => {}
             }
             Ok(())
@@ -337,6 +352,9 @@ impl Settings {
                 "decimal_mark" => self.decimal_mark = defaults.decimal_mark,
                 "places" => self.places = defaults.places,
                 "new_place_source" => self.new_place_source = defaults.new_place_source,
+                "alerts_with_other_sources" => {
+                    self.alerts_with_other_sources = defaults.alerts_with_other_sources
+                }
                 _ => {}
             }
         }
@@ -711,6 +729,7 @@ fn set_default(
         "decimal_mark" => transaction.set(key, defaults.decimal_mark),
         "places" => transaction.set(key, &defaults.places),
         "new_place_source" => transaction.set(key, &defaults.new_place_source),
+        "alerts_with_other_sources" => transaction.set(key, defaults.alerts_with_other_sources),
         // Every name of `KEYS` has its arm above, which a test checks.
         _ => Ok(()),
     }
@@ -728,6 +747,9 @@ pub enum KeyWrite {
     /// The source that an added place starts at, as the identity text of a
     /// provider, or none for the default.
     NewPlaceSource(Option<&'static str>),
+    /// Whether a US place gets the US alerts while its forecast comes from
+    /// another provider.
+    AlertsWithOtherSources(bool),
 }
 
 impl KeyWrite {
@@ -740,6 +762,7 @@ impl KeyWrite {
             KeyWrite::RefreshMinutes(_) => "refresh_minutes",
             KeyWrite::AlertMark(_) => "alert_mark",
             KeyWrite::NewPlaceSource(_) => "new_place_source",
+            KeyWrite::AlertsWithOtherSources(_) => "alerts_with_other_sources",
         }
     }
 
@@ -756,6 +779,7 @@ impl KeyWrite {
             KeyWrite::NewPlaceSource(source) => {
                 changed.new_place_source = source.map(str::to_owned)
             }
+            KeyWrite::AlertsWithOtherSources(on) => changed.alerts_with_other_sources = on,
         }
         changed
     }
@@ -773,6 +797,7 @@ impl KeyWrite {
             KeyWrite::RefreshMinutes(minutes) => config.set(self.key(), minutes),
             KeyWrite::AlertMark(mark) => config.set(self.key(), mark),
             KeyWrite::NewPlaceSource(source) => config.set(self.key(), source),
+            KeyWrite::AlertsWithOtherSources(on) => config.set(self.key(), on),
         });
         if let Err(e) = written {
             crate::log(&format!(
@@ -801,6 +826,7 @@ impl CosmicConfigEntry for Settings {
         transaction.set("decimal_mark", self.decimal_mark)?;
         transaction.set("places", &self.places)?;
         transaction.set("new_place_source", &self.new_place_source)?;
+        transaction.set("alerts_with_other_sources", self.alerts_with_other_sources)?;
         transaction.commit()
     }
 
@@ -929,6 +955,7 @@ mod tests {
                 },
             ],
             new_place_source: None,
+            alerts_with_other_sources: false,
         };
         written.write_entry(&config).unwrap();
         let (settings, problems) = Settings::read(folder(&config).unwrap());

@@ -107,6 +107,7 @@ fn key_value(settings: &Settings, key: &str) -> Value {
         "decimal_mark" => serde_json::to_value(settings.decimal_mark),
         "alert_mark" => serde_json::to_value(settings.alert_mark),
         "new_place_source" => serde_json::to_value(&settings.new_place_source),
+        "alerts_with_other_sources" => serde_json::to_value(settings.alerts_with_other_sources),
         _ => panic!("{key} is not a key of the settings"),
     };
     value.unwrap()

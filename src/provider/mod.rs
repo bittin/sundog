@@ -651,6 +651,82 @@ pub fn provider_of(source: Option<&str>, area: Area) -> Option<&'static str> {
     }
 }
 
+/// The identity of the provider whose alerts a place gets: none with no
+/// forecast provider; its forecast provider when that one has alerts;
+/// else the provider of the area when the place is inside it and the user
+/// lets that provider's alerts come with another forecast; else none, and
+/// the place has no alerts at all. An area that is not known is never
+/// inside, so no alerts are asked for a place that may be abroad.
+pub fn alert_provider_of(
+    forecast: Option<&str>,
+    area: Area,
+    with_other_sources: bool,
+) -> Option<&'static str> {
+    let forecast = SOURCES.iter().copied().find(|s| Some(*s) == forecast)?;
+    let own = forecast == INSIDE;
+    let lent = area == Area::Inside && with_other_sources;
+    (own || lent).then_some(INSIDE)
+}
+
+/// The choices of a place's source, in the order the settings list them:
+/// the default first, then each provider.
+pub const SOURCE_CHOICES: [Option<&str>; 3] = [None, Some(INSIDE), Some(OUTSIDE)];
+
+/// The name of the default source, which lets the area choose.
+pub const DEFAULT_SOURCE: &str = "Default";
+
+/// The full name of a provider, for wherever there is room for it: the
+/// open list of sources, the item for new places and the notes.
+pub fn full_name(identity: &str) -> &'static str {
+    match identity {
+        INSIDE => "US National Weather Service",
+        _ => "Open-Meteo",
+    }
+}
+
+/// The short name of a provider, for the closed list in a row of the
+/// places, where the room is narrow.
+pub fn short_name(identity: &str) -> &'static str {
+    match identity {
+        INSIDE => "US NWS",
+        _ => "Open-Meteo",
+    }
+}
+
+/// The name of a choice of source: the default, or a provider's full name.
+pub fn choice_name(choice: Option<&str>) -> &'static str {
+    choice.map_or(DEFAULT_SOURCE, full_name)
+}
+
+/// The note under a choice of source in the open list of a place with
+/// this area: what the choice gives that place. The default says which
+/// provider the area gives, and a provider says what it serves there.
+pub fn choice_note(choice: Option<&str>, area: Area) -> &'static str {
+    match (choice, area) {
+        (None, Area::Inside) => "US National Weather Service here",
+        (None, Area::Outside) => "Open-Meteo here",
+        (None, Area::Unknown) => {
+            "US National Weather Service where it has a forecast, Open-Meteo elsewhere"
+        }
+        (Some(INSIDE), Area::Outside) => "United States only",
+        (Some(INSIDE), _) => "forecast and alerts",
+        (Some(_), Area::Inside) => "forecast only; alerts as set in Alerts",
+        (Some(_), Area::Outside) => "forecast only; alerts not supported",
+        (Some(_), Area::Unknown) => "forecast only",
+    }
+}
+
+/// The label of the switch that lets the alerts of the provider of the
+/// area come with the forecast of another provider.
+pub const ALERTS_WITH_OTHER_SOURCES: &str = "Show US NWS alerts with other weather sources";
+
+/// The line under that switch, on and off. Both end by saying that there
+/// are no alerts abroad, so that no one turns it on to get them there.
+pub const ALERTS_WITH_OTHER_SOURCES_ON: &str = "US places get US NWS alerts with any weather source. \
+     US NWS has no alerts outside the United States.";
+pub const ALERTS_WITH_OTHER_SOURCES_OFF: &str = "US places get alerts only when their source is \
+     US NWS. US NWS has no alerts outside the United States.";
+
 /// Which answers an area check may use.
 pub enum Through<'a> {
     /// The point request of the round of the current place: a fresh kept
