@@ -363,6 +363,103 @@
       "action": "area",
       "arg": [
         1,
+        "error"
+      ],
+      "written": [],
+      "place_changed": false,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": null,
+            "latitude": 48.85,
+            "longitude": 2.35,
+            "area": "Outside"
+          },
+          {
+            "name": "Boulder, Colorado, United States",
+            "latitude": 40.01499,
+            "longitude": -105.27055,
+            "source": "open-meteo"
+          }
+        ],
+        "latitude": 40.01499,
+        "longitude": -105.27055,
+        "place_name": "Boulder, Colorado, United States",
+        "rows": [
+          {
+            "title": "48.85, 2.35",
+            "subtitle": "Typed coordinates",
+            "current": false,
+            "source": null,
+            "area": "Outside",
+            "provider": "open-meteo",
+            "closed": "Open-Meteo",
+            "closed_muted": " (default) · alerts not supported",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "Open-Meteo here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "United States only",
+                "enabled": false,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts not supported",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "Boulder, Colorado, United States",
+            "subtitle": "40.01, -105.27 · current place",
+            "current": true,
+            "source": "open-meteo",
+            "area": "Unknown",
+            "provider": "open-meteo",
+            "closed": "Open-Meteo",
+            "closed_muted": " · alerts not supported",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only",
+                "enabled": true,
+                "chosen": true
+              }
+            ]
+          }
+        ],
+        "new_place_source": "open-meteo",
+        "provider": "open-meteo",
+        "area_asks": [
+          "40.01,-105.27"
+        ]
+      }
+    },
+    {
+      "action": "area",
+      "arg": [
+        1,
         "inside"
       ],
       "written": [

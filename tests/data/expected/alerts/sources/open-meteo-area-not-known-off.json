@@ -1,0 +1,29 @@
+{
+  "input": {
+    "answer": null,
+    "fetched_at": null,
+    "now": "2026-11-24T20:40:00Z",
+    "time_zone": "America/Denver",
+    "place": "39.74,-104.99",
+    "last_error": null,
+    "clock": "12",
+    "forecast_provider": "open-meteo",
+    "area": "Unknown",
+    "alerts_with_other_sources": false
+  },
+  "provider": null,
+  "alerts": {
+    "shown": false,
+    "cards": [],
+    "more": null,
+    "error": null,
+    "unsupported": {
+      "glyph": "bell-off",
+      "tooltip": "Alerts are not supported by Open-Meteo. For weather warnings, follow your national weather service."
+    }
+  },
+  "panel": {
+    "mark_level": null,
+    "tooltip_line": "Alerts are not supported by Open-Meteo"
+  }
+}
