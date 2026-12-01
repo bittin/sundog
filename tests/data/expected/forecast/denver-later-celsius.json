@@ -18,7 +18,7 @@
   "view": {
     "header": {
       "place": "Denver, CO",
-      "warning": "Out of date: No connection to the weather service"
+      "warning": "Out of date: Unable to reach the weather service since 6:32 PM"
     },
     "current": {
       "icon": "clear-night-full.svg",

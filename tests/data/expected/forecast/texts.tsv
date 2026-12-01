@@ -5,6 +5,18 @@ clock24 America/Denver	2026-11-24T19:00:00Z	12:00
 clock24 America/Denver	2026-11-25T01:10:00Z	18:10
 clock24 America/Denver	2026-11-24T06:59:00Z	23:59
 clock24 America/Denver	2026-11-24T13:05:00Z	06:05
+since America/Denver	2026-11-25T01:32:00Z 2026-11-25T04:32:00Z 12	6:32 PM
+since America/Denver	2026-11-25T01:32:00Z 2026-11-25T04:32:00Z 24	18:32
+since America/Denver	2026-11-25T01:32:00Z 2026-11-25T06:59:00Z 12	6:32 PM
+since America/Denver	2026-11-25T01:32:00Z 2026-11-25T07:00:00Z 12	Tue 6:32 PM
+since America/Denver	2026-11-25T01:32:00Z 2026-11-25T07:00:00Z 24	Tue 18:32
+since America/Denver	2026-11-25T01:32:00Z 2026-12-01T06:59:00Z 12	Tue 6:32 PM
+since America/Denver	2026-11-25T01:32:00Z 2026-12-01T07:00:00Z 12	Nov 24 6:32 PM
+since America/Denver	2026-11-25T01:32:00Z 2026-12-01T07:00:00Z 24	Nov 24 18:32
+since America/Denver	2026-11-25T01:00:00Z 2026-11-25T02:00:00Z 12	6 PM
+since America/Denver	2026-11-24T14:53:00Z 2026-11-24T15:00:00Z 12	7:53 AM
+since America/Denver	2026-11-24T14:53:00Z 2026-11-24T15:00:00Z 24	07:53
+since America/Denver	2026-11-25T04:32:00Z 2026-11-25T01:32:00Z 12	9:32 PM
 degrees fahrenheit	null	--°
 degrees celsius	null	--°
 degrees fahrenheit	-40.0	-40°

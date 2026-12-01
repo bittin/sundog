@@ -219,7 +219,7 @@
       }
     ],
     "more": "and 3 more alerts",
-    "error": "Alerts could not be updated: No connection to the weather service"
+    "error": "Alerts could not be updated: Unable to reach the weather service since 12:36 PM"
   },
   "panel": {
     "mark_level": "severe",

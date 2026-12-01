@@ -57,7 +57,7 @@
       }
     ],
     "more": null,
-    "error": "Alerts could not be updated: No connection to the weather service"
+    "error": "Alerts could not be updated: Unable to reach the weather service since 2:36 PM"
   },
   "panel": {
     "mark_level": "severe",

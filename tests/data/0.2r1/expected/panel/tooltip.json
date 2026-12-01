@@ -1093,7 +1093,7 @@
       "Clear, full moon",
       "28°F, feels like 21°F",
       "Tuesday: Mostly clear, high 52°F",
-      "No connection to the weather service",
+      "Unable to reach the weather service",
       "Wind Advisory"
     ],
     "icon": "clear-night-full.svg"
@@ -1180,7 +1180,7 @@
       "alert_line": "Blizzard Warning"
     },
     "lines": [
-      "No connection to the weather service",
+      "Unable to reach the weather service",
       "Blizzard Warning"
     ],
     "icon": null
