@@ -1697,6 +1697,8 @@ mod restore_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
+mod source_tests;
+#[cfg(test)]
 mod spacing_tests;
 
 #[cfg(test)]
