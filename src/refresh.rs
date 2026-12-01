@@ -17,12 +17,12 @@ use std::time::Duration;
 
 use crate::cache::MemoryCache;
 use crate::config::Settings;
+use crate::config::{PlaceEntry, PlacesWrite};
 use crate::disk_cache::{self, DiskCache};
+use crate::places;
 use crate::popup::{Clock, DecimalMark};
 #[cfg(test)]
 use crate::provider::alerts::Alert;
-use crate::config::{PlacesWrite, PlaceEntry};
-use crate::places;
 use crate::provider::{
     AlertList, Area, Forecast, Place, Provider, ProviderError, Providers, Through,
 };
@@ -190,8 +190,8 @@ impl Job {
             ),
             // The refresh makes this job only for a provider that gives
             // alerts; a provider that does not would get no request.
-            Work::Alerts => Given::Alerts(
-                match provider.and_then(|i| providers.all()[i].alerts()) {
+            Work::Alerts => {
+                Given::Alerts(match provider.and_then(|i| providers.all()[i].alerts()) {
                     Some(alerts) => disk_cache::alerts_round(
                         alerts,
                         provider.and_then(disk).as_ref(),
@@ -201,8 +201,8 @@ impl Job {
                         &abandoned,
                     ),
                     None => Err(ProviderError::Data("no alerts".to_owned())),
-                },
-            ),
+                })
+            }
             Work::Check => Given::Check(providers.area(&place, now, Through::Own)),
         }));
         match ran {
@@ -897,7 +897,8 @@ impl Refresh {
                 .area_wait_until
                 .map_or(0, |until| until.saturating_sub(now.boot).as_secs());
             let wait_seconds = Some(i64::try_from(left).unwrap_or(i64::MAX));
-            self.schedule.finished(now, Outcome::Failure { wait_seconds });
+            self.schedule
+                .finished(now, Outcome::Failure { wait_seconds });
             return None;
         }
         let ask_area = self.may_ask_area(now);
@@ -1055,10 +1056,7 @@ impl Refresh {
                     // No provider and no check that could be made: the
                     // round fails with the error that the view already
                     // shows, if any.
-                    (None, _) => Err(self
-                        .error
-                        .clone()
-                        .unwrap_or(ProviderError::Network)),
+                    (None, _) => Err(self.error.clone().unwrap_or(ProviderError::Network)),
                 };
                 // The forecast is applied now, before the alert request,
                 // and the view shows it while that request runs.

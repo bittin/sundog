@@ -769,9 +769,8 @@ impl Sundog {
                     .map(|write| self.write_places(Some((write, None))))
                     .collect();
                 let named = self.name_from_nearby();
-                let named = cosmic::task::batch(
-                    areas.into_iter().chain([self.write_places(named)]),
-                );
+                let named =
+                    cosmic::task::batch(areas.into_iter().chain([self.write_places(named)]));
                 // One line at start tells whether the panel could show the
                 // saved forecast before any request, which is otherwise
                 // hard to tell from a panel that shows data either way.

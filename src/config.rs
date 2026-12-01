@@ -84,9 +84,9 @@ impl PlaceEntry {
             Some(source) if !crate::provider::is_source(source) => {
                 Some(format!("the source {source:?} names no provider"))
             }
-            Some(source) if !crate::provider::allowed(source, self.area) => {
-                Some(format!("the source {source:?} has no forecast in the area of the place"))
-            }
+            Some(source) if !crate::provider::allowed(source, self.area) => Some(format!(
+                "the source {source:?} has no forecast in the area of the place"
+            )),
             _ => None,
         };
         if why.is_some() {
@@ -312,7 +312,9 @@ impl Settings {
                         .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
                         .from_str(&text)
                         .map_err(problem)?;
-                    if let Some(unknown) = source.as_deref().filter(|s| !crate::provider::is_source(s)) {
+                    if let Some(unknown) =
+                        source.as_deref().filter(|s| !crate::provider::is_source(s))
+                    {
                         return Err(format!(
                             "setting {key}: {unknown:?} names no provider; using its default"
                         ));
@@ -347,7 +349,9 @@ impl Settings {
 fn checked_entry(entry: PlaceEntry) -> PlaceEntry {
     let (entry, why) = entry.checked();
     if let Some(why) = why {
-        crate::log(&format!("setting places: {why}; the place uses the default"));
+        crate::log(&format!(
+            "setting places: {why}; the place uses the default"
+        ));
     }
     entry
 }

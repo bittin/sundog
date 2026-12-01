@@ -627,9 +627,7 @@ pub fn allowed(source: &str, area: Area) -> bool {
 /// Whether a place is inside the area of the provider that has alerts and
 /// a forecast only for its own country, as its point request last said.
 /// The place keeps it, so that it is asked only until it is known.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Area {
     /// Not asked yet, or every ask failed.
     #[default]
@@ -692,7 +690,10 @@ impl Providers {
     ) -> Providers {
         let checker = Arc::new(nws::Nws::new(inside));
         Providers {
-            list: vec![checker.clone(), Arc::new(open_meteo::OpenMeteo::new(outside))],
+            list: vec![
+                checker.clone(),
+                Arc::new(open_meteo::OpenMeteo::new(outside)),
+            ],
             area: Some(checker),
         }
     }
@@ -745,7 +746,12 @@ impl Providers {
 
     /// Asks the area of `place`: inside or outside, or the error when the
     /// check got no answer that says.
-    pub fn area(&self, place: &Place, now: Time, through: Through<'_>) -> Result<Area, ProviderError> {
+    pub fn area(
+        &self,
+        place: &Place,
+        now: Time,
+        through: Through<'_>,
+    ) -> Result<Area, ProviderError> {
         let Some(checker) = &self.area else {
             return Err(ProviderError::Data("no area check".to_owned()));
         };
