@@ -10,8 +10,9 @@ use crate::testing::{self, Forms};
 use serde_json::Value;
 use std::path::Path;
 
-/// The cases of the expected forecast pages, each in both units.
-const FORECAST_CASES: [&str; 12] = [
+/// The cases of the expected forecast pages in both forms, each in both
+/// units.
+const FORECAST_CASES: [&str; 14] = [
     "denver",
     "leadville",
     "denver-named",
@@ -24,7 +25,14 @@ const FORECAST_CASES: [&str; 12] = [
     "denver-morning-failed",
     "denver-after-midnight",
     "denver-week-later-failed-24h",
+    "denver-midnight",
+    "denver-texts",
 ];
+
+/// The cases of the expected forecast pages in the revised form only: the
+/// page of London comes from the other provider, whose conditions only the
+/// revised icons name.
+const REVISED_CASES: [&str; 1] = ["london"];
 
 /// The sequences of My places.
 const SEQUENCES: [&str; 8] = [
@@ -57,9 +65,15 @@ const TABLES: [&str; 5] = [
     "expected/settings/intervals.tsv",
 ];
 
-/// The expected forecast pages by file name, each case in both units.
+/// The expected forecast pages of both forms by file name, each case in
+/// both units.
 fn forecast_files() -> Vec<String> {
-    FORECAST_CASES
+    files_of(&FORECAST_CASES)
+}
+
+/// The file names of `cases`, each case in both units.
+fn files_of(cases: &[&str]) -> Vec<String> {
+    cases
         .iter()
         .flat_map(|case| ["fahrenheit", "celsius"].map(|unit| format!("{case}-{unit}.json")))
         .collect()
@@ -198,9 +212,11 @@ fn the_written_form_finds_a_changed_space() {
 #[test]
 fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
     let mut pages = forecast_files();
+    let mut revised = pages.clone();
+    revised.extend(files_of(&REVISED_CASES));
     assert_eq!(
         names_at("0.2r1/expected/forecast"),
-        sorted(pages.clone()),
+        sorted(revised.clone()),
         "the revised forecast pages"
     );
     pages.push("texts.tsv".to_owned());
@@ -211,6 +227,8 @@ fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
     );
     for file in forecast_files() {
         check_json(&testing::data(&format!("expected/forecast/{file}")));
+    }
+    for file in revised {
         check_json(&testing::data(&format!("0.2r1/expected/forecast/{file}")));
     }
 
@@ -289,11 +307,20 @@ fn the_answer_at_the_ends_of_the_ranges_is_a_derived_search_answer() {
     assert_eq!(lines[3].1, live.meta["url"]);
 }
 
-/// Every icon of a forecast page, each taken out of the page. The tooltip
+/// Every icon of an expected forecast file, each taken out of it: those of
+/// the page with no day pressed, then those of the page of each press.
+fn take_icons(file: &mut Value) -> Vec<String> {
+    let mut icons = take_page_icons(&mut file["view"]);
+    for press in file["presses"].as_array_mut().unwrap() {
+        icons.extend(take_page_icons(&mut press["view"]));
+    }
+    icons
+}
+
+/// Every icon of one forecast page, each taken out of the page. The tooltip
 /// of a day's icon is taken out with it: it names the condition that the
 /// icon is drawn for, so it changes wherever the icon does.
-fn take_icons(page: &mut Value) -> Vec<String> {
-    let view = &mut page["view"];
+fn take_page_icons(view: &mut Value) -> Vec<String> {
     let mut icons = Vec::new();
     let mut take = |entry: &mut Value| {
         if let Some(icon) = entry.get_mut("icon") {
@@ -307,7 +334,7 @@ fn take_icons(page: &mut Value) -> Vec<String> {
     if !view["current"].is_null() {
         take(&mut view["current"]);
     }
-    for list in ["hourly", "daily", "daily_texts"] {
+    for list in ["hourly", "daily"] {
         for entry in view[list].as_array_mut().unwrap() {
             take(entry);
         }
@@ -317,9 +344,10 @@ fn take_icons(page: &mut Value) -> Vec<String> {
 
 // The 0.2 form of each expected forecast page, which keeps its place for
 // the tests that still compare it, holds the same inputs and the same page
-// as its revised form apart from the icons, which the revision draws for
-// more conditions, and the tooltips that name the days' conditions, and
-// each of its icons names a file of an icon set. The
+// as its revised form, with no day pressed and with each day pressed,
+// apart from the icons, which the revision draws for more conditions, and
+// the tooltips that name the days' conditions, and each of its icons
+// names a file of an icon set. The
 // two are compared exactly, so that a digit changed by hand anywhere in
 // the 0.2 form fails here; an icon of that form is checked only to name a
 // file of an icon set, since the revision chose other icons on purpose.

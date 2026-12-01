@@ -2115,6 +2115,7 @@ mod tests {
         applet.expansions = popup::Expansions {
             current: true,
             daily: true,
+            ..popup::Expansions::default()
         };
         assert_eq!(press(&mut applet), None);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);

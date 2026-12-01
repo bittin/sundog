@@ -248,8 +248,9 @@ pub static NO_ALERT_SOURCE: AlertSource = AlertSource {
     tooltip_line: None,
 };
 
-/// Which of the forecast cards are expanded. Both start collapsed at each
-/// opening of the popup.
+/// What the user has opened on the forecast page while the popup is open:
+/// which of the forecast cards are expanded, and the day of the row of days
+/// that is pressed. Each opening of the popup starts with none of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Expansions {
     /// The card of the current conditions, which then shows the hours
@@ -258,6 +259,10 @@ pub struct Expansions {
     /// The card of the days ahead, which then shows the text forecast of
     /// each day.
     pub daily: bool,
+    /// The date of the pressed day, whose hours the hours card then shows
+    /// in place of the next 24 hours. A date that the row no longer shows
+    /// counts as none.
+    pub pressed: Option<Date>,
 }
 
 /// One of the two forecast cards that expand in place when pressed.
@@ -321,18 +326,33 @@ pub struct ForecastView {
     pub alert_provider: Option<&'static str>,
     /// The card of the current conditions, with a forecast.
     pub current: Option<CurrentView>,
-    /// The columns of the hours ahead, the hour under way first. They are
-    /// here whether the card is expanded or not, and drawn only when it is.
+    /// The title of the hours card: `Next 24 hours`, or the date of the
+    /// pressed day, such as `Friday, November 27`.
+    pub hours_title: String,
+    /// Whether the hours card has the button that goes back to the next 24
+    /// hours, which it has only while a day is pressed.
+    pub hours_back: bool,
+    /// The index of the column of `hourly` that the strip shows at its left
+    /// end when it opens: 0 for the next 24 hours, and for a pressed day
+    /// its first column of 6 AM or later, so that the night hours lie one
+    /// scroll to the left.
+    pub hours_open_at: usize,
+    /// The columns of the hours card: the next 24 hours, the hour under
+    /// way first, or with a day pressed that day's hours from midnight.
     pub hourly: Vec<HourView>,
-    /// With a forecast that has no hour left ahead, the note that says so.
+    /// With a forecast that has no hour to show, the note that says so.
     pub hourly_note: Option<&'static str>,
-    /// The columns of the row of the days ahead, the earliest first.
+    /// The columns of the row of the days ahead, tomorrow first.
     pub daily: Vec<DayView>,
     /// The text forecast of the same days, one block each, which the
     /// expanded card of the days shows.
     pub daily_texts: Vec<DayText>,
     /// With a forecast that has no day left ahead, the note that says so.
     pub daily_note: Option<&'static str>,
+    /// The date of the pressed day, or none. It is none also when the date
+    /// asked for is no longer in the row, so that a day that has gone by
+    /// cannot stay pressed with no column to show it.
+    pub pressed: Option<Date>,
     /// Without a forecast, the text of the one card of the body: why there
     /// is none.
     pub message: Option<String>,
@@ -350,8 +370,14 @@ pub struct ForecastView {
 /// bottom.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HourView {
-    /// `Now` for the hour under way, else its start on the clock.
+    /// `Now` for the hour under way, else its start on the clock, or for an
+    /// hour that starts at midnight the short weekday of the day it starts.
     pub time: String,
+    /// Whether the column starts a new day: its hour starts at midnight
+    /// where the place is and it is not the hour under way. Its time is
+    /// then the weekday, so that the user sees where the next day starts
+    /// with no label above the columns.
+    pub day_start: bool,
     /// The icon file of the hour's condition, by day or by night.
     pub icon: &'static str,
     /// The temperature without the unit's letter, such as `37°`.
@@ -363,8 +389,10 @@ pub struct HourView {
 /// One column of the row of the days ahead, its parts from top to bottom.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DayView {
-    /// `Today`, or the short weekday name of a later date.
+    /// The short weekday name of the date.
     pub day: String,
+    /// Whether this is the pressed day, whose column is marked.
+    pub marked: bool,
     /// The day's icon file, always the daytime one.
     pub icon: &'static str,
     /// The words shown when the pointer rests on the icon: the name of the
@@ -554,16 +582,20 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
     let alert_provider = inputs.alert_source.provider;
     match inputs.model {
         Some(model) => {
-            let hourly = hourly_columns(model, inputs);
             // The place's date of now, not the UTC date: in the evening west
             // of Greenwich the UTC date is already tomorrow's.
             let today = date_in(inputs.now, inputs.zone);
             let days = days_ahead(model, inputs.now, today);
+            let pressed = inputs
+                .expansions
+                .pressed
+                .filter(|date| days.iter().any(|day| day.date == *date));
+            let hours = hours_card(model, inputs, pressed);
             let bars = bars(&days);
             let daily = days
                 .iter()
                 .zip(bars)
-                .map(|(entry, bar)| day_view(entry, today, inputs.unit, bar))
+                .map(|(entry, bar)| day_view(entry, pressed, inputs.unit, bar))
                 .collect();
             let daily_texts = days
                 .iter()
@@ -574,11 +606,15 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 alerts,
                 alert_provider,
                 current: Some(current_view(model, inputs)),
-                hourly_note: hourly.is_empty().then_some(NO_HOURLY),
-                hourly,
+                hours_title: hours.title,
+                hours_back: pressed.is_some(),
+                hours_open_at: hours.open_at,
+                hourly_note: hours.columns.is_empty().then_some(NO_HOURLY),
+                hourly: hours.columns,
                 daily_note: days.is_empty().then_some(NO_DAILY),
                 daily,
                 daily_texts,
+                pressed,
                 message: None,
                 menu: true,
                 current_expanded: inputs.expansions.current,
@@ -591,11 +627,15 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             alerts,
             alert_provider,
             current: None,
+            hours_title: HOURS_TITLE.to_owned(),
+            hours_back: false,
+            hours_open_at: 0,
             hourly: Vec::new(),
             hourly_note: None,
             daily: Vec::new(),
             daily_texts: Vec::new(),
             daily_note: None,
+            pressed: None,
             message: Some(no_forecast_message(inputs)),
             menu: true,
             current_expanded: false,
@@ -781,6 +821,64 @@ fn clock_24(time: Time, zone: &TimeZone) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
+/// The contents of the hours card apart from its note.
+struct HoursCard {
+    title: String,
+    open_at: usize,
+    columns: Vec<HourView>,
+}
+
+/// The hours card: with no day pressed the next 24 hours under their own
+/// title, opened at the hour under way; with a day pressed that day's
+/// hours under its date, opened at its morning.
+fn hours_card(model: &Forecast, inputs: &Inputs, pressed: Option<Date>) -> HoursCard {
+    let Some(date) = pressed else {
+        return HoursCard {
+            title: HOURS_TITLE.to_owned(),
+            open_at: 0,
+            columns: hourly_columns(model, inputs),
+        };
+    };
+    // The date of an hour is its date where the place is: by the UTC date,
+    // the evening hours of a day west of Greenwich would fall on the next.
+    let mut hours: Vec<&HourlyEntry> = model
+        .hourly
+        .entries
+        .iter()
+        .filter(|entry| date_in(entry.start, inputs.zone) == Some(date))
+        .collect();
+    hours.sort_by_key(|entry| entry.start);
+    // With no hour from the morning on, as when the forecast ends before
+    // it, the strip opens at its left end.
+    let open_at = hours
+        .iter()
+        .position(|entry| hour_in(entry.start, inputs.zone).is_some_and(|hour| hour >= MORNING))
+        .unwrap_or(0);
+    HoursCard {
+        title: long_date(date),
+        open_at,
+        columns: hours
+            .into_iter()
+            .map(|entry| hour_view(entry, inputs))
+            .collect(),
+    }
+}
+
+/// The hour of the day at which the strip of a pressed day opens, so that
+/// the hours that the user is likely to want are in view at the press.
+const MORNING: i8 = 6;
+
+/// The title of the hours card for a pressed day: the weekday and the
+/// month in full and the day of the month, such as `Friday, November 27`.
+pub fn long_date(date: Date) -> String {
+    format!(
+        "{}, {} {}",
+        date.weekday_name(),
+        date.month_name(),
+        date.day
+    )
+}
+
 /// The columns of the strip of the hours ahead: the first hours, in time
 /// order, that have not ended at now. Hours that ended are left out, so
 /// that a forecast kept from long ago shows fewer columns rather than stale
@@ -802,46 +900,70 @@ fn hourly_columns(model: &Forecast, inputs: &Inputs) -> Vec<HourView> {
 
 /// One column of the strip. The values are the hour's own, not those of the
 /// current conditions, and its icon is the plain file of its condition by
-/// day or by night: an hour ahead does not show where the moon stands.
+/// day or by night: an hour ahead does not show where the moon stands. The
+/// hour under way keeps `Now` also when it starts at midnight: the strip
+/// starts there, so there is no earlier day to set it apart from.
 fn hour_view(entry: &HourlyEntry, inputs: &Inputs) -> HourView {
-    let time = if entry.start <= inputs.now {
+    let under_way = entry.start <= inputs.now;
+    let day_start = !under_way && starts_day(entry.start, inputs.zone);
+    let time = if under_way {
         NOW.to_owned()
+    } else if day_start {
+        // The weekday also on the 24-hour clock, in place of `00:00`.
+        date_in(entry.start, inputs.zone).map_or_else(String::new, day_name)
     } else {
         time_on(entry.start, inputs.zone, inputs.clock)
     };
     HourView {
         time,
+        day_start,
         icon: icons::entry(entry.condition, entry.is_day),
         temperature: degrees(entry.temperature_c, inputs.unit),
         precipitation: chance(entry.precip_chance_pct),
     }
 }
 
+/// Whether `time` is midnight in `zone`, the start of a day there.
+fn starts_day(time: Time, zone: &TimeZone) -> bool {
+    let Ok(instant) = Timestamp::from_second(time.unix()) else {
+        return false;
+    };
+    let local = zone.to_datetime(instant);
+    local.hour() == 0 && local.minute() == 0 && local.second() == 0
+}
+
+/// The hour of the day of `time` in `zone`, from 0 to 23. A time too far
+/// from the present for the zone database has none.
+fn hour_in(time: Time, zone: &TimeZone) -> Option<i8> {
+    let instant = Timestamp::from_second(time.unix()).ok()?;
+    Some(zone.to_datetime(instant).hour())
+}
+
 /// The days that the row and the text blocks show: the first days, in date
-/// order, that have not ended at `now` and are not before `today`, the
-/// place's date of now. As with the hours, a day that ended is left out
-/// rather than shown as if it were still ahead. A day of the forecast ends
-/// at 6 AM of the next day, so after midnight yesterday has not ended yet;
-/// without the date the row would start with yesterday and put `Today`
-/// second, under a card that already gives today's high and low.
+/// order, that have not ended at `now` and are after `today`, the place's
+/// date of now. Today is left out because the card of the current
+/// conditions already gives its high and low, so the row starts tomorrow.
+/// As with the hours, a day that ended is left out rather than shown as if
+/// it were still ahead. The date is needed besides the end: a day of the
+/// forecast ends at 6 AM of the next day, so after midnight yesterday and
+/// today have both not ended yet.
 fn days_ahead(model: &Forecast, now: Time, today: Option<Date>) -> Vec<&DailyEntry> {
     let mut ahead: Vec<&DailyEntry> = model
         .daily
         .entries
         .iter()
-        .filter(|entry| entry.end > now && today.is_none_or(|today| entry.date >= today))
+        .filter(|entry| entry.end > now && today.is_none_or(|today| entry.date > today))
         .collect();
     ahead.sort_by_key(|entry| entry.date);
     ahead.truncate(DAILY_COLUMNS);
     ahead
 }
 
-/// One column of the row of the days. `today` is the place's date of now,
-/// when the clock is within the range of dates the zone database can
-/// convert.
-fn day_view(entry: &DailyEntry, today: Option<Date>, unit: Unit, bar: Option<Bar>) -> DayView {
+/// One column of the row of the days, marked when its date is `pressed`.
+fn day_view(entry: &DailyEntry, pressed: Option<Date>, unit: Unit, bar: Option<Bar>) -> DayView {
     DayView {
-        day: day_name(entry.date, today),
+        day: day_name(entry.date),
+        marked: pressed == Some(entry.date),
         // A day's icon is always the daytime one: the column stands for the
         // whole day, not for the hour that is under way.
         icon: icons::entry(entry.condition, true),
@@ -915,14 +1037,11 @@ fn day_text(entry: &DailyEntry, today: Option<Date>, unit: Unit) -> DayText {
     }
 }
 
-/// `Today` or the short weekday name of `date`, counted from the place's
-/// date of now. The day after today has its weekday too: `Tomorrow` would
-/// not fit a fifth of the row.
-pub fn day_name(date: Date, today: Option<Date>) -> String {
-    match today {
-        Some(today) if date == today => TODAY.to_owned(),
-        _ => WEEKDAYS[date.weekday_from_monday()].to_owned(),
-    }
+/// The short weekday name of `date`, which names each day of the row and
+/// the first hour of a day in the strip. Tomorrow has its weekday too:
+/// `Tomorrow` would not fit a fifth of the row.
+pub fn day_name(date: Date) -> String {
+    WEEKDAYS[date.weekday_from_monday()].to_owned()
 }
 
 /// `Today` or the full weekday name of `date`, for the title of a text
@@ -1287,7 +1406,7 @@ mod tests {
 
     /// The model that an expected popup file names, from the same recorded
     /// answers as the expected model files.
-    fn model_of(name: &str) -> Forecast {
+    pub(super) fn model_of(name: &str) -> Forecast {
         match name {
             "denver/model.json" => sample_model(),
             "leadville/model.json" => second_sample_model(),
@@ -1296,8 +1415,36 @@ mod tests {
                 current: None,
                 ..sample_model()
             },
+            "denver/model.json with the texts and hours of denver-texts" => texts_model(),
             other => panic!("no model for {other}"),
         }
+    }
+
+    /// The Denver model with the gaps of the case `denver-texts`: Wednesday
+    /// with an unnamed night, Thursday with the night's text alone, Friday
+    /// with no text at all, and no hour from 7 AM UTC on Saturday the 28th,
+    /// so that Saturday, the last day of the row, has no hour to show.
+    fn texts_model() -> Forecast {
+        let mut model = sample_model();
+        let date = |day| Date {
+            year: 2026,
+            month: 11,
+            day,
+        };
+        for entry in &mut model.daily.entries {
+            if entry.date == date(25) {
+                entry.night_name = None;
+            } else if entry.date == date(26) {
+                entry.day_text = None;
+            } else if entry.date == date(27) {
+                entry.day_text = None;
+                entry.night_text = None;
+                entry.night_name = None;
+            }
+        }
+        let end = time_of("2026-11-28T07:00:00Z");
+        model.hourly.entries.retain(|entry| entry.start < end);
+        model
     }
 
     fn error_of(value: &Value) -> Option<ProviderError> {
@@ -1319,8 +1466,10 @@ mod tests {
         Time::from_unix(instant.as_second())
     }
 
-    /// The cases of the expected forecast pages of version 0.2.
-    const FORECAST_CASES: [&str; 12] = [
+    /// The cases of the expected forecast pages of version 0.2. The page of
+    /// London, from the other provider, is only in the revised form, which
+    /// is the one these tests read.
+    pub(super) const FORECAST_CASES: [&str; 15] = [
         "denver",
         "leadville",
         "denver-named",
@@ -1333,12 +1482,21 @@ mod tests {
         "denver-morning-failed",
         "denver-after-midnight",
         "denver-week-later-failed-24h",
+        "denver-midnight",
+        "denver-texts",
+        "london",
     ];
 
     /// The forecast page of one expected forecast file of version 0.2, in
     /// its revised form, from its inputs, with the expected file.
-    fn forecast_of(case: &str) -> (ForecastView, Value) {
+    pub(super) fn forecast_of(case: &str) -> (ForecastView, Value) {
         let file = v02::expected(&format!("expected/forecast/{case}.json"));
+        (page_of(&file, None), file["view"].clone())
+    }
+
+    /// The forecast page of the inputs of the expected forecast file
+    /// `file`, with the day `pressed` pressed.
+    pub(super) fn page_of(file: &Value, pressed: Option<Date>) -> ForecastView {
         let input = &file["input"];
         let model = input["model"].as_str().map(model_of);
         let error = error_of(&input["last_error"]);
@@ -1371,15 +1529,56 @@ mod tests {
                 input["latitude"].as_f64().unwrap(),
                 input["longitude"].as_f64().unwrap(),
             )),
-            expansions: Expansions::default(),
+            expansions: Expansions {
+                pressed,
+                ..Expansions::default()
+            },
             alert_source: &NO_ALERT_SOURCE,
         };
-        (forecast_view(&inputs), file["view"].clone())
+        forecast_view(&inputs)
+    }
+
+    /// Each press of each case of the expected forecast pages in both
+    /// units: the file name, the pressed date, the page computed with that
+    /// day pressed, and the expected page of the press.
+    pub(super) fn each_press(
+        cases: &[&str],
+        mut check: impl FnMut(&str, Date, ForecastView, Value),
+    ) {
+        for case in cases {
+            for unit in ["fahrenheit", "celsius"] {
+                let name = format!("{case}-{unit}");
+                let file = v02::expected(&format!("expected/forecast/{name}.json"));
+                for press in file["presses"].as_array().unwrap() {
+                    let date = date_of(press["pressed"].as_str().unwrap());
+                    let label = format!("{name} {date}");
+                    check(
+                        &label,
+                        date,
+                        page_of(&file, Some(date)),
+                        press["view"].clone(),
+                    );
+                }
+            }
+        }
+    }
+
+    /// The date written `YYYY-MM-DD`.
+    pub(super) fn date_of(text: &str) -> Date {
+        let parts: Vec<&str> = text.split('-').collect();
+        Date {
+            year: parts[0].parse().unwrap(),
+            month: parts[1].parse().unwrap(),
+            day: parts[2].parse().unwrap(),
+        }
     }
 
     /// Each case of the expected forecast pages in both units, by its file
     /// name.
-    fn each_forecast_case(cases: &[&str], mut check: impl FnMut(&str, ForecastView, Value)) {
+    pub(super) fn each_forecast_case(
+        cases: &[&str],
+        mut check: impl FnMut(&str, ForecastView, Value),
+    ) {
         for case in cases {
             for unit in ["fahrenheit", "celsius"] {
                 let name = format!("{case}-{unit}");
@@ -1440,25 +1639,33 @@ mod tests {
 
     /// The fields of the forecast page that the expected forecast files
     /// hold.
-    const EXPECTED_FIELDS: [&str; 7] = [
+    const EXPECTED_FIELDS: [&str; 11] = [
         "header",
         "current",
+        "hours_title",
+        "hours_back",
+        "hours_open_at",
         "hourly",
         "hourly_note",
         "daily",
-        "daily_texts",
+        "daily_text",
         "daily_note",
+        "pressed",
     ];
 
-    /// The other fields of the forecast page: the alert block, which the
-    /// alert cases hold, the text of the one card without a forecast, the
-    /// menu, and whether each of the two cards is expanded.
-    const OTHER_FIELDS: [&str; 5] = [
+    /// The other fields of the forecast page: the alert block and the
+    /// provider of the alerts, which the alert cases hold, the text of the
+    /// one card without a forecast, the menu, whether each of the two cards
+    /// is expanded, and the text blocks that the expanded card of the days
+    /// shows.
+    const OTHER_FIELDS: [&str; 7] = [
         "alerts",
+        "alert_provider",
         "message",
         "menu",
         "current_expanded",
         "daily_expanded",
+        "daily_texts",
     ];
 
     /// The names of the fields of a page as plain data, in name order.
@@ -1475,36 +1682,70 @@ mod tests {
         names
     }
 
+    /// Every way in which the whole forecast page `view` differs from the
+    /// expected page `expected`, field by field: a field of the file that
+    /// the page lacks, a field of the page in neither list, and each value
+    /// that differs, texts exactly and numbers within the bound. The fields
+    /// that the file does not hold must have the values of a page with no
+    /// alert list, a forecast, and both cards collapsed.
+    pub(super) fn whole_page_differences(view: &ForecastView, expected: &Value) -> Vec<String> {
+        let mut out = Vec::new();
+        if field_names(expected) != sorted(&EXPECTED_FIELDS) {
+            out.push(format!(
+                "the file has the fields {:?}",
+                field_names(expected)
+            ));
+        }
+        let mut page = to_json(view);
+        let fields = page.as_object_mut().unwrap();
+        for (field, value) in [
+            ("alerts", to_json(&AlertsView::default())),
+            ("alert_provider", Value::Null),
+            ("message", Value::Null),
+            ("menu", Value::Bool(true)),
+            ("current_expanded", Value::Bool(false)),
+            ("daily_expanded", Value::Bool(false)),
+        ] {
+            if fields.get(field) != Some(&value) {
+                out.push(format!("{field}: {:?}", fields.get(field)));
+            }
+        }
+        for other in OTHER_FIELDS {
+            fields.remove(other);
+        }
+        let names = field_names(&page);
+        for field in EXPECTED_FIELDS {
+            if !names.iter().any(|name| name == field) {
+                out.push(format!("{field}: not on the page"));
+            }
+        }
+        for name in names {
+            if !EXPECTED_FIELDS.contains(&name.as_str()) {
+                out.push(format!("{name}: in neither list of fields"));
+            }
+        }
+        crate::testing::differences(&page, expected, "$", &mut out);
+        out
+    }
+
     // For every case of the expected forecast pages of 0.2 in both units,
-    // the whole forecast page, written out as plain data, equals the page
-    // of the file field by field: each field of the file is on the page,
-    // down to each tile and each column, with its value, texts exactly and
-    // numbers within the bound. Leaving any field out of the page fails
-    // here. The page has no field beyond those of the file but the alert
-    // block, empty with no alert list, the menu, the text of the card
-    // without a forecast, none here since each case has one, and the two
-    // expansions, both collapsed as when the popup opens.
+    // with no day pressed, the whole forecast page, written out as plain
+    // data, equals the page of the file field by field: each field of the
+    // file is on the page, down to each tile and each column, with its
+    // value, texts exactly and numbers within the bound. Leaving any field
+    // out of the page fails here. The page has no field beyond those of the
+    // file but the alert block, empty with no alert list, and its provider,
+    // none here, the menu, the text of the card without a forecast, none
+    // here since each case has one, the two expansions, both collapsed as
+    // when the popup opens, and the text blocks of the expanded card.
     #[test]
     fn every_forecast_page_matches_its_expected_page_field_by_field() {
-        let mut all = EXPECTED_FIELDS.to_vec();
-        all.extend(OTHER_FIELDS);
+        let mut all = Vec::new();
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
-            assert_eq!(field_names(&expected), sorted(&EXPECTED_FIELDS), "{name}");
-            let mut page = to_json(&view);
-            assert_eq!(field_names(&page), sorted(&all), "{name}");
-            let fields = page.as_object_mut().unwrap();
-            assert_eq!(fields["alerts"], to_json(&AlertsView::default()), "{name}");
-            assert_eq!(fields["message"], Value::Null, "{name}");
-            assert_eq!(fields["menu"], Value::Bool(true), "{name}");
-            assert_eq!(fields["current_expanded"], Value::Bool(false), "{name}");
-            assert_eq!(fields["daily_expanded"], Value::Bool(false), "{name}");
-            for other in OTHER_FIELDS {
-                fields.remove(other);
-            }
-            let mut out = Vec::new();
-            crate::testing::differences(&page, &expected, "$", &mut out);
-            assert!(out.is_empty(), "{name}: {out:?}");
+            let out = whole_page_differences(&view, &expected);
+            all.extend(out.into_iter().map(|line| format!("{name}: {line}")));
         });
+        assert!(all.is_empty(), "{}", all.join("\n"));
     }
 
     // For each alert case of 0.2, with no forecast and with the Denver
@@ -1589,7 +1830,9 @@ mod tests {
 
     // Columns come in time order whatever the order of the forecast's
     // entries, and an hour that ends exactly now is over: the next hour is
-    // `Now`, and each later one shows its start on the clock.
+    // `Now`, and each later one shows its start on the clock, but the hour
+    // that starts at midnight where the place is shows the weekday of the
+    // day it starts.
     #[test]
     fn hourly_columns_are_in_time_order_and_drop_an_hour_that_just_ended() {
         let mut model = sample_model();
@@ -1610,7 +1853,14 @@ mod tests {
             .map(|entry| entry.start)
             .collect();
         starts.sort();
-        let times: Vec<String> = starts[1..24].iter().map(|t| clock(*t, &zone)).collect();
+        let times: Vec<String> = starts[1..24]
+            .iter()
+            .map(|t| match clock(*t, &zone).as_str() {
+                "12 AM" => day_name(date_in(*t, &zone).unwrap()),
+                other => other.to_owned(),
+            })
+            .collect();
+        assert!(times.iter().any(|time| time == "Tue"), "{times:?}");
         let shown: Vec<String> = columns[1..].iter().map(|c| c.time.clone()).collect();
         assert_eq!(shown, times);
     }
@@ -1641,11 +1891,10 @@ mod tests {
         assert!(dry > 0, "a dry hour occurs");
     }
 
-    // For the recorded Denver and Leadville forecasts in the evening, in
-    // both units, the row of the days equals the expected page: Monday's
-    // day period has ended at the place, so the first of the five columns
-    // is Tuesday's, named by its weekday although the UTC date is already
-    // Tuesday.
+    // For the recorded Denver and Leadville forecasts on Monday evening, in
+    // both units, the row of the days equals the expected page: it starts
+    // tomorrow, so the first of the five columns is Tuesday's, counted from
+    // the place's date although the UTC date is already Tuesday.
     #[test]
     fn the_days_of_denver_and_leadville_match_the_expected_forecast() {
         each_forecast_case(&["denver", "leadville"], |name, view, expected| {
@@ -1659,10 +1908,12 @@ mod tests {
         });
     }
 
-    // Days come in date order whatever the order of the forecast's entries,
-    // and a day that ends exactly now is over: the next day becomes the
-    // first column, and it is `Today` since now is the start of its date at
-    // the place; the day after it has its weekday.
+    // Days come in date order whatever the order of the forecast's entries.
+    // At 6 AM, when the first day ends, its date is yesterday and the
+    // second day's is today: the row leaves out both, the first because it
+    // has ended and the second because today's high and low are in the
+    // card of the current conditions, and starts with the third, tomorrow,
+    // by its weekday. The text blocks of the days start with the same day.
     #[test]
     fn days_are_in_date_order_and_drop_a_day_that_just_ended() {
         let mut model = sample_model();
@@ -1676,30 +1927,26 @@ mod tests {
         assert_eq!(date_in(now, &zone), Some(second.date));
         let days: Vec<&str> = shown.daily.iter().map(|day| day.day.as_str()).collect();
         assert_eq!(days.len(), 5);
-        assert_eq!(days[0], "Today");
         let mut dates: Vec<Date> = model
             .daily
             .entries
             .iter()
-            .filter(|entry| entry.end > now)
+            .filter(|entry| entry.date > second.date)
             .map(|entry| entry.date)
             .collect();
         dates.sort();
-        let later: Vec<String> = dates[1..5]
-            .iter()
-            .map(|date| day_name(*date, None))
-            .collect();
-        assert_eq!(days[1..], later);
+        assert_eq!(dates[0], second.date.next_day());
+        let shown_dates: Vec<String> = dates[..5].iter().map(|date| day_name(*date)).collect();
+        assert_eq!(days, shown_dates);
         let titles: Vec<&str> = shown.daily_texts.iter().map(|t| t.day.as_str()).collect();
-        assert_eq!(titles[0], "Today");
-        assert_eq!(titles[1], long_day_name(dates[1], None));
+        assert_eq!(titles[0], long_day_name(dates[0], None));
     }
 
     // The day of a column is counted from the place's date, not from the
     // UTC date: at 6 PM in Denver on Monday 23 November 2026 (Tuesday in
-    // UTC), the 23rd is Today and the 24th Tue, or Tuesday in a text
-    // block; each later date has its own weekday, across the end of a month
-    // and a leap day.
+    // UTC), tomorrow is the 24th, Tue, or Tuesday in a text block, and the
+    // row has no `Today`; each later date has its own weekday, across the
+    // end of a month and a leap day.
     #[test]
     fn day_names_follow_the_date_of_the_place() {
         let zone = place_zone(Some("America/Denver"), None);
@@ -1708,8 +1955,8 @@ mod tests {
         let date = |year, month, day| Date { year, month, day };
         assert_eq!(today, Some(date(2026, 11, 23)));
         assert_eq!(date_in(evening, &TimeZone::UTC), Some(date(2026, 11, 24)));
-        assert_eq!(day_name(date(2026, 11, 23), today), "Today");
-        assert_eq!(long_day_name(date(2026, 11, 23), today), "Today");
+        assert_eq!(today.map(Date::next_day), Some(date(2026, 11, 24)));
+        assert_eq!(day_name(date(2026, 11, 23)), "Mon");
         let weekdays = [
             (date(2026, 11, 24), "Tue", "Tuesday"),
             (date(2026, 11, 25), "Wed", "Wednesday"),
@@ -1724,16 +1971,16 @@ mod tests {
             (date(1969, 12, 31), "Wed", "Wednesday"),
         ];
         for (day, short, long) in weekdays {
-            assert_eq!(day_name(day, today), short, "{day}");
+            assert_eq!(day_name(day), short, "{day}");
             assert_eq!(long_day_name(day, today), long, "{day}");
         }
     }
 
     // For every case of the expected pages of 0.2 in both units, the row of
     // the days equals the expected one, the two ends of each bar as numbers:
-    // in the evening the first column is the next day's weekday, in the
-    // morning `Today`, and `Tomorrow` is never written; a week later there
-    // is no column and the note instead.
+    // the first column is tomorrow's weekday in the evening, in the morning
+    // and after midnight alike, and neither `Today` nor `Tomorrow` is ever
+    // written; a week later there is no column and the note instead.
     #[test]
     fn every_row_of_days_matches_the_expected_forecast() {
         let mut firsts = BTreeSet::new();
@@ -1744,12 +1991,14 @@ mod tests {
                 Vec::<String>::new()
             );
             assert_eq!(to_json(&view.daily_note), expected["daily_note"], "{name}");
-            assert!(view.daily.iter().all(|day| day.day != "Tomorrow"), "{name}");
+            for word in [TODAY, "Tomorrow"] {
+                assert!(view.daily.iter().all(|day| day.day != word), "{name}");
+            }
             firsts.extend(view.daily.first().map(|day| day.day.clone()));
             notes.insert(view.daily_note.is_some());
         });
         assert!(
-            firsts.contains(TODAY) && firsts.contains("Tue"),
+            firsts.contains("Tue") && firsts.contains("Wed"),
             "{firsts:?}"
         );
         assert_eq!(notes.len(), 2, "both a row and the note occur");
@@ -2039,12 +2288,13 @@ mod tests {
         }
     }
 
-    // For every case of the revised expected pages in both units, each
-    // column of the strip, each day of the row and each text block has the
-    // icon of the expected page. With the hours and the days of a forecast
-    // given each of the 41 conditions in turn, a column shows the plain file
-    // of its hour's condition by day or by night, never a file of the
-    // moon's phase, and a day and its text block always the day file.
+    // For every case of the revised expected pages in both units, with no
+    // day pressed and with each day of the row pressed, each column of the
+    // hours card and each day of the row has the icon of the expected page.
+    // With the hours and the days of a forecast given each of the 41
+    // conditions in turn, a column shows the plain file of its hour's
+    // condition by day or by night, never a file of the moon's phase, and a
+    // day and its text block always the day file.
     #[test]
     fn every_icon_of_the_hours_and_the_days_is_the_file_of_its_condition() {
         let icons = |list: &Value| -> Vec<String> {
@@ -2054,14 +2304,21 @@ mod tests {
                 .map(|item| item["icon"].as_str().unwrap().to_owned())
                 .collect()
         };
-        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+        let mut pages = 0;
+        let mut check = |name: &str, view: ForecastView, expected: Value| {
             let hourly: Vec<&str> = view.hourly.iter().map(|c| c.icon).collect();
             let daily: Vec<&str> = view.daily.iter().map(|d| d.icon).collect();
-            let texts: Vec<&str> = view.daily_texts.iter().map(|b| b.icon).collect();
             assert_eq!(hourly, icons(&expected["hourly"]), "{name}");
             assert_eq!(daily, icons(&expected["daily"]), "{name}");
-            assert_eq!(texts, icons(&expected["daily_texts"]), "{name}");
+            pages += 1;
+        };
+        each_forecast_case(&FORECAST_CASES, &mut check);
+        each_press(&FORECAST_CASES, |name, _, view, expected| {
+            check(name, view, expected)
         });
+        // 30 pages with no day pressed, and five presses on each that has
+        // a row: all but the two cases of a week later.
+        assert_eq!(pages, 30 + 26 * 5);
 
         let zone = TimeZone::UTC;
         let none = BTreeSet::new();
@@ -3078,3 +3335,7 @@ mod tests {
         assert_eq!(when(Some("Etc/Unknown")), when(None));
     }
 }
+
+#[cfg(test)]
+#[path = "hours_view_tests.rs"]
+mod hours_view_tests;

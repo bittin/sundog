@@ -1,0 +1,416 @@
+//! The hours card and the row of days of the forecast page, as plain data.
+//! With no day pressed, the hours card holds the next 24 hours, the first
+//! hour of each new day named by its weekday; the row of days starts
+//! tomorrow. A press on a day of the row makes the card show that day's
+//! hours from midnight under its date, opened at the morning, and marks
+//! the day's column. Each is compared with the expected forecast pages,
+//! which hold every case with no day pressed and with each day of its row
+//! pressed in turn.
+
+use super::tests::{
+    FORECAST_CASES, date_of, each_forecast_case, each_press, model_of, page_of,
+    whole_page_differences,
+};
+use super::*;
+use crate::provider::sample_model;
+use crate::testing::{to_json, v02};
+use serde_json::Value;
+
+/// The fields of the page that make up the hours card.
+const HOURS_FIELDS: [&str; 5] = [
+    "hours_title",
+    "hours_back",
+    "hours_open_at",
+    "hourly",
+    "hourly_note",
+];
+
+/// The fields of the page that a press on a day changes or that say which
+/// day is pressed: the hours card, the row of days, and the pressed date.
+const PRESS_FIELDS: [&str; 8] = [
+    "hours_title",
+    "hours_back",
+    "hours_open_at",
+    "hourly",
+    "hourly_note",
+    "daily",
+    "daily_note",
+    "pressed",
+];
+
+/// Each way in which the fields `fields` of `view` differ from those of the
+/// expected page, numbers within the bound and texts exactly.
+fn differences_in(
+    fields: &[&str],
+    view: &ForecastView,
+    expected: &Value,
+    name: &str,
+) -> Vec<String> {
+    let page = to_json(view);
+    let mut out = Vec::new();
+    for field in fields {
+        crate::testing::differences(
+            &page[field],
+            &expected[field],
+            &format!("{name}: {field}"),
+            &mut out,
+        );
+    }
+    out
+}
+
+/// The expected forecast file of a case and unit, such as `denver-celsius`.
+fn file_of(name: &str) -> Value {
+    v02::expected(&format!("expected/forecast/{name}.json"))
+}
+
+/// The place's date of tomorrow at the `now` of an expected forecast file,
+/// in the zone of its model.
+fn tomorrow_of(file: &Value) -> Date {
+    let model = model_of(file["input"]["model"].as_str().unwrap());
+    let zone = place_zone(model.time_zone.as_deref(), None);
+    date_in(model_now(file), &zone).unwrap().next_day()
+}
+
+// For every case of the expected forecast pages in both units, with no day
+// pressed, the hours card equals the expected one: the title `Next 24
+// hours` with no button back to it, the strip open at its left end, and
+// each column with its time and whether it starts a day, London's from the
+// other provider among them. The hour that starts at midnight shows the
+// weekday on both clocks, never `12 AM` or `00:00`, and the hour under way
+// stays `Now` with no mark also when it starts at midnight.
+#[test]
+fn the_hours_card_with_no_day_pressed_matches_the_expected_page() {
+    let mut marks_on_24_hours = 0;
+    let mut marks = 0;
+    each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+        let out = differences_in(&HOURS_FIELDS, &view, &expected, name);
+        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(view.hours_title, HOURS_TITLE, "{name}");
+        assert!(!view.hours_back, "{name}");
+        assert_eq!(view.hours_open_at, 0, "{name}");
+        assert_eq!(view.pressed, None, "{name}");
+        for column in &view.hourly {
+            assert!(
+                !["12 AM", "00:00"].contains(&column.time.as_str()),
+                "{name}"
+            );
+            if column.day_start {
+                assert!(WEEKDAYS.contains(&column.time.as_str()), "{name}");
+                marks += 1;
+                if file_of(name)["input"]["clock"] == "24" {
+                    marks_on_24_hours += 1;
+                }
+            }
+        }
+        if name.starts_with("denver-midnight") {
+            assert_eq!(view.hourly[0].time, NOW, "{name}");
+            assert!(view.hourly.iter().all(|column| !column.day_start), "{name}");
+        }
+    });
+    assert!(
+        marks > 0 && marks_on_24_hours > 0,
+        "{marks} {marks_on_24_hours}"
+    );
+}
+
+// For every case of the expected forecast pages in both units, with no day
+// pressed, the row of days equals the expected one with no column marked,
+// and it starts tomorrow at the place: in the evening, in the morning and
+// after midnight alike. The bars are those of the days shown, and the card
+// of the current conditions keeps today's high and low.
+#[test]
+fn the_row_of_days_starts_tomorrow_with_no_day_marked() {
+    let mut firsts = 0;
+    let mut todays = 0;
+    each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+        let out = differences_in(&["daily", "daily_note"], &view, &expected, name);
+        assert!(out.is_empty(), "{out:?}");
+        assert!(view.daily.iter().all(|day| !day.marked), "{name}");
+        let file = file_of(name);
+        if let Some(first) = view.daily.first() {
+            assert_eq!(first.day, day_name(tomorrow_of(&file)), "{name}");
+            firsts += 1;
+        }
+        let current = view.current.as_ref().unwrap();
+        let (high, low) = (&expected["current"]["high"], &expected["current"]["low"]);
+        assert_eq!(to_json(&current.high), *high, "{name}");
+        assert_eq!(to_json(&current.low), *low, "{name}");
+        if current.high.is_some() {
+            todays += 1;
+        }
+    });
+    assert_eq!(firsts, 26, "every case but a week later has a row");
+    // In the morning, after midnight and in London, the forecast has a day
+    // for today, whose high and low the card keeps.
+    assert_eq!(todays, 10);
+}
+
+// The bars of the row take their scale from the days shown alone: on
+// Tuesday morning in Denver, a high of 40 °C today, outside the range of
+// every day of the row, moves no bar, since today is not in the row; the
+// card of the current conditions shows it.
+#[test]
+fn todays_values_take_no_part_in_the_scale_of_the_bars() {
+    let file = file_of("denver-morning-fahrenheit");
+    let mut model = sample_model();
+    let before = page_of(&file, None);
+    let zone = place_zone(model.time_zone.as_deref(), None);
+    let today = date_in(model_now(&file), &zone).unwrap();
+    let entry = model
+        .daily
+        .entries
+        .iter_mut()
+        .find(|entry| entry.date == today)
+        .unwrap();
+    entry.temp_high_c = Some(40.0);
+    let none = BTreeSet::new();
+    let inputs = Inputs {
+        model: Some(&model),
+        now: model_now(&file),
+        unit: Unit::Fahrenheit,
+        refresh_minutes: 15,
+        place_name: None,
+        place: Some("39.74,-104.99"),
+        error: None,
+        zone: &zone,
+        alerts: None,
+        alert_error: None,
+        expanded: &none,
+        all_alerts: false,
+        clock: Clock::Twelve,
+        decimal_mark: DecimalMark::Point,
+        coordinates: Some((39.74, -104.99)),
+        expansions: Expansions::default(),
+        alert_source: &NO_ALERT_SOURCE,
+    };
+    let after = forecast_view(&inputs);
+    let bars = |page: &ForecastView| page.daily.iter().map(|day| day.bar).collect::<Vec<_>>();
+    assert_eq!(bars(&after), bars(&before));
+    let high = after.current.unwrap().high.unwrap();
+    assert_eq!(high, "High 104°");
+}
+
+/// The `now` of an expected forecast file.
+fn model_now(file: &Value) -> Time {
+    let now: jiff::Timestamp = file["input"]["now"].as_str().unwrap().parse().unwrap();
+    Time::from_unix(now.as_second())
+}
+
+// For each day of the row of every case of the expected forecast pages in
+// both units, the page with that day pressed equals the expected page of
+// the press in its hours card, its row and its pressed date: the title is
+// the day's date in full, with the button back to the next 24 hours; the
+// strip holds the day's hours from midnight, by the place's date, the
+// first named by the weekday, and opens at the first hour of 6 AM or
+// later; only the pressed day is marked. The header and the card of the
+// current conditions are those of the page with no day pressed.
+#[test]
+fn each_day_pressed_shows_its_hours_and_is_marked() {
+    let mut presses = 0;
+    each_press(&FORECAST_CASES, |name, date, view, expected| {
+        let out = differences_in(&PRESS_FIELDS, &view, &expected, name);
+        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(view.pressed, Some(date), "{name}");
+        assert_eq!(view.hours_title, long_date(date), "{name}");
+        assert!(view.hours_back, "{name}");
+        let marked: Vec<&str> = view
+            .daily
+            .iter()
+            .filter(|day| day.marked)
+            .map(|day| day.day.as_str())
+            .collect();
+        assert_eq!(marked, [day_name(date)], "{name}");
+        if let Some(first) = view.hourly.first() {
+            assert!(first.day_start && first.time == day_name(date), "{name}");
+            assert!(
+                view.hourly[1..].iter().all(|column| !column.day_start),
+                "{name}"
+            );
+            assert!(
+                view.hourly.iter().all(|column| column.time != NOW),
+                "{name}"
+            );
+        }
+        let unpressed = page_of(&file_of(name.split(' ').next().unwrap()), None);
+        assert_eq!(view.header, unpressed.header, "{name}");
+        assert_eq!(view.current, unpressed.current, "{name}");
+        presses += 1;
+    });
+    // Five days in the row of each case and unit, but a week later.
+    assert_eq!(presses, 26 * 5);
+}
+
+// The three presses that the expected pages single out: Monday of the case
+// after midnight, whose forecast ends at 5 AM, has six columns and opens
+// at its left end; Saturday of the case with the gaps in its texts and
+// hours has no hour, so the card has the note under Saturday's date with
+// the button back; and a day with all its hours opens at 6 AM, the seventh
+// column.
+#[test]
+fn a_pressed_day_with_few_hours_or_none_keeps_its_title_and_button() {
+    let monday = page_of(
+        &file_of("denver-after-midnight-celsius"),
+        Some(date_of("2026-11-30")),
+    );
+    assert_eq!(monday.hourly.len(), 6);
+    assert_eq!(monday.hours_open_at, 0);
+    assert_eq!(monday.hours_title, "Monday, November 30");
+
+    let saturday = page_of(
+        &file_of("denver-texts-fahrenheit"),
+        Some(date_of("2026-11-28")),
+    );
+    assert!(saturday.hourly.is_empty());
+    assert_eq!(saturday.hourly_note, Some(NO_HOURLY));
+    assert_eq!(saturday.hours_title, "Saturday, November 28");
+    assert!(saturday.hours_back);
+    assert_eq!(saturday.hours_open_at, 0);
+
+    let friday = page_of(&file_of("denver-fahrenheit"), Some(date_of("2026-11-27")));
+    assert_eq!(friday.hours_title, "Friday, November 27");
+    assert_eq!(friday.hourly.len(), 24);
+    assert_eq!(friday.hours_open_at, 6);
+    assert_eq!(friday.hourly[6].time, "6 AM");
+}
+
+// A date that the row does not show is no pressed day: today, the day
+// after the last day of the row, and a day long past each give the page
+// with no day pressed, so a day that has gone by cannot stay pressed with
+// no column to show it. With no forecast there is no row, and no day is
+// pressed either.
+#[test]
+fn a_date_outside_the_row_is_no_pressed_day() {
+    let file = file_of("denver-fahrenheit");
+    let unpressed = page_of(&file, None);
+    for date in ["2026-11-23", "2026-11-29", "2025-01-01"] {
+        let page = page_of(&file, Some(date_of(date)));
+        assert_eq!(page, unpressed, "{date}");
+    }
+    let week_later = file_of("denver-week-later-fahrenheit");
+    let page = page_of(&week_later, Some(date_of("2026-11-24")));
+    assert_eq!(page.pressed, None);
+    assert_eq!(page.hours_title, HOURS_TITLE);
+
+    let zone = TimeZone::UTC;
+    let none = BTreeSet::new();
+    let without = forecast_view(&Inputs {
+        model: None,
+        now: model_now(&file),
+        unit: Unit::Fahrenheit,
+        refresh_minutes: 15,
+        place_name: None,
+        place: Some("39.74,-104.99"),
+        error: None,
+        zone: &zone,
+        alerts: None,
+        alert_error: None,
+        expanded: &none,
+        all_alerts: false,
+        clock: Clock::Twelve,
+        decimal_mark: DecimalMark::Point,
+        coordinates: None,
+        expansions: Expansions {
+            pressed: Some(date_of("2026-11-24")),
+            ..Expansions::default()
+        },
+        alert_source: &NO_ALERT_SOURCE,
+    });
+    assert_eq!(without.pressed, None);
+    assert!(!without.hours_back);
+}
+
+// On the day the clocks go back in Denver, 1 November 2026, the day has 25
+// hours: pressed, it shows 25 columns from midnight, the hour from 1 AM
+// twice, and opens at 6 AM, the eighth column. The hours are counted by
+// the place's date, so the evening hours, which are already the next day
+// in UTC, are part of it.
+#[test]
+fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
+    let mut model = sample_model();
+    let zone = place_zone(Some("America/Denver"), None);
+    let hour = model.hourly.entries[0].clone();
+    // Midnight of 1 November in Denver is 06:00 UTC, still on summer time.
+    let start = time_of("2026-11-01T06:00:00Z");
+    model.hourly.entries = (0..30)
+        .map(|n| HourlyEntry {
+            start: start.plus(n * 3600),
+            end: start.plus((n + 1) * 3600),
+            ..hour.clone()
+        })
+        .collect();
+    let first = date_of("2026-11-01");
+    let day = model.daily.entries[0].clone();
+    model.daily.entries = (0..5)
+        .map(|n| DailyEntry {
+            date: Date::from_days(first.to_days() + n),
+            start: start.plus(n * 86_400),
+            end: start.plus((n + 1) * 86_400),
+            ..day.clone()
+        })
+        .collect();
+    let none = BTreeSet::new();
+    let page = forecast_view(&Inputs {
+        model: Some(&model),
+        now: time_of("2026-10-31T18:00:00Z"),
+        unit: Unit::Fahrenheit,
+        refresh_minutes: 15,
+        place_name: None,
+        place: Some("39.74,-104.99"),
+        error: None,
+        zone: &zone,
+        alerts: None,
+        alert_error: None,
+        expanded: &none,
+        all_alerts: false,
+        clock: Clock::Twelve,
+        decimal_mark: DecimalMark::Point,
+        coordinates: None,
+        expansions: Expansions {
+            pressed: Some(first),
+            ..Expansions::default()
+        },
+        alert_source: &NO_ALERT_SOURCE,
+    });
+    assert_eq!(page.pressed, Some(first));
+    let times: Vec<&str> = page.hourly.iter().map(|c| c.time.as_str()).collect();
+    assert_eq!(times.len(), 25, "{times:?}");
+    assert_eq!(times[..4], ["Sun", "1 AM", "1 AM", "2 AM"]);
+    assert_eq!(times[24], "11 PM");
+    assert_eq!(page.hours_open_at, 7);
+    assert_eq!(times[7], "6 AM");
+}
+
+/// The moment written in RFC 3339, such as `2026-11-01T06:00:00Z`.
+fn time_of(text: &str) -> Time {
+    let instant: jiff::Timestamp = text.parse().unwrap();
+    Time::from_unix(instant.as_second())
+}
+
+// The title of a pressed day is its date in English: the weekday and the
+// month in full and the day of the month with no leading zero.
+#[test]
+fn the_title_of_a_pressed_day_is_its_date_in_full() {
+    for (date, title) in [
+        ("2026-11-27", "Friday, November 27"),
+        ("2026-12-02", "Wednesday, December 2"),
+        ("2027-01-01", "Friday, January 1"),
+        ("2028-02-29", "Tuesday, February 29"),
+    ] {
+        assert_eq!(long_date(date_of(date)), title);
+    }
+}
+
+// For each day of the row of every case of the expected forecast pages in
+// both units, the whole page with that day pressed, written out as plain
+// data, equals the expected page of the press field by field, with no
+// field left out.
+#[test]
+fn every_pressed_page_matches_its_expected_page_field_by_field() {
+    let mut all = Vec::new();
+    each_press(&FORECAST_CASES, |name, _, view, expected| {
+        let out = whole_page_differences(&view, &expected);
+        all.extend(out.into_iter().map(|line| format!("{name}: {line}")));
+    });
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}

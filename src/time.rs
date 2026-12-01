@@ -160,6 +160,25 @@ impl Date {
         NAMES[self.weekday_from_monday()]
     }
 
+    /// The English name of the month in full, such as `November`.
+    pub fn month_name(self) -> &'static str {
+        const NAMES: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        NAMES[self.month as usize - 1]
+    }
+
     /// The moment this date begins at the given UTC offset: its local
     /// midnight.
     pub fn start_at_offset(self, offset_seconds: i64) -> Time {
@@ -424,6 +443,41 @@ pub fn parse_http_date(text: &str) -> Option<Time> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Each month of a year gives its English name in full, January first,
+    // and the day before the first of a month has the previous month's.
+    #[test]
+    fn a_date_names_its_month_in_full() {
+        let names: Vec<&str> = (1..=12)
+            .map(|month| {
+                Date {
+                    year: 2026,
+                    month,
+                    day: 1,
+                }
+                .month_name()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December"
+            ]
+        );
+        let first = parse_iso("2026-12-01T00:00:00Z").unwrap().local_date();
+        assert_eq!(first.previous_day().month_name(), "November");
+    }
 
     // A date gives the English name of its weekday, and its local midnight
     // at an offset west of UTC falls later in UTC, east of UTC earlier.

@@ -990,10 +990,13 @@ fn tooltip_case(name: &str) -> serde_json::Value {
     case.expect("the case is in the table").clone()
 }
 
-/// The times of the hours of the forecast page, `Now` left out.
+/// The times of the hours of the forecast page on the clock, `Now` and the
+/// hour at midnight left out: the hour at midnight shows the weekday on
+/// either clock.
 fn hour_times(applet: &Sundog) -> Vec<String> {
     let page = applet.forecast_view();
-    let times = page.hourly.iter().map(|hour| hour.time.clone());
+    let hours = page.hourly.iter().filter(|hour| !hour.day_start);
+    let times = hours.map(|hour| hour.time.clone());
     times.filter(|time| time != popup::NOW).collect()
 }
 
