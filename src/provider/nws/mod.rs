@@ -59,9 +59,11 @@ impl Provider for Nws {
 
     fn source(&self) -> crate::about::Source {
         crate::about::Source {
-            name: "National Weather Service",
-            address: Some("api.weather.gov"),
+            title: "Forecast and alerts",
+            name: "US National Weather Service (api.weather.gov)",
+            copied_name: crate::provider::full_name(self.identity()),
             attribution: "Data from the U.S. National Weather Service.",
+            links: &[],
         }
     }
 

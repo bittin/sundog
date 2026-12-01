@@ -737,6 +737,19 @@ pub fn choice_name(choice: Option<&str>) -> &'static str {
     choice.map_or(DEFAULT_SOURCE, full_name)
 }
 
+/// The short name of a choice of source: the default, or a provider's
+/// short name.
+pub fn choice_short_name(choice: Option<&str>) -> &'static str {
+    choice.map_or(DEFAULT_SOURCE, short_name)
+}
+
+/// The choice that a written source stands for: the provider it names, or
+/// the default for none and for a text that names no provider of this
+/// version, as the settings page lists such a place.
+pub fn chosen(source: Option<&str>) -> Option<&'static str> {
+    SOURCES.iter().copied().find(|s| Some(*s) == source)
+}
+
 /// The note under a choice of source in the open list of a place with
 /// this area: what the choice gives that place. The default says which
 /// provider the area gives, and a provider says what it serves there.
@@ -758,6 +771,10 @@ pub fn choice_note(choice: Option<&str>, area: Area) -> &'static str {
 /// The label of the switch that lets the alerts of the provider of the
 /// area come with the forecast of another provider.
 pub const ALERTS_WITH_OTHER_SOURCES: &str = "Show US NWS alerts with other weather sources";
+
+/// The same switch as the copied details of the About page name it, before
+/// `on` or `off`.
+pub const ALERTS_WITH_OTHER_SOURCES_COPIED: &str = "US NWS alerts with other sources";
 
 /// The line under that switch, on and off. Both end by saying that there
 /// are no alerts abroad, so that no one turns it on to get them there.
@@ -827,6 +844,24 @@ impl Providers {
     /// Every provider, in a fixed order, whose index `of` gives.
     pub fn all(&self) -> &[Arc<dyn Provider>] {
         &self.list
+    }
+
+    /// The index of the provider that a new place with `source` asks
+    /// first: the provider that the source names, or for the default the
+    /// one whose point request decides the area, since the default asks
+    /// it before any other. With one provider for every place, that one.
+    pub fn asked_first(&self, source: Option<&str>) -> usize {
+        let identity = chosen(source).unwrap_or(INSIDE);
+        self.list
+            .iter()
+            .position(|p| p.identity() == identity)
+            .unwrap_or(0)
+    }
+
+    /// The index of the provider whose point request answers the area
+    /// check, when there is an area check.
+    pub fn area_checker(&self) -> Option<usize> {
+        (0..self.list.len()).find(|index| self.answers_area(*index))
     }
 
     /// The index in `all` of the provider of a place with this source and

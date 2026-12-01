@@ -42,11 +42,19 @@ impl Provider for OpenMeteo {
     }
 
     fn source(&self) -> crate::about::Source {
+        // The licence of the data asks for credit, a link to the licence
+        // and a note of the changes made: the attribution holds all three,
+        // with the credit and the licence as links.
         crate::about::Source {
-            name: "Open-Meteo forecast API",
-            address: Some("api.open-meteo.com"),
+            title: "Forecast",
+            name: "Open-Meteo forecast API (alerts not supported)",
+            copied_name: super::full_name(self.identity()),
             attribution: "Weather data by Open-Meteo.com, licensed under CC BY 4.0. \
                           Units converted and values rounded by Sundog.",
+            links: &[
+                ("Weather data by Open-Meteo.com", "https://open-meteo.com/"),
+                ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+            ],
         }
     }
 

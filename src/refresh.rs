@@ -22,10 +22,10 @@ use crate::disk_cache::{self, DiskCache};
 use crate::places;
 use crate::popup::{Clock, DecimalMark};
 #[cfg(test)]
+use crate::provider::Provider;
+#[cfg(test)]
 use crate::provider::alerts::Alert;
-use crate::provider::{
-    AlertList, Area, Forecast, Place, Provider, ProviderError, Providers, Through,
-};
+use crate::provider::{AlertList, Area, Forecast, Place, ProviderError, Providers, Through};
 use crate::schedule::{Clocks, MAX_ERROR_WAIT_SECONDS, Outcome, Schedule};
 use crate::system::System;
 use crate::time::Time;
@@ -453,6 +453,10 @@ pub struct Refresh {
     /// to disk; it numbers the writes so that the latest set is written
     /// last.
     viewed_changes: u64,
+    /// What each provider did in this run, in the order of the providers,
+    /// for the About page. A change of place keeps it, since it tells of
+    /// the provider and not of one place.
+    sources: Vec<crate::about::SourceState>,
 }
 
 impl Refresh {
@@ -475,7 +479,6 @@ impl Refresh {
 
     fn over(providers: Providers, disks: Vec<Option<DiskCache>>) -> Refresh {
         Refresh {
-            providers,
             disks,
             area_wait_until: None,
             checking: None,
@@ -501,6 +504,8 @@ impl Refresh {
             last_job: 0,
             viewed: Viewed::default(),
             viewed_changes: 0,
+            sources: vec![Default::default(); providers.all().len()],
+            providers,
         }
     }
 
@@ -533,15 +538,6 @@ impl Refresh {
             None => self.alerts = None,
         }
         self.alert_error = error;
-    }
-
-    /// Holds `model` and `error` as the forecast and the error of the last
-    /// round, as the end of a round would, so that a test of what shows
-    /// them needs no round.
-    #[cfg(test)]
-    pub fn hold_forecast(&mut self, model: Option<Forecast>, error: Option<ProviderError>) {
-        self.model = model;
-        self.error = error;
     }
 
     /// Holds a new alert list of the configured place, and drops from the
@@ -605,13 +601,26 @@ impl Refresh {
         self.model.as_ref()
     }
 
-    /// How the forecast's provider names itself on the About page.
-    pub fn source(&self) -> crate::about::Source {
-        self.shown_provider().source()
+    /// The providers that places can choose from.
+    pub fn providers(&self) -> &Providers {
+        &self.providers
+    }
+
+    /// What each provider did in this run, in the order of the providers.
+    pub fn source_states(&self) -> &[crate::about::SourceState] {
+        &self.sources
+    }
+
+    /// Sets what the provider at `index` did, for the tests of the About
+    /// page, which start from a state rather than from the rounds.
+    #[cfg(test)]
+    pub fn set_source_state(&mut self, index: usize, state: crate::about::SourceState) {
+        self.sources[index] = state;
     }
 
     /// The provider of the current place, or the first one while the place
-    /// has none, for what names the provider.
+    /// has none.
+    #[cfg(test)]
     fn shown_provider(&self) -> &Arc<dyn Provider> {
         let all = self.providers.all();
         &all[self.current_provider().unwrap_or(0)]
@@ -1229,6 +1238,14 @@ impl Refresh {
                     self.start_over(now);
                     return self.poll(now);
                 }
+                // The provider that the round asked: the forecast's, or the
+                // one whose point request failed before any forecast was
+                // asked, which fails the round as its own.
+                let asked = match (&forecast, &area) {
+                    (Some(_), _) => used,
+                    (None, Some(Err(_))) => self.providers.area_checker(),
+                    _ => None,
+                };
                 let result = match (forecast, area) {
                     (Some(result), _) => result,
                     (None, Some(Err(error))) => Err(error),
@@ -1239,6 +1256,9 @@ impl Refresh {
                 };
                 // The forecast is applied now, before the alert request,
                 // and the view shows it while that request runs.
+                if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
+                    state.round_ended(result.as_ref().map(Forecast::fetched_at));
+                }
                 let outcome = match result {
                     Ok(model) => {
                         self.model = Some(model);
@@ -1280,6 +1300,10 @@ impl Refresh {
                 // An answer of an alert provider that the place no longer
                 // has says nothing of the alerts it has now.
                 if current && done.alert_epoch == self.alert_epoch {
+                    let asked = self.current_alert_provider();
+                    if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
+                        state.alerts_ended(result.as_ref().map(|list| list.fetched_at));
+                    }
                     self.alerts_ended(result, now);
                 }
                 // Only now has the round ended, and a round queued while

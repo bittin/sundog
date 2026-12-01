@@ -61,9 +61,11 @@ impl Geocoder for OpenMeteo {
     // makes plain.
     fn source(&self) -> Source {
         Source {
+            title: "Place search",
             name: NAME,
-            address: None,
+            copied_name: NAME,
             attribution: ATTRIBUTION,
+            links: &[],
         }
     }
 }

@@ -1,17 +1,20 @@
 //! The About page of the popup as plain data, apart from the toolkit: the
-//! version and the package of the build, the two data sources with what
-//! each is doing, the links, and the text that `Copy details` puts on the
+//! version and the package of the build, the data sources with what each
+//! is doing, the links, and the text that `Copy details` puts on the
 //! clipboard.
 //!
-//! The page never names a service itself. The forecast's provider and the
-//! place search each describe themselves with a `Source`, so that a change
-//! of service changes no line here.
+//! The page never names a service itself. Each forecast provider and the
+//! place search describe themselves with a `Source`, and the provider layer
+//! says which provider serves which place, so that a change of service
+//! changes no line here.
 
 use serde::Serialize;
 
+use crate::config::PlaceEntry;
 use crate::geocoder::{self, SearchError};
 use crate::popup::age_words;
-use crate::provider::ProviderError;
+use crate::provider::{self, ProviderError, Providers};
+use crate::time::Time;
 use crate::view;
 
 /// The title of the page's first line.
@@ -26,51 +29,82 @@ pub const APP_ID: &str = "io.github.elalonde.sundog";
 /// The project's home, which three of the links share.
 pub const HOME: &str = "https://github.com/elalonde/sundog";
 
-/// The titles of the two rows of the card of data sources.
-pub const FORECAST_TITLE: &str = "Forecast and alerts";
-pub const SEARCH_TITLE: &str = "Place search";
-
 /// How a data source describes itself on the About page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Source {
-    /// The name of the service, as the copied details give it.
+    /// The title of the source's row, which says what the source gives.
+    pub title: &'static str,
+    /// The name of the service as the card shows it, with its address or
+    /// a note in brackets when it has one.
     pub name: &'static str,
-    /// The address of the service, which the page shows after the name.
-    /// The copied details leave it out, since they hold no host.
-    pub address: Option<&'static str>,
+    /// The name of the service as the copied details give it, with no
+    /// host, since the copied text holds none.
+    pub copied_name: &'static str,
     /// The credit line that the service asks for.
     pub attribution: &'static str,
+    /// The parts of the credit line that are links, each as its text in
+    /// the line and its address.
+    pub links: &'static [(&'static str, &'static str)],
 }
 
 /// The source that the test providers give, a service that does not
 /// exist.
 #[cfg(test)]
 pub const TEST_SOURCE: Source = Source {
-    name: "Test forecast",
-    address: Some("forecast.invalid"),
+    title: "Forecast",
+    name: "Test forecast (forecast.invalid)",
+    copied_name: "Test forecast",
     attribution: "Data made up for the tests.",
+    links: &[],
 };
 
-impl Source {
-    /// The name as the card shows it: with the address in brackets when
-    /// there is one.
-    fn shown_name(&self) -> String {
-        match self.address {
-            Some(address) => format!("{} ({address})", self.name),
-            None => self.name.to_owned(),
-        }
-    }
+/// What one forecast provider did in this run, kept in memory only: when
+/// it last answered, of any kind and for any place, and how its newest
+/// forecast round and its newest alert request ended. The two results are
+/// kept apart, so that an answer of one kind never hides the failure of
+/// the other.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SourceState {
+    /// When the newest answer of the provider arrived.
+    pub answered_at: Option<Time>,
+    /// The error of the newest finished forecast round, when it failed.
+    pub forecast_error: Option<ProviderError>,
+    /// The error of the newest finished alert request, when it failed.
+    pub alert_error: Option<ProviderError>,
 }
 
-/// What the forecast is doing, from memory only.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ForecastState {
-    /// Whether a usable place is set.
-    pub place: bool,
-    /// The age of the data shown, in seconds, when there is a forecast.
-    pub age_seconds: Option<i64>,
-    /// The error of the last round, when it failed.
-    pub error: Option<ProviderError>,
+impl SourceState {
+    /// A forecast round of the provider ended: with the time of the answer
+    /// its model came from, or with the error that failed the round. It
+    /// leaves the result of the alerts as it was.
+    pub fn round_ended(&mut self, result: Result<Time, &ProviderError>) {
+        match result {
+            Ok(at) => {
+                self.answered(at);
+                self.forecast_error = None;
+            }
+            Err(error) => self.forecast_error = Some(error.clone()),
+        }
+    }
+
+    /// An alert request of the provider ended: with the time of its
+    /// answer, or with its error. It leaves the result of the forecast as
+    /// it was.
+    pub fn alerts_ended(&mut self, result: Result<Time, &ProviderError>) {
+        match result {
+            Ok(at) => {
+                self.answered(at);
+                self.alert_error = None;
+            }
+            Err(error) => self.alert_error = Some(error.clone()),
+        }
+    }
+
+    /// Keeps `at` when it is the newest answer yet. An answer read again
+    /// from the cache carries its first arrival, which is never newer.
+    fn answered(&mut self, at: Time) {
+        self.answered_at = Some(self.answered_at.map_or(at, |before| before.max(at)));
+    }
 }
 
 /// What the place search did since the applet started.
@@ -89,8 +123,18 @@ pub struct Inputs<'a> {
     pub version: &'a str,
     /// The value that the build set for the package, when it set one.
     pub package: Option<&'a str>,
-    pub forecast: ForecastState,
-    pub forecast_source: Source,
+    /// The list of places, each with its source and its area.
+    pub places: &'a [PlaceEntry],
+    /// The source that added places start at; none for the default.
+    pub new_place_source: Option<&'a str>,
+    /// Whether places inside the area of the provider with alerts get its
+    /// alerts with another provider's forecast.
+    pub alerts_with_other_sources: bool,
+    pub providers: &'a Providers,
+    /// What each provider did, in the order of `providers.all()`.
+    pub states: &'a [SourceState],
+    /// The wall clock, from which the ages of the answers are taken.
+    pub now: Time,
     pub search: SearchState,
     pub search_source: Source,
 }
@@ -102,6 +146,8 @@ pub struct SourceRow {
     pub name: String,
     pub state: String,
     pub attribution: &'static str,
+    /// The parts of the attribution that are links, as text and address.
+    pub links: Vec<(&'static str, &'static str)>,
     /// Whether the state line tells of a working source, which the page
     /// marks with a small dot; an error line has none.
     #[serde(skip)]
@@ -123,18 +169,26 @@ pub struct AboutView {
     pub copy: String,
 }
 
-/// A state line, and whether it is one of the page's own texts or the
-/// message of an error. The copied details write the two differently.
+/// A state line, and whether it is one of the page's own texts, the line of
+/// a provider in use, or the message of an error. The copied details write
+/// each differently.
 enum State {
     Fixed(String),
+    /// The places that a provider in use serves, then the time of its
+    /// newest answer.
+    InUse {
+        places: String,
+        time: String,
+    },
     Error(String),
 }
 
 impl State {
     /// The line as the card shows it.
-    fn shown(&self) -> &str {
+    fn shown(&self) -> String {
         match self {
-            State::Fixed(text) | State::Error(text) => text,
+            State::Fixed(text) | State::Error(text) => text.clone(),
+            State::InUse { places, time } => format!("{places} \u{b7} {time}"),
         }
     }
 
@@ -152,27 +206,130 @@ impl State {
                     None => text,
                 }
             }
+            // The copied text holds no place, so it says only that the
+            // provider is in use.
+            State::InUse { time, .. } => format!("in use, {time}"),
             State::Error(text) => text.clone(),
         }
     }
 }
 
-/// The forecast's state line. A failed last round wins over older data,
-/// so that the page never says the source is in use while it fails.
-fn forecast_state(state: &ForecastState) -> State {
-    if !state.place {
-        return State::Fixed("Not in use: no place set".to_owned());
-    }
-    if let Some(error) = &state.error {
-        return State::Error(view::error_message(error));
-    }
-    match state.age_seconds {
-        Some(age) => State::Fixed(format!("In use · last answer {}", age_words(age))),
-        None => State::Fixed("Waiting for the first answer".to_owned()),
+/// The name of a place in a state line: its name up to the first comma,
+/// `Denver` for `Denver, CO`, or for a place added by its coordinates the
+/// words that the list of places shows under it, so that the page never
+/// shows coordinates.
+fn place_name(entry: &PlaceEntry) -> String {
+    match &entry.name {
+        Some(name) => name.split(',').next().unwrap_or(name).to_owned(),
+        None => crate::places::TYPED.to_owned(),
     }
 }
 
-/// The place search's state line, by the same rule.
+/// The names of `places`, in the order of the list, joined by commas.
+fn names(places: &[&PlaceEntry]) -> String {
+    let names: Vec<String> = places.iter().map(|entry| place_name(entry)).collect();
+    names.join(", ")
+}
+
+/// The state line of the provider at `index` and its row's source, or none
+/// when no place has its forecast or its alerts. The error of a failed
+/// forecast round wins over that of an alert request, and either wins
+/// over the places, so that the page never says the provider is in use
+/// while it fails. A provider with alerts that gives some places only
+/// their alerts says which places get which.
+fn provider_state(inputs: &Inputs, index: usize) -> Option<State> {
+    let providers = inputs.providers;
+    let with_others = inputs.alerts_with_other_sources;
+    let forecast: Vec<&PlaceEntry> = inputs
+        .places
+        .iter()
+        .filter(|entry| providers.of(entry.source.as_deref(), entry.area) == Some(index))
+        .collect();
+    let alerts: Vec<&PlaceEntry> = inputs
+        .places
+        .iter()
+        .filter(|entry| {
+            providers.alerts_of(entry.source.as_deref(), entry.area, with_others) == Some(index)
+        })
+        .collect();
+    if forecast.is_empty() && alerts.is_empty() {
+        return None;
+    }
+    let state = inputs.states.get(index).cloned().unwrap_or_default();
+    if let Some(error) = state.forecast_error.as_ref().or(state.alert_error.as_ref()) {
+        return Some(State::Error(view::error_message(error)));
+    }
+    // A provider gives a place all that it gives when it gives the place
+    // its forecast and, when it has alerts, its alerts as well.
+    let has_alerts = providers.all()[index].alerts().is_some();
+    let same = |a: &[&PlaceEntry], b: &[&PlaceEntry]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| std::ptr::eq(*x, *y))
+    };
+    let places = if forecast.is_empty() {
+        format!("Alerts for {}", names(&alerts))
+    } else if !has_alerts || same(&forecast, &alerts) {
+        format!("In use for {}", names(&forecast))
+    } else {
+        format!(
+            "Forecast for {} \u{b7} alerts for {}",
+            names(&forecast),
+            names(&alerts)
+        )
+    };
+    let time = match state.answered_at {
+        // A clock that moved back gives an answer of just now.
+        Some(at) => format!(
+            "last answer {}",
+            age_words(inputs.now.seconds_since(at).max(0))
+        ),
+        None => "waiting for the first answer".to_owned(),
+    };
+    Some(State::InUse { places, time })
+}
+
+/// The one forecast row when no provider is in use, and its state. With
+/// no place it is the provider that a new place would ask first, which
+/// the source for new places decides. With places that all wait for their
+/// area it is the provider that answers the area check, whose failed
+/// check of the current place is a failed round of its own.
+fn waiting_row(inputs: &Inputs) -> (usize, State) {
+    if inputs.places.is_empty() {
+        let index = inputs.providers.asked_first(inputs.new_place_source);
+        return (index, State::Fixed("Not in use: no place set".to_owned()));
+    }
+    let index = inputs.providers.asked_first(None);
+    let state = inputs.states.get(index).cloned().unwrap_or_default();
+    match state.forecast_error {
+        Some(error) => (index, State::Error(view::error_message(&error))),
+        None => (
+            index,
+            State::Fixed("Waiting for the first answer".to_owned()),
+        ),
+    }
+}
+
+/// The line of the copied details that counts the places: the number of
+/// places, then the number at each choice of source that has one, in the
+/// order of the choices.
+fn places_line(places: &[PlaceEntry]) -> String {
+    if places.is_empty() {
+        return "Places: 0".to_owned();
+    }
+    let counts: Vec<String> = provider::SOURCE_CHOICES
+        .into_iter()
+        .filter_map(|choice| {
+            let count = places
+                .iter()
+                .filter(|entry| provider::chosen(entry.source.as_deref()) == choice)
+                .count();
+            (count > 0).then(|| format!("{} {count}", provider::choice_short_name(choice)))
+        })
+        .collect();
+    format!("Places: {} ({})", places.len(), counts.join(", "))
+}
+
+/// The place search's state line: a failed last search wins over the age
+/// of an older answer.
 fn search_state(state: &SearchState) -> State {
     if let Some(error) = &state.error {
         return State::Error(geocoder::error_message(error));
@@ -201,25 +358,52 @@ pub fn notices_address(version: &str) -> String {
 /// The About page for `inputs`.
 pub fn about_view(inputs: &Inputs) -> AboutView {
     let package = crate::package::text(inputs.package);
-    let forecast = forecast_state(&inputs.forecast);
-    let search = search_state(&inputs.search);
-    let row = |title, source: &Source, state: &State| SourceRow {
-        title,
-        name: source.shown_name(),
-        state: state.shown().to_owned(),
-        attribution: source.attribution,
-        ok: matches!(state, State::Fixed(_)),
-    };
-    let copy = format!(
+    // One row for each provider in use, in the order of the providers; with
+    // none in use, the one row that tells why.
+    let mut rows: Vec<(Source, State)> = (0..inputs.providers.all().len())
+        .filter_map(|index| {
+            let state = provider_state(inputs, index)?;
+            Some((inputs.providers.all()[index].source(), state))
+        })
+        .collect();
+    if rows.is_empty() {
+        let (index, state) = waiting_row(inputs);
+        rows.push((inputs.providers.all()[index].source(), state));
+    }
+    rows.push((inputs.search_source, search_state(&inputs.search)));
+    let mut copy = format!(
         "{TITLE} {version}\nPackage: {package}\nApp ID: {APP_ID}\n\
-         {FORECAST_TITLE} ({forecast_name}): {forecast_state}\n\
-         {SEARCH_TITLE} ({search_name}): {search_state}\n",
+         New places use: {new_places}\n{places}\n\
+         {switch_label}: {switch}\n",
         version = inputs.version,
-        forecast_name = inputs.forecast_source.name,
-        forecast_state = forecast.copied(),
-        search_name = inputs.search_source.name,
-        search_state = search.copied(),
+        new_places = provider::choice_short_name(provider::chosen(inputs.new_place_source)),
+        places = places_line(inputs.places),
+        switch_label = provider::ALERTS_WITH_OTHER_SOURCES_COPIED,
+        switch = if inputs.alerts_with_other_sources {
+            "on"
+        } else {
+            "off"
+        },
     );
+    for (source, state) in &rows {
+        copy.push_str(&format!(
+            "{} ({}): {}\n",
+            source.title,
+            source.copied_name,
+            state.copied()
+        ));
+    }
+    let sources = rows
+        .iter()
+        .map(|(source, state)| SourceRow {
+            title: source.title,
+            name: source.name.to_owned(),
+            state: state.shown(),
+            attribution: source.attribution,
+            links: source.links.to_vec(),
+            ok: !matches!(state, State::Error(_)),
+        })
+        .collect();
     AboutView {
         title: TITLE,
         version: format!("Version {}", inputs.version),
@@ -229,10 +413,7 @@ pub fn about_view(inputs: &Inputs) -> AboutView {
             ("License", LICENSE.to_owned()),
             ("Copyright", COPYRIGHT.to_owned()),
         ],
-        sources: vec![
-            row(FORECAST_TITLE, &inputs.forecast_source, &forecast),
-            row(SEARCH_TITLE, &inputs.search_source, &search),
-        ],
+        sources,
         links: vec![
             ("Homepage", HOME.to_owned()),
             ("Source code", HOME.to_owned()),
@@ -248,15 +429,24 @@ pub(crate) mod tests {
     use super::*;
     use serde_json::Value;
 
-    /// The cases of the expected About pages.
-    pub(crate) const CASES: [&str; 6] = [
-        "flatpak-in-use",
-        "source-dev-waiting",
-        "deb-no-place",
-        "other-package-errors",
-        "empty-package-data-errors",
-        "no-result",
-    ];
+    /// The cases of the expected About pages, every file of their folder.
+    /// Several are named after the services, which no file outside the
+    /// provider layer may name, so the tests read the names from the
+    /// folder and pick a case by what its input holds.
+    pub(crate) fn cases() -> Vec<String> {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/expected/about");
+        let mut cases: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter_map(|name| name.strip_suffix(".json").map(str::to_owned))
+            .collect();
+        cases.sort();
+        assert_eq!(cases.len(), 17, "{cases:?}");
+        cases
+    }
+
+    /// The moment at which every case is computed.
+    pub(crate) const NOW: Time = Time::from_unix(1_764_590_400);
 
     /// The error that an expected file writes as its kind and status.
     fn provider_error(value: &Value) -> Option<ProviderError> {
@@ -288,37 +478,91 @@ pub(crate) mod tests {
         crate::testing::v02::expected(&format!("expected/about/{case}.json"))
     }
 
-    /// The input of `case`, with the version and the package value apart,
-    /// since a test of the applet takes those from its build.
-    pub(crate) fn states(case: &str) -> (String, Option<String>, ForecastState, SearchState) {
-        let input = expected(case)["input"].clone();
-        let forecast = &input["forecast"];
-        let search = &input["search"];
-        (
-            input["version"].as_str().unwrap().to_owned(),
-            input["package"].as_str().map(str::to_owned),
-            ForecastState {
-                place: forecast["place"].as_bool().unwrap(),
-                age_seconds: forecast["age_s"].as_i64(),
-                error: provider_error(&forecast["error"]),
-            },
-            SearchState {
-                age_seconds: search["age_s"].as_i64(),
-                error: search_error(&search["error"]),
-            },
+    /// The input of a case, as owned values.
+    pub(crate) struct Case {
+        pub version: String,
+        pub package: Option<String>,
+        pub places: Vec<PlaceEntry>,
+        pub new_place_source: Option<String>,
+        pub alerts_with_other_sources: bool,
+        /// What each provider of `providers()` did, in its order, with the
+        /// newest answer the case's age before `NOW`.
+        pub states: Vec<SourceState>,
+        pub search: SearchState,
+    }
+
+    /// The providers of the applet, over transports that are never asked.
+    pub(crate) fn providers() -> Providers {
+        Providers::over(
+            Box::new(crate::test_provider::Silent),
+            Box::new(crate::test_provider::Silent),
         )
     }
 
+    /// A place of an input, written as name, latitude, longitude, source
+    /// and area.
+    fn place(value: &Value) -> PlaceEntry {
+        PlaceEntry {
+            name: value[0].as_str().map(str::to_owned),
+            latitude: value[1].as_f64().unwrap(),
+            longitude: value[2].as_f64().unwrap(),
+            source: value[3].as_str().map(str::to_owned),
+            area: serde_json::from_value(value[4].clone()).unwrap(),
+        }
+    }
+
+    /// The input of `case`. The state of each provider is found by the
+    /// identity that the provider gives, so that no service is named here.
+    pub(crate) fn case(case: &str) -> Case {
+        let input = expected(case)["input"].clone();
+        let search = &input["search"];
+        let states = providers()
+            .all()
+            .iter()
+            .map(|provider| {
+                let state = &input["providers"][provider.identity()];
+                assert!(state.is_object(), "{case}: {}", provider.identity());
+                SourceState {
+                    answered_at: state["age_s"].as_i64().map(|age| NOW.plus(-age)),
+                    forecast_error: provider_error(&state["error"]),
+                    alert_error: provider_error(&state["alert_error"]),
+                }
+            })
+            .collect();
+        Case {
+            version: input["version"].as_str().unwrap().to_owned(),
+            package: input["package"].as_str().map(str::to_owned),
+            places: input["places"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(place)
+                .collect(),
+            new_place_source: input["new_place_source"].as_str().map(str::to_owned),
+            alerts_with_other_sources: input["alerts_with_other_sources"].as_bool().unwrap(),
+            states,
+            search: SearchState {
+                age_seconds: search["age_s"].as_i64(),
+                error: search_error(&search["error"]),
+            },
+        }
+    }
+
     /// The About page of `case`, with the sources that the applet's own
-    /// provider and geocoder describe.
+    /// providers and geocoder describe.
     pub(crate) fn view_of(case: &str) -> AboutView {
-        let (version, package, forecast, search) = states(case);
+        let input = self::case(case);
+        let providers = providers();
         about_view(&Inputs {
-            version: &version,
-            package: package.as_deref(),
-            forecast,
-            forecast_source: crate::provider::provider().source(),
-            search,
+            version: &input.version,
+            package: input.package.as_deref(),
+            places: &input.places,
+            new_place_source: input.new_place_source.as_deref(),
+            alerts_with_other_sources: input.alerts_with_other_sources,
+            providers: &providers,
+            states: &input.states,
+            now: NOW,
+            search: input.search,
             search_source: crate::geocoder::geocoder().source(),
         })
     }
@@ -339,7 +583,7 @@ pub(crate) mod tests {
     // this project does not build as a build from source.
     #[test]
     fn the_title_version_summary_and_facts_of_each_case() {
-        for case in CASES {
+        for case in cases().iter().map(String::as_str) {
             compare(case, &["title", "version", "summary", "facts"]);
         }
     }
@@ -350,7 +594,7 @@ pub(crate) mod tests {
     // have. Leaving a field out of the page fails here.
     #[test]
     fn each_about_page_matches_its_expected_page_field_by_field() {
-        for case in CASES {
+        for case in cases().iter().map(String::as_str) {
             let got = crate::testing::to_json(&view_of(case));
             let expected = expected(case)["view"].clone();
             let mut out = Vec::new();
@@ -360,34 +604,36 @@ pub(crate) mod tests {
     }
 
     // Each case gives the card of data sources of its expected file, with
-    // the name and the credit that the provider and the geocoder give: in
-    // use with its age, waiting, with no place, and the message of a
-    // failed round or search, which wins over the age of older data. Every
-    // state line but an error has the success dot: also waiting for the
-    // first answer, no place set, no search yet and a search that found
-    // nothing.
+    // the title, name, credit and links that the providers and the
+    // geocoder give: a row for each provider in use with its places and
+    // the age of its newest answer, or the one row of no place or of
+    // places that wait for their area, and the message of a failed round,
+    // alert request or search, which wins over the age of older data.
+    // Every state line but an error has the success dot: also waiting for
+    // the first answer, no place set, no search yet and a search that
+    // found nothing.
     #[test]
     fn the_data_sources_of_each_case() {
-        for case in CASES {
-            compare(case, &["sources"]);
-        }
-        let dots = [
-            ("flatpak-in-use", [true, true]),
-            ("source-dev-waiting", [true, true]),
-            ("deb-no-place", [true, true]),
-            ("other-package-errors", [false, false]),
-            ("empty-package-data-errors", [false, false]),
-            ("no-result", [true, true]),
+        // The error messages of the cases, which alone have no dot.
+        let errors = [
+            "Unable to reach the weather service",
+            "The weather service ",
+            "No connection to the place search",
+            "The place search ",
         ];
-        assert_eq!(dots.map(|(case, _)| case), CASES);
-        for (case, want) in dots {
-            let got = view_of(case)
-                .sources
-                .iter()
-                .map(|s| s.ok)
-                .collect::<Vec<_>>();
-            assert_eq!(got, want, "{case}");
+        let mut undotted = 0;
+        for case in cases() {
+            compare(&case, &["sources"]);
+            let wanted = expected(&case)["view"]["sources"].clone();
+            for (n, row) in view_of(&case).sources.iter().enumerate() {
+                let state = wanted[n]["state"].as_str().unwrap();
+                let error = errors.iter().any(|e| state.starts_with(e));
+                assert_eq!(row.ok, !error, "{case}: row {n}");
+                undotted += usize::from(error);
+            }
         }
+        // Two cases fail both rows, four fail one forecast row.
+        assert_eq!(undotted, 8);
     }
 
     // Each case gives the links of its expected file. The notices of a
@@ -395,7 +641,7 @@ pub(crate) mod tests {
     // the branch of its line, since it has no tag.
     #[test]
     fn the_links_of_each_case() {
-        for case in CASES {
+        for case in cases().iter().map(String::as_str) {
             compare(case, &["links"]);
         }
         assert_eq!(
@@ -419,7 +665,7 @@ pub(crate) mod tests {
         let holder = licence.lines().nth(2);
         assert_eq!(holder, Some("Copyright (c) 2026 the Sundog authors"));
         assert_eq!(holder, Some(COPYRIGHT));
-        for case in CASES {
+        for case in cases().iter().map(String::as_str) {
             let facts = expected(case)["view"]["facts"].clone();
             let copyright = facts
                 .as_array()
@@ -435,7 +681,7 @@ pub(crate) mod tests {
     // one line feed after each line, with no host, coordinates or place.
     #[test]
     fn the_copied_details_of_each_case() {
-        for case in CASES {
+        for case in cases().iter().map(String::as_str) {
             let got = view_of(case).copy;
             assert_eq!(
                 got,

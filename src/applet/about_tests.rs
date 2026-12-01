@@ -10,8 +10,7 @@ use super::tests::{
     CONTENT_WIDTH, OPENED, accepting_opener, button, denver_applet, layout_in, leaves, run_task,
     set_wall, test_wall,
 };
-use crate::about::TEST_SOURCE;
-use crate::about::tests::{CASES, expected, states};
+use crate::about::tests::{NOW, case as about_case, cases, expected};
 use cosmic::Application;
 use serde_json::Value;
 
@@ -21,25 +20,10 @@ fn lasting(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
 }
 
-/// An applet with no settings at all, so with no place.
-fn applet_with_no_place() -> Sundog {
-    let provider = Arc::new(crate::refresh::tests::Counting {
-        rounds: std::sync::Mutex::new(0),
-        results: vec![Ok(())],
-        model: crate::provider::sample_model(),
-    });
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), Refresh::new(provider, None));
-    applet.wall = test_wall;
-    set_wall(crate::provider::sample_model().now);
-    applet
-}
-
-/// The applet in the state of the recorded case `case`: its build, the
-/// forecast with the age and the error of the case, and the last search
-/// answered the case's age ago, through the message of its answer. The
-/// wall clock ends at the moment of the case.
+/// The applet in the state of the recorded case `case`: its build, its
+/// list of places and the two keys of the sources, what each provider did,
+/// and the last search answered the case's age ago, through the message of
+/// its answer. The wall clock ends at the moment of the case.
 fn applet_in_case(case: &str) -> Sundog {
     applet_in_case_searched(case, |applet, error| {
         applet.last_search = 7;
@@ -56,35 +40,33 @@ fn applet_in_case_searched(
     case: &str,
     answer: impl FnOnce(&mut Sundog, Option<geocoder::SearchError>),
 ) -> Sundog {
-    let (version, package, forecast, search) = states(case);
-    let mut applet = if forecast.place {
-        let (mut applet, _) = denver_applet();
-        let model = forecast
-            .age_seconds
-            .map(|_| crate::provider::sample_model());
-        applet.refresh.hold_forecast(model, forecast.error.clone());
-        applet
-    } else {
-        applet_with_no_place()
+    let input = about_case(case);
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let refresh = Refresh::with_providers(crate::about::tests::providers(), None);
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    applet.wall = test_wall;
+    let settings = Settings {
+        places: input.places.clone(),
+        new_place_source: input.new_place_source.clone(),
+        alerts_with_other_sources: input.alerts_with_other_sources,
+        ..Settings::default()
     };
-    applet.build = Build {
-        version: lasting(version),
-        package: package.map(lasting),
-    };
-    let start = crate::provider::sample_model().now;
-    let end = match (forecast.age_seconds, applet.refresh.model()) {
-        (Some(age), Some(model)) => {
-            let end = start.plus(age - model.age_seconds(start));
-            assert_eq!(model.age_seconds(end), age, "{case}");
-            end
-        }
-        _ => start,
-    };
-    if let Some(age) = search.age_seconds {
-        set_wall(end.plus(-age));
-        answer(&mut applet, search.error.clone());
+    // The job that the settings start is never run: the page reads only
+    // the settings and what the providers did, which the case sets.
+    let _ = applet.refresh.settings_changed(settings, Clocks::read());
+    for (index, state) in input.states.into_iter().enumerate() {
+        applet.refresh.set_source_state(index, state);
     }
-    set_wall(end);
+    applet.build = Build {
+        version: lasting(input.version),
+        package: input.package.map(lasting),
+    };
+    if let Some(age) = input.search.age_seconds {
+        set_wall(NOW.plus(-age));
+        answer(&mut applet, input.search.error.clone());
+    }
+    set_wall(NOW);
     applet
 }
 
@@ -128,33 +110,15 @@ fn a_search_that_finds_no_place_leaves_only_its_age_on_the_about_page() {
     assert!(!got.copy.contains(typed), "{}", got.copy);
     crate::testing::assert_matches_expected(
         &crate::testing::to_json(&got),
-        &expected_with_test_source("no-result"),
+        &expected_view("no-result"),
     );
 }
 
-/// The expected About page of `case` with the forecast's source as the
-/// test provider names itself, since the test applets run on it. The rest
-/// is the file's, byte for byte.
-fn expected_with_test_source(case: &str) -> Value {
-    let real = crate::provider::provider().source();
-    let mut view = expected(case)["view"].clone();
-    let source = &mut view["sources"][0];
-    assert_eq!(
-        source["name"],
-        format!("{} ({})", real.name, real.address.unwrap())
-    );
-    source["name"] = Value::from(format!(
-        "{} ({})",
-        TEST_SOURCE.name,
-        TEST_SOURCE.address.unwrap()
-    ));
-    source["attribution"] = Value::from(TEST_SOURCE.attribution);
-    let copy = view["copy"].as_str().unwrap().replace(
-        &format!("({})", real.name),
-        &format!("({})", TEST_SOURCE.name),
-    );
-    view["copy"] = Value::from(copy);
-    view
+/// The expected About page of `case`. The test applets run on the
+/// applet's own providers and geocoder, so it is the file's, byte for
+/// byte.
+fn expected_view(case: &str) -> Value {
+    expected(case)["view"].clone()
 }
 
 /// The texts written to the clipboard by the effects of `task`, which the
@@ -250,10 +214,10 @@ fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
 // the page would show.
 #[test]
 fn the_about_page_of_each_case_comes_from_the_applet_state() {
-    for case in CASES {
+    for case in cases().iter().map(String::as_str) {
         let applet = applet_in_case(case);
         let got = crate::testing::to_json(&applet.about_view());
-        crate::testing::assert_matches_expected(&got, &expected_with_test_source(case));
+        crate::testing::assert_matches_expected(&got, &expected_view(case));
     }
 }
 
@@ -261,7 +225,7 @@ fn the_about_page_of_each_case_comes_from_the_applet_state() {
 // part is a square larger than a glyph, as an icon of the app would be.
 #[test]
 fn the_about_page_shows_no_app_icon() {
-    for case in CASES {
+    for case in cases().iter().map(String::as_str) {
         let mut applet = applet_in_case(case);
         let _ = applet.update(Message::Pressed(button()));
         let _ = applet.update(Message::Show(Page::About));
@@ -300,7 +264,7 @@ fn the_page_sends_the_four_links_and_copy_details() {
 fn the_notices_link_points_at_the_file_of_the_notices() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(root.join("THIRD-PARTY.md").is_file());
-    for case in CASES {
+    for case in cases().iter().map(String::as_str) {
         let view = applet_in_case(case).about_view();
         let (label, address) = &view.links[3];
         assert_eq!(*label, "Third-party notices");
@@ -365,7 +329,7 @@ fn a_failed_opener_logs_one_line_and_the_popup_still_closes() {
 // the host left out. The popup stays open.
 #[test]
 fn copy_details_writes_the_text_of_each_case_to_the_clipboard() {
-    for case in CASES {
+    for case in cases().iter().map(String::as_str) {
         let mut applet = applet_in_case(case);
         let _ = applet.update(Message::Pressed(button()));
         let _ = applet.update(Message::Show(Page::About));
@@ -378,10 +342,7 @@ fn copy_details_writes_the_text_of_each_case_to_the_clipboard() {
             "{sent:?}"
         );
         let task = applet.update(Message::CopyDetails);
-        let wanted = expected_with_test_source(case)["copy"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let wanted = expected_view(case)["copy"].as_str().unwrap().to_owned();
         assert_eq!(clipboard_writes(task), [wanted], "{case}");
         assert!(applet.popup.is_some(), "{case}");
     }
@@ -411,7 +372,7 @@ fn the_about_page_and_its_rows_have_the_room_of_the_spacing_scale() {
         }
     };
     let mut dots = 0;
-    for case in CASES {
+    for case in cases().iter().map(String::as_str) {
         let applet = applet_in_case(case);
 
         let frame = layout_in(

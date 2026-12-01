@@ -1421,16 +1421,18 @@ impl Sundog {
     /// The About page at the time of the wall clock, from memory only.
     fn about_view(&self) -> about::AboutView {
         let now = (self.wall)();
-        let state = self.refresh.view_state();
+        let settings = self.refresh.settings();
+        // The list as the settings page shows it, so that the counts agree.
+        let places = settings.map(places::my_places).unwrap_or_default();
         about::about_view(&about::Inputs {
             version: self.build.version,
             package: self.build.package,
-            forecast: about::ForecastState {
-                place: self.refresh.place().is_some(),
-                age_seconds: state.model.map(|model| model.age_seconds(now)),
-                error: state.error.cloned(),
-            },
-            forecast_source: self.refresh.source(),
+            places: &places,
+            new_place_source: settings.and_then(|s| s.new_place_source.as_deref()),
+            alerts_with_other_sources: settings.is_none_or(|s| s.alerts_with_other_sources),
+            providers: self.refresh.providers(),
+            states: self.refresh.source_states(),
+            now,
             search: about::SearchState {
                 // A clock that moved back gives an answer of just now.
                 age_seconds: self
