@@ -228,35 +228,48 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
 
     let cache = crate::testing::scratch("restore-row").join("cache");
     let (mut applet, _) = applet_with_cache(&cache, None);
+    // Settings that are not the defaults, held in memory only, so that a
+    // restore made too early shows in them as well as in the key files.
+    let set = Settings {
+        refresh_minutes: 30,
+        ..crate::refresh::tests::denver_settings()
+    };
+    let _ = applet.refresh.settings_changed(set.clone(), Clocks::read());
     let state = |applet: &Sundog| applet.settings_view().restore.state;
+    // Each message runs with the task that its update gives, as the
+    // toolkit would run it, so that a write started too early lands.
+    let send = |applet: &mut Sundog, message: Message| {
+        run_task(applet.update(message));
+    };
     // The question is asked only from the page that draws the row.
-    let _ = applet.update(Message::RestoreAsked);
+    send(&mut applet, Message::RestoreAsked);
     assert_eq!(state(&applet), page::Restore::Row);
     open_settings(&mut applet);
     assert_eq!(state(&applet), page::Restore::Row);
     let at_rest = subscription_hashes(&applet);
 
-    let _ = applet.update(Message::RestoreAsked);
+    send(&mut applet, Message::RestoreAsked);
     assert_eq!(state(&applet), page::Restore::Question);
     let _ = applet.view();
-    let _ = applet.update(Message::RestoreCancelled);
+    send(&mut applet, Message::RestoreCancelled);
     assert_eq!(state(&applet), page::Restore::Row);
 
-    let _ = applet.update(Message::RestoreAsked);
-    let _ = applet.update(Message::Show(Page::Forecast));
-    let _ = applet.update(Message::Show(Page::Settings));
+    send(&mut applet, Message::RestoreAsked);
+    send(&mut applet, Message::Show(Page::Forecast));
+    send(&mut applet, Message::Show(Page::Settings));
     assert_eq!(state(&applet), page::Restore::Row);
 
-    let _ = applet.update(Message::RestoreAsked);
+    send(&mut applet, Message::RestoreAsked);
     let id = applet.popup.unwrap().id;
     close_surface(&mut applet, id);
     assert_eq!(applet.popup, None);
     open_settings(&mut applet);
     assert_eq!(state(&applet), page::Restore::Row);
     // `Restore` counts only as the answer of a question that is shown.
-    let _ = applet.update(Message::Restore);
+    send(&mut applet, Message::Restore);
     assert_eq!(state(&applet), page::Restore::Row);
     assert_eq!(key_files(&applet), []);
+    assert_eq!(applet.refresh.settings(), Some(&set));
     assert_eq!(subscription_hashes(&applet), at_rest);
 
     // Texts typed, a result list and the message of a full list.
