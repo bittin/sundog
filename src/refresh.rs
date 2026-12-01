@@ -1400,6 +1400,12 @@ impl Refresh {
 #[path = "source_tests.rs"]
 mod source_tests;
 
+// The tests of what each provider keeps for the About page hand the
+// refresh the results of its own jobs, so they sit inside it too.
+#[cfg(test)]
+#[path = "about_state_tests.rs"]
+mod about_state_tests;
+
 #[cfg(test)]
 pub mod tests {
     use super::*;

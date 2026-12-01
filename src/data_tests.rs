@@ -46,16 +46,6 @@ const SEQUENCES: [&str; 8] = [
     "current-not-listed-add",
 ];
 
-/// The cases of the About page.
-const ABOUT_CASES: [&str; 6] = [
-    "flatpak-in-use",
-    "source-dev-waiting",
-    "deb-no-place",
-    "other-package-errors",
-    "empty-package-data-errors",
-    "no-result",
-];
-
 /// The tables of the settings and of the texts of the forecast page.
 const TABLES: [&str; 5] = [
     "expected/forecast/texts.tsv",
@@ -239,7 +229,13 @@ fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
             "expected/settings/places/{file}"
         )));
     }
-    let about: Vec<String> = ABOUT_CASES.iter().map(|c| format!("{c}.json")).collect();
+    // Several About cases are named after the services, which no file
+    // outside the provider layer may name, so their list is read from the
+    // folder, which must hold the known number of cases and nothing else.
+    let about: Vec<String> = crate::about::tests::cases()
+        .iter()
+        .map(|c| format!("{c}.json"))
+        .collect();
     assert_eq!(names_at("expected/about"), sorted(about.clone()));
     for file in about {
         check_json(&testing::overlay(&format!("expected/about/{file}")));
