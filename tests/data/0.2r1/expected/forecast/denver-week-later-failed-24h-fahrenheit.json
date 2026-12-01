@@ -66,10 +66,15 @@
       ],
       "source": "Measured at KAPA at 18:10"
     },
+    "hours_title": "Next 24 hours",
+    "hours_back": false,
+    "hours_open_at": 0,
     "hourly": [],
     "hourly_note": "No hourly forecast",
     "daily": [],
-    "daily_texts": [],
-    "daily_note": "No daily forecast"
-  }
+    "daily_text": null,
+    "daily_note": "No daily forecast",
+    "pressed": null
+  },
+  "presses": []
 }
