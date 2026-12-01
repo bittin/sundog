@@ -24,6 +24,14 @@ mod round;
 
 use request::Kind;
 
+/// The recorded rounds of Denver and Leadville, for the tests of other
+/// modules that run this provider without the network.
+#[cfg(test)]
+pub(crate) mod recorded {
+    pub(crate) use super::place_change::{LEADVILLE, LEADVILLE_ALERTS};
+    pub(crate) use super::round::tests::{DENVER, DENVER_ALERTS, POINTS, denver_now};
+}
+
 use super::{AlertList, AlertProvider, Forecast, Place, Provider, ProviderError};
 use crate::cache::MemoryCache;
 use crate::http::Transport;

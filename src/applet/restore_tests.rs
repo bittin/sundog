@@ -1,0 +1,525 @@
+//! Tests of the group `Defaults` at the end of the settings page: its row,
+//! the question that a press asks and the line after a restore, and what a
+//! restore writes to the settings, removes from the cache folder and
+//! empties in memory.
+
+use super::*;
+
+use super::tests::{at, button, close_surface, run_task, set_wall, settings_files, test_wall};
+use crate::disk_cache::DiskCache;
+use crate::http::{Response, Transport, TransportError};
+use crate::provider::Provider;
+use crate::provider::nws::Nws;
+use crate::provider::nws::recorded::{
+    DENVER, DENVER_ALERTS, LEADVILLE, LEADVILLE_ALERTS, POINTS, denver_now,
+};
+use crate::testing::Scenario;
+use cosmic::Application;
+use serde_json::Value;
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+
+/// The starts of the expected results of a restore: every setting and
+/// file present, a new install, broken key files, and no cache folder.
+const CASES: [&str; 4] = [
+    "everything-set",
+    "new-install",
+    "broken-files",
+    "no-cache-folder",
+];
+
+/// The expected results of a restore from the start `name`.
+fn case(name: &str) -> Value {
+    crate::testing::v02::expected(&format!("expected/settings/restore/{name}.json"))
+}
+
+/// A transport that answers from a scenario that the test keeps, so that
+/// the test can read every request sent. When given a pair of channels, it
+/// holds the first request for the Denver points until the test lets it
+/// go, as a slow server would, and says when that request has arrived.
+struct Shared {
+    scenario: Arc<Scenario>,
+    held: Mutex<Option<(Sender<()>, Receiver<()>)>>,
+}
+
+impl Transport for Shared {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        if url == POINTS {
+            let held = self.held.lock().unwrap().take();
+            if let Some((arrived, release)) = held {
+                arrived.send(()).unwrap();
+                release.recv().unwrap();
+            }
+        }
+        self.scenario.get(url, headers)
+    }
+}
+
+/// Every URL of the recorded rounds of Denver and Leadville, with its
+/// answer.
+fn recorded_pairs() -> Vec<(&'static str, &'static str)> {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.extend(LEADVILLE);
+    pairs.push(LEADVILLE_ALERTS);
+    pairs
+}
+
+/// A test applet whose NWS provider answers from the recorded rounds, with
+/// `cache` as its cache folder for the answers and the read alerts, and a
+/// config folder of its own. Gives the scenario, which keeps each request.
+fn applet_with_cache(
+    cache: &Path,
+    held: Option<(Sender<()>, Receiver<()>)>,
+) -> (Sundog, Arc<Scenario>) {
+    let scenario = Arc::new(Scenario::new(&recorded_pairs()));
+    let transport = Shared {
+        scenario: scenario.clone(),
+        held: Mutex::new(held),
+    };
+    let provider = Arc::new(Nws::new(Box::new(transport)));
+    let disk = DiskCache::new(cache.to_owned(), provider.identity());
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let refresh = Refresh::new(provider, Some(disk));
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    applet.viewed_store = Some(viewed::Store::new(cache.to_owned()));
+    (applet, scenario)
+}
+
+/// Opens the popup and shows the settings page.
+fn open_settings(applet: &mut Sundog) {
+    let _ = applet.update(Message::Pressed(button()));
+    let _ = applet.update(Message::Show(Page::Settings));
+    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+}
+
+/// The value of the settings key `key`, as the expected results write it.
+fn key_value(settings: &Settings, key: &str) -> Value {
+    let value = match key {
+        "latitude" => serde_json::to_value(settings.latitude),
+        "longitude" => serde_json::to_value(settings.longitude),
+        "place_name" => serde_json::to_value(&settings.place_name),
+        "places" => serde_json::to_value(&settings.places),
+        "unit" => serde_json::to_value(settings.unit),
+        "refresh_minutes" => serde_json::to_value(settings.refresh_minutes),
+        "clock" => serde_json::to_value(settings.clock),
+        "decimal_mark" => serde_json::to_value(settings.decimal_mark),
+        "alert_mark" => serde_json::to_value(settings.alert_mark),
+        _ => panic!("{key} is not a key of the settings"),
+    };
+    value.unwrap()
+}
+
+/// The names in `folder`, or none when there is no such folder.
+fn names_in(folder: &Path) -> Option<BTreeSet<String>> {
+    let entries = std::fs::read_dir(folder).ok()?;
+    Some(
+        entries
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect(),
+    )
+}
+
+/// The texts of a list of the expected results.
+fn texts(value: &Value) -> Vec<&str> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect()
+}
+
+/// The key files of the applet's settings with their texts; none before
+/// the first write.
+fn key_files(applet: &Sundog) -> Vec<(String, String)> {
+    let folder = settings_files(applet);
+    let mut files: Vec<(String, String)> = names_in(&folder)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|name| {
+            let text = std::fs::read_to_string(folder.join(&name)).unwrap();
+            (name, text)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// A hash of each subscription the applet holds now.
+fn subscription_hashes(applet: &Sundog) -> Vec<u64> {
+    use std::hash::Hasher as _;
+    cosmic::iced::advanced::subscription::into_recipes(applet.subscription())
+        .iter()
+        .map(|recipe| {
+            let mut hasher = cosmic::iced::advanced::subscription::Hasher::default();
+            recipe.hash(&mut hasher);
+            hasher.finish()
+        })
+        .collect()
+}
+
+/// Runs the one subscription that the applet holds now and did not hold
+/// when it held `before`, on a paused clock, and gives the time at which
+/// it sends its first message, with that message.
+fn first_message_of_new_subscription(applet: &Sundog, before: &[u64]) -> (Duration, Message) {
+    use cosmic::iced::futures::StreamExt;
+    use std::hash::Hasher as _;
+
+    let mut new: Vec<_> = cosmic::iced::advanced::subscription::into_recipes(applet.subscription())
+        .into_iter()
+        .filter(|recipe| {
+            let mut hasher = cosmic::iced::advanced::subscription::Hasher::default();
+            recipe.hash(&mut hasher);
+            !before.contains(&hasher.finish())
+        })
+        .collect();
+    assert_eq!(new.len(), 1, "one subscription was added");
+    let recipe = new.pop().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    runtime.block_on(async move {
+        let start = tokio::time::Instant::now();
+        let mut stream = recipe.stream(cosmic::iced::futures::stream::empty().boxed());
+        let message = stream.next().await.expect("the timer sends a message");
+        (start.elapsed(), message)
+    })
+}
+
+// The group `Defaults` ends the settings page, and its row shows the texts
+// of the expected results in each state: at rest the title, the line
+// under it and `Restore…`; after a press the question with `Cancel` and
+// `Restore`, with no key written; `Cancel`, `Back` and a close of the
+// popup each bring back the row and write nothing. After `Restore` the
+// page is still the settings page and shows the line `done`, with a timer
+// whose first tick on a paused clock comes after the time of the expected
+// results and brings back the row. `Back` while the line shows, and the
+// page shown again, show the row. A text in the search field and in the
+// coordinates field, and a result list, are as before the restore, and
+// the message of a full list is gone.
+#[test]
+fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
+    let expected = case("everything-set");
+    assert_eq!(page::GROUPS.last(), Some(&page::DEFAULTS));
+    assert_eq!(expected["group"], page::DEFAULTS);
+    let views = &expected["views"];
+    let row = page::restore_row(page::Restore::Row);
+    assert_eq!(Some(row.title.unwrap()), views["row"]["title"].as_str());
+    assert_eq!(
+        Some(row.subtitle.unwrap()),
+        views["row"]["subtitle"].as_str()
+    );
+    assert_eq!(row.buttons, texts(&views["row"]["buttons"]));
+    for (state, name) in [
+        (page::Restore::Question, "question"),
+        (page::Restore::Done, "done"),
+    ] {
+        let shown = page::restore_row(state);
+        assert_eq!(shown.text, views[name]["text"].as_str());
+        assert_eq!(shown.buttons, texts(&views[name]["buttons"]));
+        assert_eq!((shown.title, shown.subtitle), (None, None));
+    }
+
+    let cache = crate::testing::scratch("restore-row").join("cache");
+    let (mut applet, _) = applet_with_cache(&cache, None);
+    let state = |applet: &Sundog| applet.settings_view().restore.state;
+    // The question is asked only from the page that draws the row.
+    let _ = applet.update(Message::RestoreAsked);
+    assert_eq!(state(&applet), page::Restore::Row);
+    open_settings(&mut applet);
+    assert_eq!(state(&applet), page::Restore::Row);
+    let at_rest = subscription_hashes(&applet);
+
+    let _ = applet.update(Message::RestoreAsked);
+    assert_eq!(state(&applet), page::Restore::Question);
+    let _ = applet.view();
+    let _ = applet.update(Message::RestoreCancelled);
+    assert_eq!(state(&applet), page::Restore::Row);
+
+    let _ = applet.update(Message::RestoreAsked);
+    let _ = applet.update(Message::Show(Page::Forecast));
+    let _ = applet.update(Message::Show(Page::Settings));
+    assert_eq!(state(&applet), page::Restore::Row);
+
+    let _ = applet.update(Message::RestoreAsked);
+    let id = applet.popup.unwrap().id;
+    close_surface(&mut applet, id);
+    assert_eq!(applet.popup, None);
+    open_settings(&mut applet);
+    assert_eq!(state(&applet), page::Restore::Row);
+    // `Restore` counts only as the answer of a question that is shown.
+    let _ = applet.update(Message::Restore);
+    assert_eq!(state(&applet), page::Restore::Row);
+    assert_eq!(key_files(&applet), []);
+    assert_eq!(subscription_hashes(&applet), at_rest);
+
+    // Texts typed, a result list and the message of a full list.
+    let _ = applet.update(Message::SearchInput("Leadville".to_owned()));
+    let _ = applet.update(Message::CoordinatesInput("39.25, -106.29".to_owned()));
+    applet
+        .settings_page
+        .show_results(vec![crate::geocoder::GeoResult {
+            id: None,
+            name: "Leadville".to_owned(),
+            latitude: 39.25,
+            longitude: -106.29,
+            admin1: None,
+            country: None,
+            country_code: None,
+            timezone: None,
+            label: "Leadville, Colorado, United States".to_owned(),
+            place: String::new(),
+        }]);
+    applet.settings_page.show_full();
+    let before = applet.settings_view();
+    assert_eq!(before.coordinates_message, Some(places::FULL));
+
+    let _ = applet.update(Message::RestoreAsked);
+    let task = applet.update(Message::Restore);
+    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+    let after = applet.settings_view();
+    assert_eq!(after.restore.state, page::Restore::Done);
+    assert_eq!(after.search_field, before.search_field);
+    assert_eq!(after.coordinates_field, before.coordinates_field);
+    assert_eq!(after.results, before.results);
+    assert_eq!(after.coordinates_message, None);
+    let _ = applet.view();
+    run_task(task);
+
+    let (shown_for, message) = first_message_of_new_subscription(&applet, &at_rest);
+    assert_eq!(
+        shown_for,
+        Duration::from_millis(expected["done_ms"].as_u64().unwrap())
+    );
+    assert!(matches!(message, Message::RestoredShown));
+    let _ = applet.update(message);
+    assert_eq!(state(&applet), page::Restore::Row);
+    assert_eq!(subscription_hashes(&applet), at_rest);
+    // A late tick, after the row is back, changes nothing.
+    let _ = applet.update(Message::RestoredShown);
+    assert_eq!(state(&applet), page::Restore::Row);
+
+    let _ = applet.update(Message::RestoreAsked);
+    let task = applet.update(Message::Restore);
+    run_task(task);
+    assert_eq!(state(&applet), page::Restore::Done);
+    let _ = applet.update(Message::Show(Page::Forecast));
+    let _ = applet.update(Message::Show(Page::Settings));
+    assert_eq!(state(&applet), page::Restore::Row);
+}
+
+/// The name of the cache file that this applet keeps for each kind of
+/// answer of its forecast source, and the file of the read alerts.
+fn files_kept_here(applet: &Sundog) -> BTreeSet<String> {
+    let mut names: BTreeSet<String> = applet
+        .refresh
+        .kinds()
+        .iter()
+        .map(|kind| format!("nws-{kind}.json"))
+        .collect();
+    names.insert("viewed-alerts.json".to_owned());
+    names
+}
+
+// For each start of the expected results, with its key files in a test
+// config folder and its files in a test cache folder under target/ (no
+// cache folder at all for `no-cache-folder`), and a round of its place
+// run before so that the memory cache holds answers: `Restore` writes
+// every key, each read back from its file as the value of `written`; the
+// cache folder then holds the names of `cache_after` and none of
+// `removed`, or is still missing; the read alerts, the alert list and the
+// memory cache are empty; the place changes exactly when `place_changed`;
+// no request is sent and no round runs; and the page's state is that of
+// `after`. A key or a file of the expected results that belongs to a
+// setting or a forecast source this applet does not have is not checked.
+#[test]
+fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
+    for name in CASES {
+        let expected = case(name);
+        let start = &expected["start"];
+        let cache = crate::testing::scratch(&format!("restore-{name}")).join("cache");
+        let (mut applet, scenario) = applet_with_cache(&cache, None);
+
+        let folder = settings_files(&applet);
+        std::fs::create_dir_all(&folder).unwrap();
+        for (key, text) in start["config"].as_object().unwrap() {
+            if let Some(text) = text.as_str() {
+                std::fs::write(folder.join(key), text).unwrap();
+            }
+        }
+        let (settings, _) = Settings::read(&folder);
+        let now = Clocks::read();
+        let load = applet.refresh.settings_changed(settings, now);
+        let second = now.boot.as_secs();
+        let wall = denver_now().unix() - second as i64;
+        crate::refresh::tests::drive(&mut applet.refresh, load, second, wall);
+        assert!(applet.refresh.idle(), "{name}");
+        let place_before = applet.refresh.place().map(|p| p.text.clone());
+        if place_before.is_some() {
+            let kept = recorded_pairs()
+                .iter()
+                .filter(|(url, _)| applet.refresh.kept(url).is_some())
+                .count();
+            assert!(kept > 0, "{name}: the round kept no answer");
+        }
+
+        // The cache folder as the start gives it, in place of the files of
+        // the round.
+        if cache.exists() {
+            std::fs::remove_dir_all(&cache).unwrap();
+        }
+        if let Some(names) = start["cache_folder"].as_array() {
+            std::fs::create_dir_all(&cache).unwrap();
+            for file in names {
+                std::fs::write(cache.join(file.as_str().unwrap()), "{}").unwrap();
+            }
+        }
+        let mut viewed = Viewed::default();
+        for id in texts(&start["viewed"]) {
+            viewed.open(id, place_before.as_deref().unwrap_or("39.74,-104.99"));
+        }
+        applet.refresh.start_viewed(viewed);
+
+        open_settings(&mut applet);
+        let asked = scenario.urls().len();
+        let _ = applet.update(Message::RestoreAsked);
+        let task = applet.update(Message::Restore);
+        run_task(task);
+
+        let written = expected["written"].as_object().unwrap();
+        let (read_back, problems) = Settings::read(&folder);
+        assert_eq!(problems, Vec::<String>::new(), "{name}");
+        for key in crate::config::KEYS {
+            let value = written
+                .get(key)
+                .expect("the expected results name every key");
+            assert_eq!(&key_value(&read_back, key), value, "{name}: {key}");
+        }
+
+        let kept_here = files_kept_here(&applet);
+        match (names_in(&cache), expected["cache_after"].as_array()) {
+            (None, None) => {}
+            (Some(left), Some(cache_after)) => {
+                for file in cache_after {
+                    let file = file.as_str().unwrap();
+                    assert!(left.contains(file), "{name}: {file} was removed");
+                }
+                for file in texts(&expected["removed"]) {
+                    if kept_here.contains(file) {
+                        assert!(!left.contains(file), "{name}: {file} is still there");
+                    }
+                }
+            }
+            (left, cache_after) => {
+                panic!("{name}: the cache folder is {left:?}, not {cache_after:?}")
+            }
+        }
+
+        assert_eq!(texts(&expected["viewed_after"]), Vec::<&str>::new());
+        assert_eq!(applet.refresh.viewed(), &Viewed::default(), "{name}");
+        assert_eq!(applet.refresh.alerts(), None, "{name}");
+        for (url, _) in recorded_pairs() {
+            assert!(applet.refresh.kept(url).is_none(), "{name}: {url} is kept");
+        }
+
+        let place_after = applet.refresh.place().map(|p| p.text.clone());
+        assert_eq!(
+            place_after != place_before,
+            expected["place_changed"].as_bool().unwrap(),
+            "{name}"
+        );
+        assert_eq!(expected["round_started"], false);
+        assert!(applet.refresh.idle(), "{name}: a round runs");
+        assert!(
+            applet.refresh.tick(Clocks::read()).is_none(),
+            "{name}: a round is due"
+        );
+        assert_eq!(scenario.urls().len(), asked, "{name}: a request was sent");
+
+        let after = &expected["after"];
+        let held = applet.refresh.settings().unwrap();
+        for key in ["latitude", "longitude", "place_name", "places"] {
+            assert_eq!(key_value(held, key), after[key], "{name}: {key}");
+        }
+        for key in crate::config::KEYS {
+            if let Some(value) = after["settings"].get(key) {
+                assert_eq!(&key_value(held, key), value, "{name}: {key}");
+            }
+        }
+        let view = applet.settings_view();
+        assert_eq!(view.places.len(), after["rows"].as_array().unwrap().len());
+        assert_eq!(view.places_note, after["note"].as_str(), "{name}");
+        assert_eq!(
+            serde_json::to_value(view.restore.state).unwrap(),
+            after["restore"]
+        );
+        assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+    }
+}
+
+// A Denver round waits on its first answer, its read alert's write is
+// queued and not yet run, when `Restore` is pressed. The restore removes
+// the files and sends no request. Then the held answer comes and the round
+// ends: nothing of it is written to the cache folder or kept in memory,
+// and the older write of the read alerts, run last, does not put their
+// file back.
+#[test]
+fn a_restore_keeps_a_held_answer_and_an_older_write_out_of_the_cache_folder() {
+    let cache = crate::testing::scratch("restore-held").join("cache");
+    let (arrived, arrival) = channel();
+    let (release, released) = channel();
+    let (mut applet, scenario) = applet_with_cache(&cache, Some((arrived, released)));
+    applet.wall = test_wall;
+    let fetched = at("2026-11-24T20:36:49Z");
+    set_wall(fetched);
+
+    let now = Clocks::read();
+    let load = applet
+        .refresh
+        .settings_changed(crate::refresh::tests::denver_settings(), now)
+        .unwrap();
+    let round = applet
+        .refresh
+        .finished(load.run_at(denver_now()), now)
+        .expect("the round follows the read of the disk");
+    let held = std::thread::spawn(move || round.run_at(denver_now()));
+    arrival
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the Denver round asked for its points");
+
+    let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
+    let id = alerts.alerts[0].id.clone();
+    applet.refresh.hold_alerts(Some(alerts), None);
+    open_settings(&mut applet);
+    // The update hands the write of the read alert back as its task, which
+    // the toolkit would run later; it is held here until after the restore.
+    let changes = applet.refresh.viewed_changes();
+    let older_write = applet.update(Message::StatementOpened(id.clone()));
+    assert!(applet.refresh.viewed().contains(&id));
+    assert_eq!(applet.viewed_sent, changes + 1);
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("viewed-alerts.json"), "{}").unwrap();
+
+    let asked = scenario.urls();
+    let _ = applet.update(Message::RestoreAsked);
+    run_task(applet.update(Message::Restore));
+    assert!(!cache.join("viewed-alerts.json").exists());
+    assert_eq!(scenario.urls(), asked, "the restore sent a request");
+
+    release.send(()).unwrap();
+    let late = held.join().unwrap();
+    let _ = applet.update(Message::Done(Box::new(late)));
+    run_task(older_write);
+
+    assert_eq!(names_in(&cache), Some(BTreeSet::new()));
+    assert!(applet.refresh.kept(POINTS).is_none());
+    assert_eq!(applet.refresh.place(), None);
+    assert!(applet.refresh.idle());
+    assert_eq!(applet.refresh.viewed(), &Viewed::default());
+}

@@ -1137,6 +1137,39 @@ mod tests {
         assert_eq!(cleared.applied_to(&settings), settings);
     }
 
+    /// A value of the expected results in the text that cosmic-config
+    /// writes for it.
+    fn ron_text(value: &serde_json::Value) -> String {
+        match value {
+            serde_json::Value::Null => "None".to_owned(),
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        }
+    }
+
+    // A restore of the defaults is one transaction with a `set` call for
+    // every key of the settings, each with the value that the expected
+    // results give, and one commit, with no key written on its own, so that
+    // the watcher never reads half of the defaults. A key of the expected
+    // results that these settings do not have is left out.
+    #[test]
+    fn the_defaults_are_every_key_of_one_transaction() {
+        let case = crate::testing::v02::expected("expected/settings/restore/everything-set.json");
+        let written = case["written"].as_object().unwrap();
+        let recorded = Recorded::default();
+        write_defaults(&KEYS, Ok(recorded.clone()));
+
+        let mut expected = vec!["transaction".to_owned()];
+        for key in KEYS {
+            let value = written
+                .get(key)
+                .expect("the expected results name every key");
+            expected.push(format!("set {key} {}", ron_text(value)));
+        }
+        expected.push("commit".to_owned());
+        assert_eq!(*recorded.0.lock().unwrap(), expected);
+    }
+
     // The key `alert_mark` lives in the applet's folder of version 1, which
     // a new key with a default leaves as it is. With no file it is
     // `SlowBlink`; each of the three values reads as written; a file that

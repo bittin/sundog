@@ -1620,6 +1620,8 @@ mod buttons_tests;
 #[cfg(test)]
 mod expansion_tests;
 #[cfg(test)]
+mod restore_tests;
+#[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
 mod spacing_tests;

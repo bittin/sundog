@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The Leadville round, each URL with its recorded answer.
-pub(super) const LEADVILLE: [(&str, &str); 6] = [
+pub(crate) const LEADVILLE: [(&str, &str); 6] = [
     (
         "https://api.weather.gov/points/39.25,-106.29",
         "nws/leadville/points",
@@ -68,7 +68,7 @@ impl Transport for Held {
 
 /// The alert request of Leadville, answered with the Denver answer that has
 /// no alert.
-pub(super) const LEADVILLE_ALERTS: (&str, &str) = (
+pub(crate) const LEADVILLE_ALERTS: (&str, &str) = (
     "https://api.weather.gov/alerts/active?point=39.25,-106.29",
     "alerts/live/denver-none",
 );
