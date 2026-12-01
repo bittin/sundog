@@ -1533,6 +1533,7 @@ fn on_background(theme: &cosmic::Theme) -> Color {
 
 mod about_ui;
 mod alerts;
+mod buttons;
 mod forecast;
 mod settings_ui;
 mod spacing;

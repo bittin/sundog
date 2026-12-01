@@ -9,6 +9,7 @@ use cosmic::widget;
 use cosmic::widget::text_input;
 use cosmic::{Element, theme};
 
+use super::buttons;
 use super::forecast::{SCROLLBAR_GAP, TOP_ROW, card_divider_style, divider_style, glyph};
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{
@@ -159,7 +160,7 @@ pub(super) fn page_frame(
             .spacing(BACK_GLYPH_GAP)
             .align_y(Alignment::Center),
     )
-    .class(theme::Button::Text)
+    .class(buttons::BACK.style())
     .on_press(Message::Show(Page::Forecast));
     let top = widget::row::with_capacity(2)
         .push(back)
@@ -346,7 +347,7 @@ fn place_row(index: usize, row: &Row) -> Element<'static, Message> {
             .center_y(Length::Fixed(DELETE_BUTTON)),
     )
     .padding(0)
-    .class(theme::Button::Icon)
+    .class(buttons::DELETE_PLACE.style())
     .on_press(Message::RemovePlace(index));
     let content = widget::row::with_capacity(3)
         .push(mark(row.current))
@@ -412,7 +413,8 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
                 .width(Length::Fill),
         )
         .push(
-            widget::button::standard(page::SEARCH)
+            buttons::SEARCH
+                .text_button(page::SEARCH)
                 .font_size(BUTTON_TEXT)
                 .font_weight(BUTTON_WEIGHT)
                 .on_press(Message::Search),
@@ -449,7 +451,8 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
             .width(Length::Fill),
         )
         .push(
-            widget::button::suggested(page::ADD)
+            buttons::ADD
+                .text_button(page::ADD)
                 .font_size(BUTTON_TEXT)
                 .font_weight(BUTTON_WEIGHT)
                 .on_press(Message::AddCoordinates),

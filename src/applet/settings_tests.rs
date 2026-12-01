@@ -2090,8 +2090,9 @@ fn a_forecast_names_a_typed_place_after_the_place_nearby() {
 // the labels of the About cards, and the lines of a plain alert card.
 // Outside every card, and in a tinted alert card, whose text is the
 // background's, it is the background's text colour at alpha 0.7: the
-// glyphs of the menu, the summary of the About page, the error line under
-// the alert cards. The glyph of a search result takes the result's text
+// summary of the About page, the error line under the alert cards. The
+// glyphs of the menu are not muted: they take the colour of their
+// buttons' labels. The glyph of a search result takes the result's text
 // colour.
 #[test]
 fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
@@ -2138,7 +2139,10 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
         let heading = popup::DAYS_TITLE.to_uppercase();
         assert_eq!(colour_of(&texts, &heading), in_card);
         assert!(glyphs.contains(&in_card), "no tile glyph: {glyphs:?}");
-        assert!(glyphs.contains(&on_page), "no menu glyph: {glyphs:?}");
+        let label = colour_of(&texts, "Settings");
+        assert_eq!(label, on_background(&theme));
+        assert!(glyphs.contains(&label), "no menu glyph: {glyphs:?}");
+        assert!(!glyphs.contains(&on_page), "a muted glyph: {glyphs:?}");
     }
 
     let listed = |name: &str, latitude, longitude| PlaceEntry {

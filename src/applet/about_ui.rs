@@ -9,6 +9,7 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
+use super::buttons;
 use super::forecast::{accent, accent_text, glyph};
 use super::settings_ui::{GROUP_TITLE_PADDING, list_card, page_frame};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXXS};
@@ -268,7 +269,7 @@ pub(super) fn copy_button() -> Element<'static, Message> {
             .spacing(COPY_GAP)
             .align_y(Alignment::Center),
     )
-    .class(theme::Button::Suggested)
+    .class(buttons::COPY_DETAILS.style())
     .padding(COPY_PADDING)
     .width(Length::Fill)
     .on_press(Message::CopyDetails)

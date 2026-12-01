@@ -21,10 +21,11 @@ use cosmic::{Element, theme};
 use cosmic::iced::gradient::Linear;
 use cosmic::iced::{Degrees, Gradient};
 
+use cosmic::cosmic_theme::Spacing;
+
+use super::buttons;
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
-use super::{
-    Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon, muted, on_background,
-};
+use super::{Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon};
 use crate::icons::glyphs;
 use crate::popup::{
     self, Bar, CurrentView, DayText, DayView, ForecastCard, ForecastView, Header, HourView, Page,
@@ -155,26 +156,20 @@ pub(super) const BLOCK_GAP: f32 = SPACE_XS;
 pub(super) const BLOCK_TEXT_SIZE: u16 = 13;
 pub(super) const BLOCK_TEXT_ABOVE: f32 = SPACE_XXXS;
 /// The room between the body and the divider over the menu, and between
-/// the divider and the first entry.
+/// the divider and the row of the menu's buttons.
 pub(super) const MENU_ABOVE: f32 = SPACE_XS;
-pub(super) const MENU_BELOW_DIVIDER: f32 = SPACE_XXXS;
+pub(super) const MENU_BELOW_DIVIDER: f32 = SPACE_XS;
 pub(super) const DIVIDER: f32 = 1.0;
+/// The room between the two buttons of the menu.
+pub(super) const MENU_GAP: f32 = SPACE_XXS;
+/// The text size and line height of a menu button's label: those of
+/// libcosmic's text buttons, so that the menu matches the other buttons of
+/// the desktop.
 pub(super) const MENU_TEXT: u16 = 14;
-/// The line height of a menu entry's text. It is fixed, so that the menu
-/// has the same height in every font and the body's room can be known
-/// before the layout.
 pub(super) const MENU_LINE: f32 = 20.0;
-/// The padding of a menu entry, above and below, and at the sides.
-pub(super) const MENU_PADDING: [f32; 2] = [SPACE_XXS, SPACE_S];
 pub(super) const MENU_GLYPH: u16 = 16;
-/// The room between a menu entry's glyph and its text.
-pub(super) const MENU_GLYPH_GAP: f32 = SPACE_XS;
-pub(super) const MENU_RADIUS: f32 = 8.0;
-/// The height of one menu entry.
-pub(super) const MENU_ENTRY: f32 = MENU_LINE + 2.0 * MENU_PADDING[0];
-/// The height of the whole menu, with the room and the divider above it.
-pub(super) const MENU_HEIGHT: f32 =
-    MENU_ABOVE + DIVIDER + MENU_BELOW_DIVIDER + popup::MENU.len() as f32 * MENU_ENTRY;
+/// The room between a menu button's glyph and its label.
+pub(super) const MENU_GLYPH_GAP: f32 = SPACE_XXS;
 /// The height of the top row of the settings and the About page.
 pub(super) const TOP_ROW: f32 = 40.0;
 
@@ -239,15 +234,24 @@ pub(super) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
             BodyPart::Days => days_card(&shown),
         });
     }
+    // The menu's buttons take their height from the theme in use, as every
+    // libcosmic button does, so the room left for the body is worked out
+    // from the same spacing.
+    let spacing = cosmic::theme::spacing();
     let menu = if shown.menu {
-        menu()
+        menu(&spacing)
     } else {
         widget::space::vertical().height(0).into()
     };
     // The first card keeps the same room under the header as every card
     // has under the one before it.
     let body = widget::container(body).padding([CARD_SPACING, 0.0, 0.0, 0.0]);
-    forecast_layout(header(&shown.header), body.into(), menu)
+    forecast_layout(
+        header(&shown.header),
+        body.into(),
+        menu,
+        menu_height(&spacing),
+    )
 }
 
 /// Puts the header, the body and the menu of the forecast page one above
@@ -255,23 +259,24 @@ pub(super) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
 /// however many lines the header's texts wrap to.
 ///
 /// The header and the body share the popup's largest height less the
-/// menu. Within that, the header is laid out first at its full height,
-/// and the body scrolls in the room that is left. A room worked out
-/// beforehand from the count of header lines would be too large when a
-/// long place name or warning wraps, and the body would then push the
-/// menu out of the popup. A short body leaves the popup as tall as its
-/// content.
+/// menu, which is `menu_height` tall. Within that, the header is laid out
+/// first at its full height, and the body scrolls in the room that is
+/// left. A room worked out beforehand from the count of header lines would
+/// be too large when a long place name or warning wraps, and the body
+/// would then push the menu out of the popup. A short body leaves the
+/// popup as tall as its content.
 pub(super) fn forecast_layout<'a>(
     header: Element<'a, Message>,
     body: Element<'a, Message>,
     menu: Element<'a, Message>,
+    menu_height: f32,
 ) -> Element<'a, Message> {
     let body = widget::scrollable(body)
         .spacing(SCROLLBAR_GAP)
         .height(Length::Shrink)
         .width(Length::Fill);
     let above_menu = widget::container(widget::column::with_capacity(2).push(header).push(body))
-        .max_height(POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - MENU_HEIGHT);
+        .max_height(POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - menu_height);
     widget::column::with_capacity(2)
         .push(above_menu)
         .push(menu)
@@ -372,8 +377,10 @@ pub(super) fn glyph_handle(bytes: &'static [u8]) -> widget::icon::Handle {
 }
 
 /// The glyph `bytes` at `size` in the colour that `colour` gives in the
-/// theme. Every page draws its glyphs through this one function, so that
-/// none of them can be drawn other than as a symbolic icon.
+/// theme. Every page draws its glyphs through this function, or through
+/// `button_glyph` inside a button, and both make the icon from
+/// `glyph_handle`, so that none of them can be drawn other than as a
+/// symbolic icon.
 pub(super) fn glyph(
     bytes: &'static [u8],
     size: u16,
@@ -934,22 +941,34 @@ fn text_block(block: &DayText) -> Element<'static, Message> {
         .into()
 }
 
-/// The menu: a divider, then one entry for each page it shows.
-fn menu() -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(1 + popup::MENU.len()).push(
-        widget::container(widget::space::vertical().height(Length::Fixed(DIVIDER)))
-            .width(Length::Fill)
-            .height(Length::Fixed(DIVIDER))
-            .class(theme::Container::custom(divider_style)),
-    );
-    column = column.push(widget::space::vertical().height(Length::Fixed(MENU_BELOW_DIVIDER)));
+/// The menu: a divider, then one row with a button for each page it
+/// shows, side by side and each half of the row. `spacing` is the spacing
+/// of the theme in use, which sets the height and the side padding of the
+/// buttons.
+pub(super) fn menu(spacing: &Spacing) -> Element<'static, Message> {
+    let mut buttons = widget::row::with_capacity(popup::MENU.len()).spacing(MENU_GAP);
     for (label, glyph_name, page) in popup::MENU {
-        column = column.push(menu_entry(label, glyph_name, page));
+        buttons = buttons.push(menu_button(label, glyph_name, page, spacing));
     }
+    let column = widget::column::with_capacity(3)
+        .push(
+            widget::container(widget::space::vertical().height(Length::Fixed(DIVIDER)))
+                .width(Length::Fill)
+                .height(Length::Fixed(DIVIDER))
+                .class(theme::Container::custom(divider_style)),
+        )
+        .push(widget::space::vertical().height(Length::Fixed(MENU_BELOW_DIVIDER)))
+        .push(buttons);
     widget::container(column)
         .padding([MENU_ABOVE, 0.0, 0.0, 0.0])
         .width(Length::Fill)
         .into()
+}
+
+/// The height of the menu with the room and the divider above it, when
+/// the theme in use has `spacing`.
+pub(super) fn menu_height(spacing: &Spacing) -> f32 {
+    MENU_ABOVE + DIVIDER + MENU_BELOW_DIVIDER + f32::from(spacing.space_l)
 }
 
 /// The style of the divider over the menu, in the theme's divider colour
@@ -961,11 +980,29 @@ pub(super) fn divider_style(theme: &cosmic::Theme) -> container::Style {
     }
 }
 
-/// One entry of the menu: a row of the whole width with the glyph in the
-/// muted style before the text, which shows `page` when pressed.
-fn menu_entry(label: &'static str, glyph_name: &str, page: Page) -> Element<'static, Message> {
+/// One button of the menu, which shows `page` when pressed: a filled
+/// button of the whole width it is given, with the glyph before the label
+/// and the two centred together.
+///
+/// It is built from a custom button and not from libcosmic's text button
+/// with a leading icon, because a text button that fills its width keeps
+/// its content at the left. The height and the side padding are the ones
+/// that libcosmic gives its text buttons, read from `spacing`, so a theme
+/// with another density sizes these buttons as it sizes every other
+/// button. The class gives the corners, the fill of each state and the
+/// colour of the label; the glyph has no colour of its own, so it takes
+/// the label's.
+fn menu_button(
+    label: &'static str,
+    glyph_name: &str,
+    page: Page,
+    spacing: &Spacing,
+) -> Element<'static, Message> {
     let content = widget::row::with_capacity(2)
-        .push(named_glyph(glyph_name, MENU_GLYPH, muted))
+        .push(button_glyph(
+            glyphs::bytes(glyph_name).unwrap_or_default(),
+            MENU_GLYPH,
+        ))
         .push(
             widget::text::body(label)
                 .size(MENU_TEXT)
@@ -973,33 +1010,23 @@ fn menu_entry(label: &'static str, glyph_name: &str, page: Page) -> Element<'sta
         )
         .spacing(MENU_GLYPH_GAP)
         .align_y(Alignment::Center);
-    widget::button::custom(content)
-        .padding(MENU_PADDING)
-        .width(Length::Fill)
-        .class(theme::Button::Custom {
-            active: Box::new(|_, theme| menu_entry_style(theme, false)),
-            disabled: Box::new(|theme| menu_entry_style(theme, false)),
-            hovered: Box::new(|_, theme| menu_entry_style(theme, true)),
-            pressed: Box::new(|_, theme| menu_entry_style(theme, true)),
-        })
-        .on_press(Message::Show(page))
-        .into()
+    widget::button::custom(
+        widget::container(content)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill),
+    )
+    .height(Length::Fixed(spacing.space_l.into()))
+    .padding([0, spacing.space_s])
+    .width(Length::Fill)
+    .class(buttons::MENU.style())
+    .on_press(Message::Show(page))
+    .into()
 }
 
-/// The style of a menu entry: no background but the theme's hover colour
-/// under the pointer, and the text in the colour of the popup's texts.
-pub(super) fn menu_entry_style(theme: &cosmic::Theme, hovered: bool) -> widget::button::Style {
-    let colours = theme.cosmic();
-    let text = on_background(theme);
-    widget::button::Style {
-        background: hovered.then(|| {
-            Background::Color(colours.background(theme.transparent).component.hover.into())
-        }),
-        border_radius: MENU_RADIUS.into(),
-        text_color: Some(text),
-        icon_color: Some(text),
-        ..widget::button::Style::new()
-    }
+/// The glyph `bytes` at `size` in the colour of the icons of the button it
+/// is drawn in, which the button's class sets from the theme.
+fn button_glyph(bytes: &'static [u8], size: u16) -> Element<'static, Message> {
+    widget::icon(glyph_handle(bytes)).size(size).into()
 }
 
 #[cfg(test)]
@@ -1009,6 +1036,7 @@ mod tests {
     use super::*;
     use crate::applet::alerts::tests::texts_in;
     use crate::applet::tests::{CONTENT_WIDTH, denver_page, page_with_alerts, popup_layout};
+    use crate::applet::{muted, on_background};
     use crate::units::Unit;
 
     /// The texts of a drawn page, in the order of the widget tree.
@@ -1260,12 +1288,13 @@ mod tests {
                 .into()
         };
         let header = 120.0;
+        let room = menu_height(&cosmic::theme::spacing());
         for body in [2000.0, 100.0] {
-            let page = forecast_layout(space(header), space(body), space(MENU_HEIGHT));
+            let page = forecast_layout(space(header), space(body), space(room), room);
             let (size, menu) = popup_layout(page);
-            assert_eq!(menu.height, MENU_HEIGHT, "{body}");
+            assert_eq!(menu.height, room, "{body}");
             assert_eq!(menu.y + menu.height, size.height - POPUP_PADDING, "{body}");
-            let content = header + body + MENU_HEIGHT + 2.0 * POPUP_PADDING;
+            let content = header + body + room + 2.0 * POPUP_PADDING;
             assert_eq!(size.height, content.min(POPUP_MAX_HEIGHT), "{body}");
         }
     }
@@ -1273,7 +1302,7 @@ mod tests {
     // The forecast page with a model, after a round whose answer could not
     // be read, for a place with a long name: the warning line and the
     // place line are long enough to wrap in the popup's width, and the
-    // menu, as tall as its two entries under the divider, is laid out
+    // menu, as tall as its row of buttons under the divider, is laid out
     // whole within the popup's largest height.
     #[test]
     fn the_menu_stays_in_view_with_a_long_warning() {
@@ -1304,7 +1333,7 @@ mod tests {
         );
         let (size, menu) = popup_layout(forecast_page(shown));
         assert_eq!(size.height, POPUP_MAX_HEIGHT);
-        assert_eq!(menu.height, MENU_HEIGHT);
+        assert_eq!(menu.height, menu_height(&cosmic::theme::spacing()));
         assert_eq!(menu.y + menu.height, POPUP_MAX_HEIGHT - POPUP_PADDING);
     }
 
@@ -1375,10 +1404,9 @@ mod tests {
     // container's component colour and the small corner radius, and the
     // track of a bar the same colour with the bar's own 2 px radius; the
     // warning line takes the theme's warning colour, a heading button its
-    // accent colour, the divider over the menu the divider colour of the
-    // background, and a menu entry the hover colour under the pointer. The
-    // muted style is the text colour at alpha 0.7. The two themes give
-    // different colours.
+    // accent colour, and the divider over the menu the divider colour of
+    // the background. The muted style is the text colour at alpha 0.7. The
+    // two themes give different colours.
     #[test]
     fn the_cards_and_their_texts_take_the_colours_of_the_theme() {
         let mut cards = BTreeSet::new();
@@ -1416,17 +1444,6 @@ mod tests {
                 divider_style(&theme).background,
                 Some(Background::Color(colours.bg_divider().into()))
             );
-            let hover = colours.background(theme.transparent).component.hover;
-            assert_eq!(menu_entry_style(&theme, false).background, None);
-            assert_eq!(
-                menu_entry_style(&theme, true).background,
-                Some(Background::Color(hover.into()))
-            );
-            assert_eq!(
-                menu_entry_style(&theme, true).border_radius,
-                MENU_RADIUS.into()
-            );
-
             let text = on_background(&theme);
             let muted_colour = muted(&theme);
             assert_eq!(muted_colour, Color { a: 0.7, ..text });

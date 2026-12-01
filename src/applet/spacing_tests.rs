@@ -91,9 +91,9 @@ fn spacings() -> Vec<Spacing> {
         forecast::BLOCK_TEXT_ABOVE => 4.0_f32,
         // The menu under the body.
         forecast::MENU_ABOVE => 12.0_f32,
-        forecast::MENU_BELOW_DIVIDER => 4.0_f32,
-        forecast::MENU_PADDING => [8.0_f32, 16.0],
-        forecast::MENU_GLYPH_GAP => 12.0_f32,
+        forecast::MENU_BELOW_DIVIDER => 12.0_f32,
+        forecast::MENU_GAP => 8.0_f32,
+        forecast::MENU_GLYPH_GAP => 8.0_f32,
         // The alert cards.
         alerts::CARD_PADDING_Y => 12.0_f32,
         alerts::CARD_PADDING_X => 16.0_f32,
@@ -150,9 +150,6 @@ const NOT_SPACING: &[&str] = &[
     "forecast::BLOCK_ICON_COLUMN",
     "forecast::DIVIDER",
     "forecast::MENU_LINE",
-    "forecast::MENU_RADIUS",
-    "forecast::MENU_ENTRY",
-    "forecast::MENU_HEIGHT",
     "forecast::TOP_ROW",
     "forecast::BODY_LINE",
     "forecast::LINE_HEIGHT",
@@ -199,8 +196,8 @@ fn the_spacing_scale_has_its_five_steps() {
 
 // Each spacing constant of the popup holds the value written beside it:
 // 16 px for the page and a card, 12 px between cards and under the header,
-// the menu's divider 12 px under the body with its entries 4 px under it,
-// padded 8 by 16 and with the glyph 12 px before the text, the hour and
+// the menu's divider 12 px under the body with its buttons 12 px under it
+// and 8 px apart, each glyph 8 px before its label, the hour and
 // day columns 8 px apart, the settings and About rows padded 12 by 16, a
 // group title 24 px under the group before it, 8 px over its card and
 // 4 px in, the About heading 4 px apart, 12 px above and 16 px under, a
@@ -246,6 +243,37 @@ fn the_views_take_their_padding_and_spacing_from_named_constants() {
         }
     }
     assert!(written.is_empty(), "numbers written in place: {written:#?}");
+}
+
+// The buttons of the menu take their height and their side padding from
+// the spacing of the theme in use and their corners from their class: the
+// function that builds one writes no number into its height or padding,
+// names the theme's large and small spaces for them, and sets no radius.
+// A view that wrote 36 px or a radius of its own would pass the table of
+// constants above while it drew a button unlike the desktop's.
+#[test]
+fn the_menu_buttons_write_no_number_for_their_size_or_corners() {
+    let (_, code) = view_sources()
+        .into_iter()
+        .find(|(module, _)| *module == "forecast")
+        .unwrap();
+    let start = code
+        .find("fn menu_button(")
+        .expect("the menu has its button");
+    let body = &code[start..start + code[start..].find("\n}\n").unwrap()];
+    for (call, space) in [
+        (".height(", "spacing.space_l"),
+        (".padding(", "spacing.space_s"),
+    ] {
+        let at = body.find(call).unwrap_or_else(|| panic!("no {call}"));
+        let argument = argument_of(&body[at + call.len()..]);
+        assert!(argument.contains(space), "{call}{argument})");
+        for number in numbers_in(argument) {
+            assert_eq!(number.parse::<f32>(), Ok(0.0), "{call}{argument})");
+        }
+    }
+    assert!(!body.contains("radius"), "{body}");
+    assert!(body.contains(".class(buttons::MENU.style())"), "{body}");
 }
 
 // Every length constant of the view files is either in the table of
