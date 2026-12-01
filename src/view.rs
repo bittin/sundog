@@ -33,6 +33,9 @@ pub const WAITING: &str = "Waiting for the forecast";
 /// The tooltip while no place is configured, so that no request is made.
 pub const NO_PLACE: &str = "No place set";
 
+/// The message of a round that failed because no answer came back at all.
+pub const NO_NETWORK: &str = "Unable to reach the weather service";
+
 /// Data stays unmarked for at least this long past the moment it stopped
 /// being fresh, so that one late round does not mark it.
 const MIN_GRACE_SECONDS: i64 = 3600;
@@ -476,11 +479,12 @@ fn age_steps(seconds: i64) -> (i64, AgeUnit) {
     }
 }
 
-/// The tooltip line for the error of the last round. A data error has one
-/// fixed text: its detail is for the log, not for the user.
+/// The tooltip line for the error of the last round, also the message that
+/// the popup and the About page show for it. A data error has one fixed
+/// text: its detail is for the log, not for the user.
 pub fn error_message(error: &ProviderError) -> String {
     match error {
-        ProviderError::Network => "No connection to the weather service".to_owned(),
+        ProviderError::Network => NO_NETWORK.to_owned(),
         ProviderError::Service { status, .. } => {
             format!("The weather service did not answer (HTTP {status})")
         }
@@ -748,7 +752,7 @@ mod tests {
         let errors = [
             (
                 ProviderError::Network,
-                "No connection to the weather service",
+                "Unable to reach the weather service",
             ),
             (
                 ProviderError::Service {

@@ -1977,7 +1977,7 @@ mod tests {
                 place,
                 Some(ProviderError::Network),
                 "39.74,-104.99",
-                "No connection to the weather service",
+                "Unable to reach the weather service",
             ),
             (
                 place,
