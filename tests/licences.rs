@@ -9,6 +9,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const TOOL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/licences.py");
+/// The legal code of CC BY 4.0, the licence of the weather data that the
+/// notices credit, as the product keeps it for the tool to copy.
+const LEGAL_CODE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tools/licence-texts/CC-BY-4.0.txt"
+);
 
 /// One package of a made-up graph.
 struct Package {
@@ -110,11 +116,18 @@ impl Graph {
     }
 
     fn run(&self, write: bool) -> Output {
+        self.run_with_legal_code(write, Path::new(LEGAL_CODE))
+    }
+
+    /// Run the tool with `legal_code` in place of the legal code of CC BY 4.0
+    /// that the product keeps.
+    fn run_with_legal_code(&self, write: bool, legal_code: &Path) -> Output {
         let mut command = Command::new("python3");
         command.arg(TOOL);
         if write {
             command.arg("--write");
         }
+        command.arg("--legal-code").arg(legal_code);
         command
             .arg("--metadata")
             .arg(self.folder.join("metadata.json"))
@@ -276,6 +289,142 @@ fn notices_copy_has_the_same_text_and_is_checked() {
     fs::remove_file(&copy).unwrap();
     assert!(!graph.run(false).status.success());
     assert!(graph.run(true).status.success());
+    assert!(graph.run(false).status.success());
+}
+
+/// The data section that both notices files end with, before the legal
+/// code: the credit of each source of weather and place data, word for
+/// word as the notices must give it.
+const DATA_SECTION: &str = "\n## Data
+
+The forecast of a place whose source is Open-Meteo is weather data by
+Open-Meteo.com (https://open-meteo.com/), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Sundog converts the
+units of the values and rounds them. The models and national weather
+services that Open-Meteo draws on are listed at
+https://open-meteo.com/en/licence.
+
+The place search uses the Open-Meteo geocoding API, with location data
+from GeoNames (https://www.geonames.org/), licensed under CC BY 4.0.
+
+The forecast and the alerts of a place whose source is US NWS are data
+from the U.S. National Weather Service (https://www.weather.gov/).
+
+The text of the licence CC BY 4.0 follows.
+
+";
+
+fn sha256(path: &Path) -> String {
+    let output = Command::new("python3")
+        .arg("-c")
+        .arg("import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest())")
+        .arg(path)
+        .output()
+        .expect("cannot run python3");
+    assert!(output.status.success(), "{}", stderr(&output));
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+// The legal code that the product keeps is the plain text that Creative
+// Commons publishes: 18657 bytes in 396 lines with LF ends and no CR, from
+// its title to its closing line and the empty line after it, with the
+// published SHA-256.
+#[test]
+fn kept_legal_code_is_the_published_text() {
+    let bytes = fs::read(LEGAL_CODE).unwrap();
+    assert_eq!(bytes.len(), 18657);
+    assert!(!bytes.contains(&b'\r'));
+    assert_eq!(bytes.iter().filter(|&&byte| byte == b'\n').count(), 396);
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.starts_with("Attribution 4.0 International\n"));
+    assert!(text.ends_with('\n'));
+    assert!(
+        text.trim_end()
+            .ends_with("\nCreative Commons may be contacted at creativecommons.org.")
+    );
+    assert_eq!(
+        sha256(Path::new(LEGAL_CODE)),
+        "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    );
+}
+
+// Both notices files end, after the packages, with the data section word
+// for word and then the kept legal code byte for byte, with nothing after
+// it.
+#[test]
+fn notices_end_with_the_data_credit_and_the_legal_code() {
+    let graph = Graph::new("data", &[package("fine", "MIT")], "");
+    let output = graph.run(true);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let mut ending = DATA_SECTION.as_bytes().to_vec();
+    ending.extend(fs::read(LEGAL_CODE).unwrap());
+    for name in ["THIRD-PARTY.md", "THIRD-PARTY-NOTICES"] {
+        let written = fs::read(graph.folder.join(name)).unwrap();
+        assert!(
+            written.ends_with(&ending),
+            "{name} does not end with the data section and the legal code"
+        );
+        let text = String::from_utf8(written).unwrap();
+        let data = text.find("\n## Data\n").unwrap();
+        assert!(text.find("## Licence texts").unwrap() < data, "{text}");
+        assert_eq!(text.matches("\n## Data\n").count(), 1);
+    }
+}
+
+// A notices file whose data section was cut off, or whose lines end in CR
+// LF, is not the tool's output: the check fails and names the file, and
+// writing again makes it pass.
+#[test]
+fn notices_without_the_data_section_fail_the_check() {
+    let graph = Graph::new("no-data", &[package("fine", "MIT")], "");
+    assert!(graph.run(true).status.success());
+    let written = fs::read_to_string(graph.output()).unwrap();
+    let cut = &written[..written.find("\n## Data\n").unwrap() + 1];
+    for (name, changed) in [
+        ("THIRD-PARTY.md", cut.to_string()),
+        ("THIRD-PARTY-NOTICES", cut.to_string()),
+        ("THIRD-PARTY.md", written.replace('\n', "\r\n")),
+    ] {
+        fs::write(graph.folder.join(name), changed).unwrap();
+        let output = graph.run(false);
+        assert!(!output.status.success(), "{name} passes changed");
+        assert!(stderr(&output).contains(name), "{}", stderr(&output));
+        assert!(graph.run(true).status.success());
+        assert!(graph.run(false).status.success());
+    }
+}
+
+// A copy of the legal code that was cut short, saved with CR LF line ends,
+// or changed in one byte is refused by its size or digest, both when the
+// notices are written and when they are checked; the check also names the
+// notices that such a copy would put out of date.
+#[test]
+fn a_changed_legal_code_fails_the_check() {
+    let graph = Graph::new("legal-code", &[package("fine", "MIT")], "");
+    assert!(graph.run(true).status.success());
+    let original = fs::read_to_string(LEGAL_CODE).unwrap();
+    let one_byte = original.replacen("Attribution 4.0", "Attribution 4.1", 1);
+    assert_eq!(one_byte.len(), original.len());
+    let cases = [
+        ("cut short", original[..original.len() / 2].to_string()),
+        ("CR line ends", original.replace('\n', "\r\n")),
+        ("one byte changed", one_byte),
+    ];
+    for (case, text) in cases {
+        let copy = graph.folder.join("CC-BY-4.0.txt");
+        fs::write(&copy, text).unwrap();
+        let checked = graph.run_with_legal_code(false, &copy);
+        assert!(!checked.status.success(), "a legal code {case} passes");
+        let problems = stderr(&checked);
+        assert!(
+            problems.contains("CC-BY-4.0.txt is ") && problems.contains("SHA-256"),
+            "{case}: {problems}"
+        );
+        assert!(problems.contains("THIRD-PARTY.md"), "{case}: {problems}");
+        let written = graph.run_with_legal_code(true, &copy);
+        assert!(!written.status.success(), "a legal code {case} is written");
+        assert!(graph.run(true).status.success());
+    }
     assert!(graph.run(false).status.success());
 }
 

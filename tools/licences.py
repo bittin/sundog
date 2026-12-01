@@ -17,18 +17,28 @@ notices go with it. It writes the same text a second time as
 THIRD-PARTY-NOTICES, beside the first file, which is the name a release looks
 for.
 
-usage: licences.py [--write] [--metadata FILE --tree FILE] [--licence-files FILE]
-                   [--output FILE]
+Both files end with a section on the weather and place data that the applet
+shows: Open-Meteo's data is under CC BY 4.0, which asks for credit, a link to
+the licence and a note of what was changed, so the section gives these and
+then the licence's legal code, from tools/licence-texts/CC-BY-4.0.txt. The tool
+reads that file from the tree, never from the network, and refuses a copy whose
+size or SHA-256 is not the one published, so that a cut or edited licence text
+never ships.
 
-With no option the tool checks: it exits 1 when a package does not pass or when
-the committed THIRD-PARTY.md or THIRD-PARTY-NOTICES is not what it would write. With --write it writes
-the file, and still exits 1 when a package does not pass. --metadata and --tree
-read the output of cargo metadata and of cargo tree from files instead of
-running cargo, and the other two options replace the default paths; the tests
-use them.
+usage: licences.py [--write] [--metadata FILE --tree FILE] [--licence-files FILE]
+                   [--legal-code FILE] [--output FILE]
+
+With no option the tool checks: it exits 1 when a package does not pass, when
+the legal code is not the published one, or when the committed THIRD-PARTY.md
+or THIRD-PARTY-NOTICES is not, byte for byte, what it would write. With --write
+it writes the file, and still exits 1 when a package or the legal code does not
+pass. --metadata and --tree read the output of cargo metadata and of cargo tree
+from files instead of running cargo, and the other options replace the default
+paths; the tests use them.
 """
 
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -70,7 +80,36 @@ CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 # for, while the bundle and the docs use THIRD-PARTY.md. The tool writes both
 # with the same text and checks both, so that the two can never differ.
 NOTICES_NAME = "THIRD-PARTY-NOTICES"
-TOKEN = re.compile(r"\s*(\(|\)|/|[A-Za-z0-9.+:-]+)")
+
+# The credit of the data, word for word, after the packages. Open-Meteo's
+# licence page asks for the name, a link to the licence and a note of changes;
+# the place search's location data comes from GeoNames under the same licence;
+# the National Weather Service is named so that the reader knows where every
+# forecast and alert comes from.
+DATA_HEADING = "## Data"
+DATA_TEXT = """\
+The forecast of a place whose source is Open-Meteo is weather data by
+Open-Meteo.com (https://open-meteo.com/), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Sundog converts the
+units of the values and rounds them. The models and national weather
+services that Open-Meteo draws on are listed at
+https://open-meteo.com/en/licence.
+
+The place search uses the Open-Meteo geocoding API, with location data
+from GeoNames (https://www.geonames.org/), licensed under CC BY 4.0.
+
+The forecast and the alerts of a place whose source is US NWS are data
+from the U.S. National Weather Service (https://www.weather.gov/).
+
+The text of the licence CC BY 4.0 follows.
+"""
+# The plain-text legal code that Creative Commons publishes at
+# https://creativecommons.org/licenses/by/4.0/legalcode.txt, by its size and
+# digest. A copy that was cut short, saved with CR line ends or changed in one
+# byte differs in one of them.
+LEGAL_CODE_SIZE = 18657
+LEGAL_CODE_SHA256 = "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+TOKEN =re.compile(r"\s*(\(|\)|/|[A-Za-z0-9.+:-]+)")
 
 
 class ExpressionError(Exception):
@@ -370,7 +409,13 @@ def committed_texts(path):
         index = lines.index("## Licence texts")
     except ValueError:
         return texts, bare
-    while index < len(lines):
+    # The data section and its legal code follow the packages' texts and
+    # belong to no package, so the reading stops there.
+    try:
+        last = lines.index(DATA_HEADING, index)
+    except ValueError:
+        last = len(lines)
+    while index < last:
         line = lines[index]
         if line.startswith(NO_FILE) and line.endswith("."):
             bare.update(line[len(NO_FILE):-1].split(", "))
@@ -406,7 +451,28 @@ def fence(text):
     return "`" * max(3, longest + 1)
 
 
-def render(packages, texts_of, licence_of):
+def read_legal_code(path):
+    """Read the legal code of CC BY 4.0 as it will be written.
+
+    Return (text, failures). The file is read as bytes, so that CR line ends
+    are seen rather than turned into LF, and a size or digest that is not the
+    published one is a failure. The text is still returned, so that the check
+    also names the notices that a changed copy would put out of date.
+    """
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        return "", [f"cannot read the legal code of CC BY 4.0: {error}"]
+    failures = []
+    digest = hashlib.sha256(data).hexdigest()
+    if len(data) != LEGAL_CODE_SIZE or digest != LEGAL_CODE_SHA256:
+        failures.append(f"{path.name} is {len(data)} bytes with SHA-256 {digest}, not the "
+                        f"published legal code of CC BY 4.0 ({LEGAL_CODE_SIZE} bytes, "
+                        f"SHA-256 {LEGAL_CODE_SHA256})")
+    return data.decode("utf-8", errors="replace"), failures
+
+
+def render(packages, texts_of, licence_of, legal_code):
     lines = [
         "# Third-party software",
         "",
@@ -438,7 +504,10 @@ def render(packages, texts_of, licence_of):
     if bare:
         lines += ["", "## Packages with no licence file", "",
                   "These packages ship no licence file: " + ", ".join(bare) + "."]
-    return "\n".join(lines) + "\n"
+    # The legal code is the last thing in the file, unfenced and unchanged, so
+    # that the file ends with the licence exactly as it was published.
+    lines += ["", DATA_HEADING, "", DATA_TEXT]
+    return "\n".join(lines) + "\n" + legal_code
 
 
 def main(argv):
@@ -447,6 +516,8 @@ def main(argv):
     parser.add_argument("--metadata")
     parser.add_argument("--tree")
     parser.add_argument("--licence-files", default=str(ROOT / "tools" / "licence-files.tsv"))
+    parser.add_argument("--legal-code",
+                        default=str(ROOT / "tools" / "licence-texts" / "CC-BY-4.0.txt"))
     parser.add_argument("--output", default=str(ROOT / "THIRD-PARTY.md"))
     args = parser.parse_args(argv)
     if (args.metadata is None) != (args.tree is None):
@@ -510,11 +581,15 @@ def main(argv):
                 failures.append(f"{label}: its licence file is outside its vendored "
                                 f"folder, and {output.name} has no text for it")
                 texts_of[package["id"]] = []
-    rendered = render(packages, texts_of, licence_of)
+    legal_code, legal_failures = read_legal_code(pathlib.Path(args.legal_code))
+    failures += legal_failures
+    rendered = render(packages, texts_of, licence_of, legal_code).encode("utf-8")
+    # Bytes on both sides, so that a committed file with CR line ends, which
+    # reading as text would hide, is out of date as well.
     for path in (output, output.with_name(NOTICES_NAME)):
         if args.write:
-            path.write_text(rendered, encoding="utf-8")
-        elif not path.exists() or path.read_text(encoding="utf-8") != rendered:
+            path.write_bytes(rendered)
+        elif not path.exists() or path.read_bytes() != rendered:
             failures.append(f"{path.name} is not the output of the tool; "
                             "run tools/licences.py --write")
     for failure in failures:
