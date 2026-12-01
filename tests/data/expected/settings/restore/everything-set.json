@@ -4,12 +4,13 @@
       "latitude": "Some(39.74)",
       "longitude": "Some(-104.99)",
       "place_name": "Some(\"Denver, CO\")",
-      "places": "[(name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99), (name: Some(\"Leadville, Colorado, United States\"), latitude: 39.25, longitude: -106.29), (name: None, latitude: 32.78, longitude: -96.8)]",
+      "places": "[(name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99, area: Inside), (name: Some(\"Leadville, Colorado, United States\"), latitude: 39.25, longitude: -106.29), (name: None, latitude: 32.78, longitude: -96.8), (name: Some(\"London, England, United Kingdom\"), latitude: 51.51, longitude: -0.13, source: Some(\"open-meteo\"), area: Outside)]",
       "unit": "Celsius",
       "refresh_minutes": "30",
       "clock": "TwentyFourHour",
       "decimal_mark": "Comma",
-      "alert_mark": "Off"
+      "alert_mark": "Off",
+      "new_place_source": "Some(\"open-meteo\")"
     },
     "cache_folder": [
       "nws-points.json",
@@ -19,6 +20,7 @@
       "nws-stations.json",
       "nws-observation.json",
       "nws-alerts.json",
+      "open-meteo-forecast.json",
       "viewed-alerts.json",
       "notes.txt"
     ],
@@ -58,7 +60,8 @@
     "refresh_minutes": 15,
     "clock": "System",
     "decimal_mark": "System",
-    "alert_mark": "SlowBlink"
+    "alert_mark": "SlowBlink",
+    "new_place_source": null
   },
   "place_changed": true,
   "round_started": false,
@@ -70,6 +73,7 @@
     "nws-stations.json",
     "nws-observation.json",
     "nws-alerts.json",
+    "open-meteo-forecast.json",
     "viewed-alerts.json"
   ],
   "cache_after": [
@@ -88,7 +92,8 @@
       "refresh_minutes": 15,
       "clock": "System",
       "decimal_mark": "System",
-      "alert_mark": "SlowBlink"
+      "alert_mark": "SlowBlink",
+      "new_place_source": null
     },
     "restore": "done"
   }

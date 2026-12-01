@@ -1,0 +1,946 @@
+{
+  "start": {
+    "places_file": "[(name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99), (name: Some(\"Leadville, Colorado, United States\"), latitude: 39.25, longitude: -106.29), (name: Some(\"London, England, United Kingdom\"), latitude: 51.51, longitude: -0.13)]",
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO",
+    "new_place_source_file": null
+  },
+  "read": [
+    {
+      "name": "Denver, CO",
+      "latitude": 39.74,
+      "longitude": -104.99
+    },
+    {
+      "name": "Leadville, Colorado, United States",
+      "latitude": 39.25,
+      "longitude": -106.29
+    },
+    {
+      "name": "London, England, United Kingdom",
+      "latitude": 51.51,
+      "longitude": -0.13
+    }
+  ],
+  "initial": {
+    "places": [
+      {
+        "name": "Denver, CO",
+        "latitude": 39.74,
+        "longitude": -104.99
+      },
+      {
+        "name": "Leadville, Colorado, United States",
+        "latitude": 39.25,
+        "longitude": -106.29
+      },
+      {
+        "name": "London, England, United Kingdom",
+        "latitude": 51.51,
+        "longitude": -0.13
+      }
+    ],
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO",
+    "rows": [
+      {
+        "title": "Denver, CO",
+        "subtitle": "39.74, -104.99 · current place",
+        "current": true,
+        "source": null,
+        "area": "Unknown",
+        "provider": null,
+        "closed": "Default",
+        "closed_muted": "",
+        "entries": [
+          {
+            "name": "Default",
+            "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+            "enabled": true,
+            "chosen": true
+          },
+          {
+            "name": "US National Weather Service",
+            "note": "forecast and alerts",
+            "enabled": true,
+            "chosen": false
+          },
+          {
+            "name": "Open-Meteo",
+            "note": "forecast only",
+            "enabled": true,
+            "chosen": false
+          }
+        ]
+      },
+      {
+        "title": "Leadville, Colorado, United States",
+        "subtitle": "39.25, -106.29",
+        "current": false,
+        "source": null,
+        "area": "Unknown",
+        "provider": null,
+        "closed": "Default",
+        "closed_muted": "",
+        "entries": [
+          {
+            "name": "Default",
+            "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+            "enabled": true,
+            "chosen": true
+          },
+          {
+            "name": "US National Weather Service",
+            "note": "forecast and alerts",
+            "enabled": true,
+            "chosen": false
+          },
+          {
+            "name": "Open-Meteo",
+            "note": "forecast only",
+            "enabled": true,
+            "chosen": false
+          }
+        ]
+      },
+      {
+        "title": "London, England, United Kingdom",
+        "subtitle": "51.51, -0.13",
+        "current": false,
+        "source": null,
+        "area": "Unknown",
+        "provider": null,
+        "closed": "Default",
+        "closed_muted": "",
+        "entries": [
+          {
+            "name": "Default",
+            "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+            "enabled": true,
+            "chosen": true
+          },
+          {
+            "name": "US National Weather Service",
+            "note": "forecast and alerts",
+            "enabled": true,
+            "chosen": false
+          },
+          {
+            "name": "Open-Meteo",
+            "note": "forecast only",
+            "enabled": true,
+            "chosen": false
+          }
+        ]
+      }
+    ],
+    "new_place_source": null,
+    "provider": null,
+    "area_asks": [
+      "39.74,-104.99",
+      "39.25,-106.29",
+      "51.51,-0.13"
+    ]
+  },
+  "steps": [
+    {
+      "action": "area",
+      "arg": [
+        0,
+        "inside"
+      ],
+      "written": [
+        "places"
+      ],
+      "place_changed": false,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99,
+            "area": "Inside"
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29
+          },
+          {
+            "name": "London, England, United Kingdom",
+            "latitude": 51.51,
+            "longitude": -0.13
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false,
+            "source": null,
+            "area": "Unknown",
+            "provider": null,
+            "closed": "Default",
+            "closed_muted": "",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "London, England, United Kingdom",
+            "subtitle": "51.51, -0.13",
+            "current": false,
+            "source": null,
+            "area": "Unknown",
+            "provider": null,
+            "closed": "Default",
+            "closed_muted": "",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          }
+        ],
+        "new_place_source": null,
+        "provider": "nws",
+        "area_asks": [
+          "39.25,-106.29",
+          "51.51,-0.13"
+        ]
+      }
+    },
+    {
+      "action": "area",
+      "arg": [
+        1,
+        "error"
+      ],
+      "written": [],
+      "place_changed": false,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99,
+            "area": "Inside"
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29
+          },
+          {
+            "name": "London, England, United Kingdom",
+            "latitude": 51.51,
+            "longitude": -0.13
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false,
+            "source": null,
+            "area": "Unknown",
+            "provider": null,
+            "closed": "Default",
+            "closed_muted": "",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "London, England, United Kingdom",
+            "subtitle": "51.51, -0.13",
+            "current": false,
+            "source": null,
+            "area": "Unknown",
+            "provider": null,
+            "closed": "Default",
+            "closed_muted": "",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          }
+        ],
+        "new_place_source": null,
+        "provider": "nws",
+        "area_asks": [
+          "39.25,-106.29",
+          "51.51,-0.13"
+        ]
+      }
+    },
+    {
+      "action": "area",
+      "arg": [
+        1,
+        "inside"
+      ],
+      "written": [
+        "places"
+      ],
+      "place_changed": false,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99,
+            "area": "Inside"
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29,
+            "area": "Inside"
+          },
+          {
+            "name": "London, England, United Kingdom",
+            "latitude": 51.51,
+            "longitude": -0.13
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "London, England, United Kingdom",
+            "subtitle": "51.51, -0.13",
+            "current": false,
+            "source": null,
+            "area": "Unknown",
+            "provider": null,
+            "closed": "Default",
+            "closed_muted": "",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          }
+        ],
+        "new_place_source": null,
+        "provider": "nws",
+        "area_asks": [
+          "51.51,-0.13"
+        ]
+      }
+    },
+    {
+      "action": "area",
+      "arg": [
+        2,
+        "outside"
+      ],
+      "written": [
+        "places"
+      ],
+      "place_changed": false,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99,
+            "area": "Inside"
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29,
+            "area": "Inside"
+          },
+          {
+            "name": "London, England, United Kingdom",
+            "latitude": 51.51,
+            "longitude": -0.13,
+            "area": "Outside"
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "London, England, United Kingdom",
+            "subtitle": "51.51, -0.13",
+            "current": false,
+            "source": null,
+            "area": "Outside",
+            "provider": "open-meteo",
+            "closed": "Open-Meteo",
+            "closed_muted": " (default) · alerts not supported",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "Open-Meteo here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "United States only",
+                "enabled": false,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts not supported",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          }
+        ],
+        "new_place_source": null,
+        "provider": "nws",
+        "area_asks": []
+      }
+    },
+    {
+      "action": "choose",
+      "arg": 2,
+      "written": [
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99,
+            "area": "Inside"
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29,
+            "area": "Inside"
+          },
+          {
+            "name": "London, England, United Kingdom",
+            "latitude": 51.51,
+            "longitude": -0.13,
+            "area": "Outside"
+          }
+        ],
+        "latitude": 51.51,
+        "longitude": -0.13,
+        "place_name": "London, England, United Kingdom",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "London, England, United Kingdom",
+            "subtitle": "51.51, -0.13 · current place",
+            "current": true,
+            "source": null,
+            "area": "Outside",
+            "provider": "open-meteo",
+            "closed": "Open-Meteo",
+            "closed_muted": " (default) · alerts not supported",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "Open-Meteo here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "United States only",
+                "enabled": false,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts not supported",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          }
+        ],
+        "new_place_source": null,
+        "provider": "open-meteo",
+        "area_asks": []
+      }
+    },
+    {
+      "action": "choose",
+      "arg": 0,
+      "written": [
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99,
+            "area": "Inside"
+          },
+          {
+            "name": "Leadville, Colorado, United States",
+            "latitude": 39.25,
+            "longitude": -106.29,
+            "area": "Inside"
+          },
+          {
+            "name": "London, England, United Kingdom",
+            "latitude": 51.51,
+            "longitude": -0.13,
+            "area": "Outside"
+          }
+        ],
+        "latitude": 39.74,
+        "longitude": -104.99,
+        "place_name": "Denver, CO",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99 · current place",
+            "current": true,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "Leadville, Colorado, United States",
+            "subtitle": "39.25, -106.29",
+            "current": false,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "London, England, United Kingdom",
+            "subtitle": "51.51, -0.13",
+            "current": false,
+            "source": null,
+            "area": "Outside",
+            "provider": "open-meteo",
+            "closed": "Open-Meteo",
+            "closed_muted": " (default) · alerts not supported",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "Open-Meteo here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "United States only",
+                "enabled": false,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts not supported",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          }
+        ],
+        "new_place_source": null,
+        "provider": "nws",
+        "area_asks": []
+      }
+    }
+  ]
+}

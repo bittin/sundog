@@ -1,0 +1,60 @@
+{
+  "start": {
+    "places_file": "[(name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99, area: Somewhere)]",
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO",
+    "new_place_source_file": "Some(5)"
+  },
+  "read": null,
+  "initial": {
+    "places": [
+      {
+        "name": "Denver, CO",
+        "latitude": 39.74,
+        "longitude": -104.99
+      }
+    ],
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO",
+    "rows": [
+      {
+        "title": "Denver, CO",
+        "subtitle": "39.74, -104.99 · current place",
+        "current": true,
+        "source": null,
+        "area": "Unknown",
+        "provider": null,
+        "closed": "Default",
+        "closed_muted": "",
+        "entries": [
+          {
+            "name": "Default",
+            "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+            "enabled": true,
+            "chosen": true
+          },
+          {
+            "name": "US National Weather Service",
+            "note": "forecast and alerts",
+            "enabled": true,
+            "chosen": false
+          },
+          {
+            "name": "Open-Meteo",
+            "note": "forecast only",
+            "enabled": true,
+            "chosen": false
+          }
+        ]
+      }
+    ],
+    "new_place_source": null,
+    "provider": null,
+    "area_asks": [
+      "39.74,-104.99"
+    ]
+  },
+  "steps": []
+}

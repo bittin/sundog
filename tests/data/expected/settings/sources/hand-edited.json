@@ -1,0 +1,419 @@
+{
+  "start": {
+    "places_file": "[(name: Some(\"Denver, CO\"), latitude: 39.74, longitude: -104.99, source: Some(\"metno\")), (area: Outside, source: Some(\"nws\"), name: Some(\"London, England, United Kingdom\"), latitude: 51.51, longitude: -0.13), (name: None, latitude: 32.78, longitude: -96.8, area: Inside, source: None)]",
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO",
+    "new_place_source_file": "\"open-meteo\""
+  },
+  "read": [
+    {
+      "name": "Denver, CO",
+      "latitude": 39.74,
+      "longitude": -104.99
+    },
+    {
+      "name": "London, England, United Kingdom",
+      "latitude": 51.51,
+      "longitude": -0.13,
+      "area": "Outside"
+    },
+    {
+      "name": null,
+      "latitude": 32.78,
+      "longitude": -96.8,
+      "area": "Inside"
+    }
+  ],
+  "initial": {
+    "places": [
+      {
+        "name": "Denver, CO",
+        "latitude": 39.74,
+        "longitude": -104.99
+      },
+      {
+        "name": "London, England, United Kingdom",
+        "latitude": 51.51,
+        "longitude": -0.13,
+        "area": "Outside"
+      },
+      {
+        "name": null,
+        "latitude": 32.78,
+        "longitude": -96.8,
+        "area": "Inside"
+      }
+    ],
+    "latitude": 39.74,
+    "longitude": -104.99,
+    "place_name": "Denver, CO",
+    "rows": [
+      {
+        "title": "Denver, CO",
+        "subtitle": "39.74, -104.99 · current place",
+        "current": true,
+        "source": null,
+        "area": "Unknown",
+        "provider": null,
+        "closed": "Default",
+        "closed_muted": "",
+        "entries": [
+          {
+            "name": "Default",
+            "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+            "enabled": true,
+            "chosen": true
+          },
+          {
+            "name": "US National Weather Service",
+            "note": "forecast and alerts",
+            "enabled": true,
+            "chosen": false
+          },
+          {
+            "name": "Open-Meteo",
+            "note": "forecast only",
+            "enabled": true,
+            "chosen": false
+          }
+        ]
+      },
+      {
+        "title": "London, England, United Kingdom",
+        "subtitle": "51.51, -0.13",
+        "current": false,
+        "source": null,
+        "area": "Outside",
+        "provider": "open-meteo",
+        "closed": "Open-Meteo",
+        "closed_muted": " (default) · alerts not supported",
+        "entries": [
+          {
+            "name": "Default",
+            "note": "Open-Meteo here",
+            "enabled": true,
+            "chosen": true
+          },
+          {
+            "name": "US National Weather Service",
+            "note": "United States only",
+            "enabled": false,
+            "chosen": false
+          },
+          {
+            "name": "Open-Meteo",
+            "note": "forecast only; alerts not supported",
+            "enabled": true,
+            "chosen": false
+          }
+        ]
+      },
+      {
+        "title": "32.78, -96.80",
+        "subtitle": "Typed coordinates",
+        "current": false,
+        "source": null,
+        "area": "Inside",
+        "provider": "nws",
+        "closed": "US NWS",
+        "closed_muted": " (default)",
+        "entries": [
+          {
+            "name": "Default",
+            "note": "US National Weather Service here",
+            "enabled": true,
+            "chosen": true
+          },
+          {
+            "name": "US National Weather Service",
+            "note": "forecast and alerts",
+            "enabled": true,
+            "chosen": false
+          },
+          {
+            "name": "Open-Meteo",
+            "note": "forecast only; alerts as set in Alerts",
+            "enabled": true,
+            "chosen": false
+          }
+        ]
+      }
+    ],
+    "new_place_source": "open-meteo",
+    "provider": null,
+    "area_asks": [
+      "39.74,-104.99"
+    ]
+  },
+  "steps": [
+    {
+      "action": "choose",
+      "arg": 1,
+      "written": [
+        "latitude",
+        "longitude",
+        "place_name"
+      ],
+      "place_changed": true,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "London, England, United Kingdom",
+            "latitude": 51.51,
+            "longitude": -0.13,
+            "area": "Outside"
+          },
+          {
+            "name": null,
+            "latitude": 32.78,
+            "longitude": -96.8,
+            "area": "Inside"
+          }
+        ],
+        "latitude": 51.51,
+        "longitude": -0.13,
+        "place_name": "London, England, United Kingdom",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false,
+            "source": null,
+            "area": "Unknown",
+            "provider": null,
+            "closed": "Default",
+            "closed_muted": "",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "London, England, United Kingdom",
+            "subtitle": "51.51, -0.13 · current place",
+            "current": true,
+            "source": null,
+            "area": "Outside",
+            "provider": "open-meteo",
+            "closed": "Open-Meteo",
+            "closed_muted": " (default) · alerts not supported",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "Open-Meteo here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "United States only",
+                "enabled": false,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts not supported",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "32.78, -96.80",
+            "subtitle": "Typed coordinates",
+            "current": false,
+            "source": null,
+            "area": "Inside",
+            "provider": "nws",
+            "closed": "US NWS",
+            "closed_muted": " (default)",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          }
+        ],
+        "new_place_source": "open-meteo",
+        "provider": "open-meteo",
+        "area_asks": [
+          "39.74,-104.99"
+        ]
+      }
+    },
+    {
+      "action": "set_source",
+      "arg": [
+        2,
+        "open-meteo"
+      ],
+      "written": [
+        "places"
+      ],
+      "place_changed": false,
+      "provider_changed": false,
+      "message": null,
+      "after": {
+        "places": [
+          {
+            "name": "Denver, CO",
+            "latitude": 39.74,
+            "longitude": -104.99
+          },
+          {
+            "name": "London, England, United Kingdom",
+            "latitude": 51.51,
+            "longitude": -0.13,
+            "area": "Outside"
+          },
+          {
+            "name": null,
+            "latitude": 32.78,
+            "longitude": -96.8,
+            "area": "Inside",
+            "source": "open-meteo"
+          }
+        ],
+        "latitude": 51.51,
+        "longitude": -0.13,
+        "place_name": "London, England, United Kingdom",
+        "rows": [
+          {
+            "title": "Denver, CO",
+            "subtitle": "39.74, -104.99",
+            "current": false,
+            "source": null,
+            "area": "Unknown",
+            "provider": null,
+            "closed": "Default",
+            "closed_muted": "",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service where it has a forecast, Open-Meteo elsewhere",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "London, England, United Kingdom",
+            "subtitle": "51.51, -0.13 · current place",
+            "current": true,
+            "source": null,
+            "area": "Outside",
+            "provider": "open-meteo",
+            "closed": "Open-Meteo",
+            "closed_muted": " (default) · alerts not supported",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "Open-Meteo here",
+                "enabled": true,
+                "chosen": true
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "United States only",
+                "enabled": false,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts not supported",
+                "enabled": true,
+                "chosen": false
+              }
+            ]
+          },
+          {
+            "title": "32.78, -96.80",
+            "subtitle": "Typed coordinates",
+            "current": false,
+            "source": "open-meteo",
+            "area": "Inside",
+            "provider": "open-meteo",
+            "closed": "Open-Meteo",
+            "closed_muted": "",
+            "entries": [
+              {
+                "name": "Default",
+                "note": "US National Weather Service here",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "US National Weather Service",
+                "note": "forecast and alerts",
+                "enabled": true,
+                "chosen": false
+              },
+              {
+                "name": "Open-Meteo",
+                "note": "forecast only; alerts as set in Alerts",
+                "enabled": true,
+                "chosen": true
+              }
+            ]
+          }
+        ],
+        "new_place_source": "open-meteo",
+        "provider": "open-meteo",
+        "area_asks": [
+          "39.74,-104.99"
+        ]
+      }
+    }
+  ]
+}
