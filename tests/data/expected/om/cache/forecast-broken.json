@@ -1,0 +1,7 @@
+{
+  "format": "sundog-cache",
+  "version": 1,
+  "provider": "open-meteo",
+  "kind": "forecast",
+  "place": "39.74,-104.99",
+  "url": "https://api.open-meteo.com/v1/forecast?latitude=39.74&longitude=-1

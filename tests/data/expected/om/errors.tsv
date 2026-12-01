@@ -1,0 +1,26 @@
+file	status	error	retry_after_s	redirect_to
+om/denver/forecast.json	200	none		
+om/derived/cache-max-age-60.json	200	none		
+om/derived/error-true.json	200	data		
+om/derived/hour-repeated.json	200	data		
+om/derived/json-list.json	200	data		
+om/derived/list-short.json	200	data		
+om/derived/missing-variable.json	200	data		
+om/derived/no-hourly-time.json	200	data		
+om/derived/null-values.json	200	none		
+om/derived/offset-out-of-range.json	200	data		
+om/derived/time-offset.json	200	data		
+om/derived/time-seconds.json	200	data		
+om/derived/wrong-types.json	200	none		
+om/errors/forecast-days-400.json	400	service		
+om/hand/bad-request-400.json	400	service		
+om/hand/not-forecast.json	200	data		
+om/hand/not-found-404.json	404	service		
+om/hand/redirect-302.json	302	service		
+om/hand/server-error-500.json	500	service		
+om/hand/timeout.json	timeout	network		
+om/hand/too-many-429.json	429	service	60	
+om/hand/unavailable-503.json	503	service	300	
+om/leadville/forecast.json	200	none		
+om/london/forecast.json	200	none		
+om/wellington/forecast.json	200	none		

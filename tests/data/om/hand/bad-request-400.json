@@ -1,0 +1,1 @@
+{"error":true,"reason":"Data corrupted at path ''. Cannot initialize ForecastVariableHourly from invalid String value temperature_2n. This reason is longer than the 200 characters that the log line of an error keeps, so that a test sees where the text is cut."}
