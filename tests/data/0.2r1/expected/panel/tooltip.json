@@ -1184,5 +1184,77 @@
       "Blizzard Warning"
     ],
     "icon": null
+  },
+  {
+    "case": "london-model-now",
+    "input": {
+      "model": "expected/om/london/model.json",
+      "overrides": {},
+      "now": "2026-12-01T01:56:24Z",
+      "latitude": 51.51,
+      "longitude": -0.13,
+      "unit": "celsius",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Light drizzle",
+      "11°C, feels like 8°C",
+      "Today: Drizzle, high 13°C",
+      "Updated just now"
+    ],
+    "icon": "drizzle.svg"
+  },
+  {
+    "case": "london-next-period-overcast",
+    "input": {
+      "model": "expected/om/london/model.json",
+      "overrides": {},
+      "now": "2026-12-01T12:00:00Z",
+      "latitude": 51.51,
+      "longitude": -0.13,
+      "unit": "celsius",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Light drizzle",
+      "11°C, feels like 8°C",
+      "Tonight: Overcast, low 13°C",
+      "Updated 10 h ago"
+    ],
+    "icon": "drizzle.svg"
+  },
+  {
+    "case": "om-wrong-types-unknown",
+    "input": {
+      "model": "expected/om/derived/wrong-types.json",
+      "overrides": {},
+      "now": "2026-12-01T01:56:02Z",
+      "latitude": 39.74,
+      "longitude": -104.99,
+      "unit": "fahrenheit",
+      "clock": "12",
+      "system_zone": null,
+      "state": {
+        "kind": "ok"
+      },
+      "alert_line": null
+    },
+    "lines": [
+      "Unknown",
+      "47°F, feels like 38°F",
+      "Tuesday: Overcast, high 58°F",
+      "Updated just now"
+    ],
+    "icon": "unknown.svg"
   }
 ]
