@@ -18,6 +18,9 @@ pub mod open_meteo;
 
 pub use alerts::AlertList;
 
+#[cfg(test)]
+mod alert_source_tests;
+
 use crate::cache::MemoryCache;
 use crate::http::RealTransport;
 use crate::time::{Date, Time};
