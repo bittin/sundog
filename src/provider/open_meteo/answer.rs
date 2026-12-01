@@ -97,7 +97,8 @@ fn integer(value: &Value) -> Option<i64> {
         return Some(whole);
     }
     let number = value.as_f64()?;
-    // Below 2^53 every whole f64 is exact, so the conversion loses nothing.
+    // Below 2^53 every whole floating-point number is exact, so the
+    // conversion to an integer loses nothing.
     (number.fract() == 0.0 && number.abs() < 9_007_199_254_740_992.0).then_some(number as i64)
 }
 
