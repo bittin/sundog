@@ -7,7 +7,7 @@
     "station": null,
     "time": "2026-12-01T01:45:00Z",
     "fetched_at": "2026-12-01T01:56:24Z",
-    "fresh_until": "2026-12-01T02:11:24Z",
+    "fresh_until": "2026-12-01T02:10:24Z",
     "is_day": false,
     "condition": "drizzle",
     "condition_text": "Light drizzle",
@@ -23,7 +23,7 @@
   "hourly": {
     "issued_at": "2026-12-01T01:56:24Z",
     "fetched_at": "2026-12-01T01:56:24Z",
-    "fresh_until": "2026-12-01T02:11:24Z",
+    "fresh_until": "2026-12-01T02:10:24Z",
     "entries": [
       {
         "start": "2026-12-01T01:00:00Z",
@@ -2535,7 +2535,7 @@
   "daily": {
     "issued_at": "2026-12-01T01:56:24Z",
     "fetched_at": "2026-12-01T01:56:24Z",
-    "fresh_until": "2026-12-01T02:11:24Z",
+    "fresh_until": "2026-12-01T02:10:24Z",
     "entries": [
       {
         "date": "2026-12-01",

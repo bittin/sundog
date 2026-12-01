@@ -1,14 +1,21 @@
 file	status	error	retry_after_s	redirect_to
 om/denver/forecast.json	200	none		
+om/derived/all-night.json	200	none		
 om/derived/cache-max-age-60.json	200	none		
+om/derived/current-missing-variable.json	200	data		
+om/derived/daily-date-gap.json	200	data		
 om/derived/error-true.json	200	data		
 om/derived/hour-repeated.json	200	data		
 om/derived/json-list.json	200	data		
 om/derived/list-short.json	200	data		
 om/derived/missing-variable.json	200	data		
 om/derived/no-hourly-time.json	200	data		
+om/derived/no-is-day.json	200	none		
+om/derived/no-timezone.json	200	data		
 om/derived/null-values.json	200	none		
 om/derived/offset-out-of-range.json	200	data		
+om/derived/offset-text.json	200	data		
+om/derived/summer-time-change.json	200	none		
 om/derived/time-offset.json	200	data		
 om/derived/time-seconds.json	200	data		
 om/derived/wrong-types.json	200	none		

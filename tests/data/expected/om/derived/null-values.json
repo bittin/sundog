@@ -7,7 +7,7 @@
     "station": null,
     "time": "2026-12-01T01:45:00Z",
     "fetched_at": "2026-12-01T01:56:02Z",
-    "fresh_until": "2026-12-01T02:11:02Z",
+    "fresh_until": "2026-12-01T02:10:02Z",
     "is_day": false,
     "condition": "clear",
     "condition_text": "Clear",
@@ -23,7 +23,7 @@
   "hourly": {
     "issued_at": "2026-12-01T01:56:02Z",
     "fetched_at": "2026-12-01T01:56:02Z",
-    "fresh_until": "2026-12-01T02:11:02Z",
+    "fresh_until": "2026-12-01T02:10:02Z",
     "entries": [
       {
         "start": "2026-12-01T01:00:00Z",
@@ -238,7 +238,7 @@
       {
         "start": "2026-12-01T15:00:00Z",
         "end": "2026-12-01T16:00:00Z",
-        "is_day": null,
+        "is_day": false,
         "condition": "cloudy",
         "condition_text": "Overcast",
         "temperature_c": 1.9,
@@ -2280,7 +2280,7 @@
   "daily": {
     "issued_at": "2026-12-01T01:56:02Z",
     "fetched_at": "2026-12-01T01:56:02Z",
-    "fresh_until": "2026-12-01T02:11:02Z",
+    "fresh_until": "2026-12-01T02:10:02Z",
     "entries": [
       {
         "date": "2026-11-30",
