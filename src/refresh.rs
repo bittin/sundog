@@ -515,13 +515,10 @@ impl Refresh {
     /// number of the change of the read alerts, which the removal of their
     /// file takes so that no older write lands after it.
     pub fn restore(&mut self, defaults: Settings, now: Clocks) -> (Option<Job>, u64) {
+        // A round runs only for a place, and the defaults have none, so the
+        // change of place abandons any round that still runs: its answers
+        // never reach the emptied cache.
         let job = self.settings_changed(defaults, now);
-        // The defaults have no place, so a job that still runs belongs to
-        // no place now: its answers must not reach the emptied cache.
-        if let Some((_, abandoned)) = self.running.take() {
-            abandoned.store(true, Ordering::SeqCst);
-            self.schedule.abandon();
-        }
         self.cache = Some(MemoryCache::new());
         self.alerts = None;
         self.alert_error = None;
