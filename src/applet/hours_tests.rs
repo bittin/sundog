@@ -124,8 +124,9 @@ fn accent_fills(
     out
 }
 
-// The forecast page of the recorded Denver forecast, of London from
-// Open-Meteo, and of Denver with five alerts has a body of the conditions
+// The forecast page of the recorded Denver forecast, of London from the
+// second forecast provider, and of Denver with five alerts has a body of
+// the conditions
 // card, then the hours card, then the card of the days, after the alerts
 // when there are some; the page drawn says so too: the condition comes
 // before the title `NEXT 24 HOURS`, which comes before every hour and
