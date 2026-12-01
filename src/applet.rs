@@ -1743,6 +1743,8 @@ mod buttons_tests;
 #[cfg(test)]
 mod expansion_tests;
 #[cfg(test)]
+mod hours_tests;
+#[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
 mod settings_tests;

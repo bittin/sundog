@@ -103,6 +103,9 @@ pub(super) const HEADING_CHEVRON_GAP: f32 = 2.0;
 pub(super) const NOTE_SIZE: u16 = 14;
 /// The room above and under the divider over the strip of the hours.
 pub(super) const STRIP_DIVIDER_ROOM: f32 = SPACE_XS;
+/// The width of the line along the left edge of the first hour of a day,
+/// a mark like a border and not a room between items.
+pub(super) const DAY_MARK_LINE: f32 = 1.0;
 /// One column of the strip: its width, the room between two columns, and
 /// the sizes of its time, icon and temperature. The width is a size, not a
 /// step of the spacing scale: it holds the widest time, `12 PM`, with 8 px
@@ -630,21 +633,61 @@ pub(super) fn hours_strip(shown: &ForecastView) -> Element<'static, Message> {
 
 /// One column of the strip: the time, the icon, the temperature, and the
 /// chance when there is one.
-fn hour_column(hour: &HourView) -> Element<'static, Message> {
+///
+/// The first hour of a new day has the weekday in place of its time and is
+/// marked, so that the user sees where the day changes with no label above
+/// the columns: its texts are in the accent colour, the weekday bold, and a
+/// line in the accent colour runs down its left edge inside the column's
+/// width. The chance keeps its own colour, which stands for rain and snow
+/// in every column alike.
+pub(super) fn hour_column(hour: &HourView) -> Element<'static, Message> {
+    let mark = hour.day_start;
+    let marked =
+        move |text: cosmic::iced::widget::Text<'static, cosmic::Theme, cosmic::Renderer>| {
+            if mark {
+                text.class(theme::Text::Custom(accent_text))
+            } else {
+                text
+            }
+        };
+    let time = widget::text::body(hour.time.clone()).size(HOUR_TIME_SIZE);
+    let time = if mark {
+        time.font(cosmic::font::bold())
+    } else {
+        time
+    };
     let mut column = widget::column::with_capacity(4)
-        .push(widget::text::body(hour.time.clone()).size(HOUR_TIME_SIZE))
+        .push(marked(time))
         .push(widget::container(file_icon(hour.icon, HOUR_ICON)).padding([HOUR_ICON_MARGIN, 0.0]))
-        .push(
+        .push(marked(
             widget::text::body(hour.temperature.clone())
                 .size(HOUR_TEMPERATURE_SIZE)
                 .font(cosmic::font::bold()),
-        )
+        ))
         .align_x(Alignment::Center)
         .width(Length::Fixed(HOUR_COLUMN));
     if let Some(chance) = &hour.precipitation {
         column = column.push(chance_line(Some(chance)));
     }
-    column.into()
+    if !mark {
+        return column.into();
+    }
+    // The line is a layer over the column rather than a part of its row, so
+    // that the marked column keeps the width and the centring of the others.
+    let line = widget::container(widget::Space::new())
+        .width(Length::Fixed(DAY_MARK_LINE))
+        .height(Length::Fill)
+        .class(theme::Container::custom(day_mark_style));
+    cosmic::iced::widget::stack![column, line].into()
+}
+
+/// The style of the line along the left edge of the first hour of a day:
+/// the theme's accent colour.
+pub(super) fn day_mark_style(theme: &cosmic::Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(accent(theme))),
+        ..Default::default()
+    }
 }
 
 /// The hero row: the icon of the conditions at now, the temperature over

@@ -153,6 +153,7 @@ const NOT_SPACING: &[&str] = &[
     "forecast::TEMPERATURE_LINE",
     "forecast::HEADING_CHEVRON_GAP",
     "forecast::HOUR_COLUMN",
+    "forecast::DAY_MARK_LINE",
     "forecast::BAR_HEIGHT",
     "forecast::BAR_RADIUS",
     "forecast::BLOCK_ICON_COLUMN",
