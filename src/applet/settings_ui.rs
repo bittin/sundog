@@ -123,7 +123,7 @@ pub(super) fn settings_body(
     shown: SettingsView,
     alerts: &AlertsView,
 ) -> widget::Column<'static, Message, cosmic::Theme> {
-    let mut body = widget::column::with_capacity(11);
+    let mut body = widget::column::with_capacity(13);
     for (index, part) in settings_parts(&shown, alerts.shown).into_iter().enumerate() {
         body = match part {
             SettingsPart::Alerts => body.push(alerts::alert_block(alerts)),
@@ -242,7 +242,73 @@ pub(super) fn group_rows(
             &page::ALERT_MARKS,
             Message::AlertMark,
         )]),
+        page::DEFAULTS => rows(vec![restore_row(&shown.restore)]),
         _ => Vec::new(),
+    }
+}
+
+/// The room between the texts of the row of `Defaults` and its button,
+/// and between `Cancel` and `Restore`; then between the title of the row
+/// and the line under it, and between the question and its buttons.
+pub(super) const RESTORE_GAP: f32 = SPACE_XXS;
+pub(super) const RESTORE_LINE_GAP: f32 = SPACE_XXXS;
+pub(super) const RESTORE_QUESTION_GAP: f32 = SPACE_XS;
+/// The size of the texts of the row of `Defaults`, and of the line under
+/// its title.
+const RESTORE_TEXT: u16 = 14;
+const RESTORE_SUB_SIZE: u16 = 12;
+
+/// The one row of `Defaults` in its state: the title and its line beside
+/// `Restore…`; the question over `Cancel` and `Restore` at the right; or
+/// the line that says the defaults are back.
+fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
+    let card_text = |text: &'static str| {
+        widget::text(text)
+            .size(RESTORE_TEXT)
+            .class(theme::Text::Custom(|theme| text::Style {
+                color: Some(on_card(theme)),
+                ..Default::default()
+            }))
+    };
+    match shown.state {
+        page::Restore::Row => {
+            let lines = widget::column::with_capacity(2)
+                .push(card_text(page::RESTORE_TITLE))
+                .push(
+                    widget::text(page::RESTORE_SUBTITLE)
+                        .size(RESTORE_SUB_SIZE)
+                        .class(theme::Text::Custom(card_muted_text)),
+                )
+                .spacing(RESTORE_LINE_GAP)
+                .width(Length::Fill);
+            widget::row::with_capacity(2)
+                .push(lines)
+                .push(
+                    buttons::RESTORE_ASK
+                        .text_button(page::RESTORE_ASK)
+                        .on_press(Message::RestoreAsked),
+                )
+                .spacing(RESTORE_GAP)
+                .align_y(Alignment::Center)
+                .into()
+        }
+        page::Restore::Question => {
+            let answers = widget::row::with_capacity(3)
+                .push(widget::space::horizontal().width(Length::Fill))
+                .push(
+                    buttons::CANCEL
+                        .text_button(page::CANCEL)
+                        .on_press(Message::RestoreCancelled),
+                )
+                .push(buttons::RESTORE.text_button(page::RESTORE))
+                .spacing(RESTORE_GAP);
+            widget::column::with_capacity(2)
+                .push(card_text(page::RESTORE_QUESTION).width(Length::Fill))
+                .push(answers)
+                .spacing(RESTORE_QUESTION_GAP)
+                .into()
+        }
+        page::Restore::Done => card_text(page::RESTORED).into(),
     }
 }
 

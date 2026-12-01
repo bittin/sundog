@@ -19,14 +19,85 @@ use crate::units::Unit;
 
 /// The titles of the groups of the page, from top to bottom: the user's
 /// places first, since choosing among them is what the page is used for
-/// most, and the settings that are seldom changed last.
-pub const GROUPS: [&str; 5] = [
+/// most, and the settings that are seldom changed last. The way back to
+/// the defaults ends the page, where it is not pressed by chance.
+pub const GROUPS: [&str; 6] = [
     "My places",
     "Add a place",
     "Units and formats",
     "Refresh",
     "Alerts",
+    DEFAULTS,
 ];
+
+/// The title of the group that puts every setting back to its default.
+pub const DEFAULTS: &str = "Defaults";
+
+/// The texts of the row of `Defaults` at rest: its title, the line under
+/// it and its button, whose ellipsis says that a question follows.
+pub const RESTORE_TITLE: &str = "Restore Defaults";
+pub const RESTORE_SUBTITLE: &str = "Reset all Sundog settings to factory values";
+pub const RESTORE_ASK: &str = "Restore\u{2026}";
+
+/// The question that the button asks before anything is changed, and its
+/// two answers.
+pub const RESTORE_QUESTION: &str =
+    "Restore every setting and the saved places to their defaults? This cannot be undone.";
+pub const CANCEL: &str = "Cancel";
+pub const RESTORE: &str = "Restore";
+
+/// The line shown once the defaults are back, and for how long. Four
+/// seconds is long enough to read it after a glance away, and short
+/// enough that the row is back before the user looks for it again.
+pub const RESTORED: &str = "Settings restored to their defaults.";
+pub const RESTORED_FOR: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Which content the row of `Defaults` shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Restore {
+    /// The title, the line under it and the button that asks.
+    #[default]
+    Row,
+    /// The question, with `Cancel` and `Restore`. Nothing is written yet.
+    Question,
+    /// The line that says the defaults are back, with no button.
+    Done,
+}
+
+/// The row of `Defaults` as it is drawn in its state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RestoreRow {
+    pub state: Restore,
+    /// The title and the line under it, shown only at rest.
+    pub title: Option<&'static str>,
+    pub subtitle: Option<&'static str>,
+    /// The one text of the question or of the line after it.
+    pub text: Option<&'static str>,
+    /// The labels of the buttons, from left to right.
+    pub buttons: Vec<&'static str>,
+}
+
+/// The row of `Defaults` in `state`.
+pub fn restore_row(state: Restore) -> RestoreRow {
+    let (title, subtitle, text, buttons) = match state {
+        Restore::Row => (
+            Some(RESTORE_TITLE),
+            Some(RESTORE_SUBTITLE),
+            None,
+            vec![RESTORE_ASK],
+        ),
+        Restore::Question => (None, None, Some(RESTORE_QUESTION), vec![CANCEL, RESTORE]),
+        Restore::Done => (None, None, Some(RESTORED), Vec::new()),
+    };
+    RestoreRow {
+        state,
+        title,
+        subtitle,
+        text,
+        buttons,
+    }
+}
 
 /// The line under the items that can follow the system.
 pub const FOLLOWS_SYSTEM: &str = "Each follows COSMIC Settings until you choose a value.";
@@ -408,6 +479,8 @@ pub struct SettingsPage {
     /// not be added.
     message: Option<&'static str>,
     search: Search,
+    /// What the row of `Defaults` shows.
+    pub restore: Restore,
 }
 
 impl SettingsPage {
@@ -496,6 +569,13 @@ impl SettingsPage {
     pub fn shown(&mut self) {
         self.coordinates_field.clear();
         self.message = None;
+        self.restore = Restore::Row;
+    }
+
+    /// The page is left for another: a question left open is dropped
+    /// unanswered, and the line after a restore has been seen long enough.
+    pub fn left(&mut self) {
+        self.restore = Restore::Row;
     }
 
     /// Lists `results` as the answer of the last search, as a test needs
@@ -540,6 +620,8 @@ pub struct SettingsView {
     pub refresh_shown: u32,
     /// The list of how the panel tells of an active alert.
     pub alert_mark: Choice,
+    /// The row of `Defaults`.
+    pub restore: RestoreRow,
 }
 
 /// Everything besides the page's own state that the page shows.
@@ -585,6 +667,7 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
         refresh_choices,
         refresh_shown,
         alert_mark: alert_mark_choice(settings.alert_mark),
+        restore: restore_row(page.restore),
     }
 }
 

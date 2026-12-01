@@ -294,6 +294,12 @@ pub enum Message {
     /// How the panel tells of an active alert was chosen on the settings
     /// page.
     AlertMark(AlertMark),
+    /// `Restore…` of the group `Defaults` was pressed: ask first.
+    RestoreAsked,
+    /// `Cancel` answered the question: nothing changes.
+    RestoreCancelled,
+    /// The line that says the defaults are back has been shown long enough.
+    RestoredShown,
     /// The watch of COSMIC's panel clock read the clock its switch
     /// "24-hour time" gives, at start or after a change.
     PanelClock(PanelClock),
@@ -502,6 +508,14 @@ impl cosmic::Application for Sundog {
         // the applet is not woken every 5 s with nothing to blink.
         if self.blink_since.is_some() {
             subscriptions.push(cosmic::iced::time::every(BLINK).map(|_| Message::Blink));
+        }
+        // The line after a restore has a timer only while it is shown; its
+        // first tick ends it, and leaving the page or closing the popup
+        // ends it earlier, along with the timer.
+        if self.settings_page.restore == page::Restore::Done {
+            subscriptions.push(
+                cosmic::iced::time::every(page::RESTORED_FOR).map(|_| Message::RestoredShown),
+            );
         }
         Subscription::batch(subscriptions)
     }
@@ -718,6 +732,19 @@ impl Sundog {
                 return self.choose_key(KeyWrite::RefreshMinutes(minutes));
             }
             Message::AlertMark(mark) => return self.choose_key(KeyWrite::AlertMark(mark)),
+            // The question is asked only on the settings page of an open
+            // popup, which is the only place its row is drawn.
+            Message::RestoreAsked => {
+                if self.popup.is_some_and(|p| p.page == Page::Settings) {
+                    self.settings_page.restore = page::Restore::Question;
+                }
+            }
+            Message::RestoreCancelled => self.settings_page.restore = page::Restore::Row,
+            Message::RestoredShown => {
+                if self.settings_page.restore == page::Restore::Done {
+                    self.settings_page.restore = page::Restore::Row;
+                }
+            }
             Message::PanelClock(PanelClock(clock)) => {
                 let system = System {
                     clock,
@@ -809,6 +836,8 @@ impl Sundog {
                     open.page = page;
                     if page == Page::Settings {
                         self.settings_page.shown();
+                    } else {
+                        self.settings_page.left();
                     }
                 }
             }

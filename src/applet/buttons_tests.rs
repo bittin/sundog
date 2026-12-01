@@ -189,7 +189,8 @@ fn the_menu_buttons_take_their_corners_and_colours_from_the_class() {
 // Every other button of the popup that shows a label or a glyph has the
 // class it is drawn with in the one place for classes: `Search` is
 // standard, `Add` and `Copy details` suggested, `Back` a text button and
-// the delete button of a place an icon button. Each view takes the class
+// the delete button of a place an icon button, `Restore…` and `Cancel`
+// standard and `Restore` destructive. Each view takes the class
 // of these buttons from that place and names no class of its own for a
 // standard, suggested or icon button, and the heading labels `Full
 // forecast` and `Less` are drawn as text and not as buttons.
@@ -200,6 +201,9 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
     assert_eq!(buttons::COPY_DETAILS, Class::Suggested);
     assert_eq!(buttons::BACK, Class::Text);
     assert_eq!(buttons::DELETE_PLACE, Class::Icon);
+    assert_eq!(buttons::RESTORE_ASK, Class::Standard);
+    assert_eq!(buttons::CANCEL, Class::Standard);
+    assert_eq!(buttons::RESTORE, Class::Destructive);
     let views = [
         (
             "forecast",
@@ -214,6 +218,9 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
                 "buttons::DELETE_PLACE.style()",
                 "buttons::SEARCH\n                .text_button(",
                 "buttons::ADD\n                .text_button(",
+                "buttons::RESTORE_ASK\n                        .text_button(",
+                "buttons::CANCEL\n                        .text_button(",
+                "buttons::RESTORE.text_button(",
             ],
         ),
         (

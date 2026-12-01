@@ -67,16 +67,17 @@ fn search_for(applet: &mut Sundog, typed: &str) -> SearchJob {
     applet.search().expect("a search was sent")
 }
 
-/// The five groups of the settings page, in order.
-const GROUPS: [&str; 5] = [
+/// The six groups of the settings page, in order.
+const GROUPS: [&str; 6] = [
     "My places",
     "Add a place",
     "Units and formats",
     "Refresh",
     "Alerts",
+    "Defaults",
 ];
 
-// The menu entry `Settings` shows the settings page with its five groups
+// The menu entry `Settings` shows the settings page with its six groups
 // in order, and `Back` shows the forecast page. With a named place set,
 // My places has that place as its one row, marked as current, with its
 // coordinates and ` · current place` on its second line; with no place
@@ -1348,7 +1349,7 @@ fn the_alert_times_follow_the_clock_setting() {
 }
 
 // With a severe alert active for the place, the settings page has the
-// alert block first, then its five groups in order, under the top row
+// alert block first, then its six groups in order, under the top row
 // with `Back`; without an alert the groups come first. The coordinates
 // field is empty each time the page is shown, after a text was typed and
 // the page left, and is emptied after a place that it adds; the search
@@ -1883,7 +1884,7 @@ fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
 }
 
 /// The fields of the settings page as plain data, in name order.
-const SETTINGS_FIELDS: [&str; 15] = [
+const SETTINGS_FIELDS: [&str; 16] = [
     "alert_mark",
     "attribution",
     "clock",
@@ -1895,6 +1896,7 @@ const SETTINGS_FIELDS: [&str; 15] = [
     "places_note",
     "refresh_choices",
     "refresh_shown",
+    "restore",
     "results",
     "search_field",
     "search_message",

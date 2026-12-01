@@ -25,6 +25,9 @@ pub(super) enum Class {
     Text,
     /// A round button that holds a glyph and no text.
     Icon,
+    /// A filled button in the theme's colour for an action that cannot be
+    /// undone.
+    Destructive,
 }
 
 impl Class {
@@ -35,6 +38,7 @@ impl Class {
             Class::Suggested => theme::Button::Suggested,
             Class::Text => theme::Button::Text,
             Class::Icon => theme::Button::Icon,
+            Class::Destructive => theme::Button::Destructive,
         }
     }
 
@@ -61,3 +65,9 @@ pub(super) const COPY_DETAILS: Class = Class::Suggested;
 pub(super) const BACK: Class = Class::Text;
 /// The button that removes a place from My places.
 pub(super) const DELETE_PLACE: Class = Class::Icon;
+/// `Restore…`, which asks whether to put every setting back to its
+/// default, and `Cancel`, which drops the question.
+pub(super) const RESTORE_ASK: Class = Class::Standard;
+pub(super) const CANCEL: Class = Class::Standard;
+/// `Restore`, which answers the question and cannot be undone.
+pub(super) const RESTORE: Class = Class::Destructive;
