@@ -1,14 +1,76 @@
-//! Tests of the hours of the forecast page as they are drawn: that the
-//! first hour of a new day is marked in the accent colour with a line at
-//! its left edge, and that every other hour is drawn plain.
+//! Tests of the forecast page as it is drawn with the card of the hours:
+//! that the body holds the conditions, the hours and the days in that
+//! order, that the hours are drawn in their own card and nowhere else, that
+//! the first hour of a new day is marked in the accent colour with a line
+//! at its left edge, and that the popup's largest height lets the page with
+//! no alert fit while a page with an alert card stops there and scrolls.
 
-use super::forecast::{CHANCE_COLOUR, DAY_MARK_LINE, HOUR_COLUMN, hour_column};
-use super::tests::{colours_in, denver_page, layout_in};
+use super::expansion_tests::{card_room, click, drag, middle_of, send, texts_at, words};
+use super::forecast::{
+    BodyPart, CHANCE_COLOUR, DAY_MARK_LINE, HOUR_COLUMN, HOUR_GAP, body_line, body_parts,
+    conditions_card, hour_column, hours_card,
+};
+use super::tests::{
+    CONTENT_WIDTH, colours_in, denver_page, layout_in, page_with_alerts, popup_layout,
+};
 use super::*;
 use crate::applet::alerts::tests::texts_in;
 use crate::popup::{ForecastView, HourView};
-use cosmic::iced::core::Background;
+use crate::time::Time;
+use cosmic::iced::core::{Background, Point};
 use cosmic::iced::font::Weight;
+
+/// The forecast page of one expected forecast file of version 0.2, such as
+/// `london-fahrenheit`, from the model, the moment, the place and the last
+/// failed round that the file names. Only the Fahrenheit files with the
+/// 12-hour clock are read here.
+fn page_of_case(case: &str) -> ForecastView {
+    let file = crate::testing::v02::expected(&format!("expected/forecast/{case}.json"));
+    let input = &file["input"];
+    assert_eq!(input["unit"], "fahrenheit", "{case}");
+    assert_eq!(input["clock"], "12", "{case}");
+    let model = match input["model"].as_str().unwrap() {
+        "denver/model.json" => crate::provider::sample_model(),
+        "om/london/model.json" => {
+            crate::provider::sample_model_with_own_words("om/london/forecast")
+        }
+        other => panic!("no model for {other}"),
+    };
+    let error = match input["last_error"]["kind"].as_str() {
+        None => None,
+        Some("network") => Some(crate::provider::ProviderError::Network),
+        Some(other) => panic!("no error for {other}"),
+    };
+    let now: jiff::Timestamp = input["now"].as_str().unwrap().parse().unwrap();
+    let zone = popup::place_zone(model.time_zone.as_deref(), None);
+    popup::forecast_view(&popup::Inputs {
+        model: Some(&model),
+        now: Time::from_unix(now.as_second()),
+        unit: Unit::Fahrenheit,
+        refresh_minutes: input["refresh_minutes"].as_u64().unwrap() as u32,
+        place_name: input["place_name"].as_str(),
+        place: input["place"].as_str(),
+        error: error.as_ref(),
+        zone: &zone,
+        alerts: None,
+        alert_error: None,
+        expanded: &BTreeSet::new(),
+        all_alerts: false,
+        clock: popup::Clock::Twelve,
+        decimal_mark: popup::DecimalMark::Point,
+        coordinates: None,
+        expansions: popup::Expansions::default(),
+        alert_source: &popup::NO_ALERT_SOURCE,
+    })
+}
+
+/// The texts of a drawn element, in the order of the widget tree.
+fn drawn(element: Element<'static, Message>) -> Vec<String> {
+    texts_in(element, CONTENT_WIDTH)
+        .into_iter()
+        .map(|text| text.content)
+        .collect()
+}
 
 /// The first column of `shown` that starts a new day.
 fn marked_column(shown: &ForecastView) -> &HourView {
@@ -62,13 +124,129 @@ fn accent_fills(
     out
 }
 
+// The forecast page of the recorded Denver forecast, of London from
+// Open-Meteo, and of Denver with five alerts has a body of the conditions
+// card, then the hours card, then the card of the days, after the alerts
+// when there are some; the page drawn says so too: the condition comes
+// before the title `NEXT 24 HOURS`, which comes before every hour and
+// before `5 DAYS`. A page with no forecast has no card of the hours.
+#[test]
+fn the_body_has_the_conditions_then_the_hours_then_the_days() {
+    use BodyPart::{Alerts, Conditions, Days, Hours, Message as Note};
+
+    let model = crate::provider::sample_model();
+    let cases = [
+        ("denver", denver_page()),
+        ("london", page_of_case("london-fahrenheit")),
+        ("alerts", page_with_alerts(Some(&model))),
+    ];
+    for (name, shown) in cases {
+        let parts = body_parts(&shown);
+        let alerts = usize::from(shown.alerts.shown);
+        assert_eq!(parts[..alerts], [Alerts][..alerts], "{name}");
+        assert_eq!(parts[alerts..], [Conditions, Hours, Days], "{name}");
+
+        let texts = drawn(forecast::tests::forecast_page(shown.clone()));
+        let at = |text: &str| texts.iter().position(|t| t == text);
+        let condition = at(&shown.current.as_ref().unwrap().condition);
+        let hours = at("NEXT 24 HOURS");
+        let days = at("5 DAYS");
+        assert!(condition.is_some() && hours.is_some(), "{name}: {texts:?}");
+        assert!(condition < hours && hours < days, "{name}: {texts:?}");
+        let first_hour = at(&shown.hourly[1].time);
+        assert!(hours < first_hour && first_hour < days, "{name}: {texts:?}");
+    }
+    assert_eq!(
+        body_line(&page_with_alerts(Some(&model))),
+        "Alerts (5 active), conditions, hours, days"
+    );
+    assert_eq!(body_parts(&page_with_alerts(None)), [Alerts, Note]);
+}
+
+// Each hour is drawn once on the page, in the card of the hours, even
+// with the state that once opened the strip inside the card of the
+// current conditions: that card draws its hero row, tiles and source line
+// alone, with no heading line, and a press anywhere on it sends nothing.
+#[test]
+fn the_hours_are_drawn_in_their_own_card_and_not_in_the_conditions() {
+    for mut shown in [denver_page(), page_of_case("london-fahrenheit")] {
+        shown.current_expanded = true;
+        let current = shown.current.clone().unwrap();
+        let card = drawn(conditions_card(&current));
+        let hours = drawn(hours_card(&shown));
+        let page = drawn(forecast::tests::forecast_page(shown.clone()));
+        // A weekday that marks a new day can also name a column of the
+        // days, so only the times on the clock are counted on the page.
+        for hour in shown.hourly[1..].iter().filter(|hour| !hour.day_start) {
+            assert!(!card.contains(&hour.time), "{}: {card:?}", hour.time);
+            assert!(hours.contains(&hour.time), "{}: {hours:?}", hour.time);
+            let times = page.iter().filter(|text| **text == hour.time).count();
+            assert_eq!(times, 1, "{}: {page:?}", hour.time);
+        }
+        assert!(!card.contains(&"NEXT 24 HOURS".to_owned()), "{card:?}");
+        assert!(!card.contains(&popup::LESS.to_owned()), "{card:?}");
+
+        let texts = texts_at(conditions_card(&current), card_room());
+        for at in [middle_of(&texts, &current.condition), Point::new(3.0, 3.0)] {
+            let sent = send(conditions_card(&current), card_room(), &click(at));
+            assert_eq!(sent, Vec::<String>::new());
+        }
+    }
+}
+
+// The card of the hours of the Denver forecast has the heading line with
+// the title of the view state in capitals and no button, then one column
+// for each hour with its time, temperature and chance, in time order. The
+// columns are wider than the card, so the strip scrolls sideways; a press
+// on a column, a drag along the strip and a drag out of it send nothing.
+// With no hour left the card holds the title and the note in place of the
+// columns.
+#[test]
+fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
+    let shown = denver_page();
+    let texts = drawn(hours_card(&shown));
+    assert_eq!(texts[0], shown.hours_title.to_uppercase());
+    assert_eq!(texts[0], "NEXT 24 HOURS");
+    let mut expected = Vec::new();
+    for hour in &shown.hourly {
+        expected.push(hour.time.clone());
+        expected.push(hour.temperature.clone());
+        expected.extend(hour.precipitation.clone());
+    }
+    assert_eq!(texts[1..], expected);
+
+    let hours = shown.hourly.len() as f32;
+    let row = hours * HOUR_COLUMN + (hours - 1.0) * HOUR_GAP;
+    assert!(row > CONTENT_WIDTH, "the columns fit without a scroll");
+    let placed = texts_at(hours_card(&shown), card_room());
+    let column = middle_of(&placed, &shown.hourly[1].time);
+    let along = Point::new(column.x + 150.0, column.y);
+    let below = Point::new(column.x, column.y + 400.0);
+    for events in [click(column), drag(along, column), drag(column, below)] {
+        assert_eq!(
+            send(hours_card(&shown), card_room(), &events),
+            Vec::<String>::new()
+        );
+    }
+    let words_of_card = words(&placed);
+    assert!(!words_of_card.contains(&popup::LESS), "{words_of_card:?}");
+
+    let mut none_left = shown.clone();
+    none_left.hourly.clear();
+    none_left.hourly_note = Some(popup::NO_HOURLY);
+    assert_eq!(
+        drawn(hours_card(&none_left)),
+        ["NEXT 24 HOURS", popup::NO_HOURLY]
+    );
+}
+
 // In the dark and the light theme, the column of the first hour of a new
 // day in the Denver forecast draws its weekday and its temperature in the
 // accent colour, the weekday bold, and a line of 1 px in the accent colour
 // down its whole left edge, inside the 52 px that every column has; a
-// chance in such a column keeps its blue. The column `Now`, which is not
-// marked, has its time and temperature in the text colour, its time at the
-// regular weight, and no line.
+// chance in such a column keeps its blue. A column that is not marked,
+// such as `Now`, has its texts in the text colour, its time at the regular
+// weight, and no line.
 #[test]
 fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
     let shown = denver_page();
@@ -109,11 +287,48 @@ fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
         assert_eq!(texts[0], (plain.time.clone(), text));
         assert_eq!(texts[1], (plain.temperature.clone(), text));
         assert!(accent_fills(hour_column(&plain), width, &theme).is_empty());
-        let plain_width = layout_in(hour_column(&plain), width).bounds().width;
-        assert_eq!(plain_width, HOUR_COLUMN);
+        assert_eq!(
+            layout_in(hour_column(&plain), width).bounds().width,
+            HOUR_COLUMN
+        );
     }
 
     let weight = |hour: &HourView| texts_in(hour_column(hour), 1000.0)[0].font.weight;
     assert_eq!(weight(&marked), Weight::Bold);
     assert_eq!(weight(&plain), Weight::Normal);
+}
+
+// The popup is at most 808 px tall. The recorded Denver page with no
+// alert, and the later Denver page whose header has the warning line of a
+// failed round, are laid out shorter than that, so the cap does not stop
+// them and their bodies do not scroll; the Denver page with five alert
+// cards stops at 808 px and scrolls. The page with the warning line is
+// taller than 768 px, so the older cap would have made it scroll.
+#[test]
+fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
+    assert_eq!(crate::window::POPUP_MAX_HEIGHT, 808.0);
+    let limits = crate::window::forecast_popup_limits();
+    assert_eq!(limits.max().height, 808.0);
+
+    let later = page_of_case("denver-later-fahrenheit");
+    assert!(later.header.warning.is_some());
+    let mut heights = Vec::new();
+    for (name, shown) in [
+        ("denver", page_of_case("denver-fahrenheit")),
+        ("later", later),
+    ] {
+        let (size, _) = popup_layout(forecast::tests::forecast_page(shown));
+        assert!(size.height < 808.0, "{name}: {size:?}");
+        heights.push(size.height);
+    }
+    assert!(
+        heights[1] > 768.0,
+        "the warning line fits under 768 px: {heights:?}"
+    );
+
+    let model = crate::provider::sample_model();
+    let (size, _) = popup_layout(forecast::tests::forecast_page(page_with_alerts(Some(
+        &model,
+    ))));
+    assert_eq!(size.height, 808.0);
 }

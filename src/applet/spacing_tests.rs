@@ -75,8 +75,7 @@ fn spacings() -> Vec<Spacing> {
         forecast::TILE_PADDING => [8.0_f32, 12.0],
         forecast::TILE_GLYPH_GAP => 4.0_f32,
         forecast::SOURCE_ABOVE => 8.0_f32,
-        // The strip of the hours.
-        forecast::STRIP_DIVIDER_ROOM => 12.0_f32,
+        // The card of the hours.
         forecast::HOUR_GAP => 8.0_f32,
         forecast::HOUR_ICON_MARGIN => 4.0_f32,
         // The row of the days, its bars and its text blocks.

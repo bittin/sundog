@@ -268,7 +268,10 @@ pub struct Expansions {
 /// One of the two forecast cards that expand in place when pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForecastCard {
-    /// The card of the current conditions.
+    /// The card of the current conditions. The page draws this card with
+    /// no press target, since the hours ahead have a card of their own, so
+    /// outside the tests nothing sends this value.
+    #[cfg_attr(not(test), allow(dead_code))]
     Conditions,
     /// The card of the days ahead.
     Days,

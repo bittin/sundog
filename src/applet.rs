@@ -2368,7 +2368,7 @@ mod tests {
     // to its right, 4 px off it, against the rectangle that the press gave,
     // with the grab; opened by the start option once the panel window is
     // shown, it takes no grab and is placed against the whole window. It is
-    // 480 px wide and at most 640 px tall, and the compositor's close of its
+    // 480 px wide and at most 808 px tall, and the compositor's close of its
     // surface leaves it closed.
     #[test]
     fn the_popup_opens_away_from_the_panel_with_the_right_size() {
@@ -2401,7 +2401,7 @@ mod tests {
             );
             assert_eq!(positioner.size_limits.min().width, 480.0);
             assert_eq!(positioner.size_limits.max().width, 480.0);
-            assert_eq!(positioner.size_limits.max().height, 640.0);
+            assert_eq!(positioner.size_limits.max().height, 808.0);
             close_surface(&mut applet, open.id);
             assert_eq!(applet.popup, None);
 
@@ -3221,7 +3221,7 @@ mod tests {
     fn the_alert_block_comes_first_in_the_body() {
         use forecast::{BodyPart, body_line, body_parts};
         let model = crate::provider::sample_model();
-        let cards = [BodyPart::Conditions, BodyPart::Days];
+        let cards = [BodyPart::Conditions, BodyPart::Hours, BodyPart::Days];
         let with_model = body_parts(&page_with_alerts(Some(&model)));
         assert_eq!(with_model[0], BodyPart::Alerts);
         assert_eq!(with_model[1..], cards);
@@ -3232,7 +3232,7 @@ mod tests {
         assert_eq!(body_parts(&denver_page()), cards);
         assert_eq!(
             body_line(&page_with_alerts(Some(&model))),
-            "Alerts (5 active), conditions, days"
+            "Alerts (5 active), conditions, hours, days"
         );
     }
 

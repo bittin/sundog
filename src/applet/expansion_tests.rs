@@ -1,7 +1,7 @@
-//! Tests of the presses on the two forecast cards of the open popup: where
-//! a press expands or collapses a card, what the heading lines say in each
-//! state, how long an expansion lasts, that a press or a drag in the strip
-//! of the hours leaves its card expanded, and that an expansion keeps the
+//! Tests of the presses on the forecast cards of the open popup: that the
+//! card of the current conditions takes none, where a press expands or
+//! collapses the card of the days, what the heading lines say in each
+//! state, how long an expansion lasts, and that an expansion keeps the
 //! scroll position of the body.
 
 use super::*;
@@ -14,7 +14,7 @@ use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
 
 /// The room a card is laid out in: the width of the popup's content, with
 /// no limit on the height.
-fn card_room() -> Size {
+pub(super) fn card_room() -> Size {
     Size::new(tests::CONTENT_WIDTH, 100_000.0)
 }
 
@@ -65,19 +65,19 @@ fn walk(ui: &mut UserInterface<'_, Message, cosmic::Theme, cosmic::Renderer>) ->
 
 /// Each text of `element` laid out in `room`, with the rectangle that it is
 /// drawn in, in the order of the widget tree.
-fn texts_at(element: Element<'_, Message>, room: Size) -> Vec<(String, Rectangle)> {
+pub(super) fn texts_at(element: Element<'_, Message>, room: Size) -> Vec<(String, Rectangle)> {
     let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
     let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
     walk(&mut ui).texts
 }
 
 /// The texts alone, in the order of `texts_at`.
-fn words(texts: &[(String, Rectangle)]) -> Vec<&str> {
+pub(super) fn words(texts: &[(String, Rectangle)]) -> Vec<&str> {
     texts.iter().map(|(text, _)| text.as_str()).collect()
 }
 
 /// The middle of the first place where `text` is drawn.
-fn middle_of(texts: &[(String, Rectangle)], text: &str) -> Point {
+pub(super) fn middle_of(texts: &[(String, Rectangle)], text: &str) -> Point {
     texts
         .iter()
         .find(|(drawn, _)| drawn == text)
@@ -96,7 +96,7 @@ pub(super) fn click(point: Point) -> Vec<Event> {
 }
 
 /// The mouse events of a drag with the left button from `from` to `to`.
-fn drag(from: Point, to: Point) -> Vec<Event> {
+pub(super) fn drag(from: Point, to: Point) -> Vec<Event> {
     vec![
         Event::Mouse(mouse::Event::CursorMoved { position: from }),
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
@@ -141,11 +141,11 @@ fn press_of(card: popup::ForecastCard) -> Vec<String> {
 
 /// The card of the current conditions of `shown`, as drawn.
 fn conditions(shown: &ForecastView) -> Element<'static, Message> {
-    forecast::conditions_card(shown.current.as_ref().unwrap(), shown)
+    forecast::conditions_card(shown.current.as_ref().unwrap())
 }
 
 /// An applet with the Denver forecast and its popup open.
-fn open_applet() -> Sundog {
+pub(super) fn open_applet() -> Sundog {
     let (mut applet, _) = denver_applet();
     let _ = applet.update(Message::Pressed(button()));
     assert!(applet.popup.is_some());
@@ -153,64 +153,40 @@ fn open_applet() -> Sundog {
 }
 
 /// Sends each of `messages` to `applet`.
-fn apply(applet: &mut Sundog, messages: &[Message]) {
+pub(super) fn apply(applet: &mut Sundog, messages: &[Message]) {
     for message in messages {
         let _ = applet.update(message.clone());
     }
 }
 
-// A press anywhere on the collapsed card of the current conditions, on its
-// condition text or on its padding, expands it; the expanded card then has
-// the heading line `NEXT 24 HOURS` with `Less`, and a press on `Less` or a
-// second press on the card collapses it. The card of the days says `Full
-// forecast` when collapsed and `Less` when expanded, and a press on its row
-// or on either button changes it. The two cards expand each on its own, and
-// both can be expanded at once.
+// The card of the current conditions has no heading line and no strip of
+// hours, and a press on its condition text or on its padding sends
+// nothing, also after the message that once expanded it. The card of the
+// days says `Full forecast` when collapsed and `Less` when expanded, and a
+// press on its row or on either button changes it.
 #[test]
-fn a_press_on_each_card_expands_it_and_a_second_press_or_less_collapses_it() {
+fn the_conditions_take_no_press_and_the_days_expand_and_collapse() {
     use popup::ForecastCard::{Conditions, Days};
 
     let mut applet = open_applet();
     let shown = page_of(&applet);
     assert!(!shown.current_expanded && !shown.daily_expanded);
-    let texts = texts_at(conditions(&shown), card_room());
-    assert!(
-        !words(&texts).contains(&"NEXT 24 HOURS"),
-        "{:?}",
-        words(&texts)
-    );
-    assert!(!words(&texts).contains(&popup::LESS));
     let condition = &shown.current.as_ref().unwrap().condition;
-    let on_condition = click(middle_of(&texts, condition));
-    assert_eq!(
-        send(conditions(&shown), card_room(), &on_condition),
-        press_of(Conditions)
-    );
-    let on_padding = click(Point::new(3.0, 3.0));
-    assert_eq!(
-        send(conditions(&shown), card_room(), &on_padding),
-        press_of(Conditions)
-    );
 
     apply(&mut applet, &[Message::Expand(Conditions)]);
     let expanded = page_of(&applet);
-    assert!(expanded.current_expanded && !expanded.daily_expanded);
-    let texts = texts_at(conditions(&expanded), card_room());
-    assert!(
-        words(&texts).contains(&"NEXT 24 HOURS"),
-        "{:?}",
-        words(&texts)
-    );
-    let on_less = click(middle_of(&texts, popup::LESS));
-    assert_eq!(
-        send(conditions(&expanded), card_room(), &on_less),
-        press_of(Conditions)
-    );
-    let on_condition = click(middle_of(&texts, condition));
-    assert_eq!(
-        send(conditions(&expanded), card_room(), &on_condition),
-        press_of(Conditions)
-    );
+    for page in [&shown, &expanded] {
+        let texts = texts_at(conditions(page), card_room());
+        for heading in ["NEXT 24 HOURS", popup::LESS, page.hourly[1].time.as_str()] {
+            assert!(!words(&texts).contains(&heading), "{:?}", words(&texts));
+        }
+        for at in [middle_of(&texts, condition), Point::new(3.0, 3.0)] {
+            assert_eq!(
+                send(conditions(page), card_room(), &click(at)),
+                Vec::<String>::new()
+            );
+        }
+    }
 
     let days = texts_at(forecast::days_card(&expanded), card_room());
     assert!(words(&days).contains(&"5 DAYS"), "{:?}", words(&days));
@@ -304,37 +280,6 @@ fn an_expansion_lasts_while_the_popup_is_open_and_is_gone_at_the_next_opening() 
     apply(&mut applet, &[Message::Pressed(button())]);
     let reopened = page_of(&applet);
     assert!(!reopened.current_expanded && !reopened.daily_expanded);
-}
-
-// In the expanded card of the current conditions, a press on a column of
-// the strip, a drag along the strip, and a drag that starts in the strip
-// and ends on the card's large temperature send nothing, so the card stays
-// expanded while its hours are scrolled. The strip is narrower than its
-// columns, which scroll sideways.
-#[test]
-fn a_press_and_a_drag_inside_the_strip_leave_the_card_expanded() {
-    let mut applet = open_applet();
-    apply(
-        &mut applet,
-        &[Message::Expand(popup::ForecastCard::Conditions)],
-    );
-    let shown = page_of(&applet);
-    let texts = texts_at(conditions(&shown), card_room());
-    let column = middle_of(&texts, &shown.hourly[1].time);
-    let hero = middle_of(&texts, &shown.current.as_ref().unwrap().temperature);
-    let along = Point::new(column.x + 150.0, column.y);
-    for events in [click(column), drag(along, column), drag(column, hero)] {
-        assert_eq!(
-            send(conditions(&shown), card_room(), &events),
-            Vec::<String>::new()
-        );
-    }
-    let hours = shown.hourly.len() as f32;
-    let row = hours * forecast::HOUR_COLUMN + (hours - 1.0) * forecast::HOUR_GAP;
-    assert!(
-        row > tests::CONTENT_WIDTH,
-        "the columns fit without a scroll"
-    );
 }
 
 /// The offset of the body of the page that `ui` holds: the outermost

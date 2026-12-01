@@ -101,8 +101,6 @@ pub(super) const HEADING_CHEVRON_GAP: f32 = 2.0;
 /// The size of the note that stands in for the hours or the days when the
 /// forecast has none left, the base size of the page's texts.
 pub(super) const NOTE_SIZE: u16 = 14;
-/// The room above and under the divider over the strip of the hours.
-pub(super) const STRIP_DIVIDER_ROOM: f32 = SPACE_XS;
 /// The width of the line along the left edge of the first hour of a day,
 /// a mark like a border and not a room between items.
 pub(super) const DAY_MARK_LINE: f32 = 1.0;
@@ -192,6 +190,8 @@ pub(super) enum BodyPart {
     Message,
     /// The card of the current conditions.
     Conditions,
+    /// The card of the hours ahead, or of the pressed day's hours.
+    Hours,
     /// The card of the days ahead.
     Days,
 }
@@ -200,15 +200,18 @@ pub(super) enum BodyPart {
 /// comes first, before the forecast or the card in its place, so that a
 /// warning is the first thing read and never needs a scroll to be found.
 pub(super) fn body_parts(shown: &ForecastView) -> Vec<BodyPart> {
-    let mut parts = Vec::with_capacity(3);
+    let mut parts = Vec::with_capacity(4);
     if shown.alerts.shown {
         parts.push(BodyPart::Alerts);
     }
     if shown.message.is_some() {
         parts.push(BodyPart::Message);
     }
+    // The hours sit between the conditions at now and the days ahead, so
+    // that the page reads from the nearest time to the farthest.
     if shown.current.is_some() {
         parts.push(BodyPart::Conditions);
+        parts.push(BodyPart::Hours);
         parts.push(BodyPart::Days);
     }
     parts
@@ -223,6 +226,7 @@ pub(super) fn body_line(shown: &ForecastView) -> String {
             BodyPart::Alerts => format!("Alerts ({} active)", shown.alerts.cards.len()),
             BodyPart::Message => "message".to_owned(),
             BodyPart::Conditions => "conditions".to_owned(),
+            BodyPart::Hours => "hours".to_owned(),
             BodyPart::Days => "days".to_owned(),
         })
         .collect::<Vec<_>>()
@@ -240,9 +244,10 @@ pub(super) fn forecast_page_with(shown: ForecastView, note: bool) -> Element<'st
             BodyPart::Alerts => alerts::alert_block(&shown.alerts),
             BodyPart::Message => message_card(shown.message.clone().unwrap_or_default()),
             BodyPart::Conditions => match &shown.current {
-                Some(current) => conditions_card(current, &shown),
+                Some(current) => conditions_card(current),
                 None => widget::space::vertical().height(0).into(),
             },
+            BodyPart::Hours => hours_card(&shown),
             BodyPart::Days => days_card(&shown),
         });
     }
@@ -576,18 +581,13 @@ fn chance_line(chance: Option<&str>) -> Element<'static, Message> {
 }
 
 /// The card of the current conditions: the hero row, the tiles and the
-/// source line. Expanded, it shows the strip of the hours ahead between the
-/// tiles and the source line.
-pub(super) fn conditions_card(
-    current: &CurrentView,
-    shown: &ForecastView,
-) -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(4)
+/// source line. It has no heading line and takes no press: the hours ahead
+/// have a card of their own under it, so there is nothing left for it to
+/// open.
+pub(super) fn conditions_card(current: &CurrentView) -> Element<'static, Message> {
+    let mut column = widget::column::with_capacity(3)
         .push(hero_row(current))
         .push(tile_grid(&current.tiles));
-    if shown.current_expanded {
-        column = column.push(hours_strip(shown));
-    }
     if let Some(source) = &current.source {
         column = column.push(
             widget::container(
@@ -598,18 +598,15 @@ pub(super) fn conditions_card(
             .padding([SOURCE_ABOVE, 0.0, 0.0, 0.0]),
         );
     }
-    press_card(column.width(Length::Fill).into(), ForecastCard::Conditions)
+    card(column.width(Length::Fill).into())
 }
 
-/// The strip of the hours ahead: a divider, the heading line with `Less`,
-/// then one column for each hour in a row that scrolls sideways, or the
-/// note that there is no hour left.
-///
-/// The row sits in a mouse area of its own, which takes every press that
-/// starts in it before the card does. A press or a drag to scroll the hours
-/// would otherwise also reach the card's press target and collapse the card
-/// under the pointer.
-pub(super) fn hours_strip(shown: &ForecastView) -> Element<'static, Message> {
+/// The card of the hours: its heading line with the title that the view
+/// state gives, `Next 24 hours` or the pressed day's date, then the strip
+/// of one column for each hour in a row that scrolls sideways, or the note
+/// that there is no hour left. The card takes no press, so a press or a
+/// drag to scroll the hours reaches only the strip.
+pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
     let hours: Element<'static, Message> = match shown.hourly_note {
         Some(note) => muted_line(note, NOTE_SIZE),
         None => {
@@ -617,18 +614,18 @@ pub(super) fn hours_strip(shown: &ForecastView) -> Element<'static, Message> {
             for hour in &shown.hourly {
                 row = row.push(hour_column(hour));
             }
-            widget::mouse_area(widget::scrollable::horizontal(row).width(Length::Fill)).into()
+            widget::scrollable::horizontal(row)
+                .width(Length::Fill)
+                .into()
         }
     };
-    widget::column::with_capacity(3)
-        .push(widget::container(card_divider()).padding([STRIP_DIVIDER_ROOM, 0.0]))
-        .push(heading_line(
-            popup::HOURS_TITLE,
-            Some((popup::LESS, glyphs::CHEVRON_UP)),
-        ))
-        .push(hours)
-        .width(Length::Fill)
-        .into()
+    card(
+        widget::column::with_capacity(2)
+            .push(heading_line(&shown.hours_title, None))
+            .push(hours)
+            .width(Length::Fill)
+            .into(),
+    )
 }
 
 /// One column of the strip: the time, the icon, the temperature, and the
@@ -1125,12 +1122,12 @@ pub(super) mod tests {
             .collect()
     }
 
-    // The forecast page with its cards folded, and each of its two cards
-    // alone with its expansion open, is drawn with the fonts of the test
-    // system. The glyphs of every text stay inside the box of the text's own
-    // lines, and no two texts cover the same pixels. The 46 px temperature
-    // is the text that once ran down over the condition under it, when its
-    // line was the fixed line of a 14 px body text.
+    // The forecast page with its cards folded, the card of the hours, and
+    // the card of the days with its texts open, is drawn with the fonts of
+    // the test system. The glyphs of every text stay inside the box of the
+    // text's own lines, and no two texts cover the same pixels. The 46 px
+    // temperature is the text that once ran down over the condition under
+    // it, when its line was the fixed line of a 14 px body text.
     #[test]
     fn no_text_of_the_forecast_page_is_drawn_over_another() {
         use crate::applet::tests::assert_no_text_over_another;
@@ -1138,13 +1135,13 @@ pub(super) mod tests {
         let mut shown = denver_page();
         shown.menu = true;
         assert_no_text_over_another(forecast_page(shown.clone()), CONTENT_WIDTH);
-        shown.current_expanded = true;
         shown.daily_expanded = true;
         let current = shown
             .current
             .clone()
             .expect("the Denver page has conditions");
-        assert_no_text_over_another(conditions_card(&current, &shown), CONTENT_WIDTH);
+        assert_no_text_over_another(conditions_card(&current), CONTENT_WIDTH);
+        assert_no_text_over_another(hours_card(&shown), CONTENT_WIDTH);
         assert_no_text_over_another(days_card(&shown), CONTENT_WIDTH);
         assert_no_text_over_another(hero_row(&current), CONTENT_WIDTH);
     }
@@ -1354,9 +1351,9 @@ pub(super) mod tests {
 
     // A header taller than one line, as when a long place name or warning
     // wraps, stands in a fixed space above a body far taller than the
-    // popup: the popup is 640 px tall, and the menu is laid out whole and
-    // ends inside the padding. With a short body the popup is as tall as
-    // its parts.
+    // popup: the popup is at its largest height, and the menu is laid out
+    // whole and ends inside the padding. With a short body the popup is as
+    // tall as its parts.
     #[test]
     fn a_wrapped_header_keeps_the_menu_in_view() {
         let space = |height: f32| -> Element<'static, Message> {
@@ -1417,17 +1414,23 @@ pub(super) mod tests {
     }
 
     // The drawn forecast page of the recorded Denver forecast, collapsed:
-    // none of the three headings of the earlier popup is drawn, the card
-    // of the days ahead has its heading line in capitals, and the page
-    // ends with the two menu entries in order. With no forecast and the
-    // alerts of Ocean Shores, the alert block comes first under the place
-    // line, then the one card with its text, then the menu.
+    // the headings `Next 24 hours` and `Next 7 days` of the earlier popup
+    // are not drawn as they were, the cards of the hours and of the days
+    // ahead have their heading lines in capitals, and the page ends with
+    // the two menu entries in order. `Now` is drawn once, as the time of
+    // the first hour, and no longer as a heading of its own. With no
+    // forecast and the alerts of Ocean Shores, the alert block comes first
+    // under the place line, then the one card with its text, then the menu.
     #[test]
     fn the_page_is_a_body_of_cards_with_the_menu_after_it() {
-        let texts = drawn(forecast_page(denver_page()));
-        for heading in ["Now", "Next 24 hours", "Next 7 days"] {
+        let shown = denver_page();
+        let texts = drawn(forecast_page(shown.clone()));
+        for heading in ["Next 24 hours", "Next 7 days"] {
             assert!(!texts.iter().any(|t| t == heading), "{heading}: {texts:?}");
         }
+        assert_eq!(shown.hourly[0].time, popup::NOW);
+        assert_eq!(texts.iter().filter(|t| *t == popup::NOW).count(), 1);
+        assert!(texts.iter().any(|t| t == "NEXT 24 HOURS"), "{texts:?}");
         assert!(texts.iter().any(|t| t == "5 DAYS"), "{texts:?}");
         assert_eq!(texts[texts.len() - 2..], ["Settings", "About Sundog"]);
 
