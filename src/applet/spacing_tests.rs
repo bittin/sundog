@@ -249,6 +249,37 @@ fn each_spacing_constant_has_its_value_on_the_scale() {
     assert_eq!(forecast::HOUR_COLUMN, 52.0);
 }
 
+// The tooltip of a day's icon is set by named constants of the view, which
+// hold the values of the design: it shows under the icon, 4 px from it,
+// after the pointer has rested 100 ms. libcosmic's built tooltip gives none
+// of these back, so a gap of 8 px or a tooltip with no delay is caught
+// here and nowhere else.
+#[test]
+fn the_tooltip_of_a_day_has_its_place_gap_and_delay() {
+    use cosmic::widget::tooltip::Position;
+    assert_eq!(forecast::DAY_TOOLTIP_POSITION, Position::Bottom);
+    assert_eq!(forecast::DAY_TOOLTIP_GAP, 4.0);
+    assert_eq!(super::TOOLTIP_DELAY, std::time::Duration::from_millis(100));
+    // The view builds the tooltip from these names, not from values of its
+    // own beside them.
+    let code = view_sources()
+        .into_iter()
+        .find(|(module, _)| *module == "forecast")
+        .map(|(_, code)| code)
+        .unwrap();
+    let (_, tooltip) = code
+        .split_once("widget::tooltip(")
+        .expect("the row of days has a tooltip");
+    let call = argument_of(tooltip);
+    assert!(call.contains("DAY_TOOLTIP_POSITION"), "{call}");
+    let options = &tooltip[call.len()..tooltip.find(".into()").unwrap()];
+    assert!(options.contains(".gap(DAY_TOOLTIP_GAP)"), "{options}");
+    assert!(
+        options.contains(".delay(super::TOOLTIP_DELAY)"),
+        "{options}"
+    );
+}
+
 // The views write no number into a padding or a spacing but 0: every
 // other value comes from a named constant, so the test above sees it. A
 // view that wrote `.padding(12)` in place would pass that test while it

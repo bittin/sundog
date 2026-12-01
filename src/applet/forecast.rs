@@ -133,6 +133,10 @@ pub(super) const DAY_ICON_MARGIN: f32 = SPACE_XXXS;
 /// The room between a day's icon and the tooltip with its condition under
 /// it.
 pub(super) const DAY_TOOLTIP_GAP: f32 = SPACE_XXXS;
+/// The side of a day's icon where its tooltip shows: under it, the gap
+/// above apart.
+pub(super) const DAY_TOOLTIP_POSITION: widget::tooltip::Position =
+    widget::tooltip::Position::Bottom;
 /// The track of a day's bar: the room above it, its height and corner
 /// radius, and how far it stays from each side of its column.
 pub(super) const BAR_ABOVE: f32 = SPACE_XXS;
@@ -819,7 +823,7 @@ fn day_icon(day: &DayView) -> Element<'static, Message> {
     widget::tooltip(
         file_icon(day.icon, DAY_ICON),
         widget::text(day.tooltip.clone()),
-        widget::tooltip::Position::Bottom,
+        DAY_TOOLTIP_POSITION,
     )
     .gap(DAY_TOOLTIP_GAP)
     .delay(super::TOOLTIP_DELAY)
