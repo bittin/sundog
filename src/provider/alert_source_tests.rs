@@ -74,8 +74,9 @@ fn each_case_gives_its_alert_provider() {
 fn the_switch_changes_only_a_us_place_of_another_provider() {
     for area in [Area::Inside, Area::Outside, Area::Unknown] {
         for switch in [true, false] {
-            assert_eq!(alert_provider_of(Some("nws"), area, switch), Some("nws"));
-            let lent = (area == Area::Inside && switch).then_some("nws");
+            let first = super::SOURCES[0];
+            assert_eq!(alert_provider_of(Some(first), area, switch), Some(first));
+            let lent = (area == Area::Inside && switch).then_some(first);
             assert_eq!(
                 alert_provider_of(Some(super::SOURCES[1]), area, switch),
                 lent
@@ -121,16 +122,16 @@ fn the_start_reads_the_alert_file_of_another_alert_provider() {
     let place = super::Place::new(39.74, -104.99);
     let providers = providers();
     let all = providers.all();
-    let (nws, forecast) = (all[0].as_ref(), all[1].as_ref());
-    let nws_disk = DiskCache::new(folder.clone(), nws.identity());
+    let (lending, forecast) = (all[0].as_ref(), all[1].as_ref());
+    let lending_disk = DiskCache::new(folder.clone(), lending.identity());
     let forecast_disk = DiskCache::new(folder.clone(), forecast.identity());
-    let alert_kind = nws.alerts().unwrap().alert_kind();
-    write_alert_file(&nws_disk, alert_kind, &place.text, at);
-    write_alert_file(&nws_disk, "points", &place.text, at);
-    let alert_file = folder.join(nws_disk.file_name(alert_kind));
-    let points_file = folder.join(nws_disk.file_name("points"));
+    let alert_kind = lending.alerts().unwrap().alert_kind();
+    write_alert_file(&lending_disk, alert_kind, &place.text, at);
+    write_alert_file(&lending_disk, "points", &place.text, at);
+    let alert_file = folder.join(lending_disk.file_name(alert_kind));
+    let points_file = folder.join(lending_disk.file_name("points"));
 
-    let kept = [nws_disk.file_name(alert_kind)];
+    let kept = [lending_disk.file_name(alert_kind)];
     let mut cache = MemoryCache::new();
     let now = at.plus(60);
     disk_cache::load_keeping(
@@ -143,7 +144,8 @@ fn the_start_reads_the_alert_file_of_another_alert_provider() {
     );
     assert!(alert_file.exists());
     assert!(!points_file.exists());
-    let list = disk_cache::lent_alerts_at_start(nws, Some(&nws_disk), &place, now, &mut cache);
+    let list =
+        disk_cache::lent_alerts_at_start(lending, Some(&lending_disk), &place, now, &mut cache);
     assert!(list.is_some());
 
     let mut cache = MemoryCache::new();

@@ -16,7 +16,11 @@ use super::tests::at;
 use super::*;
 use crate::config::{CurrentWrite, Folder};
 use crate::http::{Response, Transport, TransportError};
-use crate::provider::nws::recorded::{DENVER, DENVER_ALERTS, LEADVILLE, POINTS, denver_now};
+use crate::provider::SOURCES;
+use crate::provider::recorded::{
+    ALERT_FILE, DENVER, DENVER_ALERTS, LEADVILLE, LONDON_POINTS, OUTSIDE, POINT_FILE, POINTS,
+    TIMEOUT, denver_now,
+};
 use crate::testing::{Scenario, assert_matches_expected, recorded, scratch};
 use crate::time::parse_http_date;
 use serde_json::{Value, json};
@@ -30,15 +34,6 @@ const SEQUENCES: [&str; 6] = [
     "hand-edited",
     "broken-area",
 ];
-
-/// The point request of London, which the US service does not cover.
-const LONDON_POINTS: &str = "https://api.weather.gov/points/51.51,-0.13";
-
-/// The recorded 404 of a point request outside the US service's area.
-const OUTSIDE: &str = "nws/errors/points-outside-us";
-
-/// The recorded answer that never came: a request that timed out.
-const TIMEOUT: &str = "nws/hand/timeout";
 
 fn case(name: &str) -> Value {
     crate::testing::v02::expected(&format!("expected/settings/sources/{name}.json"))
@@ -155,17 +150,18 @@ fn each_source_sequence_reads_its_files() {
 // is the default with one.
 #[test]
 fn the_source_of_new_places_reads_each_way_it_can_be_written() {
-    let cases: [(Option<&str>, Option<&str>, bool); 6] = [
-        (Some("None"), None, false),
-        (Some("Some(\"nws\")"), Some("nws"), false),
-        (Some("\"nws\""), Some("nws"), false),
+    let first = SOURCES[0];
+    let cases: [(Option<String>, Option<&str>, bool); 6] = [
+        (Some("None".to_owned()), None, false),
+        (Some(format!("Some(\"{first}\")")), Some(first), false),
+        (Some(format!("\"{first}\"")), Some(first), false),
         (None, None, false),
-        (Some("Some(5)"), None, true),
-        (Some("Some(\"metno\")"), None, true),
+        (Some("Some(5)".to_owned()), None, true),
+        (Some("Some(\"metno\")".to_owned()), None, true),
     ];
     for (text, want, logged) in cases {
         let folder = scratch("sources-new-place-source");
-        if let Some(text) = text {
+        if let Some(text) = &text {
             std::fs::write(folder.join("new_place_source"), text).unwrap();
         }
         let (settings, problems) = Settings::read(&folder);
@@ -560,7 +556,7 @@ fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
         [("39.74,-104.99".to_owned(), Area::Inside)]
     );
     let settings = refresh.settings().unwrap();
-    assert_eq!(places::provider(settings), Some("nws"));
+    assert_eq!(places::provider(settings), Some(SOURCES[0]));
     assert!(places::area_asks(settings).is_empty());
 }
 
@@ -647,7 +643,8 @@ fn outside_for_a_place_at_the_us_service_moves_it_to_the_other_provider() {
     let forecast = other_answer("om/london/forecast");
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
-    let load = refresh.settings_changed(listing(vec![london(Some("nws"), Area::Inside)]), at(0));
+    let load =
+        refresh.settings_changed(listing(vec![london(Some(SOURCES[0]), Area::Inside)]), at(0));
     let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
     assert_eq!(ran, ["load", "round", "round"]);
     assert_eq!(scenario.urls(), [LONDON_POINTS, forecast.0.as_str()]);
@@ -818,7 +815,7 @@ fn denver_files(name: &str) -> std::path::PathBuf {
     let (mut refresh, _) = refresh_over(&pairs, Some(folder.clone()));
     let load = refresh.settings_changed(listing(vec![denver(None, Area::Inside)]), at(0));
     drive_at(&mut refresh, load, at(0), denver_now().unix());
-    assert!(folder.join("nws-points.json").exists());
+    assert!(folder.join(POINT_FILE).exists());
     folder
 }
 
@@ -850,10 +847,7 @@ fn a_usable_point_file_at_start_gives_inside_and_keeps_the_files() {
     // goes as any stale alert file does at start; every forecast file
     // stays.
     let stays = |names: Vec<String>| -> Vec<String> {
-        names
-            .into_iter()
-            .filter(|n| n != "nws-alerts.json")
-            .collect()
+        names.into_iter().filter(|n| n != ALERT_FILE).collect()
     };
     assert_eq!(stays(file_names(&folder)), stays(before));
     assert_eq!(
@@ -870,7 +864,7 @@ fn a_usable_point_file_at_start_gives_inside_and_keeps_the_files() {
 #[test]
 fn no_usable_point_file_at_start_removes_every_cache_file() {
     let folder = denver_files("sources-start-unusable");
-    std::fs::remove_file(folder.join("nws-points.json")).unwrap();
+    std::fs::remove_file(folder.join(POINT_FILE)).unwrap();
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));

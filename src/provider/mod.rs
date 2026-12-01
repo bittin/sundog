@@ -1012,6 +1012,22 @@ pub(crate) mod recorded {
         DENVER, DENVER_ALERTS, LEADVILLE, LEADVILLE_ALERTS, POINTS, denver_now,
     };
 
+    /// The point request of London, which lies outside the area of the
+    /// provider in use.
+    pub(crate) const LONDON_POINTS: &str = "https://api.weather.gov/points/51.51,-0.13";
+
+    /// The recorded 404 of a point request outside the provider's area.
+    pub(crate) const OUTSIDE: &str = "nws/errors/points-outside-us";
+
+    /// The recorded answer that never came: a request that timed out.
+    pub(crate) const TIMEOUT: &str = "nws/hand/timeout";
+
+    /// The cache file of the point answer, whose answer decides the area.
+    pub(crate) const POINT_FILE: &str = "nws-points.json";
+
+    /// The cache file of the alert answer.
+    pub(crate) const ALERT_FILE: &str = "nws-alerts.json";
+
     /// The provider in use, sending its requests through `transport`.
     pub(crate) fn provider(
         transport: Box<dyn crate::http::Transport>,
