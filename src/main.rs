@@ -25,6 +25,8 @@ mod refresh;
 mod schedule;
 mod settings;
 mod sky;
+#[cfg(test)]
+mod state3_tests;
 mod system;
 #[cfg(test)]
 mod test_provider;

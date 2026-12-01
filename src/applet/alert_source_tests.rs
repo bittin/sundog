@@ -444,6 +444,57 @@ fn the_switch_drops_the_alerts_at_once_and_asks_them_at_once() {
     assert_eq!(applet.forecast_view().alerts.cards.len(), 1);
 }
 
+// The panel of the applet as the switch moves Denver, at the provider
+// without alerts, in and out of getting the US alerts. With the switch on,
+// the Freeze Warning gives the blinking badge and the last line of the
+// tooltip. With the switch off, the tooltip ends with the line that the
+// forecast provider has no alerts, and the icon has no badge and does not
+// blink, even with the alerts of before held again. With the switch on
+// again the badge and the alert's title are back.
+#[test]
+fn the_panel_of_a_place_without_alerts_ends_with_the_line_and_never_blinks() {
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), forecast.1),
+        (DENVER_ALERTS.0, ONE_ALERT),
+    ];
+    let (mut applet, _) = applet_over(&pairs, None);
+    let wall = dated(ONE_ALERT);
+    let now = alert_time();
+    let on = denver(Some(OTHER), Area::Inside, true, vec![]);
+    let off = Settings {
+        alerts_with_other_sources: false,
+        ..on.clone()
+    };
+    let load = applet.refresh.settings_changed(on.clone(), at(0));
+    drive(&mut applet.refresh, load, 0, wall);
+    let shown = applet.panel_view(now);
+    assert_eq!(shown.tooltip.last().unwrap(), "Freeze Warning");
+    assert_eq!(applet.mark_frames(now), Some(Frames::Blink));
+    let forecast_part = shown.tooltip[..shown.tooltip.len() - 1].to_vec();
+
+    applet.refresh.settings_changed(off, at(10));
+    let line = crate::provider::unsupported_line(OTHER);
+    let shown = applet.panel_view(now);
+    assert!(shown.mark.is_none());
+    assert_eq!(applet.mark_frames(now), None);
+    assert_eq!(shown.tooltip[..shown.tooltip.len() - 1], forecast_part[..]);
+    assert_eq!(shown.tooltip.last(), Some(&line));
+
+    let alerts = crate::provider::sample_alerts_v02(&format!("{ONE_ALERT}.json"), now);
+    applet.refresh.hold_alerts(Some(alerts), None);
+    let shown = applet.panel_view(now);
+    assert!(shown.mark.is_none());
+    assert_eq!(applet.mark_frames(now), None);
+    assert_eq!(shown.tooltip.last(), Some(&line));
+
+    let job = applet.refresh.settings_changed(on, at(20));
+    drive(&mut applet.refresh, job, 20, wall);
+    let shown = applet.panel_view(now);
+    assert!(shown.mark.is_some());
+    assert_eq!(shown.tooltip.last().unwrap(), "Freeze Warning");
+}
+
 // Denver at the other provider with its area not known and the switch on:
 // the round checks the area first, whose answer says inside, and asks the
 // alerts of the US provider in the same round, after the forecast; no
