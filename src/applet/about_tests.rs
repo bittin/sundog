@@ -7,8 +7,8 @@ use super::*;
 use super::alert_steps_tests::{click, middle};
 use super::settings_tests::{gap_after, padding_of};
 use super::tests::{
-    CONTENT_WIDTH, OPENED, accepting_opener, button, denver_applet, layout_in, leaves, run_task,
-    set_wall, test_wall,
+    CONTENT_WIDTH, OPENED, accepting_opener, button, denver_applet, layout_in, leaves,
+    refusing_opener, run_task, set_wall, test_wall,
 };
 use crate::about::tests::{NOW, case as about_case, cases, expected};
 use cosmic::Application;
@@ -256,6 +256,267 @@ fn the_page_sends_the_four_links_and_copy_details() {
     }
     wanted.push(format!("{:?}", Message::CopyDetails));
     assert_eq!(presses_of_the_body(&applet), wanted);
+}
+
+/// The step of the grid of presses that `swept_presses` makes, in pixels:
+/// finer than the height of a line of the smallest text of the page, so
+/// that a link of a few letters is hit at least once.
+const SWEEP_STEP: f32 = 3.0;
+
+/// The messages of a press at each point of a fine grid over each
+/// innermost part of the body of the About page that the applet draws
+/// now, laid out whole as if scrolled through: each message once for each
+/// row that sends it, in the order of the first press that sent it, so two
+/// rows with the same address both count. Unlike `presses_of_the_body`, it
+/// finds a link that is only a part of a line of text.
+fn swept_presses(applet: &Sundog) -> Vec<String> {
+    use cosmic::iced::core::{Font, Pixels, Point, clipboard, mouse};
+    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+
+    let body = || -> Element<'static, Message> {
+        about_ui::about_body(applet.about_view(), &popup::AlertsView::default()).into()
+    };
+    let parts = leaves(&layout_in(body(), CONTENT_WIDTH));
+    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+    let mut ui = UserInterface::build(
+        body(),
+        Size::new(CONTENT_WIDTH, 100_000.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut sent: Vec<(String, i32)> = Vec::new();
+    for part in parts {
+        let row = part.center_y().round() as i32;
+        let mut y = part.y + SWEEP_STEP / 2.0;
+        while y < part.y + part.height {
+            let mut x = part.x + SWEEP_STEP / 2.0;
+            while x < part.x + part.width {
+                let point = Point::new(x, y);
+                let events = [
+                    Event::Mouse(mouse::Event::CursorMoved { position: point }),
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                ];
+                let mut messages = Vec::new();
+                let _ = ui.update(
+                    &events,
+                    mouse::Cursor::Available(point),
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+                for message in messages {
+                    let message = (format!("{message:?}"), row);
+                    if !sent.contains(&message) {
+                        sent.push(message);
+                    }
+                }
+                x += SWEEP_STEP;
+            }
+            y += SWEEP_STEP;
+        }
+    }
+    sent.into_iter().map(|(message, _)| message).collect()
+}
+
+/// The messages that the About page of `case` is expected to send, from
+/// top to bottom: the links in the credit lines of the data sources, in
+/// the order of the rows and of the line, then the four links of the card
+/// `Links`, then `Copy details`.
+fn expected_presses(case: &str) -> Vec<String> {
+    let view = expected_view(case);
+    let open = |address: &Value| {
+        format!(
+            "{:?}",
+            Message::OpenLink(address.as_str().unwrap().to_owned())
+        )
+    };
+    let mut wanted = Vec::new();
+    for source in view["sources"].as_array().unwrap() {
+        for link in source["links"].as_array().unwrap() {
+            wanted.push(open(&link[1]));
+        }
+    }
+    for link in view["links"].as_array().unwrap() {
+        wanted.push(open(&link[1]));
+    }
+    wanted.push(format!("{:?}", Message::CopyDetails));
+    wanted
+}
+
+// Pressed all over, the drawn About page of each recorded case sends the
+// links of its expected file and nothing else: in a case with Open-Meteo
+// in use, `Weather data by Open-Meteo.com` and `CC BY 4.0` inside the
+// credit line of its row, each with its own address, before the four
+// links of the card `Links` and `Copy details`. The credit lines of US NWS
+// and of the place search send nothing, and a case with no Open-Meteo row
+// sends only the card's links and the copy.
+#[test]
+fn the_page_sends_the_links_of_the_credit_lines_and_of_the_card() {
+    let mut with_credit_links = 0;
+    for case in cases().iter().map(String::as_str) {
+        let applet = applet_in_case(case);
+        let wanted = expected_presses(case);
+        if wanted.len() > 5 {
+            with_credit_links += 1;
+        }
+        assert_eq!(swept_presses(&applet), wanted, "{case}");
+    }
+    assert!(with_credit_links > 0, "no case has a link in a credit line");
+}
+
+// The credit line of Open-Meteo is drawn as one paragraph of parts: its
+// text whole and in order, `Weather data by Open-Meteo.com` and
+// `CC BY 4.0` each a part of its own with its address, in the accent
+// colour and underlined, and the text between and after them plain, so
+// that it keeps the muted colour of the line. A credit line with no link,
+// as that of US NWS, is one plain part.
+#[test]
+fn a_credit_line_draws_its_links_in_the_accent_colour_and_underlined() {
+    let accent = Color::from_rgb(0.1, 0.5, 0.9);
+    let view = applet_in_case("sources-mock").about_view();
+    let mut linked = 0;
+    for source in &view.sources {
+        let spans = about_ui::credit_spans(source, accent);
+        let text: String = spans.iter().map(|span| span.text.as_ref()).collect();
+        assert_eq!(text, source.attribution, "{}", source.title);
+        let links: Vec<(&str, &str)> = spans
+            .iter()
+            .filter_map(|span| span.link.map(|address| (span.text.as_ref(), address)))
+            .collect();
+        assert_eq!(links, source.links, "{}", source.title);
+        for span in &spans {
+            if span.link.is_some() {
+                linked += 1;
+                assert_eq!(span.color, Some(accent), "{:?}", span.text);
+                assert!(span.underline, "{:?}", span.text);
+            } else {
+                assert_eq!(span.color, None, "{:?}", span.text);
+                assert!(!span.underline, "{:?}", span.text);
+            }
+        }
+        if source.links.is_empty() {
+            assert_eq!(spans.len(), 1, "{}", source.title);
+        }
+    }
+    assert_eq!(linked, 2);
+}
+
+// The credit line is cut at its links only: a link inside the line gives
+// the text before it, the link and the text after it; a link at the start
+// gives no empty part; and a link whose text is not in the line is left
+// out, so the line is still drawn whole, once.
+#[test]
+fn a_credit_line_is_cut_at_its_links() {
+    assert_eq!(
+        about_ui::credit_parts(
+            "Data by Here, under the licence.",
+            &[("Here", "a"), ("licence", "b")]
+        ),
+        [
+            ("Data by ", None),
+            ("Here", Some("a")),
+            (", under the ", None),
+            ("licence", Some("b")),
+            (".", None),
+        ]
+    );
+    assert_eq!(
+        about_ui::credit_parts("Here it is", &[("Here", "a")]),
+        [("Here", Some("a")), (" it is", None)]
+    );
+    assert_eq!(
+        about_ui::credit_parts("No link here.", &[("Gone", "a")]),
+        [("No link here.", None)]
+    );
+    assert_eq!(about_ui::credit_parts("Plain.", &[]), [("Plain.", None)]);
+}
+
+/// Opens the popup on the About page of `case`, presses the drawn credit
+/// link of `address`, and runs the task the press gave, with `opener` as
+/// the applet's opener. Gives the applet, the addresses the opener was
+/// asked for before the task ran and after it, and the lines that the
+/// answer of the opener logged.
+fn press_credit_link(
+    case: &str,
+    address: &str,
+    opener: links::Opener,
+) -> (Sundog, Vec<String>, Vec<String>, Vec<String>) {
+    let mut applet = applet_in_case(case);
+    applet.opener = opener;
+    let _ = applet.update(Message::Pressed(button()));
+    let _ = applet.update(Message::Show(Page::About));
+    let press = Message::OpenLink(address.to_owned());
+    assert!(
+        swept_presses(&applet).contains(&format!("{press:?}")),
+        "the page draws no link to {address}"
+    );
+    OPENED.with(|opened| opened.borrow_mut().clear());
+    let task = applet.update(press);
+    let before = OPENED.with(|opened| opened.borrow().clone());
+    let messages = run_task(task);
+    let after = OPENED.with(|opened| opened.borrow().clone());
+    let _ = crate::take_logged();
+    for (_, message) in messages {
+        let _ = applet.update(message);
+    }
+    (applet, before, after, crate::take_logged())
+}
+
+// A press on `Weather data by Open-Meteo.com` and one on `CC BY 4.0`, in
+// the row of Open-Meteo, each close the popup at once and hand the
+// address of the case's expected file to the opener in a task of its
+// own: `https://open-meteo.com/` and the licence's own page, not the
+// licence page of the service. An opener that hands the address on logs
+// nothing.
+#[test]
+fn a_press_on_a_credit_link_closes_the_popup_and_opens_it_in_the_background() {
+    let view = expected_view("sources-mock");
+    let row = view["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|source| !source["links"].as_array().unwrap().is_empty())
+        .unwrap();
+    let mut pressed = Vec::new();
+    for link in row["links"].as_array().unwrap() {
+        let (text, address) = (link[0].as_str().unwrap(), link[1].as_str().unwrap());
+        let (applet, before, after, logged) =
+            press_credit_link("sources-mock", address, accepting_opener);
+        assert!(applet.popup.is_none(), "{text}: the popup is closed");
+        assert!(before.is_empty(), "{text}: {before:?}");
+        assert_eq!(after, [address], "{text}");
+        assert!(logged.is_empty(), "{text}: {logged:?}");
+        pressed.push((text.to_owned(), address.to_owned()));
+    }
+    assert_eq!(
+        pressed,
+        [
+            (
+                "Weather data by Open-Meteo.com".to_owned(),
+                "https://open-meteo.com/".to_owned()
+            ),
+            (
+                "CC BY 4.0".to_owned(),
+                "https://creativecommons.org/licenses/by/4.0/".to_owned()
+            ),
+        ]
+    );
+}
+
+// An opener that fails on a credit link, as with no portal, gives one line
+// in the log with the address and what went wrong, and the popup stays
+// closed; no other opener is tried.
+#[test]
+fn a_failed_opener_of_a_credit_link_logs_one_line_and_the_popup_still_closes() {
+    let address = "https://creativecommons.org/licenses/by/4.0/";
+    let (applet, _, after, logged) =
+        press_credit_link("open-meteo-waiting", address, refusing_opener);
+    assert_eq!(after, [address]);
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].contains(address), "{logged:?}");
+    assert!(logged[0].contains("no portal in the tests"), "{logged:?}");
+    assert!(applet.popup.is_none());
 }
 
 // The notices link of each case points at `THIRD-PARTY.md`, the file of

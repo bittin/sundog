@@ -226,21 +226,28 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
 /// its address as the links of the card `Links` do. The rest of the line
 /// is in the muted style of a card.
 pub(super) fn credit(source: &SourceRow) -> Element<'static, Message> {
-    let accent = accent(&cosmic::theme::active());
-    let spans: Vec<Span<'static, &'static str, cosmic::font::Font>> =
-        credit_parts(source.attribution, &source.links)
-            .into_iter()
-            .map(|(text, address)| match address {
-                Some(address) => span(text).link(address).color(accent).underline(true),
-                None => span(text),
-            })
-            .collect();
-    rich_text(spans)
+    rich_text(credit_spans(source, accent(&cosmic::theme::active())))
         .size(CREDIT_SIZE)
         .class(theme::Text::Custom(card_muted_text))
         .on_link_click(|address: &'static str| Message::OpenLink(address.to_owned()))
         .into()
 }
+
+/// The parts of a source's credit line as the paragraph draws them: a
+/// link in `accent` and underlined, with its address, and the rest plain,
+/// so that it takes the muted colour of the paragraph.
+pub(super) fn credit_spans(source: &SourceRow, accent: Color) -> Vec<CreditSpan> {
+    credit_parts(source.attribution, &source.links)
+        .into_iter()
+        .map(|(text, address)| match address {
+            Some(address) => span(text).link(address).color(accent).underline(true),
+            None => span(text),
+        })
+        .collect()
+}
+
+/// A part of a credit line, whose link is the address it opens.
+pub(super) type CreditSpan = Span<'static, &'static str, cosmic::font::Font>;
 
 /// The credit line `attribution` cut into its parts, in order, each with
 /// the address it opens when it is one of `links`. Each link is looked for
