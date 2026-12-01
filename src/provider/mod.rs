@@ -732,6 +732,38 @@ pub fn short_name(identity: &str) -> &'static str {
     }
 }
 
+/// How the line under the tiles of the current conditions names the
+/// forecast that its values were taken from, for one provider. The words
+/// live here, so that the popup names no service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceWords {
+    /// The words before the time of the forecast hour.
+    pub forecast: &'static str,
+    /// The credit that the provider's licence asks for next to its data,
+    /// as the text of a link and the address it opens; it follows the time
+    /// after a middle dot.
+    pub credit: Option<(&'static str, &'static str)>,
+}
+
+/// The words of the source line for the forecast of the provider with
+/// `identity`. A forecast whose provider is not known, as while the
+/// default waits for its area, comes from the provider asked first, which
+/// asks for no credit, so it takes the plain words.
+pub fn source_words(identity: Option<&str>) -> SourceWords {
+    match identity {
+        Some(OUTSIDE) => SourceWords {
+            // Its current conditions are the values of its forecast model
+            // for the hour, never a station's measurement.
+            forecast: "From the forecast model for",
+            credit: Some(("Weather data by Open-Meteo.com", "https://open-meteo.com/")),
+        },
+        _ => SourceWords {
+            forecast: "From the forecast for",
+            credit: None,
+        },
+    }
+}
+
 /// The name of a choice of source: the default, or a provider's full name.
 pub fn choice_name(choice: Option<&str>) -> &'static str {
     choice.map_or(DEFAULT_SOURCE, full_name)

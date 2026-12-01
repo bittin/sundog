@@ -13,8 +13,8 @@
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use cosmic::iced::widget::text::LineHeight;
-use cosmic::iced::widget::{container, scrollable, svg, text};
+use cosmic::iced::widget::text::{LineHeight, Span};
+use cosmic::iced::widget::{container, rich_text, scrollable, span, svg, text};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
@@ -546,16 +546,51 @@ pub(super) fn conditions_card(current: &CurrentView) -> Element<'static, Message
         .push(hero_row(current))
         .push(tile_grid(&current.tiles));
     if let Some(source) = &current.source {
-        column = column.push(
-            widget::container(
-                widget::text::body(source.clone())
-                    .size(SOURCE_SIZE)
-                    .class(theme::Text::Custom(card_muted_text)),
-            )
-            .padding([SOURCE_ABOVE, 0.0, 0.0, 0.0]),
-        );
+        let line: Element<'static, Message> = match current.source_link {
+            Some(link) => source_line(source, link),
+            None => widget::text::body(source.clone())
+                .size(SOURCE_SIZE)
+                .class(theme::Text::Custom(card_muted_text))
+                .into(),
+        };
+        column = column.push(widget::container(line).padding([SOURCE_ABOVE, 0.0, 0.0, 0.0]));
     }
     card(column.width(Length::Fill).into())
+}
+
+/// A part of the source line, whose link is the address it opens.
+pub(super) type SourceSpan = Span<'static, &'static str, cosmic::font::Font>;
+
+/// The source line that ends with the provider's credit, as one paragraph
+/// that wraps in the card's width. The credit is a link inside the line, in
+/// the accent colour and underlined, and a press on it opens its address
+/// as the links of the About page do; the rest keeps the muted style of
+/// the line.
+fn source_line(source: &str, link: (&'static str, &'static str)) -> Element<'static, Message> {
+    rich_text(source_spans(source, link, accent(&cosmic::theme::active())))
+        .size(SOURCE_SIZE)
+        .class(theme::Text::Custom(card_muted_text))
+        .on_link_click(|address: &'static str| Message::OpenLink(address.to_owned()))
+        .into()
+}
+
+/// The parts of the source line `source` as the paragraph draws them: the
+/// words before the link plain, so that they take the muted colour of the
+/// paragraph, then the link's text in `accent` and underlined, with its
+/// address. A line that does not end with the link's text is drawn whole
+/// as one plain part, so that no word is lost or drawn twice.
+pub(super) fn source_spans(
+    source: &str,
+    (text, address): (&'static str, &'static str),
+    accent: Color,
+) -> Vec<SourceSpan> {
+    match source.strip_suffix(text) {
+        Some(before) if !text.is_empty() => vec![
+            span(before.to_owned()),
+            span(text).link(address).color(accent).underline(true),
+        ],
+        _ => vec![span(source.to_owned())],
+    }
 }
 
 /// The card of the hours: its heading line with the title that the view
@@ -1468,6 +1503,7 @@ pub(super) mod tests {
             coordinates: None,
             expansions: popup::Expansions::default(),
             alert_source: &popup::NO_ALERT_SOURCE,
+            forecast_provider: None,
         });
         assert!(shown.menu);
         assert_eq!(

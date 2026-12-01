@@ -102,6 +102,7 @@ fn case_page(name: &str) -> (ForecastView, serde_json::Value) {
         coordinates: None,
         expansions: Expansions::default(),
         alert_source: &source,
+        forecast_provider: None,
     });
     (page, case)
 }

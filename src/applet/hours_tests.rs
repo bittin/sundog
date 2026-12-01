@@ -61,6 +61,7 @@ fn page_of_case(case: &str) -> ForecastView {
         coordinates: None,
         expansions: popup::Expansions::default(),
         alert_source: &popup::NO_ALERT_SOURCE,
+        forecast_provider: None,
     })
 }
 

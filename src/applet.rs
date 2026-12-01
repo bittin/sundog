@@ -1479,6 +1479,9 @@ impl Sundog {
             coordinates: state.place,
             expansions: self.expansions,
             alert_source: &self.refresh.alert_source(),
+            // A change of the place or of its provider drops the model at
+            // once, so the provider of the current place made the model.
+            forecast_provider: self.refresh.settings().and_then(places::provider),
         })
     }
 
@@ -2770,6 +2773,7 @@ mod tests {
             coordinates: None,
             expansions: popup::Expansions::default(),
             alert_source: &popup::NO_ALERT_SOURCE,
+            forecast_provider: None,
         })
     }
 
@@ -3239,6 +3243,7 @@ mod tests {
             coordinates: None,
             expansions: popup::Expansions::default(),
             alert_source: &popup::NO_ALERT_SOURCE,
+            forecast_provider: None,
         })
     }
 

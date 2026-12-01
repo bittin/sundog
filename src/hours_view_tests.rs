@@ -183,6 +183,7 @@ fn todays_values_take_no_part_in_the_scale_of_the_bars() {
         coordinates: Some((39.74, -104.99)),
         expansions: Expansions::default(),
         alert_source: &NO_ALERT_SOURCE,
+        forecast_provider: None,
     };
     let after = forecast_view(&inputs);
     let bars = |page: &ForecastView| page.daily.iter().map(|day| day.bar).collect::<Vec<_>>();
@@ -315,6 +316,7 @@ fn a_date_outside_the_row_is_no_pressed_day() {
             ..Expansions::default()
         },
         alert_source: &NO_ALERT_SOURCE,
+        forecast_provider: None,
     });
     assert_eq!(without.pressed, None);
     assert!(!without.hours_back);
@@ -371,6 +373,7 @@ fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
             ..Expansions::default()
         },
         alert_source: &NO_ALERT_SOURCE,
+        forecast_provider: None,
     });
     assert_eq!(page.pressed, Some(first));
     let times: Vec<&str> = page.hourly.iter().map(|c| c.time.as_str()).collect();

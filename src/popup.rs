@@ -20,7 +20,7 @@ use serde::Serialize;
 use crate::icons;
 use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{
-    AlertSource, Condition, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
+    AlertSource, Condition, DailyEntry, Forecast, HourlyEntry, ProviderError, Source, source_words,
 };
 use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
@@ -234,6 +234,10 @@ pub struct Inputs<'a> {
     /// Where the alerts of the place come from: the provider that gives
     /// them, or the statement that the place gets none.
     pub alert_source: &'a AlertSource,
+    /// The identity of the provider whose forecast `model` is, which gives
+    /// the words of the source line and the credit that some providers ask
+    /// for next to their data. None takes the plain words.
+    pub forecast_provider: Option<&'static str>,
 }
 
 /// The source of alerts of a test that does not look at where the alerts
@@ -449,8 +453,15 @@ pub struct CurrentView {
     pub low: Option<String>,
     pub tiles: Vec<Tile>,
     /// Where the values come from: a station's measurement or the forecast
-    /// of the hour, with its time.
+    /// of the hour, with its time, and the provider's credit after it when
+    /// the provider asks for one.
     pub source: Option<String>,
+    /// The part of the source line that is a link, as its text, which ends
+    /// the line, and the address it opens. Only a line with a credit has
+    /// one, and it stays whatever the warning line says, since the credit
+    /// belongs next to the data for as long as the data is shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_link: Option<(&'static str, &'static str)>,
 }
 
 /// One tile of the card of the current conditions: a small glyph and a
@@ -1147,15 +1158,21 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
             low,
             tiles: vec![updated],
             source: None,
+            source_link: None,
         };
     };
     let time = time_on(current.time, inputs.zone, inputs.clock);
+    let words = source_words(inputs.forecast_provider);
     let source = match (current.source, &current.station) {
         (Source::Observation, Some(station)) => format!("Measured at {station} at {time}"),
         // A measurement always names its station; without one, the time is
         // still worth showing.
         (Source::Observation, None) => format!("Measured at {time}"),
-        (Source::Forecast, _) => format!("From the forecast for {time}"),
+        (Source::Forecast, _) => format!("{} {time}", words.forecast),
+    };
+    let source = match words.credit {
+        Some((text, _)) => format!("{source} · {text}"),
+        None => source,
     };
     let tile = |glyph, label, value| Tile {
         glyph,
@@ -1202,6 +1219,7 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
             updated,
         ],
         source: Some(source),
+        source_link: words.credit,
     }
 }
 
@@ -1400,6 +1418,14 @@ mod tests {
         }
     }
 
+    /// The identity of the provider whose answers made the model that an
+    /// expected popup file names: the files under `om/` are the other
+    /// provider's, the rest the first one's.
+    pub(super) fn provider_of_model(name: &str) -> &'static str {
+        let index = usize::from(name.starts_with("om/"));
+        crate::provider::SOURCES[index]
+    }
+
     /// The Denver model with the gaps of the case `denver-texts`: Wednesday
     /// with an unnamed night, Thursday with the night's text alone, Friday
     /// with no text at all, and no hour from 7 AM UTC on Saturday the 28th,
@@ -1514,6 +1540,7 @@ mod tests {
                 ..Expansions::default()
             },
             alert_source: &NO_ALERT_SOURCE,
+            forecast_provider: input["model"].as_str().map(provider_of_model),
         };
         forecast_view(&inputs)
     }
@@ -1784,6 +1811,7 @@ mod tests {
             coordinates: None,
             expansions: Expansions::default(),
             alert_source: &NO_ALERT_SOURCE,
+            forecast_provider: None,
         }
     }
 
@@ -2445,6 +2473,7 @@ mod tests {
             coordinates: None,
             expansions: Expansions::default(),
             alert_source: &NO_ALERT_SOURCE,
+            forecast_provider: None,
         })
     }
 
@@ -2645,6 +2674,7 @@ mod tests {
                 coordinates: None,
                 expansions: Expansions::default(),
                 alert_source: &NO_ALERT_SOURCE,
+                forecast_provider: None,
             };
             forecast_view(&inputs).header.warning
         };
@@ -2732,6 +2762,7 @@ mod tests {
             coordinates: None,
             expansions: Expansions::default(),
             alert_source: &NO_ALERT_SOURCE,
+            forecast_provider: None,
         });
         assert_eq!(
             page.header.warning.as_deref(),
@@ -2766,6 +2797,7 @@ mod tests {
             coordinates: None,
             expansions: Expansions::default(),
             alert_source: &NO_ALERT_SOURCE,
+            forecast_provider: None,
         };
         assert_eq!(forecast_view(&inputs).header.place, "Home");
         let unnamed = Inputs {
@@ -2999,6 +3031,7 @@ mod tests {
             coordinates: Some((39.74, -104.99)),
             expansions: Expansions::default(),
             alert_source: &NO_ALERT_SOURCE,
+            forecast_provider: None,
         };
         let page = forecast_view(&inputs);
         assert_eq!(page.header.place, "39.74,-104.99");
@@ -3053,6 +3086,7 @@ mod tests {
                     coordinates: Some((39.74, -104.99)),
                     expansions: Expansions::default(),
                     alert_source: &NO_ALERT_SOURCE,
+                    forecast_provider: None,
                 });
                 let words = page.current.unwrap().condition;
                 assert_eq!(words, condition.text(), "{condition:?}");
@@ -3140,6 +3174,7 @@ mod tests {
             coordinates: None,
             expansions: Expansions::default(),
             alert_source: &NO_ALERT_SOURCE,
+            forecast_provider: None,
         })
     }
 
@@ -3198,6 +3233,7 @@ mod tests {
                     coordinates: None,
                     expansions: Expansions::default(),
                     alert_source: &NO_ALERT_SOURCE,
+                    forecast_provider: None,
                 });
                 assert_eq!(without.alerts, AlertsView::default(), "{name}");
                 assert_eq!(
@@ -3398,6 +3434,7 @@ mod tests {
                 coordinates: None,
                 expansions: Expansions::default(),
                 alert_source: &NO_ALERT_SOURCE,
+                forecast_provider: None,
             });
             page.alerts.cards[0].when.clone()
         };

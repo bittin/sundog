@@ -128,6 +128,7 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
             coordinates: None,
             expansions: Expansions::default(),
             alert_source: &source,
+            forecast_provider: None,
         });
         assert_eq!(page.alert_provider, case["provider"].as_str(), "{name}");
         let mut out = Vec::new();
@@ -194,6 +195,7 @@ fn the_card_with_no_forecast_after_a_network_failure_has_no_time() {
         coordinates: None,
         expansions: Expansions::default(),
         alert_source: &popup::NO_ALERT_SOURCE,
+        forecast_provider: None,
     });
     assert_eq!(
         page.message.as_deref(),
