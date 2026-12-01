@@ -3,7 +3,7 @@
 //! a point under the pressed column; nothing at all under the row for a day
 //! with no text; no text in the hours card; and a press that opens the text
 //! part leaves the row and the cards above it where they were on the
-//! screen.
+//! screen, as does a press on a day whose hours have no chance.
 
 use super::expansion_tests::{apply, card_room, open_applet, texts_at, words};
 use super::forecast::{
@@ -13,7 +13,7 @@ use super::forecast::{
 use super::tests::{CONTENT_WIDTH, assert_no_text_over_another, layout_in, page_of};
 use super::*;
 use crate::applet::alerts::tests::texts_in;
-use crate::popup::{DailyText, ForecastView, TextPeriod};
+use crate::popup::{DailyText, ForecastView, HourView, TextPeriod};
 use cosmic::iced::core::widget::{Id, Operation, operation};
 use cosmic::iced::core::{Font, Pixels, Point, Vector, clipboard, mouse, renderer};
 use cosmic::iced::font::Weight;
@@ -527,5 +527,63 @@ fn a_press_opens_the_text_part_with_the_row_and_the_cards_above_in_place() {
     for period in &text.periods {
         assert!(y_of(&after.texts, &period.name) > row, "{}", period.name);
         assert!(!before.texts.iter().any(|(drawn, _)| *drawn == period.text));
+    }
+}
+
+// The Denver forecast, whose next 24 hours have a chance of precipitation,
+// with Thursday pressed, a day none of whose hours has one. Each column of
+// Thursday is as tall as a column with a chance, because it keeps an empty
+// line in place of the chance, so the hours card keeps the height it had
+// with no day pressed, and the heading of the days and the name of every
+// day in the row stay where they were on the page.
+#[test]
+fn a_day_with_no_chance_in_its_hours_keeps_the_hours_card_and_the_row_in_place() {
+    let mut applet = open_applet();
+    let shown = page_of(&applet);
+    let rainy = shown
+        .hourly
+        .iter()
+        .find(|hour| hour.precipitation.is_some())
+        .expect("the next 24 hours have a chance")
+        .clone();
+    let thursday = shown
+        .daily
+        .iter()
+        .find(|day| day.date.weekday_from_monday() == 3)
+        .expect("Thursday is in the row")
+        .date;
+    apply(&mut applet, &[Message::DayPressed(thursday)]);
+    let pressed = page_of(&applet);
+    assert_eq!(pressed.pressed, Some(thursday));
+    assert!(!pressed.hourly.is_empty());
+    assert!(
+        pressed
+            .hourly
+            .iter()
+            .all(|hour| hour.precipitation.is_none()),
+        "an hour of Thursday has a chance"
+    );
+
+    let column = |hour: &HourView| {
+        layout_in(forecast::hour_column(hour), forecast::HOUR_COLUMN)
+            .bounds()
+            .height
+    };
+    for hour in &pressed.hourly {
+        assert_eq!(column(hour), column(&rainy), "{}", hour.time);
+    }
+    let card = |page: &ForecastView| {
+        layout_in(forecast::hours_card(page), CONTENT_WIDTH)
+            .bounds()
+            .height
+    };
+    assert_eq!(card(&pressed), card(&shown));
+
+    let before = texts_at(forecast::tests::forecast_page(shown.clone()), page_room());
+    let after = texts_at(forecast::tests::forecast_page(pressed), page_room());
+    let mut kept = vec![popup::DAYS_TITLE.to_uppercase()];
+    kept.extend(shown.daily.iter().map(|day| day.day.clone()));
+    for wanted in &kept {
+        assert_eq!(y_of(&before, wanted), y_of(&after, wanted), "{wanted}");
     }
 }
