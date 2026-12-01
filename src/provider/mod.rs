@@ -571,10 +571,9 @@ pub trait Provider: Send + Sync {
 /// answer goes through the same cache as its forecast answers.
 pub trait AlertProvider: Send + Sync {
     /// The kind of the alert answer in the cache and its file name, a text
-    /// of the provider's own like the kinds of its forecast answers.
-    // The cache and the disk take the kind from the kept answer itself, so
-    // only the tests, which check that kind, read it here.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// of the provider's own like the kinds of its forecast answers. The
+    /// start reads that one file of a provider that gives a place its
+    /// alerts but not its forecast.
     fn alert_kind(&self) -> &'static str;
 
     /// Gives the alerts of a place at `now`: the kept alert answer while it
@@ -797,6 +796,25 @@ impl Providers {
             return Some(0);
         }
         let identity = provider_of(source, area)?;
+        self.list.iter().position(|p| p.identity() == identity)
+    }
+
+    /// The index in `all` of the provider whose alerts a place with this
+    /// source and area gets, or none when the place gets no alerts. That
+    /// provider can differ from the one of the forecast, so the alerts
+    /// have their own requests and their own file. With one provider for
+    /// every place, that provider gives the alerts when it has any.
+    pub fn alerts_of(
+        &self,
+        source: Option<&str>,
+        area: Area,
+        with_other_sources: bool,
+    ) -> Option<usize> {
+        if self.area.is_none() {
+            return self.list.first()?.alerts().map(|_| 0);
+        }
+        let forecast = provider_of(source, area)?;
+        let identity = alert_provider_of(Some(forecast), area, with_other_sources)?;
         self.list.iter().position(|p| p.identity() == identity)
     }
 

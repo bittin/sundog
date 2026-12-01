@@ -114,8 +114,36 @@ impl DiskCache {
         self.apply("", &removals);
     }
 
-    fn file_name(&self, kind: &str) -> String {
+    /// The name of the file of one kind of answer of this provider.
+    pub fn file_name(&self, kind: &str) -> String {
         format!("{}-{kind}.json", self.provider)
+    }
+
+    /// Reads the file of one kind of answer when it is still usable for
+    /// `place` at `now`, and removes it, with one log line, when it is
+    /// not. The other files of the folder are left as they are.
+    pub fn load_kind(
+        &self,
+        kind: &str,
+        place: &str,
+        now: Time,
+        reads_as: &dyn Fn(&str, &[u8]) -> bool,
+    ) -> Option<Cached> {
+        let name = self.file_name(kind);
+        let path = self.folder.join(&name);
+        if !path.is_file() {
+            return None;
+        }
+        match self.read(&path, &name, place, now, reads_as) {
+            Ok(cached) => Some(cached),
+            Err(why) => {
+                crate::log(&format!("cache file {name}: {why}; removed"));
+                if let Err(e) = fs::remove_file(&path) {
+                    crate::log(&format!("cache file {name}: cannot be removed ({e})"));
+                }
+                None
+            }
+        }
     }
 
     /// Makes the changes of a round for `place`, in order. A change that
@@ -199,11 +227,25 @@ impl DiskCache {
     /// provider's check that each body reads as an answer of its kind.
     /// Every other file in the folder is removed, with one log line, so
     /// that a broken or outdated file is not read again at every start.
+    #[cfg(test)]
     pub fn load(
         &self,
         place: &str,
         now: Time,
         reads_as: &dyn Fn(&str, &[u8]) -> bool,
+    ) -> Vec<Cached> {
+        self.load_leaving(place, now, reads_as, &[])
+    }
+
+    /// Reads the usable files as `load` does, but leaves the files named
+    /// in `kept` as they are: those belong to another provider that the
+    /// place still uses, and that provider reads them itself.
+    pub fn load_leaving(
+        &self,
+        place: &str,
+        now: Time,
+        reads_as: &dyn Fn(&str, &[u8]) -> bool,
+        kept: &[String],
     ) -> Vec<Cached> {
         let entries = match fs::read_dir(&self.folder) {
             Ok(entries) => entries,
@@ -225,6 +267,9 @@ impl DiskCache {
             }
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
+            if kept.contains(&name) {
+                continue;
+            }
             match self.read(&path, &name, place, now, reads_as) {
                 Ok(cached) => usable.push(cached),
                 Err(why) => {
@@ -313,13 +358,46 @@ pub fn load_at_start(
     now: Time,
     cache: &mut MemoryCache,
 ) -> Option<Forecast> {
+    load_keeping(provider, disk, place, now, cache, &[])
+}
+
+/// The start as `load_at_start` makes it, which leaves the files named in
+/// `kept` for another provider of the same place to read.
+pub fn load_keeping(
+    provider: &dyn Provider,
+    disk: Option<&DiskCache>,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+    kept: &[String],
+) -> Option<Forecast> {
     cache.set_place(&place.text);
     let disk = disk?;
     let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
-    for cached in disk.load(&place.text, now, &reads_as) {
+    for cached in disk.load_leaving(&place.text, now, &reads_as, kept) {
         cache.insert(cached);
     }
     provider.cached_model(place, now, cache)
+}
+
+/// The alert list of a place whose alerts come from `provider` while its
+/// forecast comes from another one: the alert file of `provider` alone is
+/// read at start into the memory cache, which already holds the place's
+/// forecast answers, and gives the list when it is usable. An unusable
+/// file is removed, as at every start.
+pub fn lent_alerts_at_start(
+    provider: &dyn Provider,
+    disk: Option<&DiskCache>,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+) -> Option<AlertList> {
+    let alerts = provider.alerts()?;
+    let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
+    if let Some(cached) = disk?.load_kind(alerts.alert_kind(), &place.text, now, &reads_as) {
+        cache.insert(cached);
+    }
+    alerts.cached_alerts(place, cache)
 }
 
 /// One round for a place: the provider's fetch, then the round's changes

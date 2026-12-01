@@ -44,6 +44,14 @@ pub struct Job {
     /// The provider of the place when the job was made, by its index, or
     /// none while the default waits for the area.
     provider: Option<usize>,
+    /// The provider whose alerts the place gets when the job was made, by
+    /// its index, or none when it gets no alerts. It may differ from
+    /// `provider`: its alert file and alert request are then its own.
+    alert_provider: Option<usize>,
+    /// The number of the alert provider of the place when the job was
+    /// made, which the result carries back, so that an alert answer of an
+    /// alert provider that the place no longer has is dropped.
+    alert_epoch: u64,
     /// The source of the place, which says what an answer of its area
     /// gives.
     source: Option<String>,
@@ -88,6 +96,7 @@ impl std::fmt::Debug for Job {
 #[derive(Clone, Debug)]
 pub struct Done {
     id: u64,
+    alert_epoch: u64,
     place: Place,
     cache: MemoryCache,
     given: Given,
@@ -152,6 +161,8 @@ impl Job {
             providers,
             disks,
             provider,
+            alert_provider,
+            alert_epoch,
             source,
             ask_area,
             place,
@@ -163,17 +174,42 @@ impl Job {
         let ran = catch_unwind(AssertUnwindSafe(|| match work {
             Work::Load => match provider {
                 Some(index) => {
+                    // The alert file of another provider that gives the
+                    // place its alerts stays for that provider to read;
+                    // every other file of another provider goes.
+                    let lender = alert_provider.filter(|a| *a != index);
+                    let kept: Vec<String> = lender
+                        .and_then(|a| {
+                            let alerts = providers.all()[a].alerts()?;
+                            Some(disk(a)?.file_name(alerts.alert_kind()))
+                        })
+                        .into_iter()
+                        .collect();
                     let provider = providers.all()[index].as_ref();
-                    let model = disk_cache::load_at_start(
+                    let model = disk_cache::load_keeping(
                         provider,
                         disk(index).as_ref(),
                         &place,
                         now,
                         &mut cache,
+                        &kept,
                     );
+                    let alerts = match lender {
+                        Some(a) => disk_cache::lent_alerts_at_start(
+                            providers.all()[a].as_ref(),
+                            disk(a).as_ref(),
+                            &place,
+                            now,
+                            &mut cache,
+                        ),
+                        None if alert_provider.is_some() => {
+                            disk_cache::alerts_at_start(provider, &place, &cache)
+                        }
+                        None => None,
+                    };
                     Given::Load {
                         model,
-                        alerts: disk_cache::alerts_at_start(provider, &place, &cache),
+                        alerts,
                         area: None,
                     }
                 }
@@ -188,26 +224,27 @@ impl Job {
                 &mut cache,
                 &abandoned,
             ),
-            // The refresh makes this job only for a provider that gives
-            // alerts; a provider that does not would get no request.
-            Work::Alerts => {
-                Given::Alerts(match provider.and_then(|i| providers.all()[i].alerts()) {
+            // The refresh makes this job only for a place with an alert
+            // provider; a provider that gives no alerts gets no request.
+            Work::Alerts => Given::Alerts(
+                match alert_provider.and_then(|i| providers.all()[i].alerts()) {
                     Some(alerts) => disk_cache::alerts_round(
                         alerts,
-                        provider.and_then(disk).as_ref(),
+                        alert_provider.and_then(disk).as_ref(),
                         &place,
                         now,
                         &mut cache,
                         &abandoned,
                     ),
                     None => Err(ProviderError::Data("no alerts".to_owned())),
-                })
-            }
+                },
+            ),
             Work::Check => Given::Check(providers.area(&place, now, Through::Own)),
         }));
         match ran {
             Ok(given) => Done {
                 id,
+                alert_epoch,
                 place,
                 cache,
                 given,
@@ -220,6 +257,7 @@ impl Job {
                 let internal = || ProviderError::Data("internal error".to_owned());
                 Done {
                     id,
+                    alert_epoch,
                     place,
                     cache: MemoryCache::new(),
                     given: match work {
@@ -387,6 +425,20 @@ pub struct Refresh {
     /// alert error asked for that wait. It is kept apart from the
     /// schedule's wait, so that the rounds still ask for the forecast.
     alert_wait_until: Option<Duration>,
+    /// The number of the alert provider of the current place, which goes
+    /// up at each change of it; each job carries the number of its time.
+    alert_epoch: u64,
+    /// The boot time until which the error of the last forecast round
+    /// holds back the forecast requests, because it asked for that wait.
+    forecast_wait_until: Option<Duration>,
+    /// The boot time at which the last round of either kind started.
+    round_started: Option<Duration>,
+    /// The boot time at which a round that asks the alerts alone is due,
+    /// while the forecast waits and the alerts come from another provider.
+    alerts_due: Option<Duration>,
+    /// The number of the last alert job started, so that a change of the
+    /// alert provider can stop the writes of the one that runs.
+    alert_job: Option<u64>,
     /// How the forecast of the round ended, while the alert request that
     /// ends the round runs; the schedule hears of it only when both ended.
     round_outcome: Option<Outcome>,
@@ -439,6 +491,11 @@ impl Refresh {
             alerts: None,
             alert_error: None,
             alert_wait_until: None,
+            alert_epoch: 0,
+            forecast_wait_until: None,
+            round_started: None,
+            alerts_due: None,
+            alert_job: None,
             round_outcome: None,
             running: None,
             last_job: 0,
@@ -570,6 +627,38 @@ impl Refresh {
         }
     }
 
+    /// The index of the provider whose alerts the current place gets, or
+    /// none with no place, with no forecast provider, or when the place
+    /// gets no alerts.
+    fn current_alert_provider(&self) -> Option<usize> {
+        let with_others = self.setting(|s| s.alerts_with_other_sources);
+        match self.current_entry() {
+            Some(entry) => {
+                self.providers
+                    .alerts_of(entry.source.as_deref(), entry.area, with_others)
+            }
+            None => self.providers.alerts_of(None, Area::Unknown, with_others),
+        }
+    }
+
+    /// The alert provider of the current place changed while the place and
+    /// its forecast provider stayed: as on a change of place, the alerts,
+    /// their error and its wait belonged to the old one, and an alert
+    /// answer of the old one that comes later is dropped and written
+    /// nowhere.
+    fn alert_provider_changed(&mut self) {
+        self.alerts = None;
+        self.alert_error = None;
+        self.alert_wait_until = None;
+        self.alerts_due = None;
+        self.alert_epoch += 1;
+        if let Some((id, abandoned)) = &self.running
+            && self.alert_job == Some(*id)
+        {
+            abandoned.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// The entry of the current place in the list, as the settings hold it.
     fn current_entry(&self) -> Option<PlaceEntry> {
         self.settings.as_ref().and_then(places::current_entry)
@@ -688,7 +777,17 @@ impl Refresh {
     /// The boot time at which the next round is due, so that the applet
     /// can wake then.
     pub fn due(&self) -> Option<std::time::Duration> {
-        self.schedule.due()
+        // While the forecast waits, a round of the alerts alone may come
+        // first.
+        let alerts = self.alerts_due.filter(|_| {
+            self.forecast_wait_until.is_some()
+                && self.current_alert_provider().is_some()
+                && self.current_alert_provider() != self.current_provider()
+        });
+        match (self.schedule.due(), alerts) {
+            (Some(round), Some(alerts)) => Some(round.min(alerts)),
+            (round, alerts) => round.or(alerts),
+        }
     }
 
     #[cfg(test)]
@@ -704,6 +803,7 @@ impl Refresh {
     pub fn settings_changed(&mut self, settings: Settings, now: Clocks) -> Option<Job> {
         let first = self.settings.is_none();
         let old_provider = self.current_provider();
+        let old_alert_provider = self.current_alert_provider();
         let old = self.settings.replace(settings.clone());
         if old.as_ref().map(|o| o.refresh_minutes) != Some(settings.refresh_minutes) {
             self.schedule.interval_changed(settings.refresh_minutes);
@@ -722,6 +822,17 @@ impl Refresh {
         // provider's answers may make the model of the new one.
         if place_changed || self.current_provider() != old_provider {
             self.start_over(now);
+        } else if self.current_alert_provider() != old_alert_provider {
+            // Only the switch for the alerts of another provider changes
+            // the alert provider of the same place and forecast provider.
+            // A switch that gives the place alerts asks them at once
+            // rather than at the next interval; the forecast of that round
+            // comes from the cache while it is fresh.
+            self.alert_provider_changed();
+            if self.current_alert_provider().is_some() && self.place.is_some() {
+                self.schedule.start(now);
+                self.alerts_due = Some(now.boot);
+            }
         }
         self.poll(now)
     }
@@ -738,6 +849,9 @@ impl Refresh {
         self.alerts = None;
         self.alert_error = None;
         self.alert_wait_until = None;
+        self.alert_epoch += 1;
+        self.alerts_due = None;
+        self.forecast_wait_until = None;
         self.area_wait_until = None;
         self.round_outcome = None;
         // The job of the old place is abandoned rather than waited for:
@@ -781,6 +895,7 @@ impl Refresh {
             return false;
         };
         let before = self.current_provider();
+        let alerts_before = self.current_alert_provider();
         let places::Outcome::Write(write) =
             places::act(&settings, places::Action::Area(text.to_owned(), area))
         else {
@@ -789,7 +904,14 @@ impl Refresh {
         self.settings = Some(write.applied_to(&settings));
         self.writes.push(write);
         let after = self.current_provider();
-        before.is_some() && after != before
+        let changed = before.is_some() && after != before;
+        // An area that changes only where the alerts come from starts no
+        // round: the answer came in a round, which asks the alerts of the
+        // new alert provider itself.
+        if !changed && self.current_alert_provider() != alerts_before {
+            self.alert_provider_changed();
+        }
+        changed
     }
 
     /// A failed area check that asks for a wait holds back every area
@@ -838,6 +960,8 @@ impl Refresh {
             providers: self.providers.clone(),
             disks: Vec::new(),
             provider: None,
+            alert_provider: None,
+            alert_epoch: self.alert_epoch,
             source: None,
             ask_area: false,
             place,
@@ -884,9 +1008,11 @@ impl Refresh {
     /// Starts a round when one is due and no job holds the cache.
     pub fn poll(&mut self, now: Clocks) -> Option<Job> {
         let place = self.place.clone()?;
-        if self.cache.is_none() || !self.schedule.begin(now) {
-            return None;
+        self.cache.as_ref()?;
+        if !self.schedule.begin(now) {
+            return self.alerts_alone(place, now);
         }
+        self.round_started = Some(now.boot);
         // A round that starts abandons the checks of the other places; the
         // end of the round asks them again.
         self.abandon_check();
@@ -907,6 +1033,35 @@ impl Refresh {
         Some(job)
     }
 
+    /// The round that asks the alerts alone, when one is due. The error
+    /// of the forecast asked for a pause of the forecast provider alone;
+    /// while that wait runs, the alerts of another provider are still
+    /// asked once an interval. Such a round makes no forecast request and
+    /// counts neither as a success nor as a failure.
+    fn alerts_alone(&mut self, place: Place, now: Clocks) -> Option<Job> {
+        let forecast_waits = self
+            .forecast_wait_until
+            .is_some_and(|until| now.boot < until);
+        let lent = self.current_alert_provider().is_some()
+            && self.current_alert_provider() != self.current_provider();
+        let due = self.alerts_due.is_some_and(|due| now.boot >= due);
+        if !forecast_waits || !lent || !due || self.schedule.is_running() {
+            return None;
+        }
+        if !self.alerts_may_be_asked(now) {
+            return None;
+        }
+        self.round_started = Some(now.boot);
+        self.alerts_due = Some(now.boot + self.interval());
+        self.round_outcome = None;
+        self.job(Work::Alerts, place)
+    }
+
+    /// The interval between rounds that the settings give.
+    fn interval(&self) -> Duration {
+        crate::schedule::interval(self.setting(|s| s.refresh_minutes))
+    }
+
     /// Whether the round of the current place asks its area first: the
     /// area is not known, the providers tell places apart by it, and no
     /// wait of a failed check runs.
@@ -923,11 +1078,16 @@ impl Refresh {
         self.last_job += 1;
         let abandoned = Arc::new(AtomicBool::new(false));
         self.running = Some((self.last_job, abandoned.clone()));
+        if work == Work::Alerts {
+            self.alert_job = Some(self.last_job);
+        }
         Some(Job {
             work,
             providers: self.providers.clone(),
             disks: self.disks.clone(),
             provider: self.current_provider(),
+            alert_provider: self.current_alert_provider(),
+            alert_epoch: self.alert_epoch,
             source: self.current_entry().and_then(|e| e.source),
             ask_area: false,
             place,
@@ -1074,14 +1234,22 @@ impl Refresh {
                     }
                 };
                 // An error that asks for a wait means that the service
-                // asked for a pause, or does not cover the place: the
-                // alerts are not asked either.
-                let paused = matches!(
-                    outcome,
+                // asked for a pause, or does not cover the place: its
+                // alerts are not asked either. Alerts from another
+                // provider are, since that service asked for nothing, and
+                // during the wait they are asked alone once an interval.
+                let wait = match outcome {
                     Outcome::Failure {
-                        wait_seconds: Some(_)
-                    }
-                );
+                        wait_seconds: Some(seconds),
+                    } => Some(seconds),
+                    _ => None,
+                };
+                self.forecast_wait_until = wait.map(|seconds| {
+                    let seconds = u64::try_from(seconds).unwrap_or(0);
+                    now.boot + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
+                });
+                self.alerts_due = wait.and_then(|_| Some(self.round_started? + self.interval()));
+                let paused = wait.is_some() && self.current_alert_provider() == used;
                 if !paused && self.alerts_may_be_asked(now) {
                     self.round_outcome = Some(outcome);
                     return self.job(Work::Alerts, done.place);
@@ -1090,7 +1258,9 @@ impl Refresh {
             }
             Given::Alerts(result) => {
                 let outcome = self.round_outcome.take().unwrap_or(Outcome::Discarded);
-                if current {
+                // An answer of an alert provider that the place no longer
+                // has says nothing of the alerts it has now.
+                if current && done.alert_epoch == self.alert_epoch {
                     self.alerts_ended(result, now);
                 }
                 // Only now has the round ended, and a round queued while
@@ -1149,11 +1319,11 @@ impl Refresh {
     }
 
     /// Whether the round that just asked for the forecast may also ask for
-    /// the alerts: the provider gives alerts, and no wait of an alert
-    /// error runs. A fresh alert answer needs no request; the provider
-    /// then gives its list again from the cache.
+    /// the alerts: the place has an alert provider, and no wait of an
+    /// alert error runs. A fresh alert answer needs no request; the
+    /// provider then gives its list again from the cache.
     fn alerts_may_be_asked(&self, now: Clocks) -> bool {
-        self.current_provider()
+        self.current_alert_provider()
             .is_some_and(|i| self.providers.all()[i].alerts().is_some())
             && self.alert_wait_until.is_none_or(|until| now.boot >= until)
     }
