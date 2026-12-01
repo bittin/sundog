@@ -82,6 +82,7 @@ fn spacings() -> Vec<Spacing> {
         forecast::DAY_GAP => 8.0_f32,
         forecast::HIGH_LOW_GAP => 4.0_f32,
         forecast::DAY_ICON_MARGIN => 4.0_f32,
+        forecast::DAY_TOOLTIP_GAP => 4.0_f32,
         forecast::BAR_ABOVE => 8.0_f32,
         forecast::BAR_INSET => 8.0_f32,
         forecast::BAR_BELOW => 4.0_f32,
