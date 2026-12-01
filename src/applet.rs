@@ -1688,6 +1688,8 @@ use settings_ui::settings_page;
 #[cfg(test)]
 mod about_tests;
 #[cfg(test)]
+mod alert_source_tests;
+#[cfg(test)]
 mod alert_steps_tests;
 #[cfg(test)]
 mod buttons_tests;

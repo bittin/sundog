@@ -1,0 +1,585 @@
+//! Tests of the alerts of a place whose forecast and alerts come from two
+//! providers, or whose alerts come from none: the alert view of each
+//! expected case, and rounds over recorded answers in which the forecast
+//! of one provider and the alerts of the other are asked, fail and are
+//! shown apart.
+
+use super::*;
+use crate::config::PlaceEntry;
+use crate::popup::{DecimalMark, Expansions, Inputs};
+use crate::provider::recorded::{DENVER, DENVER_ALERTS, LEADVILLE};
+use crate::provider::{AlertSource, Area, ProviderError, Providers, SOURCES};
+use crate::refresh::tests::{at, drive};
+use crate::testing::{Scenario, data, differences, expected, recorded, scratch, to_json};
+use crate::time::parse_http_date;
+use crate::units::Unit;
+use std::collections::BTreeSet;
+
+/// The provider that has alerts and a forecast for US places alone.
+const US: &str = SOURCES[0];
+/// The provider that has a forecast everywhere and no alerts.
+const OTHER: &str = SOURCES[1];
+
+/// The recorded answer of one alert, a Freeze Warning, and of a 503 that
+/// asks for a pause with `Retry-After`, and a request that never ends.
+const ONE_ALERT: &str = "alerts/live/dallas-one";
+const UNAVAILABLE: &str = "alerts/hand/unavailable-503";
+const TIMEOUT: &str = "alerts/hand/timeout";
+
+fn area(text: &str) -> Area {
+    match text {
+        "Inside" => Area::Inside,
+        "Outside" => Area::Outside,
+        _ => Area::Unknown,
+    }
+}
+
+fn time_of(text: &str) -> Time {
+    let instant: jiff::Timestamp = text.parse().unwrap();
+    Time::from_unix(instant.as_second())
+}
+
+fn error_of(value: &serde_json::Value) -> Option<ProviderError> {
+    Some(match value.get("kind")?.as_str()? {
+        "network" => ProviderError::Network,
+        "service" => ProviderError::Service {
+            status: value["status"].as_u64().unwrap() as u16,
+            wait_seconds: None,
+        },
+        other => panic!("unknown error kind {other}"),
+    })
+}
+
+/// The time of a recorded answer, from its `Date` header.
+fn dated(file: &str) -> i64 {
+    parse_http_date(&recorded(file).meta["date"])
+        .unwrap()
+        .unix()
+}
+
+/// The wall clock of the applet in the rounds: the time of the answer
+/// with one alert, while that alert is active.
+fn alert_time() -> Time {
+    Time::from_unix(dated(ONE_ALERT))
+}
+
+/// The request of the recorded forecast of Denver of the provider without
+/// alerts, with that answer.
+fn other_forecast() -> (String, &'static str) {
+    let file = "om/denver/forecast";
+    (recorded(file).meta["url"].clone(), file)
+}
+
+// Each expected case of where the alerts come from sets the forecast
+// provider of the place (or none), its area, the switch for the alerts of
+// other providers, the alert answer and the last alert error. The page
+// names the provider of the alerts of the case and has its alert block
+// field by field, the mark of a place with no alerts among them; the panel
+// marks the level of the first card, and its alert line is that of the
+// case for every place that has an alert provider. With an alert error the
+// block keeps its line and never shows the mark of a place with no alerts.
+#[test]
+fn each_case_has_the_alert_view_of_its_alert_provider() {
+    let providers = Providers::over(
+        Box::new(crate::test_provider::Silent),
+        Box::new(crate::test_provider::Silent),
+    );
+    let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/sources"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 17, "{names:?}");
+    let (mut unsupported, mut errors) = (0, 0);
+    for name in names {
+        let case = expected(&format!("expected/alerts/sources/{name}"));
+        let input = &case["input"];
+        let place = input["place"].as_str();
+        let source = match place {
+            None => AlertSource::default(),
+            Some(_) => providers.alert_source(
+                input["forecast_provider"].as_str(),
+                area(input["area"].as_str().unwrap()),
+                input["alerts_with_other_sources"].as_bool().unwrap(),
+            ),
+        };
+        let now = time_of(input["now"].as_str().unwrap());
+        let alerts = input["answer"].as_str().map(|file| {
+            let fetched = time_of(input["fetched_at"].as_str().unwrap());
+            crate::provider::sample_alerts_v02(file, fetched)
+        });
+        let error = error_of(&input["last_error"]);
+        let zone = popup::place_zone(input["time_zone"].as_str(), None);
+        let page = popup::forecast_view(&Inputs {
+            model: None,
+            now,
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            place_name: None,
+            place,
+            error: None,
+            zone: &zone,
+            alerts: alerts.as_ref(),
+            alert_error: error.as_ref(),
+            expanded: &BTreeSet::new(),
+            all_alerts: false,
+            clock: popup::Clock::Twelve,
+            decimal_mark: DecimalMark::Point,
+            coordinates: None,
+            expansions: Expansions::default(),
+            alert_source: &source,
+        });
+        assert_eq!(page.alert_provider, case["provider"].as_str(), "{name}");
+        let mut out = Vec::new();
+        differences(&to_json(&page.alerts), &case["alerts"], "$", &mut out);
+        assert!(out.is_empty(), "{name}: {out:?}");
+        if error.is_some() {
+            assert!(page.alerts.error.is_some(), "{name}");
+            assert!(page.alerts.unsupported.is_none(), "{name}");
+            errors += 1;
+        }
+
+        let state = |alerts| view::State {
+            model: None,
+            error: None,
+            no_place: place.is_none(),
+            unit: Unit::Fahrenheit,
+            refresh_minutes: 15,
+            alerts,
+            place: None,
+            viewed: None,
+            alert_mark: Default::default(),
+            clock: popup::Clock::Twelve,
+            system_zone: None,
+        };
+        let shown = view::panel(&state(alerts.as_ref()), now);
+        let without = view::panel(&state(None), now);
+        let level = shown.mark.as_ref().map(|m| m.level.name());
+        assert_eq!(level, case["panel"]["mark_level"].as_str(), "{name}");
+        // The panel's line of a place with no alerts is the panel's own
+        // work; here the line is that of the alerts held.
+        if page.alerts.unsupported.is_some() {
+            unsupported += 1;
+            continue;
+        }
+        let line = (shown.tooltip.len() > without.tooltip.len())
+            .then(|| shown.tooltip.last().unwrap().as_str());
+        assert_eq!(line, case["panel"]["tooltip_line"].as_str(), "{name}");
+    }
+    assert_eq!((unsupported, errors), (5, 3));
+}
+
+// With no forecast and the last round failed for want of a network, the
+// one card of the page reads the message of this version, with no time,
+// since there is no answer to date it from; with an alert request failed
+// the same way and no alert list, the alert line has no time either.
+#[test]
+fn the_card_with_no_forecast_after_a_network_failure_has_no_time() {
+    let zone = popup::place_zone(Some("America/Denver"), None);
+    let page = popup::forecast_view(&Inputs {
+        model: None,
+        now: time_of("2026-11-24T20:40:00Z"),
+        unit: Unit::Fahrenheit,
+        refresh_minutes: 15,
+        place_name: None,
+        place: Some("39.74,-104.99"),
+        error: Some(&ProviderError::Network),
+        zone: &zone,
+        alerts: None,
+        alert_error: Some(&ProviderError::Network),
+        expanded: &BTreeSet::new(),
+        all_alerts: false,
+        clock: popup::Clock::Twelve,
+        decimal_mark: DecimalMark::Point,
+        coordinates: None,
+        expansions: Expansions::default(),
+        alert_source: &popup::NO_ALERT_SOURCE,
+    });
+    assert_eq!(
+        page.message.as_deref(),
+        Some("Unable to reach the weather service")
+    );
+    assert_eq!(
+        page.alerts.error.as_deref(),
+        Some("Alerts could not be updated: Unable to reach the weather service")
+    );
+}
+
+/// A transport over a scenario that the test keeps, to see which URLs
+/// both providers asked, in order.
+struct Shared(Arc<Scenario>);
+
+impl crate::http::Transport for Shared {
+    fn get(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<crate::http::Response, crate::http::TransportError> {
+        self.0.get(url, headers)
+    }
+}
+
+/// The applet over the recorded answers of `pairs`, with its cache files
+/// in `folder` when one is given, at the time of the answer with one alert.
+fn applet_over(
+    pairs: &[(&str, &str)],
+    folder: Option<std::path::PathBuf>,
+) -> (Sundog, Arc<Scenario>) {
+    let scenario = Arc::new(Scenario::new(pairs));
+    let providers = Providers::over(
+        Box::new(Shared(scenario.clone())),
+        Box::new(Shared(scenario.clone())),
+    );
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let refresh = Refresh::with_providers(providers, folder);
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    applet.wall = alert_time;
+    (applet, scenario)
+}
+
+fn entry(
+    name: &str,
+    latitude: f64,
+    longitude: f64,
+    source: Option<&str>,
+    area: Area,
+) -> PlaceEntry {
+    PlaceEntry {
+        name: Some(name.to_owned()),
+        latitude,
+        longitude,
+        source: source.map(str::to_owned),
+        area,
+    }
+}
+
+/// Settings with Denver current at `source` and `area`, any `others`
+/// after it, and the switch for the alerts of other providers at `switch`.
+fn denver(source: Option<&str>, area: Area, switch: bool, others: Vec<PlaceEntry>) -> Settings {
+    let mut places = vec![entry("Denver, CO", 39.74, -104.99, source, area)];
+    places.extend(others);
+    Settings {
+        latitude: Some(39.74),
+        longitude: Some(-104.99),
+        place_name: places[0].name.clone(),
+        places,
+        alerts_with_other_sources: switch,
+        ..Settings::default()
+    }
+}
+
+/// The URLs asked since `from` requests.
+fn asked_after(scenario: &Scenario, from: usize) -> Vec<String> {
+    scenario.urls().split_off(from)
+}
+
+/// The names of the cache files in `folder`, sorted.
+fn files_in(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+// Denver at the provider without alerts, inside the US area, with the
+// switch on: the round asks that provider's forecast, then the alerts of
+// the US provider, writes the US provider's alert file and shows the card
+// of the Freeze Warning, with the US provider named as the source of the
+// alerts and no mark of a place without alerts.
+#[test]
+fn a_us_place_of_the_other_provider_asks_its_forecast_then_the_us_alerts() {
+    let folder = scratch("alert-source-round");
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), forecast.1),
+        (DENVER_ALERTS.0, ONE_ALERT),
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, Some(folder.clone()));
+    let wall = dated(ONE_ALERT);
+    let load = applet
+        .refresh
+        .settings_changed(denver(Some(OTHER), Area::Inside, true, vec![]), at(0));
+    drive(&mut applet.refresh, load, 0, wall);
+    assert_eq!(scenario.urls(), [forecast.0.as_str(), DENVER_ALERTS.0]);
+    assert!(applet.refresh.model().is_some());
+    assert!(
+        files_in(&folder).contains(&format!("{US}-alerts.json")),
+        "{:?}",
+        files_in(&folder)
+    );
+    let page = applet.forecast_view();
+    assert_eq!(page.alert_provider, Some(US));
+    assert_eq!(page.alerts.cards.len(), 1);
+    assert_eq!(page.alerts.cards[0].title, "Freeze Warning");
+    assert!(page.alerts.unsupported.is_none() && page.alerts.error.is_none());
+}
+
+// The forecast of the other provider answers 503 with `Retry-After` 300 s
+// after its date, and that answer comes 8 s after the round started: the
+// round still asks the US alerts and holds them. With the interval of
+// 5 minutes, the next interval comes while the wait still runs: its round
+// asks the alerts alone and no forecast, and the count of failed rounds
+// and the forecast's error stay as they were.
+#[test]
+fn a_pause_of_the_forecast_does_not_hold_back_the_alerts_of_another_provider() {
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), UNAVAILABLE),
+        (DENVER_ALERTS.0, ONE_ALERT),
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let wall = dated(UNAVAILABLE);
+    let refresh = &mut applet.refresh;
+    let settings = Settings {
+        refresh_minutes: 5,
+        ..denver(Some(OTHER), Area::Inside, true, vec![])
+    };
+    let load = refresh.settings_changed(settings, at(0));
+    let now = Time::from_unix(wall);
+    let round = refresh.finished(load.unwrap().run_at(now), at(0));
+    let alerts = refresh.finished(round.unwrap().run_at(now), at(8));
+    drive(refresh, alerts, 8, wall - 8);
+    assert_eq!(scenario.urls(), [forecast.0.as_str(), DENVER_ALERTS.0]);
+    assert_eq!(refresh.failures(), 1);
+    assert!(matches!(
+        refresh.error(),
+        Some(ProviderError::Service { .. })
+    ));
+    assert_eq!(refresh.alerts().unwrap().alerts.len(), 1);
+
+    let interval = 5 * 60;
+    let job = refresh.tick(at(interval));
+    assert!(job.is_some());
+    drive(refresh, job, interval, wall);
+    assert_eq!(asked_after(&scenario, 2), [DENVER_ALERTS.0]);
+    assert_eq!(refresh.failures(), 1);
+    assert!(matches!(
+        refresh.error(),
+        Some(ProviderError::Service { .. })
+    ));
+    assert!(refresh.alert_error().is_none());
+}
+
+// After a round that showed the Freeze Warning, the alert request of the
+// next round times out: the card stays, the alert line says that the
+// alerts could not be updated, the page never shows the mark of a place
+// without alerts, and no request goes to the other provider in place of
+// the alerts.
+#[test]
+fn a_timeout_of_the_alerts_keeps_the_card_and_shows_the_line() {
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), forecast.1),
+        (DENVER_ALERTS.0, TIMEOUT),
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let wall = dated(ONE_ALERT);
+    let refresh = &mut applet.refresh;
+    let load = refresh.settings_changed(denver(Some(OTHER), Area::Inside, true, vec![]), at(0));
+    let round = refresh.finished(load.unwrap().run_at(alert_time()), at(0));
+    let list = crate::provider::sample_alerts_v02(&format!("{ONE_ALERT}.json"), alert_time());
+    refresh.hold_alerts(Some(list), None);
+    drive(refresh, round, 0, wall);
+    assert_eq!(scenario.urls(), [forecast.0.as_str(), DENVER_ALERTS.0]);
+    assert!(matches!(
+        refresh.alert_error(),
+        Some(ProviderError::Network)
+    ));
+    let page = applet.forecast_view();
+    assert_eq!(page.alerts.cards.len(), 1);
+    let line = page.alerts.error.unwrap();
+    assert!(
+        line.starts_with("Alerts could not be updated: Unable to reach the weather service since "),
+        "{line}"
+    );
+    assert!(page.alerts.unsupported.is_none());
+    assert_eq!(page.alert_provider, Some(US));
+}
+
+// With the card shown, the switch turned off drops the alert list at once,
+// before any round, and the page shows the mark of a place without alerts;
+// the rounds after it ask no alerts. The switch turned on starts a round at
+// once, which asks the alerts alone, since the forecast is still fresh, and
+// the card is back.
+#[test]
+fn the_switch_drops_the_alerts_at_once_and_asks_them_at_once() {
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), forecast.1),
+        (DENVER_ALERTS.0, ONE_ALERT),
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let wall = dated(ONE_ALERT);
+    let on = denver(Some(OTHER), Area::Inside, true, vec![]);
+    let off = Settings {
+        alerts_with_other_sources: false,
+        ..on.clone()
+    };
+    let load = applet.refresh.settings_changed(on.clone(), at(0));
+    drive(&mut applet.refresh, load, 0, wall);
+    assert_eq!(applet.forecast_view().alerts.cards.len(), 1);
+
+    let job = applet.refresh.settings_changed(off, at(10));
+    assert!(job.is_none());
+    assert!(applet.refresh.alerts().is_none());
+    let page = applet.forecast_view();
+    assert!(!page.alerts.shown && page.alerts.unsupported.is_some());
+    assert_eq!(page.alert_provider, None);
+    for second in [900, 1800] {
+        let job = applet.refresh.tick(at(second));
+        drive(&mut applet.refresh, job, second, wall);
+    }
+    assert_eq!(asked_after(&scenario, 2), Vec::<String>::new());
+
+    let job = applet.refresh.settings_changed(on, at(1810));
+    assert!(job.is_some());
+    drive(&mut applet.refresh, job, 1810, wall);
+    assert_eq!(asked_after(&scenario, 2), [DENVER_ALERTS.0]);
+    assert_eq!(applet.forecast_view().alerts.cards.len(), 1);
+}
+
+// Denver at the other provider with its area not known and the switch on:
+// the round checks the area first, whose answer says inside, and asks the
+// alerts of the US provider in the same round, after the forecast; no
+// second round is queued.
+#[test]
+fn an_area_answer_inside_asks_the_alerts_in_its_own_round() {
+    let forecast = other_forecast();
+    let points = DENVER[0];
+    let pairs = [
+        points,
+        (forecast.0.as_str(), forecast.1),
+        (DENVER_ALERTS.0, ONE_ALERT),
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let wall = dated(ONE_ALERT);
+    let refresh = &mut applet.refresh;
+    let load = refresh.settings_changed(denver(Some(OTHER), Area::Unknown, true, vec![]), at(0));
+    let jobs = drive(refresh, load, 0, wall);
+    assert_eq!(
+        scenario.urls(),
+        [points.0, forecast.0.as_str(), DENVER_ALERTS.0]
+    );
+    assert_eq!(jobs, 3);
+    assert!(refresh.poll(at(1)).is_none());
+    assert_eq!(refresh.alert_source().provider, Some(US));
+}
+
+// Denver at the other provider, inside, with the switch off, and Leadville
+// at the default with its area not known. The switch turned on while the
+// round's forecast is asked queues a round; the round asks the alerts after
+// its forecast, and at the end of that alert request the queued round
+// starts at once, before the check of Leadville's area, which comes last.
+#[test]
+fn the_checks_of_other_places_come_after_the_alerts_and_a_queued_round() {
+    let forecast = other_forecast();
+    let leadville = LEADVILLE[0];
+    let pairs = [
+        (forecast.0.as_str(), forecast.1),
+        (DENVER_ALERTS.0, ONE_ALERT),
+        leadville,
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let wall = dated(ONE_ALERT);
+    let refresh = &mut applet.refresh;
+    let others = vec![entry("Leadville", 39.25, -106.29, None, Area::Unknown)];
+    let off = denver(Some(OTHER), Area::Inside, false, others);
+    let on = Settings {
+        alerts_with_other_sources: true,
+        ..off.clone()
+    };
+    let load = refresh.settings_changed(off, at(0));
+    let round = refresh.finished(load.unwrap().run_at(alert_time()), at(0));
+    let done = round.unwrap().run_at(alert_time());
+    assert!(refresh.settings_changed(on, at(0)).is_none());
+    let alerts = refresh.finished(done, at(0)).unwrap();
+    assert!(format!("{alerts:?}").contains("Alerts"), "{alerts:?}");
+    let next = refresh
+        .finished(alerts.run_at(alert_time()), at(0))
+        .unwrap();
+    assert!(format!("{next:?}").contains("Round"), "{next:?}");
+    drive(refresh, Some(next), 0, wall);
+    assert_eq!(
+        scenario.urls(),
+        [forecast.0.as_str(), DENVER_ALERTS.0, leadville.0]
+    );
+}
+
+// The start from the disk. A round of Denver at the US provider leaves its
+// files, among them its point answer and its alert file. Denver then at
+// the other provider with the switch on: the start removes the point
+// answer, keeps the alert file and reads the alerts from it; after a round
+// a second start uses both the other provider's forecast file and that
+// alert file, with no request. With the switch off, the start does not
+// read the alert file and removes it. Every step runs a minute after the
+// date of the other provider's forecast, since a start drops a file
+// dated later than now.
+#[test]
+fn the_start_keeps_the_alert_file_only_while_the_place_gets_those_alerts() {
+    let folder = scratch("alert-source-start");
+    let mut pairs: Vec<(&str, &str)> = DENVER.to_vec();
+    pairs.push((DENVER_ALERTS.0, ONE_ALERT));
+    let (mut applet, _) = applet_over(&pairs, Some(folder.clone()));
+    let wall = dated(other_forecast().1) + 60;
+    let now = Time::from_unix(wall);
+    let us = denver(Some(US), Area::Inside, true, vec![]);
+    let load = applet.refresh.settings_changed(us, at(0));
+    drive(&mut applet.refresh, load, 0, wall);
+    let points = format!("{US}-points.json");
+    let alert_file = format!("{US}-alerts.json");
+    let forecast_file = format!("{OTHER}-forecast.json");
+    assert!(
+        files_in(&folder).contains(&points),
+        "{:?}",
+        files_in(&folder)
+    );
+
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), forecast.1),
+        (DENVER_ALERTS.0, ONE_ALERT),
+    ];
+    let other = denver(Some(OTHER), Area::Inside, true, vec![]);
+    let (mut applet, _) = applet_over(&pairs, Some(folder.clone()));
+    let load = applet.refresh.settings_changed(other.clone(), at(0));
+    let round = applet.refresh.finished(load.unwrap().run_at(now), at(0));
+    let files = files_in(&folder);
+    assert!(
+        !files.contains(&points) && files.contains(&alert_file),
+        "{files:?}"
+    );
+    assert!(applet.refresh.alerts().is_some());
+    drive(&mut applet.refresh, round, 0, wall);
+
+    let (mut applet, scenario) = applet_over(&pairs, Some(folder.clone()));
+    let load = applet.refresh.settings_changed(other.clone(), at(0));
+    let _ = applet.refresh.finished(load.unwrap().run_at(now), at(0));
+    assert!(applet.refresh.model().is_some(), "{:?}", files_in(&folder));
+    assert!(applet.refresh.alerts().is_some());
+    assert!(scenario.urls().is_empty());
+    let files = files_in(&folder);
+    assert!(
+        files.contains(&forecast_file) && files.contains(&alert_file),
+        "{files:?}"
+    );
+
+    let (mut applet, _) = applet_over(&pairs, Some(folder.clone()));
+    let off = Settings {
+        alerts_with_other_sources: false,
+        ..other
+    };
+    let load = applet.refresh.settings_changed(off, at(0));
+    let _ = applet.refresh.finished(load.unwrap().run_at(now), at(0));
+    assert!(applet.refresh.model().is_some() && applet.refresh.alerts().is_none());
+    let files = files_in(&folder);
+    assert!(
+        files.contains(&forecast_file) && !files.contains(&alert_file),
+        "{files:?}"
+    );
+}

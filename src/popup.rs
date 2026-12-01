@@ -2749,11 +2749,11 @@ mod tests {
         (name != "-").then_some(name)
     }
 
-    /// The 21 view cases of the alerts in their 0.2 form, by file name, in
+    /// The 22 view cases of the alerts in their 0.2 form, by file name, in
     /// name order.
     fn alert_cases() -> Vec<(String, Value)> {
         let names = crate::testing::overlay_names("expected/alerts/view");
-        assert_eq!(names.len(), 21);
+        assert_eq!(names.len(), 22);
         names
             .into_iter()
             .map(|name| {
@@ -2833,7 +2833,12 @@ mod tests {
                     model.is_some()
                 );
                 let fields: Vec<&String> = got.as_object().unwrap().keys().collect();
-                assert_eq!(fields, ["shown", "cards", "more", "error"], "{name}");
+                assert_eq!(
+                    fields,
+                    ["shown", "cards", "more", "error", "unsupported"],
+                    "{name}"
+                );
+                assert!(page.alerts.unsupported.is_none(), "{name}");
                 if page.alerts.cards.is_empty() && page.alerts.error.is_some() {
                     assert!(page.alerts.shown && page.alerts.more.is_none(), "{name}");
                     alone += 1;
@@ -2869,9 +2874,9 @@ mod tests {
                 );
             }
         }
-        // Three cases have an error and no active alert, each with and
+        // Four cases have an error and no active alert, each with and
         // without a forecast.
-        assert_eq!(alone, 6);
+        assert_eq!(alone, 8);
     }
 
     // Each card of each alert case has the tint of the case, and the tint

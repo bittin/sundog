@@ -818,11 +818,11 @@ mod tests {
         parse_iso(text).unwrap().time
     }
 
-    /// The 21 view cases of the alerts in their 0.2 form, each with its file
+    /// The 22 view cases of the alerts in their 0.2 form, each with its file
     /// name, read through the overlay.
     pub(crate) fn alert_cases_v02() -> Vec<(String, Value)> {
         let names = crate::testing::overlay_names("expected/alerts/view");
-        assert_eq!(names.len(), 21);
+        assert_eq!(names.len(), 22);
         names
             .into_iter()
             .map(|name| {
@@ -906,7 +906,7 @@ mod tests {
         }
     }
 
-    // Each of the 21 view cases in their 0.2 form, in every state of the
+    // Each of the 22 view cases in their 0.2 form, in every state of the
     // panel, has a mark of the level of the case: that of its first alert
     // card, which is the first active alert in the order they are shown,
     // and no mark with no card. The mark changes neither the weather icon
@@ -1009,7 +1009,7 @@ mod tests {
         }
     }
 
-    // Each of the 21 view cases in their 0.2 form, in every state of the
+    // Each of the 22 view cases in their 0.2 form, in every state of the
     // panel, has the
     // tooltip of the same panel without alerts and then, when an alert is
     // active, one more line: the expected title of the first active alert,

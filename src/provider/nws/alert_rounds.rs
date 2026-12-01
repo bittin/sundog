@@ -508,13 +508,13 @@ fn active_in_case(input: &Value) -> Vec<String> {
     list.active(now).into_iter().map(|a| a.id.clone()).collect()
 }
 
-// For each of the 21 view cases, the alerts active at its now, in the order
+// For each of the 22 view cases, the alerts active at its now, in the order
 // in which they are shown, are the cards of the case, hidden ones among
 // them, by ID and in order.
 #[test]
 fn each_view_case_has_its_active_alerts_in_order() {
     let names = overlay_names("expected/alerts/view");
-    assert_eq!(names.len(), 21);
+    assert_eq!(names.len(), 22);
     for name in names {
         let case = expected(&format!("expected/alerts/view/{name}"));
         let cards: Vec<String> = case["alerts"]["cards"]
