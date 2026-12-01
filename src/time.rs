@@ -146,6 +146,26 @@ impl Date {
         (self.to_days() + 3).rem_euclid(7) as usize
     }
 
+    /// The English name of the day of the week, such as `Friday`.
+    pub fn weekday_name(self) -> &'static str {
+        const NAMES: [&str; 7] = [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ];
+        NAMES[self.weekday_from_monday()]
+    }
+
+    /// The moment this date begins at the given UTC offset: its local
+    /// midnight.
+    pub fn start_at_offset(self, offset_seconds: i64) -> Time {
+        Time(self.to_days() * 86_400 - offset_seconds)
+    }
+
     fn days_in_month(year: i64, month: u32) -> u32 {
         match month {
             1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -404,6 +424,25 @@ pub fn parse_http_date(text: &str) -> Option<Time> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A date gives the English name of its weekday, and its local midnight
+    // at an offset west of UTC falls later in UTC, east of UTC earlier.
+    #[test]
+    fn a_date_names_its_weekday_and_begins_at_its_local_midnight() {
+        let date = parse_iso("2026-12-01T00:00:00Z").unwrap().local_date();
+        assert_eq!(date.weekday_name(), "Tuesday");
+        assert_eq!(date.next_day().weekday_name(), "Wednesday");
+        assert_eq!(date.previous_day().weekday_name(), "Monday");
+        assert_eq!(
+            date.start_at_offset(-25_200).to_string(),
+            "2026-12-01T07:00:00Z"
+        );
+        assert_eq!(
+            date.start_at_offset(46_800).to_string(),
+            "2026-11-30T11:00:00Z"
+        );
+        assert_eq!(date.start_at_offset(0).to_string(), "2026-12-01T00:00:00Z");
+    }
 
     // Times with an offset name the same instant in every offset, and the
     // instant is written back in UTC.
