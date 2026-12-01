@@ -1,0 +1,162 @@
+//! The one request of an Open-Meteo round: its URL and headers, how long
+//! its answer stays fresh, and what the status of its answer means.
+
+use super::answer::{self, Body};
+use crate::cache::MemoryCache;
+use crate::http::{Response, Transport, TransportError, USER_AGENT};
+use crate::provider::{Answer, Place, ProviderError};
+use crate::time::Time;
+
+/// The one server that the provider sends requests to.
+const ORIGIN: &str = "https://api.open-meteo.com";
+
+/// The name of the one kind of answer, which the cache and its file use.
+pub const KIND: &str = "forecast";
+
+/// The values of the current conditions that the request asks for.
+pub const CURRENT: [&str; 8] = [
+    "temperature_2m",
+    "apparent_temperature",
+    "relative_humidity_2m",
+    "wind_speed_10m",
+    "wind_direction_10m",
+    "wind_gusts_10m",
+    "weather_code",
+    "is_day",
+];
+
+/// The values of each hour: those of the current conditions, then the
+/// chance of rain and the snow that falls in the hour.
+pub const HOURLY: [&str; 10] = [
+    "temperature_2m",
+    "apparent_temperature",
+    "relative_humidity_2m",
+    "wind_speed_10m",
+    "wind_direction_10m",
+    "wind_gusts_10m",
+    "weather_code",
+    "is_day",
+    "precipitation_probability",
+    "snowfall",
+];
+
+/// The values of each day. The rain total, the sun times and the UV index
+/// are asked and checked like the others although the model does not use
+/// them, so that the request stays the one that the service's own counting
+/// of calls was reckoned for.
+pub const DAILY: [&str; 11] = [
+    "weather_code",
+    "temperature_2m_max",
+    "temperature_2m_min",
+    "precipitation_probability_max",
+    "precipitation_sum",
+    "snowfall_sum",
+    "wind_speed_10m_max",
+    "wind_gusts_10m_max",
+    "sunrise",
+    "sunset",
+    "uv_index_max",
+];
+
+/// How long an answer stays fresh, whatever its headers say. It is a
+/// minute under the 15 minutes at which the service steps its current
+/// conditions and at which the applet refreshes by default: a round starts
+/// one interval after the start of the round that fetched, a moment before
+/// that answer is one interval old, so a lifetime of a whole interval
+/// would let every other round use the old answer.
+pub const LIFETIME_SECONDS: i64 = 840;
+
+/// The headers of the request, and no others: the service needs no key or
+/// any other identity.
+const HEADERS: [(&str, &str); 2] = [("User-Agent", USER_AGENT), ("Accept", "application/json")];
+
+/// The most of the service's reason for a refused request that goes into
+/// the log line, in characters, so that a long text cannot flood the log.
+const REASON_LIMIT: usize = 200;
+
+/// The URL of the forecast of a place, with the place's two texts of 2
+/// decimals and every parameter in a fixed order. Times come back as local
+/// texts of the place's own time zone with one offset for the whole
+/// answer. The units are named although they are the service's defaults,
+/// so that a change of those defaults changes no value the applet shows.
+pub fn url(place: &Place) -> String {
+    let (latitude, longitude) = place
+        .text
+        .split_once(',')
+        .unwrap_or((place.text.as_str(), ""));
+    format!(
+        "{ORIGIN}/v1/forecast?latitude={latitude}&longitude={longitude}\
+         &current={}&hourly={}&daily={}\
+         &timezone=auto&forecast_days=7\
+         &temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm\
+         &timeformat=iso8601",
+        CURRENT.join(","),
+        HOURLY.join(","),
+        DAILY.join(",")
+    )
+}
+
+/// The forecast answer of a place: the kept one while it is fresh, else a
+/// new one when there is a transport. A new answer that reads is kept and
+/// goes to disk; one that does not read, and every error, keep nothing, so
+/// that the answer kept before stays for a failed round to show. With no
+/// transport, as at start, the kept answer is used fresh or not.
+pub fn get(
+    transport: Option<&dyn Transport>,
+    cache: &mut MemoryCache,
+    place: &Place,
+    now: Time,
+) -> Result<(Answer, Body), ProviderError> {
+    let url = url(place);
+    let kept = cache.get(&url);
+    if let Some(cached) = kept.filter(|c| transport.is_none() || c.is_fresh(now)) {
+        let answer = cached.answer();
+        let body = answer::read(&answer.body).map_err(ProviderError::Data)?;
+        return Ok((answer, body));
+    }
+    let Some(transport) = transport else {
+        return Err(ProviderError::Network);
+    };
+    let response = transport.get(&url, &HEADERS).map_err(|e| match e {
+        TransportError::Network(_) => ProviderError::Network,
+        TransportError::TooLarge => ProviderError::Data(format!("{KIND}: too large")),
+    })?;
+    if response.status != 200 {
+        // A redirect is not followed either: the service sends none, so
+        // one comes from something between the applet and the service.
+        crate::log(&log_line(&response));
+        return Err(ProviderError::Service {
+            status: response.status,
+            wait_seconds: response.retry_after(),
+        });
+    }
+    let body = answer::read(&response.body).map_err(ProviderError::Data)?;
+    let answer = cache.add(&url, KIND, &response, LIFETIME_SECONDS);
+    cache.keep_on_disk(&url);
+    Ok((answer, body))
+}
+
+/// The log line of an answer whose status is not a success. The service
+/// refuses a request it cannot serve with 400 and its reason as a JSON
+/// text, which says what was wrong; that reason goes into the line, cut
+/// and on one line. No other body goes into the log: it may be a page of
+/// some server between the applet and the service, with nothing in it that
+/// helps.
+fn log_line(response: &Response) -> String {
+    let status = response.status;
+    let reason = (status == 400)
+        .then(|| serde_json::from_slice::<serde_json::Value>(&response.body).ok())
+        .flatten()
+        .and_then(|value| value.get("reason")?.as_str().map(str::to_owned));
+    match reason {
+        Some(reason) => {
+            let reason: String = reason
+                .chars()
+                .take(REASON_LIMIT)
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            format!("forecast answer: HTTP {status}: {reason}")
+        }
+        None => format!("forecast answer: HTTP {status}"),
+    }
+}

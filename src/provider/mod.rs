@@ -14,6 +14,9 @@
 
 pub mod alerts;
 pub mod nws;
+// Until a place can choose its source, only the tests make this provider.
+#[cfg_attr(not(test), allow(dead_code))]
+pub mod open_meteo;
 
 pub use alerts::AlertList;
 

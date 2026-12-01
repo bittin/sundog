@@ -73,6 +73,21 @@ impl Response {
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
     }
+
+    /// The wait that the answer asks for in its `Retry-After` header, in
+    /// seconds: a number of seconds, or an HTTP date read against the
+    /// answer's own `Date`, so that a wrong local clock does not change the
+    /// wait. A date in the past gives 0; a header that does not read, or a
+    /// date without a `Date` to read it against, gives no wait.
+    pub fn retry_after(&self) -> Option<i64> {
+        let value = self.header("retry-after")?.trim();
+        if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+            return value.parse::<u32>().ok().map(i64::from);
+        }
+        let until = crate::time::parse_http_date(value)?;
+        let date = crate::time::parse_http_date(self.header("date")?)?;
+        Some(until.seconds_since(date).max(0))
+    }
 }
 
 /// Why a request gave no answer. The text is for the log only.
