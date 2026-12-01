@@ -1,10 +1,11 @@
 //! Checks that the README keeps the parts a new user needs: what the applet
 //! is, its name and app icon, and where its data comes from, how to build it,
 //! install and remove it, add it to the panel, what its panel icon shows, how
-//! to set the place and the unit, read its alerts, and test it, and the credit
-//! for the place search. Each of these is the only written
-//! help for that step, and the credit is a condition of the search's data
-//! licence, so a part that goes missing in an edit fails here. It also
+//! to set the place, its weather source and the unit, read its alerts, and
+//! test it, and the credit for the forecast and the place search. Each of
+//! these is the only written help for that step, and the credit is a
+//! condition of the data's licence, so a part that goes missing in an edit
+//! fails here. It also
 //! checks that the README and the change log write the applet's name as a
 //! person reads it, Sundog, outside code and paths.
 
@@ -422,6 +423,72 @@ fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
     for gone in ["beside the weather icon", "warning sign", "Show full text"] {
         assert!(!alerts.contains(gone), "{part} still says \"{gone}\"");
     }
+}
+
+// The settings section names the weather source of each place: the fields
+// `source` and `area` of an entry of `places` with their values, the keys
+// that set the source of a new place and the alerts with another source, in
+// the table with their defaults, the three choices of the drop-down, what
+// `Default` gives inside and outside the area of the US service, and that
+// the second service has no alerts.
+#[test]
+fn readme_names_the_source_of_each_place_and_its_keys() {
+    let settings = flowed(&has_section(&readme(), "Set the place and the unit"));
+    let part = "the settings section";
+    for words in [
+        "the fields `source` and `area`",
+        "`Default`, `US NWS` or `Open-Meteo`",
+        "`New places use`",
+        "`Show US NWS alerts with other weather sources`",
+        "`Some(\"nws\")` for US NWS and `Some(\"open-meteo\")` for Open-Meteo",
+        "`area` is `Unknown`, `Inside` or `Outside`",
+        "`Default` gives a place inside that area, in the United States, the forecast of US NWS, and a place outside it the forecast of Open-Meteo",
+        "Open-Meteo has no alerts",
+        "while `alerts_with_other_sources` is `true`",
+        "| `new_place_source` |",
+        "| `alerts_with_other_sources` |",
+    ] {
+        assert_says(&settings, part, words);
+    }
+    assert!(
+        settings.contains("the source a new place starts at | `None` |"),
+        "{part} does not give `new_place_source` the default `None`"
+    );
+    assert!(
+        settings.contains("gets the alerts of US NWS | `true` |"),
+        "{part} does not give `alerts_with_other_sources` the default `true`"
+    );
+}
+
+// The credits section starts with the forecast of the second service: the
+// data's owner and its licence CC BY 4.0, linked, the note that Sundog
+// converts the units and rounds the values, the link to the list of the
+// models it draws on, and that its free API is for non-commercial use, which
+// Sundog keeps to. It names the US service's data with its link too. All of
+// this comes before the credit of the place search, which stays.
+#[test]
+fn readme_credits_the_forecast_of_each_source() {
+    let credits = flowed(&has_section(&readme(), "Credits"));
+    let part = "the credits section";
+    for words in [
+        "[weather data by Open-Meteo.com](https://open-meteo.com/)",
+        "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)",
+        "Sundog converts the units of the values and rounds them.",
+        "(https://open-meteo.com/en/licence)",
+        "Open-Meteo's free API, which is for non-commercial use",
+        "no advertisements and no subscriptions",
+        "data from the [U.S. National Weather Service](https://www.weather.gov/)",
+    ] {
+        assert_says(&credits, part, words);
+    }
+    let forecast = credits.find("weather data by Open-Meteo.com").unwrap();
+    let search = credits
+        .find("The place search uses")
+        .unwrap_or_else(|| panic!("{part} no longer credits the place search"));
+    assert!(
+        forecast < search,
+        "{part} credits the place search before the forecast"
+    );
 }
 
 // The credits section names the geocoding service and the source of its

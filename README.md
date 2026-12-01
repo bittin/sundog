@@ -9,9 +9,11 @@ tooltip with a brief forecast and the age of the data. A click on it opens a pop
 current conditions, the next 24 hours and the days ahead, a settings page and
 an About page.
 
-The forecast and the alerts come from the US National Weather Service
-(api.weather.gov), so the applet works for places in the United States.
-Sundog is not made or endorsed by the National Weather Service.
+For a place in the United States, the forecast and the alerts come from the
+US National Weather Service (api.weather.gov); for a place elsewhere, the
+forecast comes from Open-Meteo (open-meteo.com), which has no alerts. Each
+place can also be set to either source in the settings page. Sundog is not
+made or endorsed by the National Weather Service or by Open-Meteo.
 
 ## Build
 
@@ -96,6 +98,9 @@ applies at once, with no button to save and no restart.
 
 - `My places`: the list of your places, up to 10, with the current place
   marked. Press a place to make it the current one, or its bin to remove it.
+  Each place has its own weather source, chosen in the drop-down of its row:
+  `Default`, `US NWS` or `Open-Meteo`. `New places use` sets the source that
+  a newly added place starts at.
 - `Add a place`: type a place name and press `Search`, then pick one of the
   results; or type the coordinates as latitude and longitude, such as
   `39.74, -104.99` or `39.74°N 104.99°W`, and press `Add`. Either way the
@@ -106,8 +111,10 @@ applies at once, with no button to save and no restart.
   Settings until you choose a value, and the entry `System settings` names
   what the desktop gives now.
 - `Refresh`: how often the forecast is read again, in `Refresh every`.
-- `Alerts`: how the panel marks an active alert, in `Alert mark on the
-  panel`: `Slow blink`, `Steady` or `Off`.
+- `Alerts`: whether a US place whose source is Open-Meteo still gets the
+  alerts of US NWS, in `Show US NWS alerts with other weather sources`, and
+  how the panel marks an active alert, in `Alert mark on the panel`:
+  `Slow blink`, `Steady` or `Off`.
 
 Without the page, for example on a machine set up by a script, the same
 settings are files in `~/.config/cosmic/io.github.elalonde.sundog/v1/`, one
@@ -132,6 +139,8 @@ in degrees Celsius:
 | `decimal_mark` | `System`, `Point` or `Comma` | `System` |
 | `refresh_minutes` | minutes between two updates, such as `15` | `15` |
 | `alert_mark` | `SlowBlink`, `Steady` or `Off`: how the panel marks an active alert | `SlowBlink` |
+| `new_place_source` | `None` for `Default`, `Some("nws")` or `Some("open-meteo")`: the source a new place starts at | `None` |
+| `alerts_with_other_sources` | `true` or `false`: whether a US place whose source is Open-Meteo gets the alerts of US NWS | `true` |
 
 The place is set only when both coordinates are there and in range; with no
 place, the applet makes no request. A file that is missing or does not read
@@ -144,6 +153,20 @@ not read when no place is set.
 the current place stays in `latitude`, `longitude` and `place_name`. When the
 current place is not in the list, as in a setup without `places`, the page
 shows it as the first row.
+
+An entry of `places` can also have the fields `source` and `area`, such as
+`(name: Some("London"), latitude: 51.51, longitude: -0.13, source:
+Some("open-meteo"), area: Outside)`. `source` is the place's weather source:
+`None`, or no field, for `Default`, `Some("nws")` for US NWS and
+`Some("open-meteo")` for Open-Meteo. `area` is `Unknown`, `Inside` or
+`Outside`: whether the place is inside the area of US NWS, as the applet
+last learned it; leave it out, and the applet asks. `Default` gives a place
+inside that area, in the United States, the forecast of US NWS, and a place
+outside it the forecast of Open-Meteo; while the area is not known, the
+applet first asks US NWS whether the place is inside it. Open-Meteo has no alerts, so a place outside the
+United States has none. A place in the United States whose source is
+Open-Meteo gets the alerts of US NWS while `alerts_with_other_sources` is
+`true`.
 
 `System` follows the desktop, as set in COSMIC Settings: the unit takes the
 measurement locale of the session from Region & Language (°F for the
@@ -218,6 +241,17 @@ ignored.
 
 ## Credits
 
+The forecast of a place whose source is Open-Meteo is
+[weather data by Open-Meteo.com](https://open-meteo.com/), under the licence
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Sundog converts
+the units of the values and rounds them. The models and national weather
+services that Open-Meteo draws on are listed at
+[open-meteo.com/en/licence](https://open-meteo.com/en/licence). Sundog uses
+Open-Meteo's free API, which is for non-commercial use: Sundog is free, with
+no advertisements and no subscriptions. The forecast and the alerts of a
+place whose source is US NWS are data from the
+[U.S. National Weather Service](https://www.weather.gov/).
+
 The place search uses the
 [Open-Meteo geocoding API](https://open-meteo.com/), with location data from
 [GeoNames](https://www.geonames.org/), under the licence
@@ -229,7 +263,8 @@ the state of each.
 ## Licence
 
 MIT, in `LICENSE`. The licences of the libraries the applet is built from are
-in `THIRD-PARTY.md`; the bundle carries both files in
+in `THIRD-PARTY.md`, which ends with the credit of the weather and place data
+and the text of the licence CC BY 4.0; the bundle carries both files in
 `/app/share/licenses/io.github.elalonde.sundog/`. `THIRD-PARTY-NOTICES` holds
 the same text under the name that a release publishes, and `SOURCE-OFFER`
 says where to get the source of those libraries.
