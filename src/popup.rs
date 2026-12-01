@@ -19,7 +19,9 @@ use serde::Serialize;
 
 use crate::icons;
 use crate::provider::alerts::{Alert, AlertList, Level};
-use crate::provider::{Condition, DailyEntry, Forecast, HourlyEntry, ProviderError, Source};
+use crate::provider::{
+    AlertSource, Condition, DailyEntry, Forecast, HourlyEntry, ProviderError, Source,
+};
 use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
 use crate::view;
@@ -232,7 +234,18 @@ pub struct Inputs<'a> {
     /// Which of the two forecast cards the user has opened while the popup
     /// is open.
     pub expansions: Expansions,
+    /// Where the alerts of the place come from: the provider that gives
+    /// them, or the statement that the place gets none.
+    pub alert_source: &'a AlertSource,
 }
+
+/// The source of alerts of a test that does not look at where the alerts
+/// come from: none, as with no place.
+#[cfg(test)]
+pub static NO_ALERT_SOURCE: AlertSource = AlertSource {
+    provider: None,
+    unsupported: None,
+};
 
 /// Which of the forecast cards are expanded. Both start collapsed at each
 /// opening of the popup.
@@ -302,6 +315,9 @@ pub struct ForecastView {
     /// The alert section, which comes before the rest of the body whether
     /// there is a forecast or not.
     pub alerts: AlertsView,
+    /// The identity of the provider whose alerts the place gets, which may
+    /// differ from that of the forecast, or none when it gets none.
+    pub alert_provider: Option<&'static str>,
     /// The card of the current conditions, with a forecast.
     pub current: Option<CurrentView>,
     /// The columns of the hours ahead, the hour under way first. They are
@@ -456,7 +472,23 @@ pub struct AlertsView {
     /// After a failed alert request, the line that says why, under the
     /// cards of the alert list kept from before, or alone.
     pub error: Option<String>,
+    /// For a place that gets no alerts from any provider, the mark beside
+    /// the place name that says so. It never shows with an alert error:
+    /// alerts that could not be read are not alerts that do not exist.
+    pub unsupported: Option<Unsupported>,
 }
+
+/// The mark of a place that gets no alerts: its glyph, and the statement
+/// that its tooltip shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Unsupported {
+    pub glyph: &'static str,
+    pub tooltip: String,
+}
+
+/// The glyph of the mark of a place that gets no alerts, a bell struck
+/// through.
+pub const UNSUPPORTED_GLYPH: &str = "bell-off";
 
 /// One active alert, as its card shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -518,6 +550,7 @@ pub struct Statement {
 pub fn forecast_view(inputs: &Inputs) -> ForecastView {
     let header = header(inputs);
     let alerts = alerts_view(inputs);
+    let alert_provider = inputs.alert_source.provider;
     match inputs.model {
         Some(model) => {
             let hourly = hourly_columns(model, inputs);
@@ -538,6 +571,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             ForecastView {
                 header,
                 alerts,
+                alert_provider,
                 current: Some(current_view(model, inputs)),
                 hourly_note: hourly.is_empty().then_some(NO_HOURLY),
                 hourly,
@@ -554,6 +588,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
         None => ForecastView {
             header,
             alerts,
+            alert_provider,
             current: None,
             hourly: Vec::new(),
             hourly_note: None,
@@ -595,7 +630,14 @@ fn alerts_view(inputs: &Inputs) -> AlertsView {
         .alert_error
         .map(|error| alert_error_line(error, inputs));
     if active.is_empty() && error.is_none() {
-        return AlertsView::default();
+        let unsupported = inputs.alert_source.unsupported.as_ref();
+        return AlertsView {
+            unsupported: unsupported.map(|statement| Unsupported {
+                glyph: UNSUPPORTED_GLYPH,
+                tooltip: statement.clone(),
+            }),
+            ..AlertsView::default()
+        };
     }
     let source = inputs.alerts.map_or("", |list| list.source);
     let others = active.len().saturating_sub(CARDS_BEFORE_MORE);
@@ -613,6 +655,7 @@ fn alerts_view(inputs: &Inputs) -> AlertsView {
         cards,
         more: hiding.then(|| more_line(others)),
         error,
+        unsupported: None,
     }
 }
 
@@ -1328,6 +1371,7 @@ mod tests {
                 input["longitude"].as_f64().unwrap(),
             )),
             expansions: Expansions::default(),
+            alert_source: &NO_ALERT_SOURCE,
         };
         (forecast_view(&inputs), file["view"].clone())
     }
@@ -1519,6 +1563,7 @@ mod tests {
             decimal_mark: DecimalMark::Point,
             coordinates: None,
             expansions: Expansions::default(),
+            alert_source: &NO_ALERT_SOURCE,
         }
     }
 
@@ -2063,6 +2108,7 @@ mod tests {
             decimal_mark: DecimalMark::Point,
             coordinates: None,
             expansions: Expansions::default(),
+            alert_source: &NO_ALERT_SOURCE,
         })
     }
 
@@ -2262,6 +2308,7 @@ mod tests {
                 decimal_mark: DecimalMark::Point,
                 coordinates: None,
                 expansions: Expansions::default(),
+                alert_source: &NO_ALERT_SOURCE,
             };
             forecast_view(&inputs).header.warning
         };
@@ -2348,6 +2395,7 @@ mod tests {
             decimal_mark: DecimalMark::Point,
             coordinates: None,
             expansions: Expansions::default(),
+            alert_source: &NO_ALERT_SOURCE,
         });
         assert_eq!(
             page.header.warning.as_deref(),
@@ -2381,6 +2429,7 @@ mod tests {
             decimal_mark: DecimalMark::Point,
             coordinates: None,
             expansions: Expansions::default(),
+            alert_source: &NO_ALERT_SOURCE,
         };
         assert_eq!(forecast_view(&inputs).header.place, "Home");
         let unnamed = Inputs {
@@ -2613,6 +2662,7 @@ mod tests {
             decimal_mark: DecimalMark::Comma,
             coordinates: Some((39.74, -104.99)),
             expansions: Expansions::default(),
+            alert_source: &NO_ALERT_SOURCE,
         };
         let page = forecast_view(&inputs);
         assert_eq!(page.header.place, "39.74,-104.99");
@@ -2666,6 +2716,7 @@ mod tests {
                     decimal_mark: DecimalMark::Point,
                     coordinates: Some((39.74, -104.99)),
                     expansions: Expansions::default(),
+                    alert_source: &NO_ALERT_SOURCE,
                 });
                 let words = page.current.unwrap().condition;
                 assert_eq!(words, condition.text(), "{condition:?}");
@@ -2752,6 +2803,7 @@ mod tests {
             decimal_mark: DecimalMark::Point,
             coordinates: None,
             expansions: Expansions::default(),
+            alert_source: &NO_ALERT_SOURCE,
         })
     }
 
@@ -2804,6 +2856,7 @@ mod tests {
                     decimal_mark: DecimalMark::Point,
                     coordinates: None,
                     expansions: Expansions::default(),
+                    alert_source: &NO_ALERT_SOURCE,
                 });
                 assert_eq!(without.alerts, AlertsView::default(), "{name}");
                 assert_eq!(
@@ -3003,6 +3056,7 @@ mod tests {
                 decimal_mark: DecimalMark::Point,
                 coordinates: None,
                 expansions: Expansions::default(),
+                alert_source: &NO_ALERT_SOURCE,
             });
             page.alerts.cards[0].when.clone()
         };

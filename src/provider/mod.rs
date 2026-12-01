@@ -670,6 +670,36 @@ pub fn alert_provider_of(
     (own || lent).then_some(INSIDE)
 }
 
+/// Where the alerts of the current place come from, as the popup shows
+/// it. With no place, or with no forecast provider yet, both fields are
+/// none: there is no source whose alerts could be named or missed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AlertSource {
+    /// The identity of the provider whose alerts the place gets.
+    pub provider: Option<&'static str>,
+    /// For a place whose forecast provider has no alerts and that gets
+    /// none from another provider, the two sentences that say so and where
+    /// to turn instead.
+    pub unsupported: Option<String>,
+}
+
+/// The statement of a place that gets no alerts: the forecast provider
+/// `forecast` has none, and then either the switch that would lend a US
+/// place the alerts of the US service, when that is what is off, or a
+/// pointer to the national weather service, since nothing in the applet
+/// can give alerts there.
+pub fn unsupported_statement(forecast: &str, area: Area, with_other_sources: bool) -> String {
+    let next = if area == Area::Inside && !with_other_sources {
+        "US NWS alerts are off for other sources: Settings, Alerts."
+    } else {
+        "For weather warnings, follow your national weather service."
+    };
+    format!(
+        "Alerts are not supported by {}. {next}",
+        full_name(forecast)
+    )
+}
+
 /// The choices of a place's source, in the order the settings list them:
 /// the default first, then each provider.
 pub const SOURCE_CHOICES: [Option<&str>; 3] = [None, Some(INSIDE), Some(OUTSIDE)];
@@ -819,6 +849,37 @@ impl Providers {
         let forecast = provider_of(source, area)?;
         let identity = alert_provider_of(Some(forecast), area, with_other_sources)?;
         self.list.iter().position(|p| p.identity() == identity)
+    }
+
+    /// Where the alerts of a place with this source and area come from:
+    /// the provider of its alerts, or, when it has a forecast provider but
+    /// no alerts, the statement of why. With one provider for every place
+    /// there is no other source to name, and a provider without alerts
+    /// shows no statement.
+    pub fn alert_source(
+        &self,
+        source: Option<&str>,
+        area: Area,
+        with_other_sources: bool,
+    ) -> AlertSource {
+        let Some(forecast) = self.of(source, area) else {
+            return AlertSource::default();
+        };
+        match self.alerts_of(source, area, with_other_sources) {
+            Some(index) => AlertSource {
+                provider: Some(self.list[index].identity()),
+                unsupported: None,
+            },
+            None if self.area.is_none() => AlertSource::default(),
+            None => AlertSource {
+                provider: None,
+                unsupported: Some(unsupported_statement(
+                    self.list[forecast].identity(),
+                    area,
+                    with_other_sources,
+                )),
+            },
+        }
     }
 
     /// Whether places are told apart by their area, so that an area not

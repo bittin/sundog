@@ -1398,6 +1398,7 @@ impl Sundog {
             decimal_mark: self.refresh.decimal_mark(),
             coordinates: state.place,
             expansions: self.expansions,
+            alert_source: &self.refresh.alert_source(),
         })
     }
 
@@ -2671,6 +2672,7 @@ mod tests {
             decimal_mark: popup::DecimalMark::Point,
             coordinates: None,
             expansions: popup::Expansions::default(),
+            alert_source: &popup::NO_ALERT_SOURCE,
         })
     }
 
@@ -3139,6 +3141,7 @@ mod tests {
             decimal_mark: popup::DecimalMark::Point,
             coordinates: None,
             expansions: popup::Expansions::default(),
+            alert_source: &popup::NO_ALERT_SOURCE,
         })
     }
 

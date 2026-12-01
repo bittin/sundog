@@ -641,6 +641,25 @@ impl Refresh {
         }
     }
 
+    /// Where the alerts of the current place come from, for the popup:
+    /// none of it with no place. It follows the settings at once, so a
+    /// toggle of the switch or a new area shows before any round ends.
+    pub fn alert_source(&self) -> crate::provider::AlertSource {
+        if self.place.is_none() {
+            return Default::default();
+        }
+        let with_others = self.setting(|s| s.alerts_with_other_sources);
+        match self.current_entry() {
+            Some(entry) => {
+                self.providers
+                    .alert_source(entry.source.as_deref(), entry.area, with_others)
+            }
+            None => self
+                .providers
+                .alert_source(None, Area::Unknown, with_others),
+        }
+    }
+
     /// The alert provider of the current place changed while the place and
     /// its forecast provider stayed: as on a change of place, the alerts,
     /// their error and its wait belonged to the old one, and an alert

@@ -1325,6 +1325,7 @@ mod tests {
             decimal_mark: popup::DecimalMark::Point,
             coordinates: None,
             expansions: popup::Expansions::default(),
+            alert_source: &popup::NO_ALERT_SOURCE,
         });
         assert!(shown.menu);
         assert_eq!(
