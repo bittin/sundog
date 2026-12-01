@@ -287,12 +287,12 @@ fn sky(condition: Condition) -> Sky {
         | ShowersMostlyClear
         | ThunderstormPartlyCloudy
         | ThunderstormMostlyClear
+        | SnowShowers
         | Haze => Sky::Veiled,
-        Cloudy | WindyCloudy | Fog | Smoke | Dust | Rain | FreezingRain | RainFreezingRain
-        | Snow | RainSnow | Blizzard | Sleet | RainSleet | SnowSleet | SnowFreezingRain
-        | Graupel | Thunderstorm | Tornado | Hurricane | TropicalStorm | Severe | Unknown => {
-            Sky::Hidden
-        }
+        Cloudy | WindyCloudy | Fog | Smoke | Dust | Drizzle | Rain | FreezingRain
+        | RainFreezingRain | Snow | RainSnow | Blizzard | Sleet | RainSleet | SnowSleet
+        | SnowFreezingRain | Graupel | SnowGrains | Thunderstorm | Hail | Tornado | Hurricane
+        | TropicalStorm | Severe | Unknown => Sky::Hidden,
     }
 }
 

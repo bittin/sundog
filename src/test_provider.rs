@@ -173,6 +173,7 @@ fn model(now: Time, hourly: &Answer, outlook: &Answer) -> Option<Forecast> {
             fresh_until: hourly.fresh_until,
             is_day: true,
             condition,
+            condition_text: None,
             temperature_c: Some(celsius),
             feels_like_c: None,
             wind_speed_kmh: None,

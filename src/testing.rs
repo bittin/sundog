@@ -326,8 +326,10 @@ pub fn to_json<T: serde::Serialize>(value: &T) -> Value {
 }
 
 /// Collects every difference between `got` and `expected` under `path`:
-/// numbers by `close`, every other value exactly, and `null` only with an
-/// absent value.
+/// numbers by `close`, every other value exactly. A key that one side
+/// lacks and the other writes as `null` is the same absent value: the model
+/// leaves some absent fields out of its JSON form, and an expected file may
+/// write them as `null`.
 pub fn differences(got: &Value, expected: &Value, path: &str, out: &mut Vec<String>) {
     match (got, expected) {
         (Value::Number(g), Value::Number(e)) => {
@@ -345,6 +347,7 @@ pub fn differences(got: &Value, expected: &Value, path: &str, out: &mut Vec<Stri
                 let sub = format!("{path}.{key}");
                 match (g.get(key), e.get(key)) {
                     (Some(g), Some(e)) => differences(g, e, &sub, out),
+                    (Some(Value::Null), None) | (None, Some(Value::Null)) => {}
                     (Some(_), None) => out.push(format!("{sub}: not in the expected file")),
                     (None, _) => out.push(format!("{sub}: missing")),
                 }
@@ -687,7 +690,8 @@ mod tests {
     }
 
     // In a comparison of files, a number within the bound matches, null
-    // matches only an absent value, and texts match only exactly.
+    // matches only an absent value, a missing key, and texts match only
+    // exactly. A key with a value is never matched by a missing one.
     #[test]
     fn files_match_numbers_by_the_bound_and_null_only_with_absent() {
         let expected = json!({"a": 1000.0, "b": null, "c": "2026-11-24T01:00:00Z"});
@@ -708,7 +712,14 @@ mod tests {
         assert!(!matches(
             json!({"a": null, "b": null, "c": "2026-11-24T01:00:00Z"})
         ));
-        assert!(!matches(json!({"a": 1000.0, "c": "2026-11-24T01:00:00Z"})));
+        assert!(matches(json!({"a": 1000.0, "c": "2026-11-24T01:00:00Z"})));
+        assert!(matches(
+            json!({"a": 1000.0, "b": null, "c": "2026-11-24T01:00:00Z", "d": null})
+        ));
+        assert!(!matches(json!({"b": null, "c": "2026-11-24T01:00:00Z"})));
+        assert!(!matches(
+            json!({"a": 1000.0, "b": null, "c": "2026-11-24T01:00:00Z", "d": 0.0})
+        ));
         assert!(!matches(
             json!({"a": 1000.0, "b": null, "c": "2026-11-24T01:00:00z"})
         ));

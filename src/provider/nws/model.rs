@@ -374,6 +374,7 @@ pub fn make_model(now: Time, round: &Round<'_>) -> Result<Forecast, ProviderErro
             fresh_until: round.hourly.fresh_until,
             is_day: hour.is_day,
             condition: hour.condition,
+            condition_text: None,
             temperature_c: hour.temperature_c,
             feels_like_c: hour.feels_like_c,
             wind_speed_kmh: hour.wind_speed_kmh,
@@ -420,6 +421,7 @@ fn periods_ahead(periods: &[Period], now: Time) -> Vec<ForecastPeriod> {
             end: p.end.time,
             is_day: p.is_day,
             condition: p.condition,
+            condition_text: None,
             short_text: p.short.clone(),
             temperature_c: p.temperature_c,
             precip_chance_pct: p.precip_chance_pct,
@@ -437,6 +439,10 @@ fn hourly_entry(p: &Period, grid: &Grid) -> HourlyEntry {
         end,
         is_day: p.is_day,
         condition: p.condition,
+        // The service's words of a period are kept as its short text; the
+        // words shown for the condition stay the applet's own, so no entry
+        // of this provider has words of its condition.
+        condition_text: None,
         temperature_c: p.temperature_c,
         feels_like_c: grid.apparent_temperature.at(start),
         wind_speed_kmh: p.wind_speed_kmh,
@@ -489,6 +495,7 @@ fn daily_entries(periods: &[Period], hourly: &[Period], grid: &Grid, now: Time) 
             start,
             end,
             condition: day.condition,
+            condition_text: None,
             temp_high_c: day.temperature_c,
             temp_low_c: night.and_then(|n| n.temperature_c),
             feels_like_high_c: grid.apparent_temperature.max_over(day_start, day_end),
@@ -532,6 +539,7 @@ fn observed(
         fresh_until: answer.fresh_until,
         is_day: link_is_day.or(hour.map(|h| h.is_day)).unwrap_or(true),
         condition,
+        condition_text: None,
         temperature_c: o.temperature_c,
         feels_like_c: o.wind_chill_c.or(o.heat_index_c).or(o.temperature_c),
         wind_speed_kmh: o.wind_speed_kmh.or_else(|| from_hour(|h| h.wind_speed_kmh)),

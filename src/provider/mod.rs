@@ -67,6 +67,10 @@ pub struct ForecastPeriod {
     pub end: Time,
     pub is_day: bool,
     pub condition: Condition,
+    /// The provider's own words for the weather, when it has them; see
+    /// `HourlyEntry::condition_text`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition_text: Option<String>,
     /// The service's short words for the period, such as `Mostly Sunny`.
     pub short_text: Option<String>,
     pub temperature_c: Option<f64>,
@@ -107,6 +111,10 @@ pub struct Current {
     pub fresh_until: Time,
     pub is_day: bool,
     pub condition: Condition,
+    /// The provider's own words for the weather, when it has them; see
+    /// `HourlyEntry::condition_text`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition_text: Option<String>,
     pub temperature_c: Option<f64>,
     pub feels_like_c: Option<f64>,
     pub wind_speed_kmh: Option<f64>,
@@ -126,6 +134,14 @@ pub struct HourlyEntry {
     pub end: Time,
     pub is_day: bool,
     pub condition: Condition,
+    /// The provider's own words for the weather, such as `Light rain`,
+    /// which tell apart weathers that share one condition and one icon.
+    /// Where the words of the condition are shown, these take their place
+    /// when present. A provider whose codes are the conditions themselves
+    /// leaves it absent. An absent one is left out of the JSON form, so
+    /// that the expected files of such a provider need no key for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition_text: Option<String>,
     pub temperature_c: Option<f64>,
     pub feels_like_c: Option<f64>,
     pub wind_speed_kmh: Option<f64>,
@@ -145,6 +161,10 @@ pub struct DailyEntry {
     pub start: Time,
     pub end: Time,
     pub condition: Condition,
+    /// The provider's own words for the weather, when it has them; see
+    /// `HourlyEntry::condition_text`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition_text: Option<String>,
     pub temp_high_c: Option<f64>,
     pub temp_low_c: Option<f64>,
     pub feels_like_high_c: Option<f64>,
@@ -165,7 +185,7 @@ pub struct DailyEntry {
 }
 
 /// The kind of weather, which together with day or night picks the icon.
-/// A provider maps its own codes to these 37; nothing else reaches the
+/// A provider maps its own codes to these 41; nothing else reaches the
 /// view. The sky words follow the share of the sky that cloud covers:
 /// mostly clear is up to about three eighths, partly cloudy three to five,
 /// mostly cloudy five to seven, cloudy the whole sky.
@@ -191,11 +211,15 @@ pub enum Condition {
     Showers,
     /// Showers here and there, with a mostly clear sky between them.
     ShowersMostlyClear,
+    /// Fine drops of rain, falling from a low grey sky.
+    Drizzle,
     Rain,
     /// Rain that freezes on the ground into a glaze of ice.
     FreezingRain,
     RainFreezingRain,
     Snow,
+    /// Snow that comes and goes, with clear sky between the falls.
+    SnowShowers,
     RainSnow,
     Blizzard,
     /// Ice pellets: frozen raindrops that bounce.
@@ -206,11 +230,15 @@ pub enum Condition {
     /// Soft pellets of snow, also called snow pellets or small hail. Hail
     /// itself is no condition of its own.
     Graupel,
+    /// Very small, flat grains of ice, the solid kind of drizzle.
+    SnowGrains,
     Thunderstorm,
     /// Scattered thunderstorms, with a partly cloudy sky between them.
     ThunderstormPartlyCloudy,
     /// Isolated thunderstorms, with a mostly clear sky between them.
     ThunderstormMostlyClear,
+    /// A thunderstorm that brings hail.
+    Hail,
     Tornado,
     Hurricane,
     TropicalStorm,
@@ -294,10 +322,12 @@ impl Condition {
             Condition::ShowersMostlyClear => "Showers, mostly clear",
             Condition::Hot => "Hot",
             Condition::Cold => "Cold",
+            Condition::Drizzle => "Drizzle",
             Condition::Rain => "Rain",
             Condition::FreezingRain => "Freezing rain",
             Condition::RainFreezingRain => "Rain and freezing rain",
             Condition::Snow => "Snow",
+            Condition::SnowShowers => "Snow showers",
             Condition::RainSnow => "Rain and snow",
             Condition::Blizzard => "Blizzard",
             Condition::Sleet => "Sleet",
@@ -305,9 +335,11 @@ impl Condition {
             Condition::SnowSleet => "Snow and sleet",
             Condition::SnowFreezingRain => "Snow and freezing rain",
             Condition::Graupel => "Graupel",
+            Condition::SnowGrains => "Snow grains",
             Condition::Thunderstorm => "Thunderstorm",
             Condition::ThunderstormPartlyCloudy => "Thunderstorm, partly cloudy",
             Condition::ThunderstormMostlyClear => "Thunderstorm, mostly clear",
+            Condition::Hail => "Thunderstorm with hail",
             Condition::Tornado => "Tornado",
             Condition::Hurricane => "Hurricane",
             Condition::TropicalStorm => "Tropical storm",
@@ -336,10 +368,12 @@ impl Condition {
             Condition::Dust => "dust",
             Condition::Showers => "showers",
             Condition::ShowersMostlyClear => "showers_mostly_clear",
+            Condition::Drizzle => "drizzle",
             Condition::Rain => "rain",
             Condition::FreezingRain => "freezing_rain",
             Condition::RainFreezingRain => "rain_freezing_rain",
             Condition::Snow => "snow",
+            Condition::SnowShowers => "snow_showers",
             Condition::RainSnow => "rain_snow",
             Condition::Blizzard => "blizzard",
             Condition::Sleet => "sleet",
@@ -347,9 +381,11 @@ impl Condition {
             Condition::SnowSleet => "snow_sleet",
             Condition::SnowFreezingRain => "snow_freezing_rain",
             Condition::Graupel => "graupel",
+            Condition::SnowGrains => "snow_grains",
             Condition::Thunderstorm => "thunderstorm",
             Condition::ThunderstormPartlyCloudy => "thunderstorm_partly_cloudy",
             Condition::ThunderstormMostlyClear => "thunderstorm_mostly_clear",
+            Condition::Hail => "hail",
             Condition::Tornado => "tornado",
             Condition::Hurricane => "hurricane",
             Condition::TropicalStorm => "tropical_storm",
@@ -660,6 +696,21 @@ mod tests {
             assert_eq!(json, condition.name());
             assert_eq!(Condition::from_name(condition.name()), Some(condition));
         }
+    }
+
+    // The NWS provider has no words of its own for a condition: no hour,
+    // day, period or current conditions of the Denver model hold any, and
+    // the JSON form of the model has no key for them.
+    #[test]
+    fn a_model_of_nws_has_no_words_of_its_own_for_a_condition() {
+        let model = nws::denver_model();
+        assert_eq!(model.current.as_ref().unwrap().condition_text, None);
+        let (hourly, daily) = (&model.hourly.entries, &model.daily);
+        assert!(hourly.iter().all(|e| e.condition_text.is_none()));
+        assert!(daily.entries.iter().all(|e| e.condition_text.is_none()));
+        assert!(daily.periods.iter().all(|p| p.condition_text.is_none()));
+        let json = serde_json::to_string(&model).unwrap();
+        assert!(!json.contains("condition_text"));
     }
 
     fn model_with(current: bool) -> Forecast {
