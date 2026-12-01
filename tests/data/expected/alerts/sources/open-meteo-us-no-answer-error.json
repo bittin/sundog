@@ -1,0 +1,29 @@
+{
+  "input": {
+    "answer": null,
+    "fetched_at": null,
+    "now": "2026-11-24T20:40:00Z",
+    "time_zone": "America/Denver",
+    "place": "39.74,-104.99",
+    "last_error": {
+      "kind": "service",
+      "status": 503
+    },
+    "clock": "12",
+    "forecast_provider": "open-meteo",
+    "area": "Inside",
+    "alerts_with_other_sources": true
+  },
+  "provider": "nws",
+  "alerts": {
+    "shown": true,
+    "cards": [],
+    "more": null,
+    "error": "Alerts could not be updated: The weather service did not answer (HTTP 503)",
+    "unsupported": null
+  },
+  "panel": {
+    "mark_level": null,
+    "tooltip_line": null
+  }
+}

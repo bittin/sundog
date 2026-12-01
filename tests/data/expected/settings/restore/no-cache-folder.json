@@ -48,7 +48,8 @@
     "clock": "System",
     "decimal_mark": "System",
     "alert_mark": "SlowBlink",
-    "new_place_source": null
+    "new_place_source": null,
+    "alerts_with_other_sources": true
   },
   "place_changed": true,
   "round_started": false,
@@ -68,7 +69,8 @@
       "clock": "System",
       "decimal_mark": "System",
       "alert_mark": "SlowBlink",
-      "new_place_source": null
+      "new_place_source": null,
+      "alerts_with_other_sources": true
     },
     "restore": "done"
   }
