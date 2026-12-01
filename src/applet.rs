@@ -92,6 +92,10 @@ struct OpenPopup {
     page: Page,
     /// Whether it took the pointer grab, which only a press can give.
     grab: bool,
+    /// Whether the note under the mark of a place that gets no alerts is
+    /// open: after a press on the mark, or while the mark has the keyboard
+    /// focus, for a user who cannot hover to see its tooltip.
+    no_alerts_note: bool,
 }
 
 /// How long the watch of the settings waits with no further change before
@@ -352,6 +356,15 @@ pub enum Message {
     /// The line that stands for the alert cards after the second was
     /// pressed: every card is shown until the popup closes.
     ShowAllAlerts,
+    /// The mark beside the name of a place that gets no alerts was
+    /// pressed: its note opens, or closes when it is open.
+    NoAlertsMarkPressed,
+    /// The mark beside the name of a place that gets no alerts took the
+    /// keyboard focus (true), which opens its note, or lost it, which
+    /// closes it.
+    NoAlertsMarkFocused(bool),
+    /// A press outside the open note of that mark, which closes it.
+    NoAlertsNoteClosed,
     /// The user opened the full statement of the alert with this ID. The
     /// press that expands a card sends it, once per press, and it is the
     /// only thing that makes an alert count as read and stops its blink:
@@ -483,6 +496,16 @@ impl cosmic::Application for Sundog {
                     .any(|card| card.id == *id && !card.hidden)
             }),
             None => self.expanded_alerts.clear(),
+        }
+        // A note whose mark is gone, because the place now gets alerts or
+        // another place is current, closes, so that a later mark does not
+        // come back with its note already open.
+        let marked = self
+            .forecast_page
+            .as_ref()
+            .is_some_and(|page| page.alerts.unsupported.is_some());
+        if let Some(open) = self.popup.as_mut().filter(|_| !marked) {
+            open.no_alerts_note = false;
         }
         self.log_body();
         task
@@ -871,11 +894,14 @@ impl Sundog {
                 }
             }
             Message::Escape(id) => {
-                if self.popup.is_some_and(|p| p.id == id) {
+                if let Some(open) = self.popup.as_mut().filter(|p| p.id == id) {
                     // Escape closes the innermost thing open: an open
-                    // source list first, and the popup only after it.
+                    // source list or note first, and the popup only after
+                    // it.
                     if self.settings_page.source_open.is_some() {
                         self.settings_page.close_source();
+                    } else if open.no_alerts_note {
+                        open.no_alerts_note = false;
                     } else {
                         return self.close_popup();
                     }
@@ -892,6 +918,9 @@ impl Sundog {
             Message::Show(page) => {
                 if let Some(open) = self.popup.as_mut() {
                     open.page = page;
+                    // The mark is on the forecast page alone, and its note
+                    // starts closed when the user comes back to it.
+                    open.no_alerts_note = false;
                     if page == Page::Settings {
                         self.settings_page.shown();
                     } else {
@@ -938,6 +967,21 @@ impl Sundog {
                     self.all_alerts = true;
                 }
             }
+            Message::NoAlertsMarkPressed => {
+                if let Some(open) = self.popup.as_mut() {
+                    open.no_alerts_note = !open.no_alerts_note;
+                }
+            }
+            Message::NoAlertsMarkFocused(focused) => {
+                if let Some(open) = self.popup.as_mut() {
+                    open.no_alerts_note = focused;
+                }
+            }
+            Message::NoAlertsNoteClosed => {
+                if let Some(open) = self.popup.as_mut() {
+                    open.no_alerts_note = false;
+                }
+            }
             Message::StatementOpened(id) => {
                 self.refresh.statement_opened(&id, (self.wall)());
             }
@@ -976,6 +1020,7 @@ impl Sundog {
             id: window::Id::unique(),
             page,
             grab,
+            no_alerts_note: false,
         });
         self.expanded_alerts.clear();
         self.all_alerts = false;
@@ -1425,8 +1470,9 @@ impl Sundog {
             .forecast_page
             .clone()
             .unwrap_or_else(|| self.forecast_view());
+        let note = self.popup.is_some_and(|open| open.no_alerts_note);
         match page {
-            Page::Forecast => forecast::forecast_page(forecast),
+            Page::Forecast => forecast::forecast_page_with(forecast, note),
             Page::Settings => settings_page(self.settings_view(), &forecast.alerts),
             Page::About => about_ui::about_page(self.about_view(), &forecast.alerts),
         }

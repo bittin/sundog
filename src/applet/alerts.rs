@@ -493,6 +493,307 @@ fn times_table(times: &[(&'static str, String)], tint: Tint) -> Element<'static,
         .into()
 }
 
+/// The width and height of the round mark of a place that gets no alerts.
+pub(super) const MARK_SIZE: f32 = 28.0;
+/// The size of the crossed-out bell in the mark.
+pub(super) const MARK_GLYPH: u16 = 16;
+/// The width of the note that opens under the mark.
+pub(super) const NOTE_WIDTH: f32 = 250.0;
+pub(super) const NOTE_SIZE: u16 = 12;
+/// The padding inside the note, above and below, and at the sides.
+pub(super) const NOTE_PADDING: [f32; 2] = [SPACE_XXXS, SPACE_XS];
+pub(super) const NOTE_RADIUS: f32 = 8.0;
+pub(super) const NOTE_BORDER: f32 = 1.0;
+/// The room between the mark and the note under it, the same as between a
+/// day's icon and its tooltip.
+pub(super) const NOTE_GAP: f32 = SPACE_XXXS;
+
+/// The mark beside the name of a place that gets alerts from no provider: a
+/// round button with a crossed-out bell, whose tooltip says that the
+/// place's alerts are not supported and where to find warnings instead.
+///
+/// A tooltip needs a pointer that can hover, so the same words also open
+/// in a note under the mark, right-aligned with it: after a press on the
+/// mark, and while the mark has the keyboard focus. `note` is whether the
+/// note is open. A second press closes it, as do Escape, a press outside
+/// it, and the loss of the focus. The mark does nothing else.
+pub(super) fn no_alerts_mark(mark: &popup::Unsupported, note: bool) -> Element<'static, Message> {
+    let bell = glyphs::bytes(mark.glyph).unwrap_or_default();
+    let button = widget::button::icon(super::forecast::glyph_handle(bell))
+        .icon_size(MARK_GLYPH)
+        .padding((MARK_SIZE - f32::from(MARK_GLYPH)) / 2.0)
+        .class(theme::Button::Custom {
+            active: Box::new(|focused, theme| mark_style(theme, focused, false)),
+            disabled: Box::new(|theme| mark_style(theme, false, false)),
+            hovered: Box::new(|focused, theme| mark_style(theme, focused, false)),
+            pressed: Box::new(|focused, theme| mark_style(theme, focused, true)),
+        })
+        .on_press(Message::NoAlertsMarkPressed);
+    let tooltip = widget::tooltip(
+        button,
+        widget::text(mark.tooltip.clone()),
+        widget::tooltip::Position::Bottom,
+    )
+    .gap(NOTE_GAP)
+    .delay(super::TOOLTIP_DELAY);
+    let watched = Element::new(FocusWatch {
+        content: tooltip.into(),
+        on_change: Message::NoAlertsMarkFocused,
+    });
+    // The note's left edge is placed so that its right edge meets the
+    // mark's; the toolkit keeps it inside the popup.
+    let under = cosmic::iced::Point::new(MARK_SIZE - NOTE_WIDTH, MARK_SIZE + NOTE_GAP);
+    let mut popover = widget::popover(watched).position(widget::popover::Position::Point(under));
+    if note {
+        popover = popover
+            .popup(no_alerts_note(mark.tooltip.clone()))
+            .on_close(Message::NoAlertsNoteClosed);
+    }
+    popover.into()
+}
+
+/// The look of the mark: the muted crossed-out bell on the theme's hover
+/// colour, a little darker while pressed, fully round, with the theme's
+/// focus ring while it has the keyboard focus.
+pub(super) fn mark_style(
+    theme: &cosmic::Theme,
+    focused: bool,
+    pressed: bool,
+) -> widget::button::Style {
+    let colours = theme.cosmic();
+    let fill = if pressed {
+        colours.icon_button.pressed
+    } else {
+        colours.icon_button.hover
+    };
+    let mut style = widget::button::Style::new();
+    style.background = Some(Background::Color(fill.into()));
+    style.icon_color = Some(super::muted(theme));
+    style.border_radius = (MARK_SIZE / 2.0).into();
+    if focused {
+        style.outline_width = 1.0;
+        style.outline_color = colours.accent.base.into();
+        style.border_width = 2.0;
+        style.border_color = Color::TRANSPARENT;
+    }
+    style
+}
+
+/// The note under the mark, with the same words as its tooltip.
+fn no_alerts_note(words: String) -> Element<'static, Message> {
+    widget::container(
+        widget::text(words)
+            .size(NOTE_SIZE)
+            .class(theme::Text::Custom(plain_text)),
+    )
+    .padding(NOTE_PADDING)
+    .width(Length::Fixed(NOTE_WIDTH))
+    .class(theme::Container::custom(note_style))
+    .into()
+}
+
+/// The note's box: the card colour, with a thin border in the card's
+/// divider colour.
+pub(super) fn note_style(theme: &cosmic::Theme) -> container::Style {
+    let card = theme.cosmic().primary(theme.transparent);
+    container::Style {
+        background: Some(Background::Color(card.base.into())),
+        text_color: Some(card.on.into()),
+        border: Border {
+            color: card.divider.into(),
+            width: NOTE_BORDER,
+            radius: NOTE_RADIUS.into(),
+        },
+        ..Default::default()
+    }
+}
+
+/// Wraps `content` and sends `on_change(true)` when a button inside it
+/// takes the keyboard focus, and `on_change(false)` when it loses it.
+///
+/// libcosmic's buttons keep their focus to themselves and send no message
+/// when it moves, so the wrapper asks the content after each event that
+/// reaches it whether one of its buttons has the focus, and compares that
+/// with the answer before.
+struct FocusWatch {
+    content: Element<'static, Message>,
+    on_change: fn(bool) -> Message,
+}
+
+/// Finds whether any widget that can take the focus has it.
+struct FindFocus(bool);
+
+impl cosmic::iced::core::widget::Operation for FindFocus {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn cosmic::iced::core::widget::Operation),
+    ) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&cosmic::iced::core::widget::Id>,
+        _bounds: cosmic::iced::Rectangle,
+        state: &mut dyn cosmic::iced::core::widget::operation::Focusable,
+    ) {
+        self.0 |= state.is_focused();
+    }
+}
+
+mod focus_watch {
+    use super::{FindFocus, FocusWatch, Message};
+    use cosmic::iced::core::widget::{Operation, Tree, tree};
+    use cosmic::iced::core::{
+        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
+        overlay, renderer,
+    };
+
+    impl Widget<Message, cosmic::Theme, cosmic::Renderer> for FocusWatch {
+        fn size(&self) -> Size<Length> {
+            self.content.as_widget().size()
+        }
+
+        fn size_hint(&self) -> Size<Length> {
+            self.content.as_widget().size_hint()
+        }
+
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            renderer: &cosmic::Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            self.content
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, limits)
+        }
+
+        fn draw(
+            &self,
+            tree: &Tree,
+            renderer: &mut cosmic::Renderer,
+            theme: &cosmic::Theme,
+            style: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
+        }
+
+        // The state is whether a button inside had the focus at the last
+        // look.
+        fn tag(&self) -> tree::Tag {
+            tree::Tag::of::<bool>()
+        }
+
+        fn state(&self) -> tree::State {
+            tree::State::new(false)
+        }
+
+        fn children(&self) -> Vec<Tree> {
+            vec![Tree::new(&self.content)]
+        }
+
+        fn diff(&mut self, tree: &mut Tree) {
+            tree.diff_children(std::slice::from_mut(&mut self.content));
+        }
+
+        fn operate(
+            &mut self,
+            tree: &mut Tree,
+            layout: Layout<'_>,
+            renderer: &cosmic::Renderer,
+            operation: &mut dyn Operation,
+        ) {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                operation,
+            );
+        }
+
+        fn update(
+            &mut self,
+            tree: &mut Tree,
+            event: &Event,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            renderer: &cosmic::Renderer,
+            clipboard: &mut dyn Clipboard,
+            shell: &mut Shell<'_, Message>,
+            viewport: &Rectangle,
+        ) {
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+            let mut found = FindFocus(false);
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                &mut found,
+            );
+            let seen = tree.state.downcast_mut::<bool>();
+            if found.0 != *seen {
+                *seen = found.0;
+                shell.publish((self.on_change)(found.0));
+            }
+        }
+
+        fn mouse_interaction(
+            &self,
+            tree: &Tree,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+            renderer: &cosmic::Renderer,
+        ) -> mouse::Interaction {
+            self.content.as_widget().mouse_interaction(
+                &tree.children[0],
+                layout,
+                cursor,
+                viewport,
+                renderer,
+            )
+        }
+
+        fn overlay<'a>(
+            &'a mut self,
+            tree: &'a mut Tree,
+            layout: Layout<'a>,
+            renderer: &cosmic::Renderer,
+            viewport: &Rectangle,
+            translation: Vector,
+        ) -> Option<overlay::Element<'a, Message, cosmic::Theme, cosmic::Renderer>> {
+            self.content.as_widget_mut().overlay(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;

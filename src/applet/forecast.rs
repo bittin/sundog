@@ -29,7 +29,7 @@ use super::{Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_ic
 use crate::icons::glyphs;
 use crate::popup::{
     self, Bar, CurrentView, DayText, DayView, ForecastCard, ForecastView, Header, HourView, Page,
-    Tile,
+    Tile, Unsupported,
 };
 use crate::window::POPUP_MAX_HEIGHT;
 
@@ -39,6 +39,9 @@ use crate::window::POPUP_MAX_HEIGHT;
 pub(super) const HEADER_PADDING: [f32; 2] = [SPACE_XXXS, SPACE_S];
 pub(super) const PLACE_SIZE: u16 = 17;
 pub(super) const WARNING_SIZE: u16 = 12;
+/// The room between the place name and the mark of a place that gets no
+/// alerts, at its right.
+pub(super) const MARK_GAP: f32 = SPACE_XS;
 /// The gap between the content of a scrolling body and its bar. libcosmic
 /// draws the bar over the content by default, and the cards, buttons and
 /// values at the right edge of a page ran under it. With a gap the bar
@@ -219,8 +222,17 @@ pub(super) fn body_line(shown: &ForecastView) -> String {
         .join(", ")
 }
 
-/// The forecast page: the header, the body of cards and the menu.
+/// The forecast page with the note of the mark of a place that gets no
+/// alerts closed, as the popup opens.
+#[cfg(test)]
 pub(super) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
+    forecast_page_with(shown, false)
+}
+
+/// The forecast page: the header, the body of cards and the menu. `note`
+/// is whether the note under the mark of a place that gets no alerts is
+/// open.
+pub(super) fn forecast_page_with(shown: ForecastView, note: bool) -> Element<'static, Message> {
     let parts = body_parts(&shown);
     let mut body = widget::column::with_capacity(parts.len()).spacing(CARD_SPACING);
     for part in parts {
@@ -247,7 +259,7 @@ pub(super) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
     // has under the one before it.
     let body = widget::container(body).padding([CARD_SPACING, 0.0, 0.0, 0.0]);
     forecast_layout(
-        header(&shown.header),
+        header(&shown.header, shown.alerts.unsupported.as_ref(), note),
         body.into(),
         menu,
         menu_height(&spacing),
@@ -284,12 +296,32 @@ pub(super) fn forecast_layout<'a>(
 }
 
 /// The header: the place line, and the warning line when there is one.
-fn header(shown: &Header) -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(2).push(
-        text_at(shown.place.clone(), PLACE_SIZE)
-            .font(cosmic::font::bold())
-            .width(Length::Fill),
-    );
+///
+/// For a place that gets alerts from no provider, `unsupported` holds the
+/// mark that says so, which stands at the right end of the place line,
+/// centred on it; the place name keeps the rest of the width and wraps in
+/// it. Without the mark such a place would look like one whose provider
+/// has no active alert, and the user would read that as all clear. The
+/// warning line stays under both, across the whole width. `note` is
+/// whether the mark's note is open.
+pub(super) fn header(
+    shown: &Header,
+    unsupported: Option<&Unsupported>,
+    note: bool,
+) -> Element<'static, Message> {
+    let place = text_at(shown.place.clone(), PLACE_SIZE)
+        .font(cosmic::font::bold())
+        .width(Length::Fill);
+    let place_line: Element<'static, Message> = match unsupported {
+        Some(mark) => widget::row::with_capacity(2)
+            .push(place)
+            .push(alerts::no_alerts_mark(mark, note))
+            .spacing(MARK_GAP)
+            .align_y(Alignment::Center)
+            .into(),
+        None => place.into(),
+    };
+    let mut column = widget::column::with_capacity(2).push(place_line);
     if let Some(warning) = &shown.warning {
         column = column.push(
             widget::text::body(warning.clone())
