@@ -508,6 +508,39 @@ impl Refresh {
         self.poll(now)
     }
 
+    /// Every setting went back to its default, which sets no place: the
+    /// change applies as a change of the settings, and then the memory
+    /// cache, the alert list and the set of read alerts are emptied, as on
+    /// a new install. Gives the job that the change starts, if any, and the
+    /// number of the change of the read alerts, which the removal of their
+    /// file takes so that no older write lands after it.
+    pub fn restore(&mut self, defaults: Settings, now: Clocks) -> (Option<Job>, u64) {
+        let job = self.settings_changed(defaults, now);
+        // The defaults have no place, so a job that still runs belongs to
+        // no place now: its answers must not reach the emptied cache.
+        if let Some((_, abandoned)) = self.running.take() {
+            abandoned.store(true, Ordering::SeqCst);
+            self.schedule.abandon();
+        }
+        self.cache = Some(MemoryCache::new());
+        self.alerts = None;
+        self.alert_error = None;
+        self.alert_wait_until = None;
+        self.viewed = Viewed::default();
+        self.viewed_changes += 1;
+        (job, self.viewed_changes)
+    }
+
+    /// The cache folder's files of the provider, when there is a folder.
+    pub fn disk(&self) -> Option<&DiskCache> {
+        self.disk.as_ref()
+    }
+
+    /// The kinds of answer that the provider keeps on disk.
+    pub fn kinds(&self) -> &'static [&'static str] {
+        self.provider.kinds()
+    }
+
     /// The clocks are read every 30 s: a suspend since the last tick starts
     /// a round, and a round that came due while the system slept starts.
     pub fn tick(&mut self, now: Clocks) -> Option<Job> {
@@ -704,6 +737,10 @@ pub mod tests {
     impl Provider for Counting {
         fn identity(&self) -> &'static str {
             "counting"
+        }
+
+        fn kinds(&self) -> &'static [&'static str] {
+            &[]
         }
 
         fn source(&self) -> crate::about::Source {

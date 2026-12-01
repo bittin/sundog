@@ -45,6 +45,10 @@ impl Provider for Nws {
         "nws"
     }
 
+    fn kinds(&self) -> &'static [&'static str] {
+        &Kind::NAMES
+    }
+
     fn source(&self) -> crate::about::Source {
         crate::about::Source {
             name: "National Weather Service",

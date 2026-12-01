@@ -300,7 +300,11 @@ fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
                         .text_button(page::CANCEL)
                         .on_press(Message::RestoreCancelled),
                 )
-                .push(buttons::RESTORE.text_button(page::RESTORE))
+                .push(
+                    buttons::RESTORE
+                        .text_button(page::RESTORE)
+                        .on_press(Message::Restore),
+                )
                 .spacing(RESTORE_GAP);
             widget::column::with_capacity(2)
                 .push(card_text(page::RESTORE_QUESTION).width(Length::Fill))

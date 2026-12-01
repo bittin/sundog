@@ -82,6 +82,12 @@ struct File<'a> {
 pub struct DiskCache {
     folder: PathBuf,
     provider: String,
+    /// Held by each round while it decides to write and writes, and by
+    /// the removal of every file, which every copy of the cache shares.
+    /// So a removal comes after the writes of a round that had already
+    /// decided to write, and a round that decides after the removal sees
+    /// that it was abandoned and writes nothing.
+    queue: std::sync::Arc<std::sync::Mutex<()>>,
 }
 
 impl DiskCache {
@@ -91,7 +97,21 @@ impl DiskCache {
         DiskCache {
             folder,
             provider: provider.to_owned(),
+            queue: Default::default(),
         }
+    }
+
+    /// Removes the file of each of `kinds`, after any write of a round
+    /// that runs. The folder and every other file in it stay; a file that
+    /// cannot be removed gives one log line.
+    pub fn remove_kinds(&self, kinds: &[&str]) {
+        let _queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let removals: Vec<DiskChange> = kinds
+            .iter()
+            .map(|kind| DiskChange::Remove((*kind).to_owned()))
+            .collect();
+        // A place is only needed for a write.
+        self.apply("", &removals);
     }
 
     fn file_name(&self, kind: &str) -> String {
@@ -356,10 +376,11 @@ fn write_changes(
     abandoned: &AtomicBool,
 ) {
     let changes = cache.take_disk_changes();
-    if let Some(disk) = disk
-        && !abandoned.load(Ordering::SeqCst)
-    {
-        disk.apply(&place.text, &changes);
+    if let Some(disk) = disk {
+        let _queue = disk.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if !abandoned.load(Ordering::SeqCst) {
+            disk.apply(&place.text, &changes);
+        }
     }
 }
 

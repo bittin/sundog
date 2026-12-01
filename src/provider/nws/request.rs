@@ -67,6 +67,17 @@ impl Kind {
         Kind::Alerts,
     ];
 
+    /// The name of each kind of `ALL`, in the same order.
+    pub const NAMES: [&'static str; 7] = [
+        "points",
+        "forecast",
+        "hourly",
+        "griddata",
+        "stations",
+        "observation",
+        "alerts",
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             Kind::Points => "points",

@@ -298,6 +298,9 @@ pub enum Message {
     RestoreAsked,
     /// `Cancel` answered the question: nothing changes.
     RestoreCancelled,
+    /// `Restore` answered the question: every setting, the saved places and
+    /// what the applet keeps of them go back to how a new install has them.
+    Restore,
     /// The line that says the defaults are back has been shown long enough.
     RestoredShown,
     /// The watch of COSMIC's panel clock read the clock its switch
@@ -740,6 +743,11 @@ impl Sundog {
                 }
             }
             Message::RestoreCancelled => self.settings_page.restore = page::Restore::Row,
+            Message::Restore => {
+                if self.settings_page.restore == page::Restore::Question {
+                    return self.restore_defaults();
+                }
+            }
             Message::RestoredShown => {
                 if self.settings_page.restore == page::Restore::Done {
                     self.settings_page.restore = page::Restore::Row;
@@ -1180,6 +1188,41 @@ impl Sundog {
             }
             None => Task::none(),
         }
+    }
+
+    /// Puts every setting back to its default at once, as one change, and
+    /// gives the task that writes the keys and removes the applet's files
+    /// from the cache folder. The defaults have no place, so a round that
+    /// runs is abandoned and none starts. The writes and the removals run
+    /// off the update, each after the writes asked for before it: the keys
+    /// in the order of the settings' writes, the answers after a round
+    /// that is writing, and the file of the read alerts after every older
+    /// write of it, so that nothing written before the press comes back.
+    fn restore_defaults(&mut self) -> Task<Message> {
+        let defaults = Settings::default();
+        self.keep_in_watched(|_| defaults.clone());
+        let (job, viewed_change) = self.refresh.restore(defaults, Clocks::read());
+        // The empty set is not written: its file is removed instead.
+        self.viewed_sent = viewed_change;
+        self.settings_page.restored();
+        let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
+        let written = self.write(move |folder| order.defaults(ticket, folder));
+        let disk = self.refresh.disk().cloned();
+        let kinds = self.refresh.kinds();
+        let store = self.viewed_store.clone();
+        let removed = cosmic::Task::future(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Some(disk) = disk {
+                    disk.remove_kinds(kinds);
+                }
+                if let Some(store) = store {
+                    store.remove(viewed_change);
+                }
+            })
+            .await;
+        })
+        .discard();
+        cosmic::task::batch([written, removed, self.after(job)])
     }
 
     /// Applies a setting chosen on the settings page and gives the task
@@ -2026,6 +2069,10 @@ mod tests {
     impl crate::provider::Provider for Turns {
         fn identity(&self) -> &'static str {
             "turns"
+        }
+
+        fn kinds(&self) -> &'static [&'static str] {
+            &[]
         }
 
         fn source(&self) -> crate::about::Source {

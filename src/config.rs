@@ -576,6 +576,56 @@ impl WriteOrder {
     pub fn key(&self, ticket: u64, change: KeyWrite, folder: &Folder) {
         self.run(ticket, &[change.key()], |_| change.run(folder));
     }
+
+    /// Writes the default of every key as the write numbered `ticket`,
+    /// leaving out a key that a later choice of the user has written.
+    pub fn defaults(&self, ticket: u64, folder: &Folder) {
+        self.run(ticket, &KEYS, |fresh| write_defaults(fresh, folder.open()));
+    }
+}
+
+/// Writes the default of each of `keys` to the settings that `opened`
+/// gives, in one transaction, so that the watcher never reads a place
+/// with the list of another, or half of the defaults. Every key is
+/// written even when its file already holds the default, which replaces a
+/// broken or hand-edited file; cosmic-config cannot remove a key, and a
+/// written default reads as a missing file does.
+fn write_defaults(keys: &[&'static str], opened: Result<impl Transactions, cosmic_config::Error>) {
+    let defaults = Settings::default();
+    let written = opened.and_then(|config| {
+        let transaction = config.transaction();
+        for key in keys {
+            set_default(&transaction, key, &defaults)?;
+        }
+        config.commit(transaction)
+    });
+    if let Err(e) = written {
+        crate::log(&format!(
+            "settings: the defaults were not saved; the transaction of {} failed ({e})",
+            keys.join(", ")
+        ));
+    }
+}
+
+/// The `set` call of `key` with its value in `defaults`.
+fn set_default(
+    transaction: &impl ConfigSet,
+    key: &str,
+    defaults: &Settings,
+) -> Result<(), cosmic_config::Error> {
+    match key {
+        "latitude" => transaction.set(key, defaults.latitude),
+        "longitude" => transaction.set(key, defaults.longitude),
+        "unit" => transaction.set(key, defaults.unit),
+        "refresh_minutes" => transaction.set(key, defaults.refresh_minutes),
+        "place_name" => transaction.set(key, &defaults.place_name),
+        "alert_mark" => transaction.set(key, defaults.alert_mark),
+        "clock" => transaction.set(key, defaults.clock),
+        "decimal_mark" => transaction.set(key, defaults.decimal_mark),
+        "places" => transaction.set(key, &defaults.places),
+        // Every name of `KEYS` has its arm above, which a test checks.
+        _ => Ok(()),
+    }
 }
 
 /// A setting other than the place, to be written to the settings. Each is

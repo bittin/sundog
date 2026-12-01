@@ -203,6 +203,10 @@ impl Provider for Almanac {
         "almanac"
     }
 
+    fn kinds(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     fn source(&self) -> crate::about::Source {
         crate::about::TEST_SOURCE
     }

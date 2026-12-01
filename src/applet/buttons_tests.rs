@@ -220,7 +220,7 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
                 "buttons::ADD\n                .text_button(",
                 "buttons::RESTORE_ASK\n                        .text_button(",
                 "buttons::CANCEL\n                        .text_button(",
-                "buttons::RESTORE.text_button(",
+                "buttons::RESTORE\n                        .text_button(",
             ],
         ),
         (

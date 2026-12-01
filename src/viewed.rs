@@ -303,6 +303,24 @@ impl Store {
             Err(e) => crate::log(&format!("viewed alerts: not written ({e})")),
         }
     }
+
+    /// Removes the file as change `number`, when the settings go back to
+    /// their defaults and the set is emptied. It counts as written even
+    /// when the removal fails, so that a write of an older set, which
+    /// still waits for the lock, never puts the old ids back.
+    pub fn remove(&self, number: u64) {
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if *last >= number {
+            return;
+        }
+        *last = number;
+        match fs::remove_file(self.folder.join(FILE_NAME)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                crate::log(&format!("viewed alerts: not removed ({e})"));
+            }
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]

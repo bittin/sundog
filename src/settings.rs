@@ -578,6 +578,14 @@ impl SettingsPage {
         self.restore = Restore::Row;
     }
 
+    /// The settings went back to their defaults: the row says so, and the
+    /// message about a full list goes, since the list is now empty. The
+    /// typed texts and the results stay, as they are no settings.
+    pub fn restored(&mut self) {
+        self.restore = Restore::Done;
+        self.message = None;
+    }
+
     /// Lists `results` as the answer of the last search, as a test needs
     /// to press a result of its own.
     #[cfg(test)]
