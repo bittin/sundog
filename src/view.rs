@@ -159,14 +159,45 @@ impl Frames {
 /// forecast part shows and change none of it, in every state of the panel:
 /// the weather icon and the text stay as they are, and the mark is a badge
 /// on that icon, not a second icon.
+///
+/// This is the panel of a place that gets its alerts from a provider. The
+/// applet itself always goes through `panel_of`, since it knows whether
+/// the place gets alerts; the tests of the forecast part use this.
+#[cfg(test)]
 pub fn panel(state: &State, now: Time) -> Panel {
+    panel_of(state, None, now)
+}
+
+/// The content of the panel button at `now` for a place that may get
+/// alerts from no provider at all. For such a place `unsupported` is the
+/// line that says so: the tooltip ends with it, after the lines of the
+/// forecast part even when the last round failed, and the icon has no
+/// badge, so that the panel never looks as if an alert were active. With
+/// none, the panel is that of `panel`.
+pub fn panel_of(state: &State, unsupported: Option<&str>, now: Time) -> Panel {
     let mut shown = forecast_panel(state, now);
+    if let Some(line) = unsupported {
+        shown.tooltip.push(line.to_owned());
+        return shown;
+    }
     let active = state.alerts.map_or_else(Vec::new, |list| list.active(now));
     shown.mark = mark(state, &active);
     if let Some(first) = active.first() {
         shown.tooltip.push(alert_line(first, active.len() - 1));
     }
     shown
+}
+
+/// The mark that the panel shows at `now`: that of the active alerts, or
+/// none for a place that gets alerts from no provider (`unsupported`),
+/// even while alerts of an earlier provider are still held, so that its
+/// icon never blinks.
+pub fn mark_at(state: &State, unsupported: bool, now: Time) -> Option<Mark> {
+    if unsupported {
+        return None;
+    }
+    let active = state.alerts.map_or_else(Vec::new, |list| list.active(now));
+    mark(state, &active)
 }
 
 /// The mark of the alerts `active` at the moment, in the order they are

@@ -1366,7 +1366,7 @@ mod tests {
     }
 
     // The tiles of the conditions card name glyphs that are built in, and
-    // each of the 17 glyph files under `data/icons/glyphs/` is built in
+    // each of the 18 glyph files under `data/icons/glyphs/` is built in
     // once, byte for byte equal to its file of the test data, with no
     // other file in the folder. Every glyph is drawn as a symbolic icon,
     // so that it takes the colour of its style: `glyph`, which every page
@@ -1374,7 +1374,7 @@ mod tests {
     #[test]
     fn every_glyph_is_its_file_of_the_test_data_and_drawn_symbolic() {
         let names: BTreeSet<&str> = glyphs::ALL.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names.len(), 17);
+        assert_eq!(names.len(), 18);
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons/glyphs");
         let files: BTreeSet<String> = std::fs::read_dir(folder)
             .unwrap()

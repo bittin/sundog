@@ -681,6 +681,16 @@ pub struct AlertSource {
     /// none from another provider, the two sentences that say so and where
     /// to turn instead.
     pub unsupported: Option<String>,
+    /// For the same place, the last line of the panel's tooltip, which
+    /// takes the place of the line of the active alerts: the first of the
+    /// two sentences alone, the same whichever way the switch stands.
+    pub tooltip_line: Option<String>,
+}
+
+/// The line that says that the forecast provider `forecast` gives no
+/// alerts, with no full stop, since the panel's tooltip ends with it.
+pub fn unsupported_line(forecast: &str) -> String {
+    format!("Alerts are not supported by {}", full_name(forecast))
 }
 
 /// The statement of a place that gets no alerts: the forecast provider
@@ -694,10 +704,7 @@ pub fn unsupported_statement(forecast: &str, area: Area, with_other_sources: boo
     } else {
         "For weather warnings, follow your national weather service."
     };
-    format!(
-        "Alerts are not supported by {}. {next}",
-        full_name(forecast)
-    )
+    format!("{}. {next}", unsupported_line(forecast))
 }
 
 /// The choices of a place's source, in the order the settings list them:
@@ -868,17 +875,21 @@ impl Providers {
         match self.alerts_of(source, area, with_other_sources) {
             Some(index) => AlertSource {
                 provider: Some(self.list[index].identity()),
-                unsupported: None,
+                ..AlertSource::default()
             },
             None if self.area.is_none() => AlertSource::default(),
-            None => AlertSource {
-                provider: None,
-                unsupported: Some(unsupported_statement(
-                    self.list[forecast].identity(),
-                    area,
-                    with_other_sources,
-                )),
-            },
+            None => {
+                let identity = self.list[forecast].identity();
+                AlertSource {
+                    provider: None,
+                    unsupported: Some(unsupported_statement(
+                        identity,
+                        area,
+                        with_other_sources,
+                    )),
+                    tooltip_line: Some(unsupported_line(identity)),
+                }
+            }
         }
     }
 

@@ -1039,15 +1039,16 @@ impl Sundog {
             system_zone: self.system_zone.as_deref(),
             ..self.refresh.view_state()
         };
-        view::panel(&state, now)
+        let source = self.refresh.alert_source();
+        view::panel_of(&state, source.tooltip_line.as_deref(), now)
     }
 
     /// Which frames the alert mark shows at `now`; none with no active
-    /// alert.
+    /// alert, and none for a place that gets alerts from no provider.
     fn mark_frames(&self, now: Time) -> Option<Frames> {
         let state = self.refresh.view_state();
-        let active = state.alerts.map_or_else(Vec::new, |list| list.active(now));
-        view::mark(&state, &active).map(|mark| mark.frames)
+        let unsupported = self.refresh.alert_source().tooltip_line.is_some();
+        view::mark_at(&state, unsupported, now).map(|mark| mark.frames)
     }
 
     /// The frame that the button shows at `now` for `mark`. While it

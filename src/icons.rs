@@ -184,7 +184,7 @@ pub mod glyphs {
     /// file name without `-symbolic.svg`. The glyphs that a page draws by
     /// their own constant are here as well, so that every file of the
     /// folder is built in and checked against its source.
-    pub const ALL: [(&str, &[u8]); 17] = [
+    pub const ALL: [(&str, &[u8]); 18] = [
         ("thermometer", glyph!("thermometer")),
         ("wind", glyph!("wind")),
         ("drop", glyph!("drop")),
@@ -202,6 +202,9 @@ pub mod glyphs {
         ("external-link", EXTERNAL_LINK),
         ("copy", COPY),
         ("warning", WARNING),
+        // The crossed-out bell beside the place name of a place that gets
+        // alerts from no provider.
+        ("bell-off", glyph!("bell-off")),
     ];
 
     /// The bytes of the glyph `name`, or none for a name that is not one

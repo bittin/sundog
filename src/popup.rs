@@ -245,6 +245,7 @@ pub struct Inputs<'a> {
 pub static NO_ALERT_SOURCE: AlertSource = AlertSource {
     provider: None,
     unsupported: None,
+    tooltip_line: None,
 };
 
 /// Which of the forecast cards are expanded. Both start collapsed at each
