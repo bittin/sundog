@@ -184,6 +184,7 @@
       {
         "day": "Tue",
         "icon": "mostly_clear-day.svg",
+        "tooltip": "Mostly clear",
         "high": "52°",
         "low": "26°",
         "precipitation": null,
@@ -195,6 +196,7 @@
       {
         "day": "Wed",
         "icon": "mostly_clear-day.svg",
+        "tooltip": "Mostly clear",
         "high": "53°",
         "low": "27°",
         "precipitation": null,
@@ -206,6 +208,7 @@
       {
         "day": "Thu",
         "icon": "partly_cloudy-day.svg",
+        "tooltip": "Partly cloudy",
         "high": "57°",
         "low": "34°",
         "precipitation": null,
@@ -217,6 +220,7 @@
       {
         "day": "Fri",
         "icon": "partly_cloudy-day.svg",
+        "tooltip": "Partly cloudy",
         "high": "62°",
         "low": "36°",
         "precipitation": "11%",
@@ -228,6 +232,7 @@
       {
         "day": "Sat",
         "icon": "partly_cloudy-day.svg",
+        "tooltip": "Partly cloudy",
         "high": "61°",
         "low": "33°",
         "precipitation": "11%",
