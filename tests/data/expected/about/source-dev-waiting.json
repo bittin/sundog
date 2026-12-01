@@ -2,10 +2,26 @@
   "input": {
     "version": "0.2.0-dev",
     "package": null,
-    "forecast": {
-      "place": true,
-      "age_s": null,
-      "error": null
+    "places": [
+      [
+        "Denver, CO",
+        39.74,
+        -104.99,
+        null,
+        "Inside"
+      ]
+    ],
+    "new_place_source": null,
+    "alerts_with_other_sources": true,
+    "providers": {
+      "nws": {
+        "age_s": null,
+        "error": null
+      },
+      "open-meteo": {
+        "age_s": null,
+        "error": null
+      }
     },
     "search": {
       "age_s": 30,
@@ -33,15 +49,17 @@
     "sources": [
       {
         "title": "Forecast and alerts",
-        "name": "National Weather Service (api.weather.gov)",
-        "state": "Waiting for the first answer",
-        "attribution": "Data from the U.S. National Weather Service."
+        "name": "US National Weather Service (api.weather.gov)",
+        "state": "In use for Denver · waiting for the first answer",
+        "attribution": "Data from the U.S. National Weather Service.",
+        "links": []
       },
       {
         "title": "Place search",
         "name": "Open-Meteo geocoder",
         "state": "Last search just now",
-        "attribution": "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)"
+        "attribution": "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)",
+        "links": []
       }
     ],
     "links": [
@@ -62,6 +80,6 @@
         "https://github.com/elalonde/sundog/blob/0.2/THIRD-PARTY.md"
       ]
     ],
-    "copy": "Sundog 0.2.0-dev\nPackage: Built from source\nApp ID: io.github.elalonde.sundog\nForecast and alerts (National Weather Service): waiting for the first answer\nPlace search (Open-Meteo geocoder): last search just now\n"
+    "copy": "Sundog 0.2.0-dev\nPackage: Built from source\nApp ID: io.github.elalonde.sundog\nNew places use: Default\nPlaces: 1 (Default 1)\nUS NWS alerts with other sources: on\nForecast and alerts (US National Weather Service): in use, waiting for the first answer\nPlace search (Open-Meteo geocoder): last search just now\n"
   }
 }

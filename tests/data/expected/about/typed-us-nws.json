@@ -1,0 +1,85 @@
+{
+  "input": {
+    "version": "0.2.0",
+    "package": "flatpak",
+    "places": [
+      [
+        null,
+        32.78,
+        -96.8,
+        "nws",
+        "Inside"
+      ]
+    ],
+    "new_place_source": "nws",
+    "alerts_with_other_sources": true,
+    "providers": {
+      "nws": {
+        "age_s": 3700,
+        "error": null
+      },
+      "open-meteo": {
+        "age_s": null,
+        "error": null
+      }
+    },
+    "search": {
+      "age_s": null,
+      "error": null
+    }
+  },
+  "view": {
+    "title": "Sundog",
+    "version": "Version 0.2.0",
+    "summary": "Weather and alerts in the panel",
+    "facts": [
+      [
+        "Package",
+        "Flatpak"
+      ],
+      [
+        "License",
+        "MIT License"
+      ],
+      [
+        "Copyright",
+        "Copyright (c) 2026 the Sundog authors"
+      ]
+    ],
+    "sources": [
+      {
+        "title": "Forecast and alerts",
+        "name": "US National Weather Service (api.weather.gov)",
+        "state": "In use for Typed coordinates · last answer 1 h ago",
+        "attribution": "Data from the U.S. National Weather Service.",
+        "links": []
+      },
+      {
+        "title": "Place search",
+        "name": "Open-Meteo geocoder",
+        "state": "No search since start",
+        "attribution": "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)",
+        "links": []
+      }
+    ],
+    "links": [
+      [
+        "Homepage",
+        "https://github.com/elalonde/sundog"
+      ],
+      [
+        "Source code",
+        "https://github.com/elalonde/sundog"
+      ],
+      [
+        "Report a problem",
+        "https://github.com/elalonde/sundog/issues"
+      ],
+      [
+        "Third-party notices",
+        "https://github.com/elalonde/sundog/blob/v0.2.0/THIRD-PARTY.md"
+      ]
+    ],
+    "copy": "Sundog 0.2.0\nPackage: Flatpak\nApp ID: io.github.elalonde.sundog\nNew places use: US NWS\nPlaces: 1 (US NWS 1)\nUS NWS alerts with other sources: on\nForecast and alerts (US National Weather Service): in use, last answer 1 h ago\nPlace search (Open-Meteo geocoder): no search since start\n"
+  }
+}

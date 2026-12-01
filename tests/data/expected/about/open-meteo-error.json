@@ -1,0 +1,97 @@
+{
+  "input": {
+    "version": "0.2.0",
+    "package": "flatpak",
+    "places": [
+      [
+        "London, England, United Kingdom",
+        51.51,
+        -0.13,
+        null,
+        "Outside"
+      ]
+    ],
+    "new_place_source": null,
+    "alerts_with_other_sources": true,
+    "providers": {
+      "nws": {
+        "age_s": null,
+        "error": null
+      },
+      "open-meteo": {
+        "age_s": 1200,
+        "error": {
+          "kind": "service",
+          "status": 429
+        }
+      }
+    },
+    "search": {
+      "age_s": null,
+      "error": null
+    }
+  },
+  "view": {
+    "title": "Sundog",
+    "version": "Version 0.2.0",
+    "summary": "Weather and alerts in the panel",
+    "facts": [
+      [
+        "Package",
+        "Flatpak"
+      ],
+      [
+        "License",
+        "MIT License"
+      ],
+      [
+        "Copyright",
+        "Copyright (c) 2026 the Sundog authors"
+      ]
+    ],
+    "sources": [
+      {
+        "title": "Forecast",
+        "name": "Open-Meteo forecast API (alerts not supported)",
+        "state": "The weather service did not answer (HTTP 429)",
+        "attribution": "Weather data by Open-Meteo.com, licensed under CC BY 4.0. Units converted and values rounded by Sundog.",
+        "links": [
+          [
+            "Weather data by Open-Meteo.com",
+            "https://open-meteo.com/"
+          ],
+          [
+            "CC BY 4.0",
+            "https://creativecommons.org/licenses/by/4.0/"
+          ]
+        ]
+      },
+      {
+        "title": "Place search",
+        "name": "Open-Meteo geocoder",
+        "state": "No search since start",
+        "attribution": "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)",
+        "links": []
+      }
+    ],
+    "links": [
+      [
+        "Homepage",
+        "https://github.com/elalonde/sundog"
+      ],
+      [
+        "Source code",
+        "https://github.com/elalonde/sundog"
+      ],
+      [
+        "Report a problem",
+        "https://github.com/elalonde/sundog/issues"
+      ],
+      [
+        "Third-party notices",
+        "https://github.com/elalonde/sundog/blob/v0.2.0/THIRD-PARTY.md"
+      ]
+    ],
+    "copy": "Sundog 0.2.0\nPackage: Flatpak\nApp ID: io.github.elalonde.sundog\nNew places use: Default\nPlaces: 1 (Default 1)\nUS NWS alerts with other sources: on\nForecast (Open-Meteo): The weather service did not answer (HTTP 429)\nPlace search (Open-Meteo geocoder): no search since start\n"
+  }
+}

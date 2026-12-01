@@ -61,7 +61,11 @@
           "sub": null
         }
       ],
-      "source": "From the forecast for 1:45 AM"
+      "source": "From the forecast model for 1:45 AM · Weather data by Open-Meteo.com",
+      "source_link": [
+        "Weather data by Open-Meteo.com",
+        "https://open-meteo.com/"
+      ]
     },
     "hours_title": "Next 24 hours",
     "hours_back": false,
@@ -360,7 +364,11 @@
               "sub": null
             }
           ],
-          "source": "From the forecast for 1:45 AM"
+          "source": "From the forecast model for 1:45 AM · Weather data by Open-Meteo.com",
+          "source_link": [
+            "Weather data by Open-Meteo.com",
+            "https://open-meteo.com/"
+          ]
         },
         "hours_title": "Wednesday, December 2",
         "hours_back": true,
@@ -659,7 +667,11 @@
               "sub": null
             }
           ],
-          "source": "From the forecast for 1:45 AM"
+          "source": "From the forecast model for 1:45 AM · Weather data by Open-Meteo.com",
+          "source_link": [
+            "Weather data by Open-Meteo.com",
+            "https://open-meteo.com/"
+          ]
         },
         "hours_title": "Thursday, December 3",
         "hours_back": true,
@@ -958,7 +970,11 @@
               "sub": null
             }
           ],
-          "source": "From the forecast for 1:45 AM"
+          "source": "From the forecast model for 1:45 AM · Weather data by Open-Meteo.com",
+          "source_link": [
+            "Weather data by Open-Meteo.com",
+            "https://open-meteo.com/"
+          ]
         },
         "hours_title": "Friday, December 4",
         "hours_back": true,
@@ -1257,7 +1273,11 @@
               "sub": null
             }
           ],
-          "source": "From the forecast for 1:45 AM"
+          "source": "From the forecast model for 1:45 AM · Weather data by Open-Meteo.com",
+          "source_link": [
+            "Weather data by Open-Meteo.com",
+            "https://open-meteo.com/"
+          ]
         },
         "hours_title": "Saturday, December 5",
         "hours_back": true,
@@ -1556,7 +1576,11 @@
               "sub": null
             }
           ],
-          "source": "From the forecast for 1:45 AM"
+          "source": "From the forecast model for 1:45 AM · Weather data by Open-Meteo.com",
+          "source_link": [
+            "Weather data by Open-Meteo.com",
+            "https://open-meteo.com/"
+          ]
         },
         "hours_title": "Sunday, December 6",
         "hours_back": true,

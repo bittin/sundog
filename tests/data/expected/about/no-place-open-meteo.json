@@ -1,0 +1,86 @@
+{
+  "input": {
+    "version": "0.2.0",
+    "package": "flatpak",
+    "places": [],
+    "new_place_source": "open-meteo",
+    "alerts_with_other_sources": false,
+    "providers": {
+      "nws": {
+        "age_s": null,
+        "error": null
+      },
+      "open-meteo": {
+        "age_s": null,
+        "error": null
+      }
+    },
+    "search": {
+      "age_s": null,
+      "error": null
+    }
+  },
+  "view": {
+    "title": "Sundog",
+    "version": "Version 0.2.0",
+    "summary": "Weather and alerts in the panel",
+    "facts": [
+      [
+        "Package",
+        "Flatpak"
+      ],
+      [
+        "License",
+        "MIT License"
+      ],
+      [
+        "Copyright",
+        "Copyright (c) 2026 the Sundog authors"
+      ]
+    ],
+    "sources": [
+      {
+        "title": "Forecast",
+        "name": "Open-Meteo forecast API (alerts not supported)",
+        "state": "Not in use: no place set",
+        "attribution": "Weather data by Open-Meteo.com, licensed under CC BY 4.0. Units converted and values rounded by Sundog.",
+        "links": [
+          [
+            "Weather data by Open-Meteo.com",
+            "https://open-meteo.com/"
+          ],
+          [
+            "CC BY 4.0",
+            "https://creativecommons.org/licenses/by/4.0/"
+          ]
+        ]
+      },
+      {
+        "title": "Place search",
+        "name": "Open-Meteo geocoder",
+        "state": "No search since start",
+        "attribution": "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)",
+        "links": []
+      }
+    ],
+    "links": [
+      [
+        "Homepage",
+        "https://github.com/elalonde/sundog"
+      ],
+      [
+        "Source code",
+        "https://github.com/elalonde/sundog"
+      ],
+      [
+        "Report a problem",
+        "https://github.com/elalonde/sundog/issues"
+      ],
+      [
+        "Third-party notices",
+        "https://github.com/elalonde/sundog/blob/v0.2.0/THIRD-PARTY.md"
+      ]
+    ],
+    "copy": "Sundog 0.2.0\nPackage: Flatpak\nApp ID: io.github.elalonde.sundog\nNew places use: Open-Meteo\nPlaces: 0\nUS NWS alerts with other sources: off\nForecast (Open-Meteo): not in use: no place set\nPlace search (Open-Meteo geocoder): no search since start\n"
+  }
+}
