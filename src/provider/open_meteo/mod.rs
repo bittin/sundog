@@ -6,15 +6,19 @@
 //! fresh. The service gives no alerts, no station and no text of its own.
 
 mod answer;
+mod model;
+#[cfg(test)]
+mod model_tests;
+mod periods;
 mod request;
 #[cfg(test)]
 mod tests;
+mod wmo;
 
-use super::{Answer, Daily, Forecast, Place, Provider, ProviderError, Series};
+use super::{Forecast, Place, Provider, ProviderError};
 use crate::cache::MemoryCache;
 use crate::http::Transport;
 use crate::time::Time;
-use answer::Body;
 use request::KIND;
 
 /// The Open-Meteo provider, with the transport its requests go through.
@@ -74,31 +78,5 @@ fn round(
     now: Time,
 ) -> Result<Forecast, ProviderError> {
     let (answer, body) = request::get(transport, cache, place, now)?;
-    Ok(model(&body, &answer, now))
-}
-
-/// The frame of the model of an answer: its time zone and its times, with
-/// none of what the service never gives: no town near the place, no
-/// station and no words for a day or a period. The current conditions and
-/// the entries are not read into it yet, so this model shows no weather.
-fn model(body: &Body, answer: &Answer, now: Time) -> Forecast {
-    Forecast {
-        now,
-        time_zone: Some(body.time_zone.clone()),
-        nearby: None,
-        current: None,
-        hourly: Series {
-            issued_at: Some(answer.fetched_at),
-            fetched_at: answer.fetched_at,
-            fresh_until: answer.fresh_until,
-            entries: Vec::new(),
-        },
-        daily: Daily {
-            issued_at: Some(answer.fetched_at),
-            fetched_at: answer.fetched_at,
-            fresh_until: answer.fresh_until,
-            entries: Vec::new(),
-            periods: Vec::new(),
-        },
-    }
+    Ok(model::model(&body, &answer, now))
 }
