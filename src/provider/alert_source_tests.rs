@@ -76,7 +76,10 @@ fn the_switch_changes_only_a_us_place_of_another_provider() {
         for switch in [true, false] {
             assert_eq!(alert_provider_of(Some("nws"), area, switch), Some("nws"));
             let lent = (area == Area::Inside && switch).then_some("nws");
-            assert_eq!(alert_provider_of(Some("open-meteo"), area, switch), lent);
+            assert_eq!(
+                alert_provider_of(Some(super::SOURCES[1]), area, switch),
+                lent
+            );
             assert_eq!(alert_provider_of(None, area, switch), None);
         }
     }
@@ -118,9 +121,9 @@ fn the_start_reads_the_alert_file_of_another_alert_provider() {
     let place = super::Place::new(39.74, -104.99);
     let providers = providers();
     let all = providers.all();
-    let (nws, open_meteo) = (all[0].as_ref(), all[1].as_ref());
+    let (nws, forecast) = (all[0].as_ref(), all[1].as_ref());
     let nws_disk = DiskCache::new(folder.clone(), nws.identity());
-    let open_meteo_disk = DiskCache::new(folder.clone(), open_meteo.identity());
+    let forecast_disk = DiskCache::new(folder.clone(), forecast.identity());
     let alert_kind = nws.alerts().unwrap().alert_kind();
     write_alert_file(&nws_disk, alert_kind, &place.text, at);
     write_alert_file(&nws_disk, "points", &place.text, at);
@@ -131,8 +134,8 @@ fn the_start_reads_the_alert_file_of_another_alert_provider() {
     let mut cache = MemoryCache::new();
     let now = at.plus(60);
     disk_cache::load_keeping(
-        open_meteo,
-        Some(&open_meteo_disk),
+        forecast,
+        Some(&forecast_disk),
         &place,
         now,
         &mut cache,
@@ -144,13 +147,6 @@ fn the_start_reads_the_alert_file_of_another_alert_provider() {
     assert!(list.is_some());
 
     let mut cache = MemoryCache::new();
-    disk_cache::load_keeping(
-        open_meteo,
-        Some(&open_meteo_disk),
-        &place,
-        now,
-        &mut cache,
-        &[],
-    );
+    disk_cache::load_keeping(forecast, Some(&forecast_disk), &place, now, &mut cache, &[]);
     assert!(!alert_file.exists());
 }
