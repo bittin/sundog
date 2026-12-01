@@ -1,0 +1,370 @@
+//! Tests of the line under the tiles of the card of the current
+//! conditions, which says where the values come from: its words and its
+//! link for a place of each forecast provider, the link drawn inside the
+//! line, and what a press on the link does.
+
+use super::*;
+
+use super::tests::{
+    CONTENT_WIDTH, OPENED, accepting_opener, button, layout_in, leaves, refusing_opener, run_task,
+    set_wall, test_wall,
+};
+use crate::config::{ClockSetting, PlaceEntry, UnitSetting};
+use crate::popup::CurrentView;
+use crate::provider::recorded::{DENVER, DENVER_ALERTS, denver_now};
+use crate::provider::{Area, Providers, SOURCES};
+use crate::refresh::tests::{at, drive};
+use crate::testing::{Scenario, recorded, to_json, v02};
+use cosmic::Application;
+use serde_json::Value;
+
+/// The distance between two points of the sweep of the card, small enough
+/// to land on every word of the source line.
+const SWEEP_STEP: f32 = 3.0;
+
+/// The applet over the recorded answers of `pairs`, through both
+/// providers, with the test wall clock.
+fn applet_over(pairs: &[(&str, &str)]) -> Sundog {
+    let providers = Providers::over(
+        Box::new(Scenario::new(pairs)),
+        Box::new(Scenario::new(pairs)),
+    );
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let refresh = Refresh::with_providers(providers, None);
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    applet.wall = test_wall;
+    applet
+}
+
+/// The time written in an expected file, such as `2026-12-01T01:56:24Z`.
+fn time_of(value: &Value) -> Time {
+    let instant: jiff::Timestamp = value.as_str().unwrap().parse().unwrap();
+    Time::from_unix(instant.as_second())
+}
+
+/// The expected forecast page of London in `unit`, the place outside the
+/// US area whose forecast comes from the provider for such places.
+fn london_expected(unit: &str) -> Value {
+    v02::expected(&format!("expected/forecast/london-{unit}.json"))
+}
+
+/// The applet after a round over the recorded London forecast, with
+/// London current at `source` (none for the default) and outside the US
+/// area, in the unit and on the clock of the expected page `expected`, and
+/// the wall clock at its moment.
+fn london_applet(expected: &Value, source: Option<&str>) -> Sundog {
+    let input = &expected["input"];
+    let answer = "om/london/forecast";
+    let url = recorded(answer).meta["url"].clone();
+    let mut applet = applet_over(&[(url.as_str(), answer)]);
+    let name = input["place_name"].as_str().unwrap().to_owned();
+    let (latitude, longitude) = (
+        input["latitude"].as_f64().unwrap(),
+        input["longitude"].as_f64().unwrap(),
+    );
+    let settings = Settings {
+        latitude: Some(latitude),
+        longitude: Some(longitude),
+        place_name: Some(name.clone()),
+        places: vec![PlaceEntry {
+            name: Some(name),
+            latitude,
+            longitude,
+            source: source.map(str::to_owned),
+            area: Area::Outside,
+        }],
+        unit: match input["unit"].as_str().unwrap() {
+            "celsius" => UnitSetting::Celsius,
+            _ => UnitSetting::Fahrenheit,
+        },
+        clock: match input["clock"].as_str().unwrap() {
+            "24" => ClockSetting::TwentyFourHour,
+            _ => ClockSetting::TwelveHour,
+        },
+        ..Settings::default()
+    };
+    let now = time_of(&input["now"]);
+    let load = applet.refresh.settings_changed(settings, at(0));
+    drive(&mut applet.refresh, load, 0, now.unix());
+    assert!(applet.refresh.model().is_some(), "the round made a model");
+    set_wall(now);
+    applet
+}
+
+/// The link of the source line of the expected page `expected`, as its
+/// text and its address.
+fn expected_link(expected: &Value) -> (String, String) {
+    let link = &expected["view"]["current"]["source_link"];
+    (
+        link[0].as_str().unwrap().to_owned(),
+        link[1].as_str().unwrap().to_owned(),
+    )
+}
+
+/// The date written `YYYY-MM-DD`.
+fn date_of(text: &str) -> crate::time::Date {
+    let parts: Vec<u32> = text.split('-').map(|p| p.parse().unwrap()).collect();
+    crate::time::Date {
+        year: i64::from(parts[0]),
+        month: parts[1],
+        day: parts[2],
+    }
+}
+
+/// The card of the current conditions of the applet's forecast page now.
+fn current_of(applet: &Sundog) -> CurrentView {
+    applet
+        .forecast_view()
+        .current
+        .expect("the page has a card of the current conditions")
+}
+
+/// The messages that the card of `current` sends for a press anywhere on
+/// its parts, each once, laid out in the width of the popup's content. A
+/// link inside a line of text is found too, since every part is pressed
+/// all over.
+fn card_presses(current: &CurrentView) -> Vec<String> {
+    use cosmic::iced::core::{Font, Pixels, Point, clipboard, mouse};
+    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+
+    let parts = leaves(&layout_in(
+        forecast::conditions_card(current),
+        CONTENT_WIDTH,
+    ));
+    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+    let mut ui = UserInterface::build(
+        forecast::conditions_card(current),
+        Size::new(CONTENT_WIDTH, 100_000.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut sent: Vec<String> = Vec::new();
+    for part in parts {
+        let mut y = part.y + SWEEP_STEP / 2.0;
+        while y < part.y + part.height {
+            let mut x = part.x + SWEEP_STEP / 2.0;
+            while x < part.x + part.width {
+                let point = Point::new(x, y);
+                let events = [
+                    Event::Mouse(mouse::Event::CursorMoved { position: point }),
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                ];
+                let mut messages = Vec::new();
+                let _ = ui.update(
+                    &events,
+                    mouse::Cursor::Available(point),
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+                for message in messages {
+                    let message = format!("{message:?}");
+                    if !sent.contains(&message) {
+                        sent.push(message);
+                    }
+                }
+                x += SWEEP_STEP;
+            }
+            y += SWEEP_STEP;
+        }
+    }
+    sent
+}
+
+/// The message of a press on a link to `address`.
+fn open(address: &str) -> String {
+    format!("{:?}", Message::OpenLink(address.to_owned()))
+}
+
+// London at the default and outside the US area, after a round over its
+// recorded forecast, in both units: the source line and its link equal the
+// expected page, with the words of a forecast model and the provider's
+// credit after the time, and they stay the same with each day of the row
+// pressed, since a pressed day changes only the hours and the day's text.
+#[test]
+fn the_source_line_of_the_other_provider_has_its_credit_and_link() {
+    for unit in ["fahrenheit", "celsius"] {
+        let expected = london_expected(unit);
+        let mut applet = london_applet(&expected, None);
+        let mut views = vec![("now".to_owned(), None, expected["view"].clone())];
+        for press in expected["presses"].as_array().unwrap() {
+            let date = press["pressed"].as_str().unwrap();
+            views.push((date.to_owned(), Some(date_of(date)), press["view"].clone()));
+        }
+        assert_eq!(views.len(), 6, "{unit}");
+        for (label, pressed, view) in views {
+            applet.expansions.pressed = pressed;
+            let current = current_of(&applet);
+            assert_eq!(
+                to_json(&current.source),
+                view["current"]["source"],
+                "{unit} {label}"
+            );
+            assert_eq!(
+                to_json(&current.source_link),
+                view["current"]["source_link"],
+                "{unit} {label}"
+            );
+        }
+    }
+}
+
+// Denver at the default and inside the US area, after a round over the
+// recorded answers of the US service: the source line has its words with
+// no credit and no link, the written view state has no field of a link,
+// and nothing in the drawn card opens an address.
+#[test]
+fn a_place_of_the_us_provider_has_a_source_line_with_no_link() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let mut applet = applet_over(&pairs);
+    let settings = Settings {
+        latitude: Some(39.74),
+        longitude: Some(-104.99),
+        place_name: Some("Denver, CO".to_owned()),
+        places: vec![PlaceEntry {
+            name: Some("Denver, CO".to_owned()),
+            latitude: 39.74,
+            longitude: -104.99,
+            source: None,
+            area: Area::Inside,
+        }],
+        ..Settings::default()
+    };
+    let now = denver_now();
+    let load = applet.refresh.settings_changed(settings, at(0));
+    drive(&mut applet.refresh, load, 0, now.unix());
+    set_wall(now);
+    let current = current_of(&applet);
+    let source = current
+        .source
+        .clone()
+        .expect("a line for the current conditions");
+    let (credit, _) = expected_link(&london_expected("celsius"));
+    assert!(!source.contains(&credit), "{source}");
+    assert!(!source.contains('·'), "{source}");
+    assert_eq!(current.source_link, None);
+    assert!(to_json(&current).get("source_link").is_none());
+    let presses = card_presses(&current);
+    assert!(
+        !presses.iter().any(|press| press.starts_with("OpenLink")),
+        "{presses:?}"
+    );
+}
+
+// The source line of London is drawn as one paragraph of two parts: the
+// words up to the dot plain, so that they keep the muted colour of the
+// line, and the credit with the address of the expected page, in the
+// accent colour and underlined. A line that does not end with the link's
+// text is drawn whole as one plain part, never with a word twice.
+#[test]
+fn the_credit_is_drawn_as_a_link_in_the_accent_colour_and_underlined() {
+    let accent = Color::from_rgb(0.1, 0.5, 0.9);
+    let expected = london_expected("fahrenheit");
+    let current = current_of(&london_applet(&expected, None));
+    let source = current.source.clone().unwrap();
+    let link = current.source_link.expect("the line has a link");
+    let spans = forecast::source_spans(&source, link, accent);
+    let text: String = spans.iter().map(|span| span.text.as_ref()).collect();
+    assert_eq!(text, source);
+    assert_eq!(spans.len(), 2);
+    assert_eq!(spans[0].link, None);
+    assert_eq!(spans[0].color, None);
+    assert!(!spans[0].underline);
+    let (credit, address) = expected_link(&expected);
+    assert_eq!(spans[1].text.as_ref(), credit);
+    assert_eq!(spans[1].link, Some(address.as_str()));
+    assert_eq!(spans[1].color, Some(accent));
+    assert!(spans[1].underline);
+
+    let plain = forecast::source_spans("From the forecast for 1:45 AM", link, accent);
+    assert_eq!(plain.len(), 1);
+    assert_eq!(plain[0].text.as_ref(), "From the forecast for 1:45 AM");
+    assert_eq!(plain[0].link, None);
+}
+
+// London at the provider chosen for it, six hours after its forecast:
+// the header shows its warning line, and the source line still ends with
+// the credit and its link, which the drawn card still sends, since the
+// source of a place never changes because its data is old.
+#[test]
+fn the_link_stays_while_the_warning_line_shows() {
+    let expected = london_expected("celsius");
+    let applet = london_applet(&expected, Some(SOURCES[1]));
+    set_wall(Time::from_unix(
+        time_of(&expected["input"]["now"]).unix() + 6 * 3600,
+    ));
+    let page = applet.forecast_view();
+    assert!(page.header.warning.is_some(), "{:?}", page.header);
+    let current = page.current.expect("the card stays");
+    let (credit, address) = expected_link(&expected);
+    assert_eq!(
+        current.source_link,
+        Some((credit.as_str(), address.as_str()))
+    );
+    assert!(current.source.as_deref().unwrap().ends_with(&credit));
+    assert!(card_presses(&current).contains(&open(&address)));
+}
+
+/// Opens the popup on the forecast page of London, presses the drawn link
+/// of the source line, and runs the task the press gave, with `opener` as
+/// the applet's opener. Gives the applet, the address of the link, the
+/// addresses the opener was asked for before the task ran and after it,
+/// and the lines that the answer of the opener logged.
+fn press_source_link(
+    opener: links::Opener,
+) -> (Sundog, String, Vec<String>, Vec<String>, Vec<String>) {
+    let expected = london_expected("fahrenheit");
+    let mut applet = london_applet(&expected, None);
+    applet.opener = opener;
+    let _ = applet.update(Message::Pressed(button()));
+    assert!(applet.popup.is_some(), "the popup is open");
+    let (_, address) = expected_link(&expected);
+    let current = current_of(&applet);
+    assert_eq!(
+        card_presses(&current)
+            .into_iter()
+            .filter(|press| press.starts_with("OpenLink"))
+            .collect::<Vec<_>>(),
+        [open(&address)],
+        "the card draws the one link of the source line"
+    );
+    OPENED.with(|opened| opened.borrow_mut().clear());
+    let task = applet.update(Message::OpenLink(address.clone()));
+    let before = OPENED.with(|opened| opened.borrow().clone());
+    let messages = run_task(task);
+    let after = OPENED.with(|opened| opened.borrow().clone());
+    let _ = crate::take_logged();
+    for (_, message) in messages {
+        let _ = applet.update(message);
+    }
+    (applet, address, before, after, crate::take_logged())
+}
+
+// A press on the link of the source line of London closes the popup at
+// once and hands the address of the expected page to the opener in a task
+// of its own, not before it runs; an opener that hands the address on
+// logs nothing.
+#[test]
+fn a_press_on_the_source_link_closes_the_popup_and_opens_it_in_the_background() {
+    let (applet, address, before, after, logged) = press_source_link(accepting_opener);
+    assert!(applet.popup.is_none(), "the popup is closed");
+    assert!(before.is_empty(), "{before:?}");
+    assert_eq!(after, [address]);
+    assert!(logged.is_empty(), "{logged:?}");
+}
+
+// An opener that fails on the link of the source line, as with no portal,
+// gives one line in the log with the address and what went wrong, and the
+// popup stays closed.
+#[test]
+fn a_failed_opener_of_the_source_link_logs_one_line_and_the_popup_still_closes() {
+    let (applet, address, _, after, logged) = press_source_link(refusing_opener);
+    assert!(applet.popup.is_none(), "the popup is closed");
+    assert_eq!(after, std::slice::from_ref(&address));
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].contains(&address), "{logged:?}");
+    assert!(logged[0].contains("no portal in the tests"), "{logged:?}");
+}
