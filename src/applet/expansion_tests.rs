@@ -87,7 +87,7 @@ fn middle_of(texts: &[(String, Rectangle)], text: &str) -> Point {
 }
 
 /// The mouse events of a left click at `point`.
-fn click(point: Point) -> Vec<Event> {
+pub(super) fn click(point: Point) -> Vec<Event> {
     vec![
         Event::Mouse(mouse::Event::CursorMoved { position: point }),
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
@@ -111,7 +111,7 @@ fn drag(from: Point, to: Point) -> Vec<Event> {
 /// The messages that `events` send from `element` laid out in `room`, one
 /// event at a time with the cursor where the last move left it, as the
 /// event loop would hand them to `update`.
-fn send(element: Element<'_, Message>, room: Size, events: &[Event]) -> Vec<String> {
+pub(super) fn send(element: Element<'_, Message>, room: Size, events: &[Event]) -> Vec<String> {
     let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
     let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
     let mut cursor = mouse::Cursor::Unavailable;

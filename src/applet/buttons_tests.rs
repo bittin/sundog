@@ -1,0 +1,251 @@
+//! Tests of the buttons of the popup: the row of two buttons in the menu
+//! of the forecast page, with their size from the theme's spacing, their
+//! centred content, their corners and colours from libcosmic's class, and
+//! the class of every other button of the popup.
+
+use std::sync::Arc;
+
+use cosmic::cosmic_theme::{Density, Roundness, Spacing};
+use cosmic::iced::core::layout::Node;
+use cosmic::iced::{Point, Size};
+use cosmic::widget::button::Catalog;
+
+use super::buttons::{self, Class};
+use super::expansion_tests::{click, send};
+use super::tests::{CONTENT_WIDTH, colours_in, denver_page, layout_in, popup_layout};
+use super::{Message, forecast};
+use crate::popup;
+
+/// Spacings of the theme to lay the menu out with: libcosmic's three
+/// densities, and one with values that no density has, so that a size
+/// that matched one density by chance would still be caught.
+fn spacings() -> Vec<Spacing> {
+    vec![
+        Spacing::default(),
+        Density::Compact.into(),
+        Density::Spacious.into(),
+        Spacing {
+            space_s: 20,
+            space_l: 40,
+            ..Spacing::default()
+        },
+    ]
+}
+
+/// libcosmic's dark and light themes, and the dark theme with square
+/// corners.
+fn themes() -> Vec<(&'static str, cosmic::Theme)> {
+    let mut square = cosmic::Theme::dark().cosmic().clone();
+    square.corner_radii = Roundness::Square.into();
+    vec![
+        ("dark", cosmic::Theme::dark()),
+        ("light", cosmic::Theme::light()),
+        ("square", cosmic::Theme::custom(Arc::new(square))),
+    ]
+}
+
+/// The menu laid out at the width of a card with `spacing`, with the
+/// node of each of its buttons and the position of each button's top left
+/// corner in the menu.
+fn menu_buttons(spacing: &Spacing) -> Vec<(Node, Point)> {
+    let menu = layout_in(forecast::menu(spacing), CONTENT_WIDTH);
+    let column = &menu.children()[0];
+    let row = &column.children()[2];
+    let offset = column.bounds().position() + (row.bounds().position() - Point::ORIGIN);
+    row.children()
+        .iter()
+        .map(|button| {
+            let corner = offset + (button.bounds().position() - Point::ORIGIN);
+            (button.clone(), corner)
+        })
+        .collect()
+}
+
+// The menu laid out at the card width of 448 px, with the default spacing
+// and with three others: it is one row of two buttons side by side, 8 px
+// apart and 220 px wide each at the default spacing, each as high as the
+// theme's large space and padded at each side by its small space. The
+// glyph and the label of each are centred together in the button, to
+// 1 px across and down, with the glyph 8 px before the label. At the
+// default spacing the menu is 57 px tall from the end of the body.
+#[test]
+fn the_menu_is_one_row_of_two_buttons_sized_by_the_theme_and_centred() {
+    assert_eq!(forecast::menu_height(&Spacing::default()), 57.0);
+    for spacing in spacings() {
+        let (height, side) = (f32::from(spacing.space_l), f32::from(spacing.space_s));
+        let found = menu_buttons(&spacing);
+        assert_eq!(found.len(), 2, "{spacing:?}");
+        let width = (CONTENT_WIDTH - forecast::MENU_GAP) / 2.0;
+        for (at, (button, corner)) in found.iter().enumerate() {
+            let size = button.size();
+            assert_eq!(size.width, width, "{spacing:?}");
+            assert_eq!(size.height, height, "{spacing:?}");
+            assert_eq!(corner.x, at as f32 * (width + forecast::MENU_GAP));
+            assert_eq!(corner.y, found[0].1.y);
+
+            // The content sits inside the side padding, and the glyph and
+            // the label inside it are centred as one group.
+            let inside = &button.children()[0];
+            assert_eq!(inside.bounds().x, side, "{spacing:?}");
+            assert_eq!(
+                inside.bounds().width,
+                size.width - 2.0 * side,
+                "{spacing:?}"
+            );
+            let group = &inside.children()[0];
+            let middle = inside.bounds().position() + (group.bounds().center() - Point::ORIGIN);
+            assert!(
+                (middle.x - size.width / 2.0).abs() <= 1.0,
+                "{spacing:?}: {middle:?}"
+            );
+            assert!(
+                (middle.y - size.height / 2.0).abs() <= 1.0,
+                "{spacing:?}: {middle:?}"
+            );
+
+            let glyph = group.children()[0].bounds();
+            let label = group.children()[1].bounds();
+            assert_eq!(label.x - (glyph.x + glyph.width), forecast::MENU_GLYPH_GAP);
+        }
+    }
+}
+
+// The forecast page of the recorded Denver forecast ends with the menu,
+// as tall as the room it leaves for the menu at the spacing of the theme
+// in use, so the body and the menu share the popup's height without a
+// gap or an overlap.
+#[test]
+fn the_forecast_page_leaves_the_menu_its_height_at_the_theme_spacing() {
+    let (_, menu) = popup_layout(forecast::forecast_page(denver_page()));
+    assert_eq!(
+        menu.height,
+        forecast::menu_height(&cosmic::theme::spacing())
+    );
+}
+
+// A press in the middle of each button of the menu shows its page: the
+// first button is `Settings` with the glyph `gear` and shows the settings
+// page, the second `About Sundog` with the glyph `info` and shows the
+// About page.
+#[test]
+fn each_menu_button_shows_its_page() {
+    let labels: Vec<_> = popup::MENU
+        .iter()
+        .map(|(label, glyph, _)| (*label, *glyph))
+        .collect();
+    assert_eq!(labels, [("Settings", "gear"), ("About Sundog", "info")]);
+    let spacing = Spacing::default();
+    let found = menu_buttons(&spacing);
+    for ((_, _, page), (button, corner)) in popup::MENU.iter().zip(&found) {
+        let middle = Point::new(
+            corner.x + button.size().width / 2.0,
+            corner.y + button.size().height / 2.0,
+        );
+        let room = Size::new(CONTENT_WIDTH, 200.0);
+        let sent = send(forecast::menu(&spacing), room, &click(middle));
+        assert_eq!(sent, [format!("{:?}", Message::Show(*page))]);
+    }
+}
+
+// With libcosmic's dark and light themes, and with square corners: the
+// class of the menu's buttons is `Standard`, whose style gives the button
+// the theme's largest corner radius at rest, under the pointer and when
+// pressed, and the button's filled colour. The menu drawn in each theme
+// draws each glyph in the colour of the label after it, as the class
+// hands both the same colour.
+#[test]
+fn the_menu_buttons_take_their_corners_and_colours_from_the_class() {
+    assert_eq!(buttons::MENU, Class::Standard);
+    let class = buttons::MENU.style();
+    for (name, theme) in themes() {
+        let colours = theme.cosmic();
+        let round: cosmic::iced::border::Radius = colours.corner_radii.radius_xl.into();
+        let fill = cosmic::iced::Background::Color(colours.button.base.into());
+        for style in [
+            theme.active(false, false, &class),
+            theme.hovered(false, false, &class),
+            theme.pressed(false, false, &class),
+        ] {
+            assert_eq!(style.border_radius, round, "{name}");
+            assert_eq!(style.icon_color, style.text_color, "{name}");
+        }
+        assert_eq!(
+            theme.active(false, false, &class).background,
+            Some(fill),
+            "{name}"
+        );
+
+        let (texts, glyphs) =
+            colours_in(forecast::menu(&Spacing::default()), CONTENT_WIDTH, &theme);
+        let words: Vec<&str> = texts.iter().map(|(words, _)| words.as_str()).collect();
+        assert_eq!(words, ["Settings", "About Sundog"], "{name}");
+        let labels: Vec<_> = texts.iter().map(|(_, colour)| *colour).collect();
+        assert_eq!(glyphs, labels, "{name}");
+    }
+    let square = &themes()[2].1;
+    assert_eq!(square.cosmic().corner_radii.radius_xl, [2.0; 4]);
+}
+
+// Every other button of the popup that shows a label or a glyph has the
+// class it is drawn with in the one place for classes: `Search` is
+// standard, `Add` and `Copy details` suggested, `Back` a text button and
+// the delete button of a place an icon button. Each view takes the class
+// of these buttons from that place and names no class of its own for a
+// standard, suggested or icon button, and the heading labels `Full
+// forecast` and `Less` are drawn as text and not as buttons.
+#[test]
+fn every_button_of_the_popup_has_its_class_from_one_place() {
+    assert_eq!(buttons::SEARCH, Class::Standard);
+    assert_eq!(buttons::ADD, Class::Suggested);
+    assert_eq!(buttons::COPY_DETAILS, Class::Suggested);
+    assert_eq!(buttons::BACK, Class::Text);
+    assert_eq!(buttons::DELETE_PLACE, Class::Icon);
+    let views = [
+        (
+            "forecast",
+            include_str!("forecast.rs"),
+            vec!["buttons::MENU.style()"],
+        ),
+        (
+            "settings_ui",
+            include_str!("settings_ui.rs"),
+            vec![
+                "buttons::BACK.style()",
+                "buttons::DELETE_PLACE.style()",
+                "buttons::SEARCH\n                .text_button(",
+                "buttons::ADD\n                .text_button(",
+            ],
+        ),
+        (
+            "about_ui",
+            include_str!("about_ui.rs"),
+            vec!["buttons::COPY_DETAILS.style()"],
+        ),
+        ("alerts", include_str!("alerts.rs"), vec![]),
+    ];
+    for (module, source, uses) in views {
+        let code = source.split("\n#[cfg(test)]").next().unwrap_or(source);
+        for used in uses {
+            assert_eq!(code.matches(used).count(), 1, "{module}: {used}");
+        }
+        for own in [
+            "button::standard(",
+            "button::suggested(",
+            "button::destructive(",
+            "theme::Button::Standard",
+            "theme::Button::Suggested",
+            "theme::Button::Destructive",
+            "theme::Button::Icon",
+        ] {
+            assert!(!code.contains(own), "{module} names {own}");
+        }
+    }
+
+    // The heading labels are texts of their cards, which are themselves
+    // the press targets, so the function that draws a heading line makes
+    // no button.
+    let code = include_str!("forecast.rs");
+    let heading = &code[code.find("pub(super) fn heading_line(").unwrap()..];
+    let heading = &heading[..heading.find("\n}\n").unwrap()];
+    assert!(!heading.contains("button::"), "{heading}");
+}
