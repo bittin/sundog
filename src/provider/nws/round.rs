@@ -5,7 +5,7 @@ use super::model::{Points, Round, make_model, stations, usable_observation};
 use super::request::{Kind, ORIGIN, Requests};
 use crate::cache::MemoryCache;
 use crate::http::Transport;
-use crate::provider::{Forecast, Place, ProviderError};
+use crate::provider::{Forecast, Place, ProviderError, Through};
 use crate::time::Time;
 
 /// Runs a round for `place` at `now`, one request at a time. The point and
@@ -89,6 +89,43 @@ fn run(mut requests: Requests<'_>, place: &Place) -> Result<Forecast, ProviderEr
             observations: observations.iter().map(|(s, a)| (s.clone(), a)).collect(),
         },
     )
+}
+
+impl super::Nws {
+    /// Asks whether `place` is inside the area that NWS covers, by the
+    /// point request of the place: an answer that reads as a point is
+    /// inside, a 404 is outside, and every other outcome is the error,
+    /// which says nothing of the area.
+    ///
+    /// `through` says which answers the check may use. Through the cache,
+    /// it is the point request of the place's own round, so a fresh kept
+    /// point answers it and a new answer is kept as any point is. Kept
+    /// answers only, it makes no request, as at start from the disk. On its
+    /// own, it asks the service and keeps nothing, so that the point of the
+    /// current place in the cache and on disk stays that place's.
+    pub fn area(
+        &self,
+        place: &Place,
+        now: Time,
+        through: Through<'_>,
+    ) -> Result<bool, ProviderError> {
+        let mut own = MemoryCache::new();
+        let (transport, cache) = match through {
+            Through::Cache(cache) => (Some(self.transport.as_ref()), cache),
+            Through::Kept(cache) => (None, cache),
+            Through::Own => (Some(self.transport.as_ref()), &mut own),
+        };
+        let mut requests = Requests {
+            transport,
+            cache,
+            now,
+        };
+        match requests.get(Kind::Points, &points_url(place)) {
+            Ok(answer) => Points::read(&answer.body).map(|_| true),
+            Err(ProviderError::NotCovered { .. }) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// The URL of the grid point of a place, with the place's 2-decimal text.

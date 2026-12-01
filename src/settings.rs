@@ -525,6 +525,7 @@ impl SettingsPage {
             name: Some(r.label.clone()),
             latitude: r.latitude,
             longitude: r.longitude,
+            ..PlaceEntry::default()
         })
     }
 
@@ -548,6 +549,7 @@ impl SettingsPage {
                 name: None,
                 latitude,
                 longitude,
+                ..PlaceEntry::default()
             }),
         }
     }

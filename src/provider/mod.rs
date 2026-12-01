@@ -14,8 +14,6 @@
 
 pub mod alerts;
 pub mod nws;
-// Until a place can choose its source, only the tests make this provider.
-#[cfg_attr(not(test), allow(dead_code))]
 pub mod open_meteo;
 
 pub use alerts::AlertList;
@@ -594,10 +592,176 @@ pub trait AlertProvider: Send + Sync {
     fn cached_alerts(&self, place: &Place, cache: &MemoryCache) -> Option<AlertList>;
 }
 
-/// The provider that the applet uses, sending its requests through the
-/// real HTTP client.
+/// The provider of a place inside the area, sending its requests through
+/// the real HTTP client, for the tests of the About page.
+#[cfg(test)]
 pub fn provider() -> Arc<dyn Provider> {
     Arc::new(nws::Nws::new(Box::new(RealTransport::new())))
+}
+
+/// The identity texts of the providers that a place can have as its
+/// source, in the order the settings page lists them. The settings name a
+/// source only by these texts, so that they name no service themselves.
+pub const SOURCES: [&str; 2] = ["nws", "open-meteo"];
+
+/// The identity of the provider whose point request decides the area, and
+/// which a place gets while it is inside that area.
+const INSIDE: &str = "nws";
+
+/// The identity of the provider that a place gets outside that area.
+const OUTSIDE: &str = "open-meteo";
+
+/// Whether `text` names a provider of this version, so that a source
+/// written by hand or by a later version is known as unknown.
+pub fn is_source(text: &str) -> bool {
+    SOURCES.contains(&text)
+}
+
+/// Whether a place with this area may have `source`: the provider that
+/// decides the area cannot be the source of a place outside it, since it
+/// has no forecast there.
+pub fn allowed(source: &str, area: Area) -> bool {
+    !(source == INSIDE && area == Area::Outside)
+}
+
+/// Whether a place is inside the area of the provider that has alerts and
+/// a forecast only for its own country, as its point request last said.
+/// The place keeps it, so that it is asked only until it is known.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize,
+)]
+pub enum Area {
+    /// Not asked yet, or every ask failed.
+    #[default]
+    Unknown,
+    Inside,
+    Outside,
+}
+
+/// The identity of the provider of a place, from its source and its area.
+/// A place with a source has that provider; a place at the default has
+/// the provider of its area, and none while its area is not known, so
+/// that nothing falls back to a provider the place may not need.
+pub fn provider_of(source: Option<&str>, area: Area) -> Option<&'static str> {
+    match source {
+        Some(source) => SOURCES.iter().copied().find(|s| *s == source),
+        None => match area {
+            Area::Inside => Some(INSIDE),
+            Area::Outside => Some(OUTSIDE),
+            Area::Unknown => None,
+        },
+    }
+}
+
+/// Which answers an area check may use.
+pub enum Through<'a> {
+    /// The point request of the round of the current place: a fresh kept
+    /// answer serves, and a new answer is kept.
+    Cache(&'a mut MemoryCache),
+    /// The kept answers alone, with no request, as at start from the disk.
+    Kept(&'a mut MemoryCache),
+    /// A request of its own, whose answer is kept nowhere.
+    Own,
+}
+
+/// The providers that places can choose from, with the check of the area
+/// that decides the default.
+#[derive(Clone)]
+pub struct Providers {
+    list: Vec<Arc<dyn Provider>>,
+    /// The provider whose point request answers the area check; none when
+    /// one provider serves every place and no area is asked.
+    area: Option<Arc<nws::Nws>>,
+}
+
+impl Providers {
+    /// The providers of the applet, each sending its requests through the
+    /// real HTTP client.
+    pub fn real() -> Providers {
+        Providers::over(
+            Box::new(RealTransport::new()),
+            Box::new(RealTransport::new()),
+        )
+    }
+
+    /// The providers of the applet over two transports: the first for the
+    /// provider that also answers the area check, the second for the other.
+    pub fn over(
+        inside: Box<dyn crate::http::Transport>,
+        outside: Box<dyn crate::http::Transport>,
+    ) -> Providers {
+        let checker = Arc::new(nws::Nws::new(inside));
+        Providers {
+            list: vec![checker.clone(), Arc::new(open_meteo::OpenMeteo::new(outside))],
+            area: Some(checker),
+        }
+    }
+
+    /// One provider for every place, whatever its source and area, and no
+    /// area check: the tests drive the refresh this way with a provider of
+    /// their own.
+    #[cfg(test)]
+    pub fn single(provider: Arc<dyn Provider>) -> Providers {
+        Providers {
+            list: vec![provider],
+            area: None,
+        }
+    }
+
+    /// Every provider, in a fixed order, whose index `of` gives.
+    pub fn all(&self) -> &[Arc<dyn Provider>] {
+        &self.list
+    }
+
+    /// The index in `all` of the provider of a place with this source and
+    /// area, or none while the default waits for the area.
+    pub fn of(&self, source: Option<&str>, area: Area) -> Option<usize> {
+        if self.area.is_none() {
+            return Some(0);
+        }
+        let identity = provider_of(source, area)?;
+        self.list.iter().position(|p| p.identity() == identity)
+    }
+
+    /// Whether places are told apart by their area, so that an area not
+    /// known is asked.
+    pub fn checks_area(&self) -> bool {
+        self.area.is_some()
+    }
+
+    /// Whether the provider at `index` is the one whose point request is
+    /// the area check, so that its rounds answer the area too and the
+    /// check of its place goes through the cache.
+    pub fn answers_area(&self, index: usize) -> bool {
+        self.area.is_some() && self.list.get(index).map(|p| p.identity()) == Some(INSIDE)
+    }
+
+    /// Whether a place with `source` has its area checked through the
+    /// cache, as the point request of its own round: a place at the
+    /// default, or at the provider that answers the check.
+    pub fn checks_through_round(&self, source: Option<&str>) -> bool {
+        source.is_none_or(|s| s == INSIDE)
+    }
+
+    /// Asks the area of `place`: inside or outside, or the error when the
+    /// check got no answer that says.
+    pub fn area(&self, place: &Place, now: Time, through: Through<'_>) -> Result<Area, ProviderError> {
+        let Some(checker) = &self.area else {
+            return Err(ProviderError::Data("no area check".to_owned()));
+        };
+        let inside = match through {
+            Through::Cache(cache) => {
+                cache.set_place(&place.text);
+                checker.area(place, now, Through::Cache(cache))
+            }
+            Through::Kept(cache) => {
+                cache.set_place(&place.text);
+                checker.area(place, now, Through::Kept(cache))
+            }
+            Through::Own => checker.area(place, now, Through::Own),
+        }?;
+        Ok(if inside { Area::Inside } else { Area::Outside })
+    }
 }
 
 /// The provider that the applet uses, over a transport of the test's own,

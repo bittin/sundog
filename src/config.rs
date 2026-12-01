@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use cosmic::cosmic_config::{self, ConfigSet, CosmicConfigEntry};
 
 use crate::popup::{Clock, DecimalMark};
-use crate::provider::Place;
+use crate::provider::{Area, Place};
 use crate::system::System;
 use crate::units::Unit;
 
@@ -27,7 +27,7 @@ pub const VERSION: u64 = 1;
 pub const DEFAULT_REFRESH_MINUTES: u32 = 15;
 
 /// The names of the keys, which are also the names of their files.
-pub const KEYS: [&str; 9] = [
+pub const KEYS: [&str; 10] = [
     "latitude",
     "longitude",
     "unit",
@@ -37,19 +37,64 @@ pub const KEYS: [&str; 9] = [
     "clock",
     "decimal_mark",
     "places",
+    "new_place_source",
 ];
 
 /// One place of the user's list of places, as the key `places` holds it:
 /// its name, or none for coordinates typed by hand, and its coordinates
-/// as they were chosen, with all their decimals.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+/// as they were chosen, with all their decimals; then the weather service
+/// its forecast comes from and whether it is inside the area of the
+/// service that covers one country.
+///
+/// The source and the area are written only when they are not at their
+/// default, so that a list with neither is written byte for byte as an
+/// older version writes it, and an older version reads every entry.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlaceEntry {
     pub name: Option<String>,
     pub latitude: f64,
     pub longitude: f64,
+    /// The identity text of the provider chosen for this place, or none
+    /// for the default, which the area decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The area of the place by the last answer that said, kept so that it
+    /// is asked only until it is known.
+    #[serde(default, skip_serializing_if = "is_unknown")]
+    pub area: Area,
+}
+
+fn is_unknown(area: &Area) -> bool {
+    *area == Area::Unknown
 }
 
 impl PlaceEntry {
+    /// The identity of the provider of this place, or none while the
+    /// default waits for the area.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn provider(&self) -> Option<&'static str> {
+        crate::provider::provider_of(self.source.as_deref(), self.area)
+    }
+
+    /// The entry as this version reads it: a source that names no provider
+    /// of this version, or one that the place's area rules out, is the
+    /// default. Gives the reason when the source was dropped.
+    fn checked(mut self) -> (PlaceEntry, Option<String>) {
+        let why = match self.source.as_deref() {
+            Some(source) if !crate::provider::is_source(source) => {
+                Some(format!("the source {source:?} names no provider"))
+            }
+            Some(source) if !crate::provider::allowed(source, self.area) => {
+                Some(format!("the source {source:?} has no forecast in the area of the place"))
+            }
+            _ => None,
+        };
+        if why.is_some() {
+            self.source = None;
+        }
+        (self, why)
+    }
+
     /// The place that requests use for this entry, when its coordinates
     /// are finite and on the globe; an entry edited by hand off the globe
     /// gives none and is not listed.
@@ -168,6 +213,9 @@ pub struct Settings {
     /// from here: it stays in `latitude`, `longitude` and `place_name`,
     /// which an older version reads too.
     pub places: Vec<PlaceEntry>,
+    /// The source that a place added to the list starts at: the identity
+    /// text of a provider, or none for the default.
+    pub new_place_source: Option<String>,
 }
 
 impl Default for Settings {
@@ -185,6 +233,7 @@ impl Default for Settings {
             clock: ClockSetting::default(),
             decimal_mark: DecimalMarkSetting::default(),
             places: Vec::new(),
+            new_place_source: None,
         }
     }
 }
@@ -230,6 +279,12 @@ impl Settings {
     /// and says why.
     fn read_key(&mut self, folder: &Path, key: &str) -> Result<(), String> {
         let defaults = Settings::default();
+        // The choice for new places is missing from every config written
+        // before it existed, and is none then: that is no problem to log.
+        if key == "new_place_source" && !folder.join(key).exists() {
+            self.new_place_source = defaults.new_place_source;
+            return Ok(());
+        }
         let text = std::fs::read_to_string(folder.join(key))
             .map_err(|e| format!("setting {key}: cannot be read ({e}); using its default"));
         let parsed = text.and_then(|text| {
@@ -246,7 +301,24 @@ impl Settings {
                 "alert_mark" => self.alert_mark = ron::from_str(&text).map_err(problem)?,
                 "clock" => self.clock = ron::from_str(&text).map_err(problem)?,
                 "decimal_mark" => self.decimal_mark = ron::from_str(&text).map_err(problem)?,
-                "places" => self.places = ron::from_str(&text).map_err(problem)?,
+                "places" => {
+                    let read: Vec<PlaceEntry> = ron::from_str(&text).map_err(problem)?;
+                    self.places = read.into_iter().map(checked_entry).collect();
+                }
+                "new_place_source" => {
+                    // Read as the coordinates are, so that a bare text
+                    // written by hand reads as well as `Some(...)`.
+                    let source: Option<String> = ron::Options::default()
+                        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+                        .from_str(&text)
+                        .map_err(problem)?;
+                    if let Some(unknown) = source.as_deref().filter(|s| !crate::provider::is_source(s)) {
+                        return Err(format!(
+                            "setting {key}: {unknown:?} names no provider; using its default"
+                        ));
+                    }
+                    self.new_place_source = source;
+                }
                 _ => {}
             }
             Ok(())
@@ -262,11 +334,22 @@ impl Settings {
                 "clock" => self.clock = defaults.clock,
                 "decimal_mark" => self.decimal_mark = defaults.decimal_mark,
                 "places" => self.places = defaults.places,
+                "new_place_source" => self.new_place_source = defaults.new_place_source,
                 _ => {}
             }
         }
         parsed
     }
+}
+
+/// An entry of the file as this version uses it, with one log line when
+/// its source had to be dropped; the entry itself stays in the list.
+fn checked_entry(entry: PlaceEntry) -> PlaceEntry {
+    let (entry, why) = entry.checked();
+    if let Some(why) = why {
+        crate::log(&format!("setting places: {why}; the place uses the default"));
+    }
+    entry
 }
 
 /// A coordinate file holds `Some(<number>)` or `None`, as cosmic-config
@@ -623,6 +706,7 @@ fn set_default(
         "clock" => transaction.set(key, defaults.clock),
         "decimal_mark" => transaction.set(key, defaults.decimal_mark),
         "places" => transaction.set(key, &defaults.places),
+        "new_place_source" => transaction.set(key, &defaults.new_place_source),
         // Every name of `KEYS` has its arm above, which a test checks.
         _ => Ok(()),
     }
@@ -637,6 +721,9 @@ pub enum KeyWrite {
     DecimalMark(DecimalMarkSetting),
     RefreshMinutes(u32),
     AlertMark(AlertMark),
+    /// The source that an added place starts at, as the identity text of a
+    /// provider, or none for the default.
+    NewPlaceSource(Option<&'static str>),
 }
 
 impl KeyWrite {
@@ -648,6 +735,7 @@ impl KeyWrite {
             KeyWrite::DecimalMark(_) => "decimal_mark",
             KeyWrite::RefreshMinutes(_) => "refresh_minutes",
             KeyWrite::AlertMark(_) => "alert_mark",
+            KeyWrite::NewPlaceSource(_) => "new_place_source",
         }
     }
 
@@ -661,6 +749,9 @@ impl KeyWrite {
             KeyWrite::DecimalMark(mark) => changed.decimal_mark = mark,
             KeyWrite::RefreshMinutes(minutes) => changed.refresh_minutes = minutes,
             KeyWrite::AlertMark(mark) => changed.alert_mark = mark,
+            KeyWrite::NewPlaceSource(source) => {
+                changed.new_place_source = source.map(str::to_owned)
+            }
         }
         changed
     }
@@ -677,6 +768,7 @@ impl KeyWrite {
             KeyWrite::DecimalMark(mark) => config.set(self.key(), mark),
             KeyWrite::RefreshMinutes(minutes) => config.set(self.key(), minutes),
             KeyWrite::AlertMark(mark) => config.set(self.key(), mark),
+            KeyWrite::NewPlaceSource(source) => config.set(self.key(), source),
         });
         if let Err(e) = written {
             crate::log(&format!(
@@ -704,6 +796,7 @@ impl CosmicConfigEntry for Settings {
         transaction.set("clock", self.clock)?;
         transaction.set("decimal_mark", self.decimal_mark)?;
         transaction.set("places", &self.places)?;
+        transaction.set("new_place_source", &self.new_place_source)?;
         transaction.commit()
     }
 
@@ -822,13 +915,16 @@ mod tests {
                     name: Some("Denver, Colorado, United States".to_owned()),
                     latitude: 39.7392,
                     longitude: -104.9903,
+                    ..PlaceEntry::default()
                 },
                 PlaceEntry {
                     name: None,
                     latitude: 32.78,
                     longitude: -96.8,
+                    ..PlaceEntry::default()
                 },
             ],
+            new_place_source: None,
         };
         written.write_entry(&config).unwrap();
         let (settings, problems) = Settings::read(folder(&config).unwrap());
@@ -1077,6 +1173,7 @@ mod tests {
             name: Some("Denver, Colorado, United States".to_owned()),
             latitude: 39.73915,
             longitude: -104.9847,
+            ..PlaceEntry::default()
         };
         let write = PlacesWrite {
             places: Some(vec![denver.clone()]),
@@ -1234,6 +1331,7 @@ mod tests {
             name: Some(name.to_owned()),
             latitude,
             longitude,
+            ..PlaceEntry::default()
         };
         let denver = entry("Denver", 39.74, -104.99);
         let leadville = entry("Leadville", 39.25, -106.29);

@@ -117,6 +117,7 @@ fn the_settings_page_shows_its_groups_and_marks_the_current_place() {
             name: Some("Leadville".to_owned()),
             latitude: 39.25,
             longitude: -106.29,
+            ..PlaceEntry::default()
         }],
         ..Settings::default()
     };
@@ -491,6 +492,7 @@ fn a_write_that_fails_keeps_the_applied_place() {
         name: Some("Denver, Colorado, United States".to_owned()),
         latitude: 39.73915,
         longitude: -104.9847,
+        ..PlaceEntry::default()
     };
     PlacesWrite {
         places: Some(vec![chosen.clone()]),
@@ -527,6 +529,7 @@ fn a_reading_older_than_a_failed_write_keeps_the_choice_and_the_other_change() {
         name: Some(name.to_owned()),
         latitude,
         longitude,
+        ..PlaceEntry::default()
     };
     let start = Settings {
         place_name: Some("Denver".to_owned()),
@@ -569,6 +572,7 @@ fn write_denver(applet: &Sundog) -> std::path::PathBuf {
         name: Some("Denver, Colorado, United States".to_owned()),
         latitude: 39.7392,
         longitude: -104.9903,
+        ..PlaceEntry::default()
     };
     PlacesWrite {
         places: Some(vec![denver.clone()]),
@@ -830,6 +834,7 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
             name: Some(format!("Place {n}")),
             latitude: 30.0 + f64::from(n),
             longitude: -100.0,
+            ..PlaceEntry::default()
         })
         .collect();
     let start = Settings {
@@ -855,6 +860,7 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
         name: Some("Leadville, Colorado, United States".to_owned()),
         latitude: 39.25,
         longitude: -106.29,
+        ..PlaceEntry::default()
     };
     let elsewhere = Settings {
         latitude: Some(leadville.latitude),
@@ -866,6 +872,7 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
         decimal_mark: DecimalMarkSetting::Comma,
         refresh_minutes: 60,
         alert_mark: AlertMark::Off,
+        new_place_source: None,
     };
     watched(&mut applet, elsewhere);
     let shown = applet.settings_view();
@@ -897,6 +904,7 @@ fn named_denver_entry() -> PlaceEntry {
         name: Some("Denver, Colorado, United States".to_owned()),
         latitude: 39.74,
         longitude: -104.99,
+        ..PlaceEntry::default()
     }
 }
 
@@ -1427,11 +1435,13 @@ fn the_settings_page_and_its_rows_have_the_room_of_the_spacing_scale() {
             name: Some("Denver, CO".to_owned()),
             latitude: 39.74,
             longitude: -104.99,
+            ..PlaceEntry::default()
         },
         PlaceEntry {
             name: None,
             latitude: 32.78,
             longitude: -96.8,
+            ..PlaceEntry::default()
         },
     ];
     let applet = applet_with(
@@ -2075,6 +2085,7 @@ fn a_forecast_names_a_typed_place_after_the_place_nearby() {
             name: Some("West Glacier, MT".to_owned()),
             latitude: 48.26,
             longitude: -113.91,
+            ..PlaceEntry::default()
         }]
     );
     assert_eq!(settings.place_name, None);
@@ -2151,6 +2162,7 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
         name: Some(name.to_owned()),
         latitude,
         longitude,
+        ..PlaceEntry::default()
     };
     let applet = applet_with(
         Settings {
@@ -2227,6 +2239,7 @@ fn the_title_of_each_place_shows_in_the_text_colour_of_the_card() {
                     name: None,
                     latitude: 48.26,
                     longitude: -113.91,
+                    ..PlaceEntry::default()
                 },
             ],
             ..denver_settings()
@@ -2273,6 +2286,7 @@ fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
             name: Some(format!("Place {n}")),
             latitude: 39.0 + f64::from(n) / 10.0,
             longitude: -105.0,
+            ..PlaceEntry::default()
         })
         .collect();
     let applet = applet_with(

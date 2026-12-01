@@ -21,7 +21,7 @@ use crate::config::{
     AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlacesWrite, Settings,
     UnitSetting, WriteOrder,
 };
-use crate::disk_cache::{self, DiskCache};
+use crate::disk_cache;
 use crate::geocoder::{self, Geocoder};
 use crate::links;
 use crate::panel::{Anchor, Metrics, PanelInputs, TextStyle};
@@ -405,15 +405,12 @@ impl cosmic::Application for Sundog {
     }
 
     fn init(core: Core, start: Self::Flags) -> (Self, Task<Message>) {
-        let provider = crate::provider::provider();
         let folder = disk_cache::account_folder();
-        let disk = folder
-            .clone()
-            .map(|f| DiskCache::new(f, provider.identity()));
-        if disk.is_none() {
+        if folder.is_none() {
             crate::log("no cache folder: neither XDG_CACHE_HOME nor HOME is an absolute path");
         }
-        let (mut applet, resizable) = Self::new(core, start.panel, Refresh::new(provider, disk));
+        let refresh = Refresh::with_providers(crate::provider::Providers::real(), folder.clone());
+        let (mut applet, resizable) = Self::new(core, start.panel, refresh);
         applet.open_at_start = start.open;
         applet.system_zone = start.system_zone;
         applet.refresh.set_system(start.system);
@@ -763,8 +760,18 @@ impl Sundog {
             Message::Done(done) => {
                 let from_disk = done.is_load();
                 let job = self.refresh.finished(*done, Clocks::read());
+                // An answer of a place's area changes the list, which is
+                // written as any change of it; the refresh has applied it.
+                let areas: Vec<Task<Message>> = self
+                    .refresh
+                    .take_writes()
+                    .into_iter()
+                    .map(|write| self.write_places(Some((write, None))))
+                    .collect();
                 let named = self.name_from_nearby();
-                let named = self.write_places(named);
+                let named = cosmic::task::batch(
+                    areas.into_iter().chain([self.write_places(named)]),
+                );
                 // One line at start tells whether the panel could show the
                 // saved forecast before any request, which is otherwise
                 // hard to tell from a panel that shows data either way.
@@ -1112,7 +1119,10 @@ impl Sundog {
                 let job = self.apply_settings(settings);
                 Some((write, job))
             }
-            places::Outcome::Nothing => None,
+            // The choice of the source of new places writes its one key
+            // through `choose_key`, as the other single keys do; no action
+            // of the list gives it here.
+            places::Outcome::Key(_) | places::Outcome::Nothing => None,
             places::Outcome::Full => {
                 self.settings_page.show_full();
                 None
@@ -1207,12 +1217,11 @@ impl Sundog {
         self.settings_page.restored();
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
         let written = self.write(move |folder| order.defaults(ticket, folder));
-        let disk = self.refresh.disk().cloned();
-        let kinds = self.refresh.kinds();
+        let removals = self.refresh.removals();
         let store = self.viewed_store.clone();
         let removed = cosmic::Task::future(async move {
             let _ = tokio::task::spawn_blocking(move || {
-                if let Some(disk) = disk {
+                for (disk, kinds) in removals {
                     disk.remove_kinds(kinds);
                 }
                 if let Some(store) = store {

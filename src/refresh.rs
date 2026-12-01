@@ -21,7 +21,11 @@ use crate::disk_cache::{self, DiskCache};
 use crate::popup::{Clock, DecimalMark};
 #[cfg(test)]
 use crate::provider::alerts::Alert;
-use crate::provider::{AlertList, Forecast, Place, Provider, ProviderError};
+use crate::config::{PlacesWrite, PlaceEntry};
+use crate::places;
+use crate::provider::{
+    AlertList, Area, Forecast, Place, Provider, ProviderError, Providers, Through,
+};
 use crate::schedule::{Clocks, MAX_ERROR_WAIT_SECONDS, Outcome, Schedule};
 use crate::system::System;
 use crate::time::Time;
@@ -34,8 +38,17 @@ use crate::viewed::Viewed;
 #[derive(Clone)]
 pub struct Job {
     work: Work,
-    provider: Arc<dyn Provider>,
-    disk: Option<DiskCache>,
+    providers: Providers,
+    /// The cache files of each provider, in the order of the providers.
+    disks: Vec<Option<DiskCache>>,
+    /// The provider of the place when the job was made, by its index, or
+    /// none while the default waits for the area.
+    provider: Option<usize>,
+    /// The source of the place, which says what an answer of its area
+    /// gives.
+    source: Option<String>,
+    /// Whether the round asks the area of the place first.
+    ask_area: bool,
     place: Place,
     cache: MemoryCache,
     /// The job's number, which its result carries back, so that the result
@@ -57,6 +70,9 @@ enum Work {
     /// Run the alert request that ends a round, once its forecast is
     /// applied, so that a slow alert answer never holds back the forecast.
     Alerts,
+    /// Ask the area of a place other than the current one, after a round
+    /// ended, with a request of its own that no cache keeps.
+    Check,
 }
 
 impl std::fmt::Debug for Job {
@@ -84,11 +100,26 @@ enum Given {
     Load {
         model: Option<Forecast>,
         alerts: Option<AlertList>,
+        /// The area that a usable point file on disk gave a place whose
+        /// area was not known.
+        area: Option<Area>,
     },
-    /// The model of a round, or its error.
-    Round(Result<Forecast, ProviderError>),
+    /// What a round gave.
+    Round {
+        /// The answer of the area check that the round made first, when
+        /// it made one.
+        area: Option<Result<Area, ProviderError>>,
+        /// The model of the round, or its error; none when the round
+        /// stopped after the area check, because the check failed or gave
+        /// the place another provider.
+        forecast: Option<Result<Forecast, ProviderError>>,
+        /// The provider that the round asked, by its index.
+        used: Option<usize>,
+    },
     /// The alert list of a round, or the alert error.
     Alerts(Result<AlertList, ProviderError>),
+    /// The answer of the area check of a place other than the current one.
+    Check(Result<Area, ProviderError>),
 }
 
 impl Done {
@@ -118,44 +149,61 @@ impl Job {
     pub fn run_at(self, now: Time) -> Done {
         let Job {
             work,
+            providers,
+            disks,
             provider,
-            disk,
+            source,
+            ask_area,
             place,
             mut cache,
             id,
             abandoned,
         } = self;
-        let provider = provider.as_ref();
+        let disk = |index: usize| disks.get(index).cloned().flatten();
         let ran = catch_unwind(AssertUnwindSafe(|| match work {
-            Work::Load => {
-                let model =
-                    disk_cache::load_at_start(provider, disk.as_ref(), &place, now, &mut cache);
-                Given::Load {
-                    model,
-                    alerts: disk_cache::alerts_at_start(provider, &place, &cache),
+            Work::Load => match provider {
+                Some(index) => {
+                    let provider = providers.all()[index].as_ref();
+                    let model = disk_cache::load_at_start(
+                        provider,
+                        disk(index).as_ref(),
+                        &place,
+                        now,
+                        &mut cache,
+                    );
+                    Given::Load {
+                        model,
+                        alerts: disk_cache::alerts_at_start(provider, &place, &cache),
+                        area: None,
+                    }
                 }
-            }
-            Work::Round => Given::Round(disk_cache::round(
-                provider,
-                disk.as_ref(),
+                None => load_area_not_known(&providers, &disk, &place, now, &mut cache),
+            },
+            Work::Round => round(
+                &providers,
+                &disk,
+                (provider, source.as_deref(), ask_area),
                 &place,
                 now,
                 &mut cache,
                 &abandoned,
-            )),
+            ),
             // The refresh makes this job only for a provider that gives
             // alerts; a provider that does not would get no request.
-            Work::Alerts => Given::Alerts(match provider.alerts() {
-                Some(alerts) => disk_cache::alerts_round(
-                    alerts,
-                    disk.as_ref(),
-                    &place,
-                    now,
-                    &mut cache,
-                    &abandoned,
-                ),
-                None => Err(ProviderError::Data("no alerts".to_owned())),
-            }),
+            Work::Alerts => Given::Alerts(
+                match provider.and_then(|i| providers.all()[i].alerts()) {
+                    Some(alerts) => disk_cache::alerts_round(
+                        alerts,
+                        provider.and_then(disk).as_ref(),
+                        &place,
+                        now,
+                        &mut cache,
+                        &abandoned,
+                    ),
+                    None => Err(ProviderError::Data("no alerts".to_owned())),
+                },
+            ),
+            Work::Check => Given::Check(providers.area(&place, now, Through::Own)),
         }));
         match ran {
             Ok(given) => Done {
@@ -178,9 +226,15 @@ impl Job {
                         Work::Load => Given::Load {
                             model: None,
                             alerts: None,
+                            area: None,
                         },
-                        Work::Round => Given::Round(Err(internal())),
+                        Work::Round => Given::Round {
+                            area: None,
+                            forecast: Some(Err(internal())),
+                            used: provider,
+                        },
                         Work::Alerts => Given::Alerts(Err(internal())),
+                        Work::Check => Given::Check(Err(internal())),
                     },
                 }
             }
@@ -188,10 +242,130 @@ impl Job {
     }
 }
 
+/// The start from the disk of a place at the default whose area is not
+/// known. A usable point file of the place, kept by the provider whose
+/// point request decides the area, says that the place is inside that
+/// area: the files of that provider then give the model and the alerts, as
+/// before the place had a source. With none, the place has no provider
+/// yet: every cache file goes, and the first round asks the area.
+fn load_area_not_known(
+    providers: &Providers,
+    disk: &dyn Fn(usize) -> Option<DiskCache>,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+) -> Given {
+    let nothing = Given::Load {
+        model: None,
+        alerts: None,
+        area: None,
+    };
+    let Some(index) = providers.of(None, Area::Inside) else {
+        return nothing;
+    };
+    let provider = providers.all()[index].as_ref();
+    let files = disk(index);
+    let model = disk_cache::load_at_start(provider, files.as_ref(), place, now, cache);
+    if providers.area(place, now, Through::Kept(cache)) == Ok(Area::Inside) {
+        return Given::Load {
+            model,
+            alerts: disk_cache::alerts_at_start(provider, place, cache),
+            area: Some(Area::Inside),
+        };
+    }
+    // Loading has removed the files of every other provider and every
+    // file that cannot be used; the usable files of this provider go too.
+    if let Some(files) = files {
+        files.remove_kinds(provider.kinds());
+    }
+    *cache = MemoryCache::new();
+    nothing
+}
+
+/// One round of the current place. When its area is not known and may be
+/// asked, the round asks it first: for a place at the default, or at the
+/// provider whose point request is the check, that request goes through
+/// the cache as the first request of the round, and its failure fails the
+/// round; for a place at another source it is a request of its own, whose
+/// failure the round passes over. Then the round asks the forecast of the
+/// provider that the source and the area give.
+fn round(
+    providers: &Providers,
+    disk: &dyn Fn(usize) -> Option<DiskCache>,
+    (provider, source, ask_area): (Option<usize>, Option<&str>, bool),
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+    abandoned: &AtomicBool,
+) -> Given {
+    let mut used = provider;
+    let mut area = None;
+    if ask_area {
+        let through_round = providers.checks_through_round(source);
+        let answer = if through_round {
+            providers.area(place, now, Through::Cache(cache))
+        } else {
+            providers.area(place, now, Through::Own)
+        };
+        match &answer {
+            Ok(known) => {
+                used = providers.of(source, *known);
+                // A place that had a provider and gets another one by
+                // this answer changes provider, which starts a round of
+                // its own; this round stops here.
+                if provider.is_some() && used != provider {
+                    return Given::Round {
+                        area: Some(answer),
+                        forecast: None,
+                        used,
+                    };
+                }
+            }
+            Err(_) if through_round => {
+                return Given::Round {
+                    area: Some(answer),
+                    forecast: None,
+                    used,
+                };
+            }
+            Err(_) => {}
+        }
+        area = Some(answer);
+    }
+    let forecast = used.map(|index| {
+        disk_cache::round(
+            providers.all()[index].as_ref(),
+            disk(index).as_ref(),
+            place,
+            now,
+            cache,
+            abandoned,
+        )
+    });
+    Given::Round {
+        area,
+        forecast,
+        used,
+    }
+}
+
 /// The state of the forecast and of its refresh.
 pub struct Refresh {
-    provider: Arc<dyn Provider>,
-    disk: Option<DiskCache>,
+    providers: Providers,
+    /// The cache files of each provider, in the order of the providers.
+    disks: Vec<Option<DiskCache>>,
+    /// The boot time until which no area check of any place is made,
+    /// because a check asked for that wait.
+    area_wait_until: Option<Duration>,
+    /// The number and the abandon flag of the check of another place's
+    /// area that runs, while one does.
+    checking: Option<(u64, Arc<AtomicBool>)>,
+    /// The place texts of the other places whose area the end of the last
+    /// round asks, in order, not yet asked.
+    to_check: Vec<String>,
+    /// The changes of the list of places that area answers made, which
+    /// the applet has not taken to write yet.
+    writes: Vec<PlacesWrite>,
     /// The settings, once the first reading of them has arrived.
     settings: Option<Settings>,
     /// The unit, clock and decimal mark that the settings on "System
@@ -231,10 +405,30 @@ pub struct Refresh {
 
 impl Refresh {
     /// A refresh that does nothing until the settings arrive.
+    #[cfg(test)]
     pub fn new(provider: Arc<dyn Provider>, disk: Option<DiskCache>) -> Refresh {
+        Refresh::over(Providers::single(provider), vec![disk])
+    }
+
+    /// A refresh that chooses among `providers` by the source and the area
+    /// of the current place, with the cache files of each in `folder`.
+    pub fn with_providers(providers: Providers, folder: Option<std::path::PathBuf>) -> Refresh {
+        let disks = providers
+            .all()
+            .iter()
+            .map(|p| folder.clone().map(|f| DiskCache::new(f, p.identity())))
+            .collect();
+        Refresh::over(providers, disks)
+    }
+
+    fn over(providers: Providers, disks: Vec<Option<DiskCache>>) -> Refresh {
         Refresh {
-            provider,
-            disk,
+            providers,
+            disks,
+            area_wait_until: None,
+            checking: None,
+            to_check: Vec::new(),
+            writes: Vec::new(),
             settings: None,
             system: System::default(),
             place: None,
@@ -356,7 +550,46 @@ impl Refresh {
 
     /// How the forecast's provider names itself on the About page.
     pub fn source(&self) -> crate::about::Source {
-        self.provider.source()
+        self.shown_provider().source()
+    }
+
+    /// The provider of the current place, or the first one while the place
+    /// has none, for what names the provider.
+    fn shown_provider(&self) -> &Arc<dyn Provider> {
+        let all = self.providers.all();
+        &all[self.current_provider().unwrap_or(0)]
+    }
+
+    /// The index of the provider of the current place, or none with no
+    /// place or while the default waits for the area.
+    fn current_provider(&self) -> Option<usize> {
+        let entry = self.settings.as_ref().and_then(places::current_entry);
+        match entry {
+            Some(entry) => self.providers.of(entry.source.as_deref(), entry.area),
+            None => self.providers.of(None, Area::Unknown),
+        }
+    }
+
+    /// The entry of the current place in the list, as the settings hold it.
+    fn current_entry(&self) -> Option<PlaceEntry> {
+        self.settings.as_ref().and_then(places::current_entry)
+    }
+
+    /// Takes the changes of the list of places that area answers made,
+    /// for the applet to write in the order they were made.
+    pub fn take_writes(&mut self) -> Vec<PlacesWrite> {
+        std::mem::take(&mut self.writes)
+    }
+
+    /// The cache files of every provider with the kinds each keeps, which
+    /// a restore of the defaults removes.
+    pub fn removals(&self) -> Vec<(DiskCache, &'static [&'static str])> {
+        self.providers
+            .all()
+            .iter()
+            .zip(&self.disks)
+            .filter_map(|(p, d)| d.clone().map(|d| (d, p.kinds())))
+            .collect()
     }
 
     /// The error of the last round, when it failed.
@@ -470,6 +703,7 @@ impl Refresh {
     /// unit only changes what the view shows.
     pub fn settings_changed(&mut self, settings: Settings, now: Clocks) -> Option<Job> {
         let first = self.settings.is_none();
+        let old_provider = self.current_provider();
         let old = self.settings.replace(settings.clone());
         if old.as_ref().map(|o| o.refresh_minutes) != Some(settings.refresh_minutes) {
             self.schedule.interval_changed(settings.refresh_minutes);
@@ -483,29 +717,134 @@ impl Refresh {
                 None => None,
             };
         }
-        if place_changed {
-            self.model = None;
-            self.error = None;
-            // The alerts, their error and its wait were those of the old
-            // place, and say nothing of the new one.
-            self.alerts = None;
-            self.alert_error = None;
-            self.alert_wait_until = None;
-            self.round_outcome = None;
-            // The job of the old place is abandoned rather than waited for:
-            // its requests may hang for up to the timeouts of the client,
-            // and the new place should not wait behind them.
-            if let Some((_, abandoned)) = self.running.take() {
-                abandoned.store(true, Ordering::SeqCst);
-                self.schedule.abandon();
-            }
-            self.cache = Some(MemoryCache::new());
-            match self.place {
-                Some(_) => self.schedule.place_changed(now),
-                None => self.schedule.no_place(),
-            }
+        // A new source of the current place that gives it another
+        // provider is a new place for the refresh: nothing of the old
+        // provider's answers may make the model of the new one.
+        if place_changed || self.current_provider() != old_provider {
+            self.start_over(now);
         }
         self.poll(now)
+    }
+
+    /// The current place, or its provider, changed: the model, the alerts,
+    /// the errors and their waits belonged to the old one, the round that
+    /// runs and the area checks are abandoned, and the new one is asked at
+    /// once.
+    fn start_over(&mut self, now: Clocks) {
+        self.model = None;
+        self.error = None;
+        // The alerts, their error and its wait were those of the old
+        // place, and say nothing of the new one.
+        self.alerts = None;
+        self.alert_error = None;
+        self.alert_wait_until = None;
+        self.area_wait_until = None;
+        self.round_outcome = None;
+        // The job of the old place is abandoned rather than waited for:
+        // its requests may hang for up to the timeouts of the client,
+        // and the new place should not wait behind them.
+        if let Some((_, abandoned)) = self.running.take() {
+            abandoned.store(true, Ordering::SeqCst);
+        }
+        if self.schedule.is_running() {
+            self.schedule.abandon();
+        }
+        self.abandon_check();
+        self.cache = Some(MemoryCache::new());
+        match self.place {
+            Some(_) => self.schedule.place_changed(now),
+            None => self.schedule.no_place(),
+        }
+    }
+
+    /// Abandons the check of another place's area that runs, if any; its
+    /// answer is dropped when it arrives, and the next round asks again.
+    fn abandon_check(&mut self) {
+        self.to_check.clear();
+        if let Some((_, abandoned)) = self.checking.take() {
+            abandoned.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether the wait of a failed area check still runs at `now`.
+    fn area_waits(&self, now: Clocks) -> bool {
+        self.area_wait_until.is_some_and(|until| now.boot < until)
+    }
+
+    /// Applies an answer of the area of the place with place text `text`.
+    /// An answer that changes the area of an entry changes the list, which
+    /// the applet then writes. Gives whether the current place now has
+    /// another provider than before; a place that had none and gets one
+    /// does not count, since its round goes on with that provider.
+    fn answer_area(&mut self, text: &str, area: Area) -> bool {
+        let Some(settings) = self.settings.clone() else {
+            return false;
+        };
+        let before = self.current_provider();
+        let places::Outcome::Write(write) =
+            places::act(&settings, places::Action::Area(text.to_owned(), area))
+        else {
+            return false;
+        };
+        self.settings = Some(write.applied_to(&settings));
+        self.writes.push(write);
+        let after = self.current_provider();
+        before.is_some() && after != before
+    }
+
+    /// A failed area check that asks for a wait holds back every area
+    /// check until the wait ends, at most a day.
+    fn area_failed(&mut self, error: &ProviderError, now: Clocks) {
+        if let Some(seconds) = error.wait_seconds() {
+            let seconds = u64::try_from(seconds).unwrap_or(0);
+            self.area_wait_until =
+                Some(now.boot + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS)));
+        }
+    }
+
+    /// The check of the area of the next place of the list, other than the
+    /// current one, whose area is not known, when checks may be made.
+    fn next_check(&mut self, now: Clocks) -> Option<Job> {
+        if !self.providers.checks_area()
+            || self.running.is_some()
+            || self.checking.is_some()
+            || self.area_waits(now)
+        {
+            return None;
+        }
+        // A place that left the list, or whose area became known, since
+        // the end of the round is passed over.
+        let settings = self.settings.as_ref()?;
+        let asks = places::area_asks(settings);
+        let place = loop {
+            if self.to_check.is_empty() {
+                return None;
+            }
+            let text = self.to_check.remove(0);
+            if asks.contains(&text) {
+                let entry = places::my_places(settings)
+                    .into_iter()
+                    .find(|e| e.place().is_some_and(|p| p.text == text));
+                if let Some(place) = entry.and_then(|e| e.place()) {
+                    break place;
+                }
+            }
+        };
+        self.last_job += 1;
+        let abandoned = Arc::new(AtomicBool::new(false));
+        self.checking = Some((self.last_job, abandoned.clone()));
+        Some(Job {
+            work: Work::Check,
+            providers: self.providers.clone(),
+            disks: Vec::new(),
+            provider: None,
+            source: None,
+            ask_area: false,
+            place,
+            cache: MemoryCache::new(),
+            id: self.last_job,
+            abandoned,
+        })
     }
 
     /// Every setting went back to its default, which sets no place: the
@@ -528,14 +867,11 @@ impl Refresh {
         (job, self.viewed_changes)
     }
 
-    /// The cache folder's files of the provider, when there is a folder.
-    pub fn disk(&self) -> Option<&DiskCache> {
-        self.disk.as_ref()
-    }
-
-    /// The kinds of answer that the provider keeps on disk.
+    /// The kinds of answer that the provider of the current place keeps on
+    /// disk.
+    #[cfg(test)]
     pub fn kinds(&self) -> &'static [&'static str] {
-        self.provider.kinds()
+        self.shown_provider().kinds()
     }
 
     /// The clocks are read every 30 s: a suspend since the last tick starts
@@ -551,7 +887,34 @@ impl Refresh {
         if self.cache.is_none() || !self.schedule.begin(now) {
             return None;
         }
-        self.job(Work::Round, place)
+        // A round that starts abandons the checks of the other places; the
+        // end of the round asks them again.
+        self.abandon_check();
+        if self.current_provider().is_none() && !self.may_ask_area(now) {
+            // The default waits for an area that no check may ask yet: the
+            // round can ask nothing, and waits as long as the checks do.
+            let left = self
+                .area_wait_until
+                .map_or(0, |until| until.saturating_sub(now.boot).as_secs());
+            let wait_seconds = Some(i64::try_from(left).unwrap_or(i64::MAX));
+            self.schedule.finished(now, Outcome::Failure { wait_seconds });
+            return None;
+        }
+        let ask_area = self.may_ask_area(now);
+        let mut job = self.job(Work::Round, place)?;
+        job.ask_area = ask_area;
+        Some(job)
+    }
+
+    /// Whether the round of the current place asks its area first: the
+    /// area is not known, the providers tell places apart by it, and no
+    /// wait of a failed check runs.
+    fn may_ask_area(&self, now: Clocks) -> bool {
+        self.providers.checks_area()
+            && self
+                .current_entry()
+                .is_some_and(|e| e.area == Area::Unknown)
+            && !self.area_waits(now)
     }
 
     fn job(&mut self, work: Work, place: Place) -> Option<Job> {
@@ -561,8 +924,11 @@ impl Refresh {
         self.running = Some((self.last_job, abandoned.clone()));
         Some(Job {
             work,
-            provider: self.provider.clone(),
-            disk: self.disk.clone(),
+            providers: self.providers.clone(),
+            disks: self.disks.clone(),
+            provider: self.current_provider(),
+            source: self.current_entry().and_then(|e| e.source),
+            ask_area: false,
             place,
             cache,
             id: self.last_job,
@@ -588,6 +954,11 @@ impl Refresh {
     /// with an empty cache, the lost job counting as a failed round, so
     /// that it never stops for good.
     pub fn lost(&mut self, id: u64, now: Clocks) -> Option<Job> {
+        if self.checking.as_ref().is_some_and(|(c, _)| *c == id) {
+            // A lost check is asked again by the end of the next round.
+            self.checking = None;
+            return self.poll(now);
+        }
         if !self.ended(id) {
             return self.poll(now);
         }
@@ -609,6 +980,9 @@ impl Refresh {
     /// configured. A failed round leaves the model of an earlier round in
     /// place, so that the panel shows the last data with its age.
     pub fn finished(&mut self, done: Done, now: Clocks) -> Option<Job> {
+        if let Given::Check(answer) = &done.given {
+            return self.check_ended(done.id, &done.place, answer.clone(), now);
+        }
         if !self.ended(done.id) {
             return self.poll(now);
         }
@@ -622,8 +996,17 @@ impl Refresh {
             MemoryCache::new()
         });
         match done.given {
-            Given::Load { model, alerts } => {
+            Given::Load {
+                model,
+                alerts,
+                area,
+            } => {
                 if current {
+                    if let Some(area) = area {
+                        // A place that had no provider gets one: that is
+                        // no change of provider, so nothing starts over.
+                        self.answer_area(&done.place.text, area);
+                    }
                     if model.is_some() {
                         self.model = model;
                     }
@@ -633,8 +1016,50 @@ impl Refresh {
                     self.schedule.start(now);
                 }
             }
-            Given::Round(_) if !current => self.schedule.finished(now, Outcome::Discarded),
-            Given::Round(result) => {
+            Given::Round { .. } if !current => self.schedule.finished(now, Outcome::Discarded),
+            Given::Round {
+                area,
+                forecast,
+                used,
+            } => {
+                let changed = match &area {
+                    Some(Ok(known)) => self.answer_area(&done.place.text, *known),
+                    Some(Err(error)) => {
+                        self.area_failed(error, now);
+                        false
+                    }
+                    None => false,
+                };
+                // The point request of a round of the provider that decides
+                // the area answers the area as a check does: a place it
+                // does not cover takes the other provider, and the error
+                // never reaches the view.
+                let answered = match (&forecast, used) {
+                    (Some(Err(ProviderError::NotCovered { .. })), Some(index))
+                        if self.providers.answers_area(index) =>
+                    {
+                        self.answer_area(&done.place.text, Area::Outside)
+                    }
+                    (Some(Ok(_)), Some(index)) if self.providers.answers_area(index) => {
+                        self.answer_area(&done.place.text, Area::Inside)
+                    }
+                    _ => false,
+                };
+                if changed || answered {
+                    self.start_over(now);
+                    return self.poll(now);
+                }
+                let result = match (forecast, area) {
+                    (Some(result), _) => result,
+                    (None, Some(Err(error))) => Err(error),
+                    // No provider and no check that could be made: the
+                    // round fails with the error that the view already
+                    // shows, if any.
+                    (None, _) => Err(self
+                        .error
+                        .clone()
+                        .unwrap_or(ProviderError::Network)),
+                };
                 // The forecast is applied now, before the alert request,
                 // and the view shows it while that request runs.
                 let outcome = match result {
@@ -674,8 +1099,55 @@ impl Refresh {
                 // it ran may start.
                 self.schedule.finished(now, outcome);
             }
+            Given::Check(_) => {}
         }
-        self.poll(now)
+        // A round queued while this one ran starts now; only with none do
+        // the areas of the other places get asked, one at a time.
+        if let Some(job) = self.poll(now) {
+            return Some(job);
+        }
+        if self.running.is_none() && self.checking.is_none() {
+            let current = self.place.as_ref().map(|p| p.text.clone());
+            self.to_check = self
+                .settings
+                .as_ref()
+                .map(places::area_asks)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|text| Some(text) != current.as_ref())
+                .collect();
+        }
+        self.next_check(now)
+    }
+
+    /// The check of another place's area ended. An answer of a check that
+    /// was abandoned is dropped; one that says the area is kept with the
+    /// place; a failure writes nothing, and its wait holds back every
+    /// check. Then the next place is asked, unless a round is due.
+    fn check_ended(
+        &mut self,
+        id: u64,
+        place: &Place,
+        answer: Result<Area, ProviderError>,
+        now: Clocks,
+    ) -> Option<Job> {
+        if !self.checking.as_ref().is_some_and(|(c, _)| *c == id) {
+            return self.poll(now);
+        }
+        self.checking = None;
+        match answer {
+            Ok(area) => {
+                // The current place is never checked this way, so its
+                // provider stays as it is.
+                self.answer_area(&place.text, area);
+            }
+            Err(error) => {
+                // The place stays to be asked by the end of the next round.
+                crate::log(&format!("area check failed: {}", error.kind()));
+                self.area_failed(&error, now);
+            }
+        }
+        self.poll(now).or_else(|| self.next_check(now))
     }
 
     /// Whether the round that just asked for the forecast may also ask for
@@ -683,7 +1155,8 @@ impl Refresh {
     /// error runs. A fresh alert answer needs no request; the provider
     /// then gives its list again from the cache.
     fn alerts_may_be_asked(&self, now: Clocks) -> bool {
-        self.provider.alerts().is_some()
+        self.current_provider()
+            .is_some_and(|i| self.providers.all()[i].alerts().is_some())
             && self.alert_wait_until.is_none_or(|until| now.boot >= until)
     }
 

@@ -11,7 +11,8 @@
 
 use serde::Serialize;
 
-use crate::config::{CurrentWrite, PlaceEntry, PlacesWrite, Settings};
+use crate::config::{CurrentWrite, KeyWrite, PlaceEntry, PlacesWrite, Settings};
+use crate::provider::{self, Area};
 
 /// The most places the list holds; a longer list would not fit the page.
 pub const MOST_PLACES: usize = 10;
@@ -65,6 +66,7 @@ pub fn my_places(settings: &Settings) -> Vec<PlaceEntry> {
                 name: settings.place_name.clone(),
                 latitude,
                 longitude,
+                ..PlaceEntry::default()
             },
         );
     }
@@ -123,6 +125,16 @@ pub enum Action {
     /// A forecast for the current place came with the name of a place
     /// nearby.
     Nearby(String),
+    /// Give the entry at this index of the list this source: the identity
+    /// text of a provider, or none for the default.
+    // Only the tests choose a source until the page has its controls.
+    #[cfg_attr(not(test), allow(dead_code))]
+    SetSource(usize, Option<&'static str>),
+    /// Make this the source that added places start at.
+    #[cfg_attr(not(test), allow(dead_code))]
+    SetNewPlaceSource(Option<&'static str>),
+    /// The area check of the place with this place text answered.
+    Area(String, Area),
 }
 
 /// What an action does.
@@ -130,6 +142,8 @@ pub enum Action {
 pub enum Outcome {
     /// It changes these keys, which are written together.
     Write(PlacesWrite),
+    /// It changes this one key alone.
+    Key(KeyWrite),
     /// It changes no key, so nothing is written.
     Nothing,
     /// A place could not be added since the list is full; the page shows
@@ -151,6 +165,14 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
             if list.len() >= MOST_PLACES {
                 return Outcome::Full;
             }
+            // A new place starts at the source the user chose for new
+            // places, with its area not known, so that the next round asks
+            // it.
+            let entry = PlaceEntry {
+                source: settings.new_place_source.clone(),
+                area: Area::Unknown,
+                ..entry
+            };
             list.push(entry.clone());
             Outcome::Write(PlacesWrite {
                 places: Some(list),
@@ -201,7 +223,87 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
                 _ => Outcome::Nothing,
             }
         }
+        Action::SetSource(index, source) => {
+            let Some(entry) = list.get_mut(index) else {
+                return Outcome::Nothing;
+            };
+            // The source that has no forecast outside its area cannot be
+            // chosen for a place known to be outside it, and choosing the
+            // source a place already has writes nothing.
+            let refused = source.is_some_and(|s| !provider::allowed(s, entry.area));
+            if refused || entry.source.as_deref() == source {
+                return Outcome::Nothing;
+            }
+            entry.source = source.map(str::to_owned);
+            Outcome::Write(PlacesWrite {
+                places: Some(list),
+                current: CurrentWrite::Kept,
+            })
+        }
+        Action::SetNewPlaceSource(source) => {
+            if settings.new_place_source.as_deref() == source {
+                Outcome::Nothing
+            } else {
+                Outcome::Key(KeyWrite::NewPlaceSource(source))
+            }
+        }
+        Action::Area(text, area) => {
+            let Some(entry) = list.iter_mut().find(|e| text_of(e).as_ref() == Some(&text)) else {
+                // The place left the list while its check ran.
+                return Outcome::Nothing;
+            };
+            if area == Area::Unknown || entry.area == area {
+                return Outcome::Nothing;
+            }
+            entry.area = area;
+            // A place outside the area cannot keep the source that has no
+            // forecast there; it goes back to the default, which gives it
+            // the provider of its area.
+            if entry
+                .source
+                .as_deref()
+                .is_some_and(|s| !provider::allowed(s, area))
+            {
+                entry.source = None;
+            }
+            Outcome::Write(PlacesWrite {
+                places: Some(list),
+                current: CurrentWrite::Kept,
+            })
+        }
     }
+}
+
+/// The entry of the shown list that is the current place, when a place
+/// is set.
+pub fn current_entry(settings: &Settings) -> Option<PlaceEntry> {
+    let current = current_text(settings)?;
+    my_places(settings)
+        .into_iter()
+        .find(|e| text_of(e).as_ref() == Some(&current))
+}
+
+/// The identity of the provider of the current place, or none with no
+/// place or while the default waits for the area.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn provider(settings: &Settings) -> Option<&'static str> {
+    current_entry(settings)?.provider()
+}
+
+/// The place texts of the places whose area the next round asks, in the
+/// order it asks them: the current place first, then the others in the
+/// order of the list.
+pub fn area_asks(settings: &Settings) -> Vec<String> {
+    let current = current_text(settings);
+    let unknown: Vec<String> = my_places(settings)
+        .iter()
+        .filter(|e| e.area == Area::Unknown)
+        .filter_map(text_of)
+        .collect();
+    let (first, others): (Vec<String>, Vec<String>) = unknown
+        .into_iter()
+        .partition(|text| Some(text) == current.as_ref());
+    first.into_iter().chain(others).collect()
 }
 
 /// Whether the list shows the current place only because the file does
