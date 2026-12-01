@@ -160,6 +160,40 @@ pub struct Metrics {
     pub text: TextStyle,
 }
 
+impl Metrics {
+    /// How many pixels a weather file is drawn past the icon box on each
+    /// side.
+    ///
+    /// sundog's weather files are 64 by 64 with an empty margin round the
+    /// drawing, which spans about 49 of the 64 units. Drawn in the box as
+    /// they are, they look smaller than the theme's symbolic icons of the
+    /// panel's other applets, which fill their box. Drawn larger by 64/49,
+    /// the drawing itself fills the box: that is 15/98 of the box more on
+    /// each side, rounded to the nearest pixel with a half rounded up. It
+    /// is held to the padding across the panel, so that no padding falls
+    /// below zero.
+    pub fn file_growth(self) -> u16 {
+        // Rounding n * 15 / 98 to the nearest whole number, a half up, in
+        // whole numbers: floor((30 n + 98) / 196).
+        let growth = (u32::from(self.icon) * 30 + 98) / 196;
+        growth.min(u32::from(self.padding_across)) as u16
+    }
+
+    /// The sizes for drawing one of sundog's weather files: the file larger
+    /// than the box by the growth on each side, and each padding smaller by
+    /// the same amount, so that the panel button keeps its size. The text
+    /// style is the same.
+    pub fn for_weather_file(self) -> Metrics {
+        let growth = self.file_growth();
+        Metrics {
+            icon: self.icon + 2 * growth,
+            padding_along: self.padding_along - growth,
+            padding_across: self.padding_across - growth,
+            text: self.text,
+        }
+    }
+}
+
 /// The smallest and largest icon that a custom panel size gives. Below 16
 /// pixels a symbolic icon is no longer readable, and above 128 the button
 /// would be larger than any panel COSMIC offers.
@@ -239,6 +273,52 @@ mod tests {
             read(Some("Custom(40)"), None, None).size,
             PanelSize::Custom(40)
         );
+    }
+
+    // A weather file is drawn larger than the icon box by about 64/49 and
+    // the paddings shrink to match. Each named size and the custom sizes
+    // around the steps of the rounding and the cap give the growth on each
+    // side, the drawn size and the two paddings of the size table: 7.35 at
+    // Custom(48) rounds down to 7, 7.5 at Custom(49) rounds up to 8, and
+    // from Custom(56) on the growth stays at 8, the padding across. For
+    // every one, the button is as large as with the icon box and the
+    // paddings of the plain table.
+    #[test]
+    fn a_weather_file_is_drawn_past_the_box_with_smaller_paddings() {
+        let cases = [
+            ("XS", 2, 20, 6, 4),
+            ("S", 3, 26, 7, 5),
+            ("M", 4, 32, 8, 4),
+            ("L", 5, 42, 9, 5),
+            ("XL", 7, 62, 9, 5),
+            ("Custom(16)", 2, 20, 10, 6),
+            ("Custom(40)", 6, 52, 6, 2),
+            ("Custom(48)", 7, 62, 5, 1),
+            ("Custom(49)", 8, 65, 4, 0),
+            ("Custom(56)", 8, 72, 4, 0),
+            ("Custom(400)", 8, 144, 4, 0),
+        ];
+        for (text, growth, drawn, along, across) in cases {
+            let boxed = read(Some(text), None, None).size.metrics();
+            assert_eq!(boxed.file_growth(), growth, "{text}");
+            let file = boxed.for_weather_file();
+            assert_eq!(
+                (file.icon, file.padding_along, file.padding_across),
+                (drawn, along, across),
+                "{text}"
+            );
+            assert_eq!(file.text, boxed.text, "{text}");
+            assert_eq!(
+                file.icon + 2 * file.padding_along,
+                boxed.icon + 2 * boxed.padding_along,
+                "{text}"
+            );
+            assert_eq!(
+                file.icon + 2 * file.padding_across,
+                boxed.icon + 2 * boxed.padding_across,
+                "{text}"
+            );
+        }
     }
 
     // Each of the four screen edges is read as itself.

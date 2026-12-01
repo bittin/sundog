@@ -24,7 +24,7 @@ use crate::config::{
 use crate::disk_cache::{self, DiskCache};
 use crate::geocoder::{self, Geocoder};
 use crate::links;
-use crate::panel::{Metrics, PanelInputs, TextStyle};
+use crate::panel::{Anchor, Metrics, PanelInputs, TextStyle};
 use crate::places;
 use crate::popup::{self, ForecastView, Page};
 use crate::provider::alerts::Level;
@@ -529,17 +529,7 @@ impl cosmic::Application for Sundog {
             )),
             _ => None,
         };
-        let content = button_content(applet_window::layout(anchor), metrics, &shown, badged);
-        let (horizontal, vertical) = applet_window::button_padding(anchor, metrics);
-        let button = widget::button::custom(
-            widget::container(content)
-                .align_x(Alignment::Center)
-                .align_y(Alignment::Center),
-        )
-        .padding([vertical, horizontal])
-        .class(button_class())
-        // The popup toggles on the press, not on the release.
-        .on_press_down_with_rectange(|_, bounds| Message::Pressed(bounds));
+        let button = panel_button(anchor, metrics, &shown, badged);
 
         let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
         // The lines are one text, so that the tooltip reads as one block
@@ -1428,6 +1418,42 @@ fn button_parts(_shown: &view::Panel) -> Vec<ButtonPart> {
     vec![ButtonPart::WeatherIcon, ButtonPart::Text]
 }
 
+/// The panel button for the panel sizes `metrics`: its content, centred,
+/// inside the paddings, pressed to open or close the popup.
+fn panel_button(
+    anchor: Anchor,
+    metrics: Metrics,
+    shown: &view::Panel,
+    badged: Option<widget::icon::Handle>,
+) -> widget::Button<'static, Message> {
+    let drawn = drawn_metrics(metrics, shown, badged.is_some());
+    let content = button_content(applet_window::layout(anchor), drawn, shown, badged);
+    let (horizontal, vertical) = applet_window::button_padding(anchor, drawn);
+    widget::button::custom(
+        widget::container(content)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center),
+    )
+    .padding([vertical, horizontal])
+    .class(button_class())
+    // The popup toggles on the press, not on the release.
+    .on_press_down_with_rectange(|_, bounds| Message::Pressed(bounds))
+}
+
+/// The icon size and paddings that the button is drawn with. A weather
+/// file, plain or in its frame with the alert badge, has an empty margin
+/// round its drawing, so it is drawn past the icon box and takes that room
+/// from the paddings. The theme's symbolic warning icon fills its box as it
+/// is, so it keeps the box and the paddings. Either way the button has the
+/// same size, and a badge that blinks on the warning icon does not make the
+/// button jump.
+fn drawn_metrics(metrics: Metrics, shown: &view::Panel, badged: bool) -> Metrics {
+    match (badged, shown.icon) {
+        (true, _) | (false, view::Icon::File(_)) => metrics.for_weather_file(),
+        (false, view::Icon::Theme(_)) => metrics,
+    }
+}
+
 /// What the panel button holds: its parts, 4 px apart. On a panel along the
 /// top or bottom they stand in a row; on a panel at the side, in a column,
 /// each under the one before. With `badged`, the weather icon is drawn from
@@ -1527,7 +1553,7 @@ mod spacing_tests;
 mod tests {
     use super::*;
 
-    use crate::panel::{Anchor, PanelSize};
+    use crate::panel::PanelSize;
     use crate::test_provider::{Almanac, Silent};
     use crate::units::Unit;
     use cosmic::Application;
@@ -2549,22 +2575,148 @@ mod tests {
     /// The bounds of the parts of the button's content, in the order they
     /// are drawn, laid out for `layout` at the panel size `size`.
     fn laid_out_parts(layout: Layout, size: PanelSize, shown: &view::Panel) -> Vec<Rectangle> {
+        let drawn = drawn_metrics(size.metrics(), shown, false);
         leaves(&layout_in(
-            button_content(layout, size.metrics(), shown, None),
+            button_content(layout, drawn, shown, None),
             f32::INFINITY,
         ))
+    }
+
+    /// The weather icon of `shown` in its frame with the alert badge.
+    fn badged_handle(shown: &view::Panel) -> widget::icon::Handle {
+        let file = view::badged_file(shown.icon);
+        let bytes = crate::icons::badged(crate::icons::bytes(file).unwrap(), "#E5484D", "#1B1B1B");
+        widget::icon::from_svg_bytes(bytes)
     }
 
     /// The bounds of the parts of the button's content with the weather
     /// icon drawn in its badged frame.
     fn laid_out_badged(layout: Layout, size: PanelSize, shown: &view::Panel) -> Vec<Rectangle> {
-        let file = view::badged_file(shown.icon);
-        let bytes = crate::icons::badged(crate::icons::bytes(file).unwrap(), "#E5484D", "#1B1B1B");
-        let handle = widget::icon::from_svg_bytes(bytes);
+        let drawn = drawn_metrics(size.metrics(), shown, true);
         leaves(&layout_in(
-            button_content(layout, size.metrics(), shown, Some(handle)),
+            button_content(layout, drawn, shown, Some(badged_handle(shown))),
             f32::INFINITY,
         ))
+    }
+
+    /// The size of the whole panel button, paddings included, on a panel
+    /// at `anchor` of the size `size`, in the plain or the badged frame.
+    fn laid_out_button(anchor: Anchor, size: PanelSize, shown: &view::Panel, badged: bool) -> Size {
+        let handle = badged.then(|| badged_handle(shown));
+        layout_in(
+            panel_button(anchor, size.metrics(), shown, handle).into(),
+            f32::INFINITY,
+        )
+        .size()
+    }
+
+    /// The length of `size` in the direction in which the button's parts
+    /// stand one after the other: the width of a row, the height of a
+    /// column.
+    fn stacked_length(layout: Layout, size: Size) -> f32 {
+        match layout {
+            Layout::Row => size.width,
+            Layout::Column => size.height,
+        }
+    }
+
+    /// The paddings (horizontal, vertical) of the laid-out button `button`
+    /// round its parts: the space before the first part along the row or
+    /// the column, and half of what the button has across it beyond its
+    /// largest part.
+    fn laid_out_padding(layout: Layout, button: Size, parts: &[Rectangle]) -> (f32, f32) {
+        let widest = parts.iter().map(|p| p.width).fold(0.0, f32::max);
+        let tallest = parts.iter().map(|p| p.height).fold(0.0, f32::max);
+        match layout {
+            Layout::Row => (parts[0].x, (button.height - tallest) / 2.0),
+            Layout::Column => ((button.width - widest) / 2.0, parts[0].y),
+        }
+    }
+
+    // On a top and a left panel of each named size and of the custom sizes
+    // 16, 40, 48, 49, 56 and 400, the button draws a weather file at the
+    // icon box plus twice the growth, inside paddings smaller by the
+    // growth, and the theme's warning icon at the box inside the paddings
+    // of the plain size table. Along the row or the column the two buttons
+    // are equally long, and the window starts at the box plus twice the
+    // plain paddings.
+    #[test]
+    fn a_weather_file_is_drawn_past_the_box_and_the_warning_icon_at_it() {
+        let panels = alert_panels();
+        let unmarked = |shown: &view::Panel| view::Panel {
+            mark: None,
+            ..shown.clone()
+        };
+        // The two buttons differ only in the icon, so that their lengths
+        // can be compared.
+        let file = unmarked(&panels[0]);
+        assert!(matches!(file.icon, view::Icon::File(_)), "{file:?}");
+        let warning = view::Panel {
+            icon: panels[1].icon,
+            ..file.clone()
+        };
+        assert_eq!(warning.icon, view::Icon::Theme("dialog-warning-symbolic"));
+        // Each size with the drawn size of a weather file and its paddings
+        // along and across the panel.
+        let sizes = [
+            (PanelSize::XS, 20, 6, 4),
+            (PanelSize::S, 26, 7, 5),
+            (PanelSize::M, 32, 8, 4),
+            (PanelSize::L, 42, 9, 5),
+            (PanelSize::XL, 62, 9, 5),
+            (PanelSize::Custom(16), 20, 10, 6),
+            (PanelSize::Custom(40), 52, 6, 2),
+            (PanelSize::Custom(48), 62, 5, 1),
+            (PanelSize::Custom(49), 65, 4, 0),
+            (PanelSize::Custom(56), 72, 4, 0),
+            (PanelSize::Custom(400), 144, 4, 0),
+        ];
+        for anchor in [Anchor::Top, Anchor::Left] {
+            let layout = applet_window::layout(anchor);
+            for (size, drawn, along, across) in sizes {
+                let boxed = size.metrics();
+                let grown = Metrics {
+                    icon: drawn,
+                    padding_along: along,
+                    padding_across: across,
+                    text: boxed.text,
+                };
+                let mut lengths = Vec::new();
+                for (shown, expected) in [(&file, grown), (&warning, boxed)] {
+                    let button = laid_out_button(anchor, size, shown, false);
+                    let parts = leaves(&layout_in(
+                        panel_button(anchor, boxed, shown, None).into(),
+                        f32::INFINITY,
+                    ));
+                    let side = f32::from(expected.icon);
+                    assert_eq!((parts[0].width, parts[0].height), (side, side), "{size:?}");
+                    let (horizontal, vertical) = applet_window::button_padding(anchor, expected);
+                    assert_eq!(
+                        laid_out_padding(layout, button, &parts),
+                        (f32::from(horizontal), f32::from(vertical)),
+                        "{anchor:?} {size:?} {shown:?}"
+                    );
+                    lengths.push(stacked_length(layout, button));
+                }
+                assert_eq!(lengths[0], lengths[1], "{anchor:?} {size:?}");
+                let (horizontal, vertical) = applet_window::button_padding(anchor, boxed);
+                let first = applet_window::window_settings(&PanelInputs {
+                    size,
+                    anchor,
+                    ..PanelInputs::default()
+                })
+                .size;
+                let icon = f32::from(boxed.icon);
+                assert_eq!(
+                    first,
+                    Size::new(
+                        icon + 2.0 * f32::from(horizontal),
+                        icon + 2.0 * f32::from(vertical)
+                    ),
+                    "{anchor:?} {size:?}"
+                );
+            }
+        }
     }
 
     // With the Dallas Freeze Warning active, the panel button holds the
@@ -2573,7 +2725,10 @@ mod tests {
     // round (where the weather icon is the theme's warning icon), and with
     // a forecast after a failed round. No second icon stands beside the
     // weather icon, in either frame: the badged frame takes the icon's
-    // place at its size, and the parts sit where they sit with no alert.
+    // place, and where the plain frame is a weather file the parts sit
+    // where they sit with no alert. The badged frame of the warning icon is
+    // a weather file, drawn at the weather file's size, and the button
+    // keeps its length along the row or the column.
     #[test]
     fn with_an_active_alert_the_button_holds_one_icon_and_the_text() {
         let panels = alert_panels();
@@ -2588,20 +2743,32 @@ mod tests {
         for anchor in [Anchor::Top, Anchor::Left] {
             let layout = applet_window::layout(anchor);
             for size in [PanelSize::S, PanelSize::XL] {
-                let side = f32::from(size.metrics().icon);
                 for shown in &panels {
                     let unmarked = view::Panel {
                         mark: None,
                         ..shown.clone()
                     };
                     let before = laid_out_parts(layout, size, &unmarked);
-                    for parts in [
-                        laid_out_parts(layout, size, shown),
-                        laid_out_badged(layout, size, shown),
+                    let length =
+                        stacked_length(layout, laid_out_button(anchor, size, &unmarked, false));
+                    for (parts, badged) in [
+                        (laid_out_parts(layout, size, shown), false),
+                        (laid_out_badged(layout, size, shown), true),
                     ] {
+                        let side = f32::from(drawn_metrics(size.metrics(), shown, badged).icon);
                         assert_eq!(parts.len(), 2, "{anchor:?} {shown:?}");
-                        assert_eq!(parts, before, "{anchor:?} {shown:?}");
                         assert_eq!((parts[0].width, parts[0].height), (side, side));
+                        if drawn_metrics(size.metrics(), shown, badged)
+                            == drawn_metrics(size.metrics(), &unmarked, false)
+                        {
+                            assert_eq!(parts, before, "{anchor:?} {shown:?}");
+                        }
+                        let button = laid_out_button(anchor, size, shown, badged);
+                        assert_eq!(
+                            stacked_length(layout, button),
+                            length,
+                            "{anchor:?} {shown:?}"
+                        );
                     }
                 }
             }
