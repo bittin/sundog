@@ -126,6 +126,9 @@ pub(super) const HIGH_LOW_GAP: f32 = SPACE_XXXS;
 /// The room above and under the icon of a day, which keeps the icon clear
 /// of the day's name and of the high and the low.
 pub(super) const DAY_ICON_MARGIN: f32 = SPACE_XXXS;
+/// The room between a day's icon and the tooltip with its condition under
+/// it.
+pub(super) const DAY_TOOLTIP_GAP: f32 = SPACE_XXXS;
 /// The track of a day's bar: the room above it, its height and corner
 /// radius, and how far it stays from each side of its column.
 pub(super) const BAR_ABOVE: f32 = SPACE_XXS;
@@ -765,13 +768,30 @@ fn day_column(day: &DayView) -> Element<'static, Message> {
         .align_y(Alignment::Center);
     let column = widget::column::with_capacity(5)
         .push(text_at(day.day.clone(), DAY_NAME_SIZE).font(cosmic::font::bold()))
-        .push(widget::container(file_icon(day.icon, DAY_ICON)).padding([DAY_ICON_MARGIN, 0.0]))
+        .push(widget::container(day_icon(day)).padding([DAY_ICON_MARGIN, 0.0]))
         .push(high_low)
         .push(widget::container(bar_track(day.bar)).padding([BAR_ABOVE, 0.0, BAR_BELOW, 0.0]))
         .push(chance_line(day.precipitation.as_deref()))
         .align_x(Alignment::Center)
         .width(Length::FillPortion(1));
     column.into()
+}
+
+/// A day's icon with a tooltip that names its condition, since the icons
+/// alone are hard to tell apart at this size. Only the icon's own box is
+/// the hover area. The tooltip waits as long as the panel's does, so that
+/// a pointer that crosses the row does not flash every day's words, and
+/// shows under the icon in libcosmic's tooltip style, kept inside the
+/// popup by the toolkit.
+fn day_icon(day: &DayView) -> Element<'static, Message> {
+    widget::tooltip(
+        file_icon(day.icon, DAY_ICON),
+        widget::text(day.tooltip),
+        widget::tooltip::Position::Bottom,
+    )
+    .gap(DAY_TOOLTIP_GAP)
+    .delay(super::TOOLTIP_DELAY)
+    .into()
 }
 
 /// The track under a day's high and low, and on it the bar of the day's
@@ -1051,6 +1071,179 @@ mod tests {
         assert_eq!(track.height, BAR_HEIGHT);
         assert_eq!(chance.y, bottom(track) + BAR_BELOW, "{parts:?}");
         assert_eq!(node.bounds().height, bottom(chance));
+    }
+
+    /// A tooltip as it is drawn: its box and its words.
+    #[derive(Debug)]
+    struct ShownTooltip {
+        bounds: cosmic::iced::Rectangle,
+        words: Vec<String>,
+    }
+
+    /// What a pointer brings up that comes to rest on the middle of the
+    /// part `part` of `element`, laid out `width` wide, and stays there for
+    /// `rest`: the tooltip, if one shows, as the toolkit asks the element
+    /// again when the redraw that a tooltip asks for comes. Also the
+    /// messages that the pointer sent, which should be none.
+    fn tooltip_after_rest(
+        element: impl Fn() -> Element<'static, Message>,
+        width: f32,
+        part: usize,
+        rest: std::time::Duration,
+    ) -> (Option<ShownTooltip>, usize) {
+        use crate::applet::tests::{layout_in, leaves};
+        use cosmic::iced::advanced::graphics::text::Text;
+        use cosmic::iced::core::widget::Tree;
+        use cosmic::iced::core::{
+            Event, Font, Pixels, Point, Size, Vector, clipboard, layout, mouse, renderer,
+        };
+
+        let parts = leaves(&layout_in(element(), width));
+        let target = parts[part];
+        let at = Point::new(
+            target.x + target.width / 2.0,
+            target.y + target.height / 2.0,
+        );
+        let mut element = element();
+        let mut tree = Tree::new(element.as_widget());
+        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let limits = layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        let node = element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits);
+        let viewport = cosmic::iced::Rectangle::with_size(Size::new(1000.0, 1000.0));
+        let mut messages = Vec::new();
+        let mut moved = |tree: &mut Tree, element: &mut Element<'static, Message>| {
+            let mut shell = cosmic::iced::core::Shell::new(&mut messages);
+            element.as_widget_mut().update(
+                tree,
+                &Event::Mouse(mouse::Event::CursorMoved { position: at }),
+                layout::Layout::new(&node),
+                mouse::Cursor::Available(at),
+                &renderer,
+                &mut clipboard::Null,
+                &mut shell,
+                &viewport,
+            );
+        };
+        moved(&mut tree, &mut element);
+        std::thread::sleep(rest);
+        moved(&mut tree, &mut element);
+
+        let theme = cosmic::Theme::dark();
+        let shown = element
+            .as_widget_mut()
+            .overlay(
+                &mut tree,
+                layout::Layout::new(&node),
+                &renderer,
+                &viewport,
+                Vector::ZERO,
+            )
+            .map(|mut overlay| {
+                let laid_out = overlay.as_overlay_mut().layout(&renderer, viewport.size());
+                let style = renderer::Style {
+                    icon_color: Color::WHITE,
+                    text_color: Color::WHITE,
+                    scale_factor: 1.0,
+                };
+                overlay.as_overlay().draw(
+                    &mut renderer,
+                    &theme,
+                    &style,
+                    layout::Layout::new(&laid_out),
+                    mouse::Cursor::Available(at),
+                );
+                // The overlays of a widget tree come as groups that span
+                // the whole window; the tooltip's box is the first node in
+                // them that does not.
+                let mut tooltip = &laid_out;
+                while tooltip.bounds().size() == viewport.size()
+                    && let Some(inner) = tooltip.children().first()
+                {
+                    tooltip = inner;
+                }
+                (tooltip.bounds(), ())
+            });
+        let shown = shown.map(|(bounds, ())| {
+            let mut words = Vec::new();
+            for layer in renderer.layers() {
+                for drawn in layer.text.iter().flat_map(|item| item.as_slice()) {
+                    if let Text::Paragraph { paragraph, .. } = drawn
+                        && let Some(paragraph) = paragraph.upgrade()
+                    {
+                        let lines = paragraph.buffer().lines.iter().map(|line| line.text());
+                        words.push(lines.collect::<Vec<_>>().join("\n"));
+                    }
+                }
+            }
+            ShownTooltip { bounds, words }
+        });
+        (shown, messages.len())
+    }
+
+    // A pointer that rests on a day's icon for the 100 ms of the panel's
+    // tooltip brings up a tooltip with the name of the day's condition,
+    // 4 px under the icon; at 50 ms there is none yet. A pointer that rests
+    // as long on the day's name, its high, its low, its bar or its chance
+    // brings up nothing, so only the icon is wrapped. The pointer sends no
+    // message, since the tooltip is no press target and changes nothing.
+    // A pointer that rests on any part of an hour's column or of a day's
+    // text block brings up nothing either: only the row of the days has
+    // tooltips.
+    #[test]
+    fn only_a_day_icon_shows_its_condition_under_it_after_a_rest() {
+        use crate::applet::tests::{layout_in, leaves};
+        use std::time::Duration;
+
+        let mut day = denver_page().daily[0].clone();
+        day.bar = None;
+        day.precipitation = Some("40%".to_owned());
+        assert_eq!(day.icon, "mostly_clear-day.svg");
+        assert_eq!(day.tooltip, "Mostly clear");
+        let column = || day_column(&day);
+        let parts = leaves(&layout_in(column(), 76.8));
+        // The day's name, its icon, the high, the low, the empty track and
+        // the chance.
+        assert_eq!(parts.len(), 6, "{parts:?}");
+        let icon = parts[1];
+        assert_eq!((icon.width, icon.height), (42.0, 42.0));
+
+        let (early, sent) = tooltip_after_rest(column, 76.8, 1, Duration::from_millis(50));
+        assert!(early.is_none(), "{early:?}");
+        assert_eq!(sent, 0);
+        let (late, sent) = tooltip_after_rest(column, 76.8, 1, Duration::from_millis(120));
+        let late = late.expect("the tooltip shows after the rest");
+        assert_eq!(late.words, ["Mostly clear"]);
+        assert_eq!(late.bounds.y, icon.y + icon.height + 4.0, "{late:?}");
+        assert_eq!(sent, 0);
+
+        for part in [0, 2, 3, 4, 5] {
+            let (shown, sent) = tooltip_after_rest(column, 76.8, part, Duration::from_millis(120));
+            assert!(shown.is_none(), "part {part}: {shown:?}");
+            assert_eq!(sent, 0);
+        }
+
+        // The icons of the hourly strip and of the text forecast of the
+        // days get no tooltip.
+        let page = denver_page();
+        let hour = page.hourly[0].clone();
+        let block = page.daily_texts[0].clone();
+        let hour_column = || hour_column(&hour);
+        let text_block = || text_block(&block);
+        for (name, width) in [("hour", 60.0), ("block", CONTENT_WIDTH)] {
+            let element: &dyn Fn() -> Element<'static, Message> = match name {
+                "hour" => &hour_column,
+                _ => &text_block,
+            };
+            let parts = leaves(&layout_in(element(), width));
+            assert!(parts.len() > 1, "{name}: {parts:?}");
+            for part in 0..parts.len() {
+                let (shown, _) =
+                    tooltip_after_rest(element, width, part, Duration::from_millis(120));
+                assert!(shown.is_none(), "{name} part {part}: {shown:?}");
+            }
+        }
     }
 
     // A header taller than one line, as when a long place name or warning

@@ -19,7 +19,7 @@ use serde::Serialize;
 
 use crate::icons;
 use crate::provider::alerts::{Alert, AlertList, Level};
-use crate::provider::{DailyEntry, Forecast, HourlyEntry, ProviderError, Source};
+use crate::provider::{Condition, DailyEntry, Forecast, HourlyEntry, ProviderError, Source};
 use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
 use crate::view;
@@ -350,6 +350,9 @@ pub struct DayView {
     pub day: String,
     /// The day's icon file, always the daytime one.
     pub icon: &'static str,
+    /// The words shown when the pointer rests on the icon: the name of the
+    /// day's condition, the same words the panel's tooltip uses.
+    pub tooltip: &'static str,
     /// The high and the low without the unit's letter.
     pub high: String,
     pub low: String,
@@ -792,11 +795,20 @@ fn day_view(entry: &DailyEntry, today: Option<Date>, unit: Unit, bar: Option<Bar
         // A day's icon is always the daytime one: the column stands for the
         // whole day, not for the hour that is under way.
         icon: icons::entry(entry.condition, true),
+        tooltip: day_tooltip(entry.condition),
         high: degrees(entry.temp_high_c, unit),
         low: degrees(entry.temp_low_c, unit),
         precipitation: chance(entry.precip_chance_pct),
         bar,
     }
+}
+
+/// The tooltip of a day's icon: the name of its condition. The words come
+/// from the condition, not from the icon's file name or the forecast's own
+/// text of the day, so that one icon always has the same words, and the
+/// words tell every icon from the others.
+pub fn day_tooltip(condition: Condition) -> &'static str {
+    condition.text()
 }
 
 /// The bar of each of `days`, in the same order. The scale runs from the
@@ -1647,6 +1659,92 @@ mod tests {
             "{firsts:?}"
         );
         assert_eq!(notes.len(), 2, "both a row and the note occur");
+    }
+
+    // For every expected forecast page in both units, each day's icon has
+    // the tooltip of the expected page: the name of the day's condition,
+    // such as `Mostly clear` for `mostly_clear-day.svg`, never the file's
+    // name or the forecast's own words for the day. A page with no row has
+    // no tooltip at all.
+    #[test]
+    fn every_day_icon_has_the_expected_tooltip() {
+        let mut cases = FORECAST_CASES.to_vec();
+        cases.push("denver-week-later-failed-24h");
+        let mut tooltips = 0;
+        each_forecast_case(&cases, |name, view, expected| {
+            let want: Vec<&str> = expected["daily"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|day| day["tooltip"].as_str().unwrap())
+                .collect();
+            let got: Vec<&str> = view.daily.iter().map(|day| day.tooltip).collect();
+            assert_eq!(got, want, "{name}");
+            tooltips += got.len();
+        });
+        assert!(tooltips > 0, "some page has a row of days");
+    }
+
+    // Each condition gives its own words as the tooltip of a day's icon,
+    // `Unknown` among them, and no two conditions give the same words, so
+    // that the tooltip tells every icon from the others.
+    #[test]
+    fn each_condition_gives_its_own_day_tooltip() {
+        let words = [
+            (Condition::Clear, "Clear"),
+            (Condition::MostlyClear, "Mostly clear"),
+            (Condition::PartlyCloudy, "Partly cloudy"),
+            (Condition::MostlyCloudy, "Mostly cloudy"),
+            (Condition::Cloudy, "Cloudy"),
+            (Condition::WindyClear, "Clear and windy"),
+            (Condition::WindyMostlyClear, "Mostly clear and windy"),
+            (Condition::WindyPartlyCloudy, "Partly cloudy and windy"),
+            (Condition::WindyMostlyCloudy, "Mostly cloudy and windy"),
+            (Condition::WindyCloudy, "Cloudy and windy"),
+            (Condition::Fog, "Fog"),
+            (Condition::Haze, "Haze"),
+            (Condition::Smoke, "Smoke"),
+            (Condition::Dust, "Dust"),
+            (Condition::Showers, "Showers"),
+            (Condition::ShowersMostlyClear, "Showers, mostly clear"),
+            (Condition::Hot, "Hot"),
+            (Condition::Cold, "Cold"),
+            (Condition::Unknown, "Unknown"),
+            (Condition::Rain, "Rain"),
+            (Condition::FreezingRain, "Freezing rain"),
+            (Condition::RainFreezingRain, "Rain and freezing rain"),
+            (Condition::Snow, "Snow"),
+            (Condition::RainSnow, "Rain and snow"),
+            (Condition::Blizzard, "Blizzard"),
+            (Condition::Sleet, "Sleet"),
+            (Condition::RainSleet, "Rain and sleet"),
+            (Condition::SnowSleet, "Snow and sleet"),
+            (Condition::SnowFreezingRain, "Snow and freezing rain"),
+            (Condition::Graupel, "Graupel"),
+            (Condition::Thunderstorm, "Thunderstorm"),
+            (
+                Condition::ThunderstormPartlyCloudy,
+                "Thunderstorm, partly cloudy",
+            ),
+            (
+                Condition::ThunderstormMostlyClear,
+                "Thunderstorm, mostly clear",
+            ),
+            (Condition::Tornado, "Tornado"),
+            (Condition::Hurricane, "Hurricane"),
+            (Condition::TropicalStorm, "Tropical storm"),
+            (Condition::Severe, "Severe weather"),
+        ];
+        assert_eq!(words.len(), Condition::ALL.len());
+        for condition in Condition::ALL {
+            let rows = words.iter().filter(|(named, _)| *named == condition);
+            assert_eq!(rows.count(), 1, "{condition:?} is in the table once");
+        }
+        for (condition, text) in words {
+            assert_eq!(day_tooltip(condition), text, "{condition:?}");
+        }
+        let distinct: BTreeSet<&str> = Condition::ALL.into_iter().map(day_tooltip).collect();
+        assert_eq!(distinct.len(), Condition::ALL.len(), "{distinct:?}");
     }
 
     // The bars are worked out from the forecast's values in °C, so each

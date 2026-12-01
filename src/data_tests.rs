@@ -288,7 +288,9 @@ fn the_answer_at_the_ends_of_the_ranges_is_a_derived_search_answer() {
     assert_eq!(lines[3].1, live.meta["url"]);
 }
 
-/// Every icon of a forecast page, each taken out of the page.
+/// Every icon of a forecast page, each taken out of the page. The tooltip
+/// of a day's icon is taken out with it: it names the condition that the
+/// icon is drawn for, so it changes wherever the icon does.
 fn take_icons(page: &mut Value) -> Vec<String> {
     let view = &mut page["view"];
     let mut icons = Vec::new();
@@ -296,6 +298,9 @@ fn take_icons(page: &mut Value) -> Vec<String> {
         if let Some(icon) = entry.get_mut("icon") {
             icons.push(icon.as_str().unwrap().to_owned());
             *icon = Value::Null;
+        }
+        if let Some(tooltip) = entry.get_mut("tooltip") {
+            *tooltip = Value::Null;
         }
     };
     if !view["current"].is_null() {
@@ -312,7 +317,8 @@ fn take_icons(page: &mut Value) -> Vec<String> {
 // The 0.2 form of each expected forecast page, which keeps its place for
 // the tests that still compare it, holds the same inputs and the same page
 // as its revised form apart from the icons, which the revision draws for
-// more conditions, and each of its icons names a file of an icon set. The
+// more conditions, and the tooltips that name the days' conditions, and
+// each of its icons names a file of an icon set. The
 // two are compared exactly, so that a digit changed by hand anywhere in
 // the 0.2 form fails here; an icon of that form is checked only to name a
 // file of an icon set, since the revision chose other icons on purpose.
