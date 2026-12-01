@@ -1,0 +1,69 @@
+code	is_day	condition	condition_text	file
+0	true	clear	Clear	clear-day.svg
+0	false	clear	Clear	clear-night.svg
+1	true	mostly_clear	Mostly clear	mostly_clear-day.svg
+1	false	mostly_clear	Mostly clear	mostly_clear-night.svg
+2	true	partly_cloudy	Partly cloudy	partly_cloudy-day.svg
+2	false	partly_cloudy	Partly cloudy	partly_cloudy-night.svg
+3	true	cloudy	Overcast	cloudy.svg
+3	false	cloudy	Overcast	cloudy.svg
+45	true	fog	Fog	fog.svg
+45	false	fog	Fog	fog.svg
+48	true	fog	Freezing fog	fog.svg
+48	false	fog	Freezing fog	fog.svg
+51	true	drizzle	Light drizzle	drizzle.svg
+51	false	drizzle	Light drizzle	drizzle.svg
+53	true	drizzle	Drizzle	drizzle.svg
+53	false	drizzle	Drizzle	drizzle.svg
+55	true	drizzle	Heavy drizzle	drizzle.svg
+55	false	drizzle	Heavy drizzle	drizzle.svg
+56	true	freezing_rain	Light freezing drizzle	freezing_rain.svg
+56	false	freezing_rain	Light freezing drizzle	freezing_rain.svg
+57	true	freezing_rain	Heavy freezing drizzle	freezing_rain.svg
+57	false	freezing_rain	Heavy freezing drizzle	freezing_rain.svg
+61	true	rain	Light rain	rain.svg
+61	false	rain	Light rain	rain.svg
+63	true	rain	Moderate rain	rain.svg
+63	false	rain	Moderate rain	rain.svg
+65	true	rain	Heavy rain	rain.svg
+65	false	rain	Heavy rain	rain.svg
+66	true	freezing_rain	Light freezing rain	freezing_rain.svg
+66	false	freezing_rain	Light freezing rain	freezing_rain.svg
+67	true	freezing_rain	Heavy freezing rain	freezing_rain.svg
+67	false	freezing_rain	Heavy freezing rain	freezing_rain.svg
+71	true	snow	Light snow	snow.svg
+71	false	snow	Light snow	snow.svg
+73	true	snow	Moderate snow	snow.svg
+73	false	snow	Moderate snow	snow.svg
+75	true	snow	Heavy snow	snow.svg
+75	false	snow	Heavy snow	snow.svg
+77	true	snow_grains	Snow grains	snow_grains.svg
+77	false	snow_grains	Snow grains	snow_grains.svg
+80	true	showers	Light rain showers	showers-day.svg
+80	false	showers	Light rain showers	showers-night.svg
+81	true	showers	Rain showers	showers-day.svg
+81	false	showers	Rain showers	showers-night.svg
+82	true	showers	Violent rain showers	showers-day.svg
+82	false	showers	Violent rain showers	showers-night.svg
+85	true	snow_showers	Light snow showers	snow_showers-day.svg
+85	false	snow_showers	Light snow showers	snow_showers-night.svg
+86	true	snow_showers	Heavy snow showers	snow_showers-day.svg
+86	false	snow_showers	Heavy snow showers	snow_showers-night.svg
+95	true	thunderstorm	Thunderstorm	thunderstorm.svg
+95	false	thunderstorm	Thunderstorm	thunderstorm.svg
+96	true	hail	Thunderstorm with hail	hail.svg
+96	false	hail	Thunderstorm with hail	hail.svg
+97	true	thunderstorm	Heavy thunderstorm	thunderstorm.svg
+97	false	thunderstorm	Heavy thunderstorm	thunderstorm.svg
+99	true	hail	Thunderstorm with heavy hail	hail.svg
+99	false	hail	Thunderstorm with heavy hail	hail.svg
+4	true	unknown		unknown.svg
+4	false	unknown		unknown.svg
+50	true	unknown		unknown.svg
+50	false	unknown		unknown.svg
+98	true	unknown		unknown.svg
+98	false	unknown		unknown.svg
+100	true	unknown		unknown.svg
+100	false	unknown		unknown.svg
+null	true	unknown		unknown.svg
+null	false	unknown		unknown.svg

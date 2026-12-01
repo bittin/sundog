@@ -73,3 +73,11 @@ severe	true	severe.svg
 severe	false	severe.svg
 unknown	true	unknown.svg
 unknown	false	unknown.svg
+drizzle	true	drizzle.svg
+drizzle	false	drizzle.svg
+snow_showers	true	snow_showers-day.svg
+snow_showers	false	snow_showers-night.svg
+snow_grains	true	snow_grains.svg
+snow_grains	false	snow_grains.svg
+hail	true	hail.svg
+hail	false	hail.svg

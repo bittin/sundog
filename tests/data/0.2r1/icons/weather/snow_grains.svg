@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Snow grains</title>
+  <defs>
+    <linearGradient id="sg-cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#CFD9E7"/>
+    </linearGradient>
+  </defs>
+  <path transform="translate(2 -4) scale(0.94)" d="M17 48C10.9 48 6 43.4 6 37.7 6 32.4 10.2 28.1 15.5 27.6 17.3 20.4 23.6 15.5 31 15.5c7.6 0 13.9 5.3 15.3 12.5C52.3 28.4 58 33.1 58 38.6 58 43.9 53.4 48 47.6 48Z" fill="url(#sg-cloud)" stroke="#7D8DA6" stroke-opacity="0.55" stroke-width="1.7" stroke-linejoin="round"/>
+  <g fill="#FFFFFF" stroke="#4FA8EE" stroke-width="1.4">
+    <ellipse cx="16" cy="47.5" rx="2.4" ry="1.7"/>
+    <ellipse cx="28" cy="47.5" rx="2.4" ry="1.7"/>
+    <ellipse cx="40" cy="47.5" rx="2.4" ry="1.7"/>
+    <ellipse cx="52" cy="47.5" rx="2.4" ry="1.7"/>
+    <ellipse cx="22" cy="54.5" rx="2.4" ry="1.7"/>
+    <ellipse cx="34" cy="54.5" rx="2.4" ry="1.7"/>
+    <ellipse cx="46" cy="54.5" rx="2.4" ry="1.7"/>
+    <ellipse cx="28" cy="61" rx="2.4" ry="1.7"/>
+    <ellipse cx="40" cy="61" rx="2.4" ry="1.7"/>
+  </g>
+</svg>

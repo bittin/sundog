@@ -3551,3 +3551,387 @@ unknown	night	false	last-quarter	true	unknown.svg	one	Unknown
 unknown	night	false	last-quarter	false	unknown.svg	one	Unknown
 unknown	night	false	waning-crescent	true	unknown.svg	one	Unknown
 unknown	night	false	waning-crescent	false	unknown.svg	one	Unknown
+drizzle	day	true	new	true	drizzle.svg	one	Drizzle
+drizzle	day	true	new	false	drizzle.svg	one	Drizzle
+drizzle	day	true	waxing-crescent	true	drizzle.svg	one	Drizzle
+drizzle	day	true	waxing-crescent	false	drizzle.svg	one	Drizzle
+drizzle	day	true	first-quarter	true	drizzle.svg	one	Drizzle
+drizzle	day	true	first-quarter	false	drizzle.svg	one	Drizzle
+drizzle	day	true	waxing-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	day	true	waxing-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	day	true	full	true	drizzle.svg	one	Drizzle
+drizzle	day	true	full	false	drizzle.svg	one	Drizzle
+drizzle	day	true	waning-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	day	true	waning-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	day	true	last-quarter	true	drizzle.svg	one	Drizzle
+drizzle	day	true	last-quarter	false	drizzle.svg	one	Drizzle
+drizzle	day	true	waning-crescent	true	drizzle.svg	one	Drizzle
+drizzle	day	true	waning-crescent	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	new	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	new	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	waxing-crescent	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	waxing-crescent	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	first-quarter	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	first-quarter	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	waxing-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	waxing-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	full	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	full	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	waning-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	waning-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	last-quarter	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	last-quarter	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	waning-crescent	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	true	waning-crescent	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	new	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	new	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	waxing-crescent	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	waxing-crescent	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	first-quarter	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	first-quarter	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	waxing-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	waxing-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	full	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	full	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	waning-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	waning-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	last-quarter	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	last-quarter	false	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	waning-crescent	true	drizzle.svg	one	Drizzle
+drizzle	sunrise	false	waning-crescent	false	drizzle.svg	one	Drizzle
+drizzle	sunset	true	new	true	drizzle.svg	one	Drizzle
+drizzle	sunset	true	new	false	drizzle.svg	one	Drizzle
+drizzle	sunset	true	waxing-crescent	true	drizzle.svg	one	Drizzle
+drizzle	sunset	true	waxing-crescent	false	drizzle.svg	one	Drizzle
+drizzle	sunset	true	first-quarter	true	drizzle.svg	one	Drizzle
+drizzle	sunset	true	first-quarter	false	drizzle.svg	one	Drizzle
+drizzle	sunset	true	waxing-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	sunset	true	waxing-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	sunset	true	full	true	drizzle.svg	one	Drizzle
+drizzle	sunset	true	full	false	drizzle.svg	one	Drizzle
+drizzle	sunset	true	waning-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	sunset	true	waning-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	sunset	true	last-quarter	true	drizzle.svg	one	Drizzle
+drizzle	sunset	true	last-quarter	false	drizzle.svg	one	Drizzle
+drizzle	sunset	true	waning-crescent	true	drizzle.svg	one	Drizzle
+drizzle	sunset	true	waning-crescent	false	drizzle.svg	one	Drizzle
+drizzle	sunset	false	new	true	drizzle.svg	one	Drizzle
+drizzle	sunset	false	new	false	drizzle.svg	one	Drizzle
+drizzle	sunset	false	waxing-crescent	true	drizzle.svg	one	Drizzle
+drizzle	sunset	false	waxing-crescent	false	drizzle.svg	one	Drizzle
+drizzle	sunset	false	first-quarter	true	drizzle.svg	one	Drizzle
+drizzle	sunset	false	first-quarter	false	drizzle.svg	one	Drizzle
+drizzle	sunset	false	waxing-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	sunset	false	waxing-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	sunset	false	full	true	drizzle.svg	one	Drizzle
+drizzle	sunset	false	full	false	drizzle.svg	one	Drizzle
+drizzle	sunset	false	waning-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	sunset	false	waning-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	sunset	false	last-quarter	true	drizzle.svg	one	Drizzle
+drizzle	sunset	false	last-quarter	false	drizzle.svg	one	Drizzle
+drizzle	sunset	false	waning-crescent	true	drizzle.svg	one	Drizzle
+drizzle	sunset	false	waning-crescent	false	drizzle.svg	one	Drizzle
+drizzle	night	false	new	true	drizzle.svg	one	Drizzle
+drizzle	night	false	new	false	drizzle.svg	one	Drizzle
+drizzle	night	false	waxing-crescent	true	drizzle.svg	one	Drizzle
+drizzle	night	false	waxing-crescent	false	drizzle.svg	one	Drizzle
+drizzle	night	false	first-quarter	true	drizzle.svg	one	Drizzle
+drizzle	night	false	first-quarter	false	drizzle.svg	one	Drizzle
+drizzle	night	false	waxing-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	night	false	waxing-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	night	false	full	true	drizzle.svg	one	Drizzle
+drizzle	night	false	full	false	drizzle.svg	one	Drizzle
+drizzle	night	false	waning-gibbous	true	drizzle.svg	one	Drizzle
+drizzle	night	false	waning-gibbous	false	drizzle.svg	one	Drizzle
+drizzle	night	false	last-quarter	true	drizzle.svg	one	Drizzle
+drizzle	night	false	last-quarter	false	drizzle.svg	one	Drizzle
+drizzle	night	false	waning-crescent	true	drizzle.svg	one	Drizzle
+drizzle	night	false	waning-crescent	false	drizzle.svg	one	Drizzle
+snow_showers	day	true	new	true	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	new	false	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	waxing-crescent	true	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	waxing-crescent	false	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	first-quarter	true	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	first-quarter	false	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	waxing-gibbous	true	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	waxing-gibbous	false	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	full	true	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	full	false	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	waning-gibbous	true	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	waning-gibbous	false	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	last-quarter	true	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	last-quarter	false	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	waning-crescent	true	snow_showers-day.svg	day	Snow showers
+snow_showers	day	true	waning-crescent	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	new	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	new	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	waxing-crescent	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	waxing-crescent	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	first-quarter	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	first-quarter	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	waxing-gibbous	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	waxing-gibbous	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	full	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	full	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	waning-gibbous	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	waning-gibbous	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	last-quarter	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	last-quarter	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	waning-crescent	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	true	waning-crescent	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunrise	false	new	true	snow_showers-night-new.svg	moon	Snow showers, new moon
+snow_showers	sunrise	false	new	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunrise	false	waxing-crescent	true	snow_showers-night-waxing-crescent.svg	moon	Snow showers, waxing crescent moon
+snow_showers	sunrise	false	waxing-crescent	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunrise	false	first-quarter	true	snow_showers-night-first-quarter.svg	moon	Snow showers, first quarter moon
+snow_showers	sunrise	false	first-quarter	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunrise	false	waxing-gibbous	true	snow_showers-night-waxing-gibbous.svg	moon	Snow showers, waxing gibbous moon
+snow_showers	sunrise	false	waxing-gibbous	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunrise	false	full	true	snow_showers-night-full.svg	moon	Snow showers, full moon
+snow_showers	sunrise	false	full	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunrise	false	waning-gibbous	true	snow_showers-night-waning-gibbous.svg	moon	Snow showers, waning gibbous moon
+snow_showers	sunrise	false	waning-gibbous	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunrise	false	last-quarter	true	snow_showers-night-last-quarter.svg	moon	Snow showers, last quarter moon
+snow_showers	sunrise	false	last-quarter	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunrise	false	waning-crescent	true	snow_showers-night-waning-crescent.svg	moon	Snow showers, waning crescent moon
+snow_showers	sunrise	false	waning-crescent	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunset	true	new	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	new	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	waxing-crescent	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	waxing-crescent	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	first-quarter	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	first-quarter	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	waxing-gibbous	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	waxing-gibbous	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	full	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	full	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	waning-gibbous	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	waning-gibbous	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	last-quarter	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	last-quarter	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	waning-crescent	true	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	true	waning-crescent	false	snow_showers-day.svg	day	Snow showers
+snow_showers	sunset	false	new	true	snow_showers-night-new.svg	moon	Snow showers, new moon
+snow_showers	sunset	false	new	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunset	false	waxing-crescent	true	snow_showers-night-waxing-crescent.svg	moon	Snow showers, waxing crescent moon
+snow_showers	sunset	false	waxing-crescent	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunset	false	first-quarter	true	snow_showers-night-first-quarter.svg	moon	Snow showers, first quarter moon
+snow_showers	sunset	false	first-quarter	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunset	false	waxing-gibbous	true	snow_showers-night-waxing-gibbous.svg	moon	Snow showers, waxing gibbous moon
+snow_showers	sunset	false	waxing-gibbous	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunset	false	full	true	snow_showers-night-full.svg	moon	Snow showers, full moon
+snow_showers	sunset	false	full	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunset	false	waning-gibbous	true	snow_showers-night-waning-gibbous.svg	moon	Snow showers, waning gibbous moon
+snow_showers	sunset	false	waning-gibbous	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunset	false	last-quarter	true	snow_showers-night-last-quarter.svg	moon	Snow showers, last quarter moon
+snow_showers	sunset	false	last-quarter	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	sunset	false	waning-crescent	true	snow_showers-night-waning-crescent.svg	moon	Snow showers, waning crescent moon
+snow_showers	sunset	false	waning-crescent	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	night	false	new	true	snow_showers-night-new.svg	moon	Snow showers, new moon
+snow_showers	night	false	new	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	night	false	waxing-crescent	true	snow_showers-night-waxing-crescent.svg	moon	Snow showers, waxing crescent moon
+snow_showers	night	false	waxing-crescent	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	night	false	first-quarter	true	snow_showers-night-first-quarter.svg	moon	Snow showers, first quarter moon
+snow_showers	night	false	first-quarter	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	night	false	waxing-gibbous	true	snow_showers-night-waxing-gibbous.svg	moon	Snow showers, waxing gibbous moon
+snow_showers	night	false	waxing-gibbous	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	night	false	full	true	snow_showers-night-full.svg	moon	Snow showers, full moon
+snow_showers	night	false	full	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	night	false	waning-gibbous	true	snow_showers-night-waning-gibbous.svg	moon	Snow showers, waning gibbous moon
+snow_showers	night	false	waning-gibbous	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	night	false	last-quarter	true	snow_showers-night-last-quarter.svg	moon	Snow showers, last quarter moon
+snow_showers	night	false	last-quarter	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_showers	night	false	waning-crescent	true	snow_showers-night-waning-crescent.svg	moon	Snow showers, waning crescent moon
+snow_showers	night	false	waning-crescent	false	snow_showers-night-moondown.svg	moondown	Snow showers
+snow_grains	day	true	new	true	snow_grains.svg	one	Snow grains
+snow_grains	day	true	new	false	snow_grains.svg	one	Snow grains
+snow_grains	day	true	waxing-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	day	true	waxing-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	day	true	first-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	day	true	first-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	day	true	waxing-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	day	true	waxing-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	day	true	full	true	snow_grains.svg	one	Snow grains
+snow_grains	day	true	full	false	snow_grains.svg	one	Snow grains
+snow_grains	day	true	waning-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	day	true	waning-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	day	true	last-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	day	true	last-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	day	true	waning-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	day	true	waning-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	new	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	new	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	waxing-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	waxing-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	first-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	first-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	waxing-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	waxing-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	full	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	full	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	waning-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	waning-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	last-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	last-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	waning-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	true	waning-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	new	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	new	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	waxing-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	waxing-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	first-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	first-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	waxing-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	waxing-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	full	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	full	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	waning-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	waning-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	last-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	last-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	waning-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	sunrise	false	waning-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	new	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	new	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	waxing-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	waxing-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	first-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	first-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	waxing-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	waxing-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	full	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	full	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	waning-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	waning-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	last-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	last-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	waning-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	true	waning-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	new	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	new	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	waxing-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	waxing-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	first-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	first-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	waxing-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	waxing-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	full	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	full	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	waning-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	waning-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	last-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	last-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	waning-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	sunset	false	waning-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	night	false	new	true	snow_grains.svg	one	Snow grains
+snow_grains	night	false	new	false	snow_grains.svg	one	Snow grains
+snow_grains	night	false	waxing-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	night	false	waxing-crescent	false	snow_grains.svg	one	Snow grains
+snow_grains	night	false	first-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	night	false	first-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	night	false	waxing-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	night	false	waxing-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	night	false	full	true	snow_grains.svg	one	Snow grains
+snow_grains	night	false	full	false	snow_grains.svg	one	Snow grains
+snow_grains	night	false	waning-gibbous	true	snow_grains.svg	one	Snow grains
+snow_grains	night	false	waning-gibbous	false	snow_grains.svg	one	Snow grains
+snow_grains	night	false	last-quarter	true	snow_grains.svg	one	Snow grains
+snow_grains	night	false	last-quarter	false	snow_grains.svg	one	Snow grains
+snow_grains	night	false	waning-crescent	true	snow_grains.svg	one	Snow grains
+snow_grains	night	false	waning-crescent	false	snow_grains.svg	one	Snow grains
+hail	day	true	new	true	hail.svg	one	Thunderstorm with hail
+hail	day	true	new	false	hail.svg	one	Thunderstorm with hail
+hail	day	true	waxing-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	day	true	waxing-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	day	true	first-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	day	true	first-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	day	true	waxing-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	day	true	waxing-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	day	true	full	true	hail.svg	one	Thunderstorm with hail
+hail	day	true	full	false	hail.svg	one	Thunderstorm with hail
+hail	day	true	waning-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	day	true	waning-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	day	true	last-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	day	true	last-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	day	true	waning-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	day	true	waning-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	new	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	new	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	waxing-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	waxing-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	first-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	first-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	waxing-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	waxing-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	full	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	full	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	waning-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	waning-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	last-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	last-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	waning-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	true	waning-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	new	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	new	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	waxing-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	waxing-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	first-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	first-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	waxing-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	waxing-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	full	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	full	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	waning-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	waning-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	last-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	last-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	waning-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	sunrise	false	waning-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	new	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	new	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	waxing-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	waxing-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	first-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	first-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	waxing-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	waxing-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	full	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	full	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	waning-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	waning-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	last-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	last-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	waning-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	true	waning-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	new	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	new	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	waxing-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	waxing-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	first-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	first-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	waxing-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	waxing-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	full	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	full	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	waning-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	waning-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	last-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	last-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	waning-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	sunset	false	waning-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	night	false	new	true	hail.svg	one	Thunderstorm with hail
+hail	night	false	new	false	hail.svg	one	Thunderstorm with hail
+hail	night	false	waxing-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	night	false	waxing-crescent	false	hail.svg	one	Thunderstorm with hail
+hail	night	false	first-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	night	false	first-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	night	false	waxing-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	night	false	waxing-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	night	false	full	true	hail.svg	one	Thunderstorm with hail
+hail	night	false	full	false	hail.svg	one	Thunderstorm with hail
+hail	night	false	waning-gibbous	true	hail.svg	one	Thunderstorm with hail
+hail	night	false	waning-gibbous	false	hail.svg	one	Thunderstorm with hail
+hail	night	false	last-quarter	true	hail.svg	one	Thunderstorm with hail
+hail	night	false	last-quarter	false	hail.svg	one	Thunderstorm with hail
+hail	night	false	waning-crescent	true	hail.svg	one	Thunderstorm with hail
+hail	night	false	waning-crescent	false	hail.svg	one	Thunderstorm with hail
