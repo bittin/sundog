@@ -343,8 +343,8 @@ fn each_source_step_writes_its_keys_and_changes_the_provider() {
                         (write.keys(), write.applied_to(&settings))
                     }
                     places::Outcome::Key(write) => {
-                        write.clone().run(&folder);
-                        (vec![write.clone().key()], write.applied_to(&settings))
+                        write.run(&folder);
+                        (vec![write.key()], write.applied_to(&settings))
                     }
                     places::Outcome::Nothing | places::Outcome::Full => {
                         (Vec::new(), settings.clone())
@@ -506,7 +506,7 @@ fn areas_written(refresh: &mut Refresh) -> Vec<(String, Area)> {
                 .map(|e| (e.place().unwrap().text, e.area))
                 .collect::<Vec<_>>()
         })
-        .last()
+        .next_back()
         .unwrap_or_default()
 }
 

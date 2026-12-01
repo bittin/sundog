@@ -1129,7 +1129,7 @@ impl Refresh {
         answer: Result<Area, ProviderError>,
         now: Clocks,
     ) -> Option<Job> {
-        if !self.checking.as_ref().is_some_and(|(c, _)| *c == id) {
+        if self.checking.as_ref().is_none_or(|(c, _)| *c != id) {
             return self.poll(now);
         }
         self.checking = None;
