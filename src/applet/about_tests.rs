@@ -345,12 +345,14 @@ fn expected_presses(case: &str) -> Vec<String> {
 }
 
 // Pressed all over, the drawn About page of each recorded case sends the
-// links of its expected file and nothing else: in a case with Open-Meteo
-// in use, `Weather data by Open-Meteo.com` and `CC BY 4.0` inside the
-// credit line of its row, each with its own address, before the four
-// links of the card `Links` and `Copy details`. The credit lines of US NWS
-// and of the place search send nothing, and a case with no Open-Meteo row
-// sends only the card's links and the copy.
+// links of its expected file and nothing else: in a case with the second
+// forecast service in use, the credit to the service and `CC BY 4.0`
+// inside the credit line of its row, each with its own address, before
+// the four links of the card `Links` and `Copy details`. The credit lines
+// of the first service and of the place search send nothing, and a case
+// with no row of the second service sends only the card's links and the
+// copy. The test names no service, as no file of the page does; the
+// texts and addresses come from the expected files.
 #[test]
 fn the_page_sends_the_links_of_the_credit_lines_and_of_the_card() {
     let mut with_credit_links = 0;
@@ -365,12 +367,12 @@ fn the_page_sends_the_links_of_the_credit_lines_and_of_the_card() {
     assert!(with_credit_links > 0, "no case has a link in a credit line");
 }
 
-// The credit line of Open-Meteo is drawn as one paragraph of parts: its
-// text whole and in order, `Weather data by Open-Meteo.com` and
-// `CC BY 4.0` each a part of its own with its address, in the accent
-// colour and underlined, and the text between and after them plain, so
-// that it keeps the muted colour of the line. A credit line with no link,
-// as that of US NWS, is one plain part.
+// The credit line of the second forecast service is drawn as one
+// paragraph of parts: its text whole and in order, the credit to the
+// service and `CC BY 4.0` each a part of its own with its address, in the
+// accent colour and underlined, and the text between and after them
+// plain, so that it keeps the muted colour of the line. A credit line with
+// no link, as that of the first service, is one plain part.
 #[test]
 fn a_credit_line_draws_its_links_in_the_accent_colour_and_underlined() {
     let accent = Color::from_rgb(0.1, 0.5, 0.9);
@@ -463,12 +465,12 @@ fn press_credit_link(
     (applet, before, after, crate::take_logged())
 }
 
-// A press on `Weather data by Open-Meteo.com` and one on `CC BY 4.0`, in
-// the row of Open-Meteo, each close the popup at once and hand the
-// address of the case's expected file to the opener in a task of its
-// own: `https://open-meteo.com/` and the licence's own page, not the
-// licence page of the service. An opener that hands the address on logs
-// nothing.
+// A press on each of the two links of the credit line of the second
+// forecast service, the credit to the service and `CC BY 4.0`, closes the
+// popup at once and hands the address of the case's expected file to the
+// opener in a task of its own; for `CC BY 4.0` it is the licence's own
+// page, not the licence page of the service. An opener that hands the
+// address on logs nothing.
 #[test]
 fn a_press_on_a_credit_link_closes_the_popup_and_opens_it_in_the_background() {
     let view = expected_view("sources-mock");
@@ -489,18 +491,13 @@ fn a_press_on_a_credit_link_closes_the_popup_and_opens_it_in_the_background() {
         assert!(logged.is_empty(), "{text}: {logged:?}");
         pressed.push((text.to_owned(), address.to_owned()));
     }
+    assert_eq!(pressed.len(), 2, "{pressed:?}");
     assert_eq!(
-        pressed,
-        [
-            (
-                "Weather data by Open-Meteo.com".to_owned(),
-                "https://open-meteo.com/".to_owned()
-            ),
-            (
-                "CC BY 4.0".to_owned(),
-                "https://creativecommons.org/licenses/by/4.0/".to_owned()
-            ),
-        ]
+        pressed[1],
+        (
+            "CC BY 4.0".to_owned(),
+            "https://creativecommons.org/licenses/by/4.0/".to_owned()
+        )
     );
 }
 
@@ -511,7 +508,7 @@ fn a_press_on_a_credit_link_closes_the_popup_and_opens_it_in_the_background() {
 fn a_failed_opener_of_a_credit_link_logs_one_line_and_the_popup_still_closes() {
     let address = "https://creativecommons.org/licenses/by/4.0/";
     let (applet, _, after, logged) =
-        press_credit_link("open-meteo-waiting", address, refusing_opener);
+        press_credit_link("sources-mock-switch-off", address, refusing_opener);
     assert_eq!(after, [address]);
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(logged[0].contains(address), "{logged:?}");
