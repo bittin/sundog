@@ -557,6 +557,24 @@ pub fn provider() -> Arc<dyn Provider> {
     Arc::new(nws::Nws::new(Box::new(RealTransport::new())))
 }
 
+/// The provider that the applet uses, over a transport of the test's own,
+/// and the recorded rounds of Denver and Leadville that it asks for, so
+/// that the tests of other modules run it without the network and without
+/// naming the service.
+#[cfg(test)]
+pub(crate) mod recorded {
+    pub(crate) use super::nws::recorded::{
+        DENVER, DENVER_ALERTS, LEADVILLE, LEADVILLE_ALERTS, POINTS, denver_now,
+    };
+
+    /// The provider in use, sending its requests through `transport`.
+    pub(crate) fn provider(
+        transport: Box<dyn crate::http::Transport>,
+    ) -> super::Arc<dyn super::Provider> {
+        super::Arc::new(super::nws::Nws::new(transport))
+    }
+}
+
 /// A complete model, for the tests of the code that holds or shows one.
 #[cfg(test)]
 pub fn sample_model() -> Forecast {

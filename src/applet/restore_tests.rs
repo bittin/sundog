@@ -8,9 +8,7 @@ use super::*;
 use super::tests::{at, button, close_surface, run_task, set_wall, settings_files, test_wall};
 use crate::disk_cache::DiskCache;
 use crate::http::{Response, Transport, TransportError};
-use crate::provider::Provider;
-use crate::provider::nws::Nws;
-use crate::provider::nws::recorded::{
+use crate::provider::recorded::{
     DENVER, DENVER_ALERTS, LEADVILLE, LEADVILLE_ALERTS, POINTS, denver_now,
 };
 use crate::testing::Scenario;
@@ -67,7 +65,7 @@ fn recorded_pairs() -> Vec<(&'static str, &'static str)> {
     pairs
 }
 
-/// A test applet whose NWS provider answers from the recorded rounds, with
+/// A test applet whose provider answers from the recorded rounds, with
 /// `cache` as its cache folder for the answers and the read alerts, and a
 /// config folder of its own. Gives the scenario, which keeps each request.
 fn applet_with_cache(
@@ -79,7 +77,7 @@ fn applet_with_cache(
         scenario: scenario.clone(),
         held: Mutex::new(held),
     };
-    let provider = Arc::new(Nws::new(Box::new(transport)));
+    let provider = crate::provider::recorded::provider(Box::new(transport));
     let disk = DiskCache::new(cache.to_owned(), provider.identity());
     let mut core = Core::default();
     core.set_main_window_id(Some(window::Id::unique()));
@@ -330,11 +328,12 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
 /// The name of the cache file that this applet keeps for each kind of
 /// answer of its forecast source, and the file of the read alerts.
 fn files_kept_here(applet: &Sundog) -> BTreeSet<String> {
+    let source = crate::provider::recorded::provider(Box::new(crate::test_provider::Silent));
     let mut names: BTreeSet<String> = applet
         .refresh
         .kinds()
         .iter()
-        .map(|kind| format!("nws-{kind}.json"))
+        .map(|kind| format!("{}-{kind}.json", source.identity()))
         .collect();
     names.insert("viewed-alerts.json".to_owned());
     names
