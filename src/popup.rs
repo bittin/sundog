@@ -2180,6 +2180,163 @@ mod tests {
             })));
     }
 
+    /// The names of the periods of the text part of `view`, or none when
+    /// it has no text part.
+    fn period_names(view: &ForecastView) -> Option<Vec<&str>> {
+        let text = view.daily_text.as_ref()?;
+        Some(text.periods.iter().map(|p| p.name.as_str()).collect())
+    }
+
+    // For every case of the expected forecast pages in both units, the page
+    // with no day pressed has no text part, and with each day of the row
+    // pressed the text part equals the expected one: under the pressed
+    // column, with the periods that the forecast has for that day in its
+    // own words. The Denver forecast with its texts changed has, from
+    // Tuesday to Saturday, both periods under their own names, a night
+    // with no name of its own under `Night`, a night alone with no empty
+    // day period before it, a day with neither text and so no text part,
+    // and both periods again. After midnight the last day of the row has
+    // its day period alone. No day of London, from the provider with no
+    // text, has a text part.
+    #[test]
+    fn the_text_part_of_each_pressed_day_matches_the_expected_forecast() {
+        let mut unpressed = 0;
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            assert_eq!(view.daily_text, None, "{name}");
+            assert_eq!(expected["daily_text"], Value::Null, "{name}");
+            unpressed += 1;
+        });
+        assert_eq!(unpressed, 30);
+
+        let mut presses = 0;
+        let mut london = 0;
+        let mut named: Vec<(String, Option<Vec<String>>)> = Vec::new();
+        each_press(&FORECAST_CASES, |name, date, view, expected| {
+            assert_eq!(to_json(&view.daily_text), expected["daily_text"], "{name}");
+            if let Some(text) = &view.daily_text {
+                assert_eq!(view.daily[text.under].date, date, "{name}");
+                assert!(!text.periods.is_empty(), "{name}");
+            }
+            if name.starts_with("london-") {
+                assert_eq!(view.daily_text, None, "{name}");
+                london += 1;
+            }
+            let names = period_names(&view).map(|n| n.iter().map(|s| (*s).to_owned()).collect());
+            named.push((name.to_owned(), names));
+            presses += 1;
+        });
+        assert_eq!((presses, london), (26 * 5, 10));
+
+        let names_of = |label: &str| -> Option<Vec<String>> {
+            named
+                .iter()
+                .find(|(name, _)| name == label)
+                .unwrap_or_else(|| panic!("no press {label}"))
+                .1
+                .clone()
+        };
+        let list = |names: &[&str]| Some(names.iter().map(|n| (*n).to_owned()).collect());
+        for unit in ["fahrenheit", "celsius"] {
+            let texts = format!("denver-texts-{unit}");
+            assert_eq!(
+                names_of(&format!("{texts} 2026-11-24")),
+                list(&["Tuesday", "Tuesday Night"])
+            );
+            assert_eq!(
+                names_of(&format!("{texts} 2026-11-25")),
+                list(&["Wednesday", NIGHT])
+            );
+            assert_eq!(
+                names_of(&format!("{texts} 2026-11-26")),
+                list(&["Thursday Night"])
+            );
+            assert_eq!(names_of(&format!("{texts} 2026-11-27")), None);
+            assert_eq!(
+                names_of(&format!("{texts} 2026-11-28")),
+                list(&["Saturday", "Saturday Night"])
+            );
+            assert_eq!(
+                names_of(&format!("denver-after-midnight-{unit} 2026-11-30")),
+                list(&["Monday"])
+            );
+        }
+    }
+
+    // The text part of a pressed day holds the forecast's texts exactly as
+    // the forecast gives them, with the day's text under the weekday and
+    // the night's under its name. With no day pressed, or with a date
+    // pressed that the row does not show, there is no text part, and a day
+    // with neither text has none either rather than a note.
+    #[test]
+    fn the_text_part_holds_the_forecasts_own_words_of_the_pressed_day() {
+        let model = sample_model();
+        let zone = place_zone(model.time_zone.as_deref(), None);
+        let none = BTreeSet::new();
+        let mut inputs = inputs_of(&model, model.now, &zone, &none);
+        let shown = forecast_view(&inputs);
+        let third = shown.daily[2].date;
+        let entry = model
+            .daily
+            .entries
+            .iter()
+            .find(|entry| entry.date == third)
+            .unwrap();
+        inputs.expansions.pressed = Some(third);
+        let text = forecast_view(&inputs).daily_text.expect("a text part");
+        assert_eq!(text.under, 2);
+        assert_eq!(
+            text.periods,
+            [
+                TextPeriod {
+                    name: weekday_name(third).to_owned(),
+                    text: entry.day_text.clone().unwrap(),
+                },
+                TextPeriod {
+                    name: entry.night_name.clone().unwrap(),
+                    text: entry.night_text.clone().unwrap(),
+                },
+            ]
+        );
+
+        inputs.expansions.pressed = Some(Date {
+            year: 2030,
+            month: 1,
+            day: 1,
+        });
+        assert_eq!(forecast_view(&inputs).pressed, None);
+        assert_eq!(forecast_view(&inputs).daily_text, None);
+
+        let mut bare = model.clone();
+        for entry in &mut bare.daily.entries {
+            entry.day_text = None;
+            entry.night_text = None;
+        }
+        let mut inputs = inputs_of(&bare, bare.now, &zone, &none);
+        inputs.expansions.pressed = Some(third);
+        let page = forecast_view(&inputs);
+        assert_eq!(page.pressed, Some(third));
+        assert_eq!(page.daily_text, None);
+    }
+
+    // The text blocks of the days are gone from the page, from the page
+    // written out as plain data and from every expected page; the night of
+    // no day, `Tonight` in the evening, is in no text part, since no
+    // column of the row stands for it.
+    #[test]
+    fn the_page_has_no_text_blocks_and_no_text_part_shows_tonight() {
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
+            assert!(to_json(&view).get("daily_texts").is_none(), "{name}");
+            assert!(expected.get("daily_texts").is_none(), "{name}");
+        });
+        each_press(&FORECAST_CASES, |name, _, view, expected| {
+            assert!(expected.get("daily_texts").is_none(), "{name}");
+            for period in view.daily_text.iter().flat_map(|t| &t.periods) {
+                assert_ne!(period.name, "Tonight", "{name}");
+                assert!(!period.name.starts_with("This "), "{name}");
+            }
+        });
+    }
+
     /// The icon file of an hour or a day for a condition named `name`,
     /// written out here rather than taken from the icon module, so that the
     /// test does not check the module against itself: the conditions whose

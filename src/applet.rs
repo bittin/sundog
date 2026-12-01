@@ -1773,6 +1773,8 @@ mod alert_steps_tests;
 #[cfg(test)]
 mod buttons_tests;
 #[cfg(test)]
+mod day_text_tests;
+#[cfg(test)]
 mod expansion_tests;
 #[cfg(test)]
 mod hours_tests;
