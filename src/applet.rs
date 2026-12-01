@@ -1446,13 +1446,13 @@ impl Sundog {
         })
     }
 
-    /// The forecast page at the time of the wall clock, from memory only.
     /// The pressed day of the forecast page as last computed: none while
     /// the popup is closed, and none when the row did not show the date.
     fn shown_pressed_day(&self) -> Option<crate::time::Date> {
         self.forecast_page.as_ref().and_then(|page| page.pressed)
     }
 
+    /// The forecast page at the time of the wall clock, from memory only.
     fn forecast_view(&self) -> ForecastView {
         let state = self.refresh.view_state();
         let zone = popup::place_zone(
