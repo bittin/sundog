@@ -381,6 +381,12 @@ impl Forecast {
         now.seconds_since(self.panel_times().0).max(0)
     }
 
+    /// When the answer that the panel's data comes from was received, the
+    /// last time the service was reached for this forecast.
+    pub fn fetched_at(&self) -> Time {
+        self.panel_times().0
+    }
+
     /// Until when the panel's data is fresh.
     pub fn fresh_until(&self) -> Time {
         self.panel_times().1

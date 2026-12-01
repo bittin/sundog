@@ -590,7 +590,9 @@ fn alerts_view(inputs: &Inputs) -> AlertsView {
     let active = inputs
         .alerts
         .map_or_else(Vec::new, |list| list.active(inputs.now));
-    let error = inputs.alert_error.map(alert_error_line);
+    let error = inputs
+        .alert_error
+        .map(|error| alert_error_line(error, inputs));
     if active.is_empty() && error.is_none() {
         return AlertsView::default();
     }
@@ -622,11 +624,14 @@ pub fn more_line(others: usize) -> String {
 }
 
 /// The line of a failed alert request, which names the error as the
-/// forecast's error lines do.
-pub fn alert_error_line(error: &ProviderError) -> String {
+/// forecast's warning line does. After a network failure it says since
+/// when, from the alert list that is still held; with no list held there
+/// is no time to give.
+fn alert_error_line(error: &ProviderError, inputs: &Inputs) -> String {
+    let last_good = inputs.alerts.map(|list| list.fetched_at);
     format!(
         "Alerts could not be updated: {}",
-        view::error_message(error)
+        message_since(error, last_good, inputs)
     )
 }
 
@@ -903,9 +908,10 @@ fn header(inputs: &Inputs) -> Header {
     let place = place_line(inputs.place_name, inputs.model, inputs.place);
     let warning = inputs.model.and_then(|model| {
         let too_old = view::too_old(model, inputs.now, inputs.refresh_minutes);
+        let message = |error| message_since(error, Some(model.fetched_at()), inputs);
         match (inputs.error, too_old) {
-            (Some(error), true) => Some(format!("Out of date: {}", view::error_message(error))),
-            (Some(error), false) => Some(view::error_message(error)),
+            (Some(error), true) => Some(format!("Out of date: {}", message(error))),
+            (Some(error), false) => Some(message(error)),
             (None, true) => Some(format!(
                 "Out of date, updated {}",
                 age_words(model.age_seconds(inputs.now))
@@ -914,6 +920,41 @@ fn header(inputs: &Inputs) -> Header {
         }
     });
     Header { place, warning }
+}
+
+/// The message of a failed round in a line that can say since when the
+/// service could not be reached. After a network failure the time of the
+/// last good answer, `last_good`, follows the message; the other failures
+/// keep their bare message, as does a network failure with nothing
+/// received before it.
+fn message_since(error: &ProviderError, last_good: Option<Time>, inputs: &Inputs) -> String {
+    let message = view::error_message(error);
+    match (error, last_good) {
+        (ProviderError::Network, Some(at)) => format!(
+            "{message} since {}",
+            since_time(at, inputs.now, inputs.zone, inputs.clock)
+        ),
+        _ => message,
+    }
+}
+
+/// The time of the last good answer, `answer`, as the reader at `now`
+/// needs it: the time alone on the same date, the short weekday before it
+/// 1 to 6 days before, and the month and the day 7 days or more before,
+/// where a weekday would name two different days. Both dates are taken in
+/// `zone`, so that an evening answer stays "today" until midnight at the
+/// place rather than until midnight UTC. A later date than now, which only
+/// a clock moved back gives, also shows the time alone.
+pub fn since_time(answer: Time, now: Time, zone: &TimeZone, on: Clock) -> String {
+    let time = time_on(answer, zone, on);
+    let (Some(day), Some(today)) = (date_in(answer, zone), date_in(now, zone)) else {
+        return time;
+    };
+    match today.to_days() - day.to_days() {
+        ..=0 => time,
+        1..=6 => format!("{} {time}", WEEKDAYS[day.weekday_from_monday()]),
+        _ => format!("{} {} {time}", MONTHS[day.month as usize - 1], day.day),
+    }
 }
 
 /// The line that names the place, on the forecast page and the settings
