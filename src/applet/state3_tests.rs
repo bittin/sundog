@@ -1,0 +1,581 @@
+//! Tests of the mark in the header of the forecast page of a place that
+//! gets alerts from no provider: where it shows and where it does not, its
+//! place beside the place name, its tooltip, the keyboard focus, and the
+//! note that a press or the focus opens under it, with what closes it.
+
+use super::*;
+
+use super::alert_steps_tests::{click, middle};
+use super::forecast::tests::tooltip_after_rest;
+use super::tests::CONTENT_WIDTH;
+use crate::config::PlaceEntry;
+use crate::popup::{DecimalMark, Expansions, Header, Inputs, Unsupported};
+use crate::provider::{AlertSource, Area, ProviderError, Providers, SOURCES};
+use crate::testing::{data, expected};
+use cosmic::Application;
+use cosmic::iced::core::widget::{Id as WidgetId, Operation, operation};
+use cosmic::iced::core::{Background, Font, Pixels, Point, clipboard, mouse};
+use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+/// The provider that has a forecast everywhere and no alerts.
+const OTHER: &str = SOURCES[1];
+
+/// The padding of the header at each side.
+const SIDE: f32 = forecast::HEADER_PADDING[1];
+
+fn area(text: &str) -> Area {
+    match text {
+        "Inside" => Area::Inside,
+        "Outside" => Area::Outside,
+        _ => Area::Unknown,
+    }
+}
+
+fn time_of(text: &str) -> Time {
+    let instant: jiff::Timestamp = text.parse().unwrap();
+    Time::from_unix(instant.as_second())
+}
+
+fn error_of(value: &serde_json::Value) -> Option<ProviderError> {
+    Some(match value.get("kind")?.as_str()? {
+        "network" => ProviderError::Network,
+        "service" => ProviderError::Service {
+            status: value["status"].as_u64().unwrap() as u16,
+            wait_seconds: None,
+        },
+        other => panic!("unknown error kind {other}"),
+    })
+}
+
+/// The names of the expected cases of where the alerts of a place come
+/// from, in order.
+fn case_names() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/sources"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The forecast page of the expected case `name`, from its inputs, and the
+/// case itself.
+fn case_page(name: &str) -> (ForecastView, serde_json::Value) {
+    let providers = Providers::over(
+        Box::new(crate::test_provider::Silent),
+        Box::new(crate::test_provider::Silent),
+    );
+    let case = expected(&format!("expected/alerts/sources/{name}"));
+    let input = &case["input"];
+    let place = input["place"].as_str();
+    let source = match place {
+        None => AlertSource::default(),
+        Some(_) => providers.alert_source(
+            input["forecast_provider"].as_str(),
+            area(input["area"].as_str().unwrap()),
+            input["alerts_with_other_sources"].as_bool().unwrap(),
+        ),
+    };
+    let alerts = input["answer"].as_str().map(|file| {
+        let fetched = time_of(input["fetched_at"].as_str().unwrap());
+        crate::provider::sample_alerts_v02(file, fetched)
+    });
+    let error = error_of(&input["last_error"]);
+    let zone = popup::place_zone(input["time_zone"].as_str(), None);
+    let page = popup::forecast_view(&Inputs {
+        model: None,
+        now: time_of(input["now"].as_str().unwrap()),
+        unit: Unit::Fahrenheit,
+        refresh_minutes: 15,
+        place_name: None,
+        place,
+        error: None,
+        zone: &zone,
+        alerts: alerts.as_ref(),
+        alert_error: error.as_ref(),
+        expanded: &BTreeSet::new(),
+        all_alerts: false,
+        clock: popup::Clock::Twelve,
+        decimal_mark: DecimalMark::Point,
+        coordinates: None,
+        expansions: Expansions::default(),
+        alert_source: &source,
+    });
+    (page, case)
+}
+
+/// What a walk of a drawn element finds: each widget that can take the
+/// focus, with its box and whether it has the focus, and each text with
+/// its box, overlays among them.
+#[derive(Default)]
+struct Seen {
+    focusables: Vec<(Rectangle, bool)>,
+    texts: Vec<(String, Rectangle)>,
+}
+
+impl Operation for Seen {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&WidgetId>,
+        bounds: Rectangle,
+        state: &mut dyn operation::Focusable,
+    ) {
+        self.focusables.push((bounds, state.is_focused()));
+    }
+
+    fn text(&mut self, _id: Option<&WidgetId>, bounds: Rectangle, text: &str) {
+        self.texts.push((text.to_owned(), bounds));
+    }
+}
+
+/// Gives the keyboard focus to every widget that can take it, or takes it
+/// from each.
+struct SetFocus(bool);
+
+impl Operation for SetFocus {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&WidgetId>,
+        _bounds: Rectangle,
+        state: &mut dyn operation::Focusable,
+    ) {
+        if self.0 {
+            state.focus();
+        } else {
+            state.unfocus();
+        }
+    }
+}
+
+type Ui<'a> = UserInterface<'a, Message, cosmic::Theme, cosmic::Renderer>;
+
+fn renderer() -> cosmic::Renderer {
+    cosmic::Renderer::new(Font::default(), Pixels(14.0))
+}
+
+fn ui_of<'a>(element: Element<'a, Message>, renderer: &mut cosmic::Renderer) -> Ui<'a> {
+    UserInterface::build(
+        element,
+        Size::new(CONTENT_WIDTH, 100_000.0),
+        Cache::default(),
+        renderer,
+    )
+}
+
+fn walk(ui: &mut Ui<'_>) -> Seen {
+    let mut seen = Seen::default();
+    ui.operate(&renderer(), &mut seen);
+    seen
+}
+
+/// What a walk finds in `element`, laid out at the width of the popup's
+/// content.
+fn seen(element: Element<'_, Message>) -> Seen {
+    let mut renderer = renderer();
+    walk(&mut ui_of(element, &mut renderer))
+}
+
+/// The box of the mark: the one round button of 28 px at the top of the
+/// page, if there is one.
+fn mark_in(seen: &Seen) -> Option<Rectangle> {
+    let marks: Vec<Rectangle> = seen
+        .focusables
+        .iter()
+        .map(|(bounds, _)| *bounds)
+        .filter(|b| b.width == alerts::MARK_SIZE && b.height == alerts::MARK_SIZE && b.y < 40.0)
+        .collect();
+    assert!(marks.len() <= 1, "{marks:?}");
+    marks.first().copied()
+}
+
+/// The box of the text `words` that the walk found, if it found it once.
+fn text_box(seen: &Seen, words: &str) -> Option<Rectangle> {
+    let found: Vec<Rectangle> = seen
+        .texts
+        .iter()
+        .filter(|(text, _)| text == words)
+        .map(|(_, bounds)| *bounds)
+        .collect();
+    assert!(found.len() <= 1, "{words}: {found:?}");
+    found.first().copied()
+}
+
+// For each expected case of where the alerts of a place come from, the
+// forecast page is drawn. In the cases of a place that gets alerts from no
+// provider, and in those alone, the header has the round mark of 28 px;
+// a pointer that rests on it brings up a tooltip under it with the
+// expected statement of the case, the sentence of the switch for a US
+// place with the switch off among them. In every other case, a place with
+// alerts, with an alert error, with no forecast provider or with no place,
+// the page has no such mark.
+#[test]
+fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
+    let names = case_names();
+    assert_eq!(names.len(), 17, "{names:?}");
+    let mut marked = Vec::new();
+    for name in &names {
+        let (page, case) = case_page(name);
+        let statement = case["alerts"]["unsupported"]["tooltip"].as_str();
+        let drawn = seen(forecast::forecast_page(page.clone()));
+        assert_eq!(mark_in(&drawn).is_some(), statement.is_some(), "{name}");
+        let Some(statement) = statement else {
+            continue;
+        };
+        marked.push(name.trim_end_matches(".json").to_owned());
+        assert_eq!(case["alerts"]["unsupported"]["glyph"], "bell-off", "{name}");
+        let mark = page.alerts.unsupported.clone().unwrap();
+        assert_eq!(mark.glyph, "bell-off", "{name}");
+        let header = || forecast::header(&page.header, Some(&mark), false);
+        let parts = super::tests::leaves(&super::tests::layout_in(header(), CONTENT_WIDTH));
+        let glyph = parts
+            .iter()
+            .position(|p| p.width == f32::from(alerts::MARK_GLYPH))
+            .expect("the bell is drawn");
+        let (tooltip, sent) =
+            tooltip_after_rest(header, CONTENT_WIDTH, glyph, Duration::from_millis(120));
+        let tooltip = tooltip.expect("the tooltip shows after the rest");
+        assert_eq!(tooltip.words, [statement], "{name}");
+        let bell = parts[glyph];
+        assert!(
+            tooltip.bounds.y >= bell.y + bell.height,
+            "{name}: {tooltip:?}"
+        );
+        assert_eq!(sent, 0, "{name}");
+    }
+    assert_eq!(
+        marked,
+        [
+            "open-meteo-area-not-known-off",
+            "open-meteo-area-not-known",
+            "open-meteo-outside-off",
+            "open-meteo-outside",
+            "open-meteo-us-off",
+        ]
+    );
+}
+
+/// A mark with the statement of a place outside the United States.
+fn london_mark() -> Unsupported {
+    Unsupported {
+        glyph: popup::UNSUPPORTED_GLYPH,
+        tooltip: crate::provider::unsupported_statement(OTHER, Area::Outside, true),
+    }
+}
+
+// The header of a place without alerts, with a long name and a warning
+// line, laid out at the popup's width. The mark is a 28 px square at the
+// right end of the place line, inside the header's side padding, and is
+// centred on the place line's first line when the name is short. The
+// place name keeps the header's width less the mark and 8 px, and wraps
+// in it; the warning line under both keeps the whole width.
+#[test]
+fn the_mark_sits_at_the_right_end_of_the_place_line() {
+    let mark = london_mark();
+    let short = Header {
+        place: "London".to_owned(),
+        warning: None,
+    };
+    let drawn = seen(forecast::header(&short, Some(&mark), false));
+    let bell = mark_in(&drawn).expect("the mark is drawn");
+    assert_eq!(bell.x + bell.width, CONTENT_WIDTH - SIDE, "{bell:?}");
+    let place = text_box(&drawn, "London").unwrap();
+    assert_eq!(place.x, SIDE);
+    assert_eq!(
+        place.width,
+        CONTENT_WIDTH - 2.0 * SIDE - alerts::MARK_SIZE - forecast::MARK_GAP
+    );
+    assert_eq!(place.y + place.height / 2.0, bell.y + bell.height / 2.0);
+
+    let long = Header {
+        place: "Llanfairpwllgwyngyll, Isle of Anglesey, Wales, United Kingdom".to_owned(),
+        warning: Some("Out of date, updated 3 h ago".to_owned()),
+    };
+    let drawn = seen(forecast::header(&long, Some(&mark), false));
+    let place = text_box(&drawn, &long.place).unwrap();
+    assert_eq!(
+        place.width,
+        CONTENT_WIDTH - 2.0 * SIDE - alerts::MARK_SIZE - forecast::MARK_GAP
+    );
+    assert!(place.height > 30.0, "the name wraps: {place:?}");
+    let warning = text_box(&drawn, long.warning.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        (warning.x, warning.width),
+        (SIDE, CONTENT_WIDTH - 2.0 * SIDE)
+    );
+    assert!(warning.y >= place.y + place.height, "{warning:?}");
+
+    // Without a mark the place name has the whole width.
+    let drawn = seen(forecast::header(&short, None, false));
+    assert!(mark_in(&drawn).is_none());
+    assert!(drawn.focusables.is_empty());
+    assert_eq!(
+        text_box(&drawn, "London").unwrap().width,
+        CONTENT_WIDTH - 2.0 * SIDE
+    );
+}
+
+// The mark is drawn in the muted colour on the theme's hover colour,
+// fully round, a little darker while pressed, and with the theme's focus
+// ring while it has the keyboard focus. The note is on the card colour,
+// with a 1 px border in the card's divider colour and a radius of 8 px.
+#[test]
+fn the_mark_and_its_note_have_the_look_of_the_header() {
+    let theme = cosmic::Theme::dark();
+    let colours = theme.cosmic();
+    let rest = alerts::mark_style(&theme, false, false);
+    let hover = Color::from(colours.icon_button.hover);
+    assert_eq!(rest.background, Some(Background::Color(hover)));
+    assert_eq!(rest.icon_color, Some(muted(&theme)));
+    assert_eq!(rest.border_radius, (alerts::MARK_SIZE / 2.0).into());
+    assert_eq!(rest.outline_width, 0.0);
+    let pressed = alerts::mark_style(&theme, false, true);
+    let darker = Color::from(colours.icon_button.pressed);
+    assert_eq!(pressed.background, Some(Background::Color(darker)));
+    let focused = alerts::mark_style(&theme, true, false);
+    assert_eq!(focused.outline_width, 1.0);
+    assert_eq!(focused.outline_color, Color::from(colours.accent.base));
+
+    let note = alerts::note_style(&theme);
+    let card = colours.primary(theme.transparent);
+    assert_eq!(note.background, Some(Background::Color(card.base.into())));
+    assert_eq!(note.border.color, Color::from(card.divider));
+    assert_eq!(note.border.width, 1.0);
+    assert_eq!(note.border.radius, 8.0.into());
+}
+
+/// Hands one pointer move far from the header to the interface, which
+/// lets the mark see whether its focus changed, and gives back the
+/// messages that it sent.
+fn nudge(ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer) -> Vec<Message> {
+    let away = Point::new(1.0, 5_000.0);
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[Event::Mouse(mouse::Event::CursorMoved { position: away })],
+        mouse::Cursor::Available(away),
+        renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    messages
+}
+
+fn focus_messages(messages: &[Message]) -> Vec<bool> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::NoAlertsMarkFocused(focused) => Some(*focused),
+            _ => None,
+        })
+        .collect()
+}
+
+// The mark is the one widget of the header that takes the keyboard focus.
+// When it takes the focus it says so once, which opens its note, and when
+// it loses the focus it says so once, which closes it; an event with no
+// change of the focus says nothing. With its note open, the note holds
+// the same words as the tooltip, 250 px wide, under the mark with a 4 px
+// gap and right-aligned with it.
+#[test]
+fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
+    let mark = london_mark();
+    let header = Header {
+        place: "London".to_owned(),
+        warning: None,
+    };
+    let mut renderer = renderer();
+    let mut ui = ui_of(forecast::header(&header, Some(&mark), false), &mut renderer);
+    let found = walk(&mut ui);
+    assert_eq!(found.focusables.len(), 1);
+    assert!(!found.focusables[0].1);
+    assert!(focus_messages(&nudge(&mut ui, &mut renderer)).is_empty());
+
+    ui.operate(&renderer, &mut SetFocus(true));
+    assert!(walk(&mut ui).focusables[0].1);
+    assert_eq!(focus_messages(&nudge(&mut ui, &mut renderer)), [true]);
+    assert!(focus_messages(&nudge(&mut ui, &mut renderer)).is_empty());
+    ui.operate(&renderer, &mut SetFocus(false));
+    assert_eq!(focus_messages(&nudge(&mut ui, &mut renderer)), [false]);
+
+    let closed = seen(forecast::header(&header, Some(&mark), false));
+    assert!(text_box(&closed, &mark.tooltip).is_none());
+    // The popup's window is wider than its content by its padding, and the
+    // note may reach into that padding, so the window here is wider too.
+    let padded = widget::container(forecast::header(&header, Some(&mark), true))
+        .padding(POPUP_PADDING)
+        .width(Length::Fixed(CONTENT_WIDTH + 2.0 * POPUP_PADDING));
+    let mut ui = UserInterface::build(
+        Element::from(padded),
+        Size::new(applet_window::POPUP_WIDTH, 1_000.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    let open = walk(&mut ui);
+    let bell = mark_in(&open).unwrap();
+    let note = text_box(&open, &mark.tooltip).expect("the note shows the statement");
+    let padding = alerts::NOTE_PADDING;
+    let left = note.x - padding[1];
+    assert_eq!(
+        left + alerts::NOTE_WIDTH,
+        bell.x + bell.width,
+        "{note:?} {bell:?}"
+    );
+    assert!(
+        note.width <= alerts::NOTE_WIDTH - 2.0 * padding[1],
+        "{note:?}"
+    );
+    assert_eq!(note.y - padding[0], bell.y + bell.height + alerts::NOTE_GAP);
+}
+
+/// An applet whose current place, London, has the forecast of the
+/// provider without alerts, with the popup open on the forecast page.
+fn london_applet() -> Sundog {
+    let providers = Providers::over(
+        Box::new(crate::test_provider::Silent),
+        Box::new(crate::test_provider::Silent),
+    );
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let refresh = Refresh::with_providers(providers, None);
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let london = PlaceEntry {
+        name: Some("London".to_owned()),
+        latitude: 51.51,
+        longitude: -0.13,
+        source: Some(OTHER.to_owned()),
+        area: Area::Outside,
+    };
+    let settings = Settings {
+        latitude: Some(51.51),
+        longitude: Some(-0.13),
+        place_name: london.name.clone(),
+        places: vec![london],
+        ..Settings::default()
+    };
+    let _ = applet
+        .refresh
+        .settings_changed(settings, crate::refresh::tests::at(0));
+    let _ = applet.update(Message::Pressed(super::tests::button()));
+    assert_eq!(applet.popup.map(|open| open.page), Some(Page::Forecast));
+    applet
+}
+
+/// The box of the mark on the open forecast page, and whether its note
+/// shows.
+fn mark_and_note(applet: &Sundog) -> (Rectangle, bool) {
+    let drawn = seen(applet.popup_content(Page::Forecast));
+    let statement = applet
+        .forecast_page
+        .as_ref()
+        .unwrap()
+        .alerts
+        .unsupported
+        .clone();
+    let statement = statement.expect("the place has no alerts").tooltip;
+    let mark = mark_in(&drawn).expect("the mark is drawn");
+    (mark, text_box(&drawn, &statement).is_some())
+}
+
+/// A press on the mark of the open forecast page, handed to the applet.
+fn press_mark(applet: &mut Sundog) {
+    let (mark, _) = mark_and_note(applet);
+    let sent = click(applet.popup_content(Page::Forecast), middle(&mark));
+    assert!(
+        matches!(sent[..], [Message::NoAlertsMarkPressed]),
+        "{sent:?}"
+    );
+    for message in sent {
+        let _ = applet.update(message);
+    }
+}
+
+// On the open popup of a place without alerts, the note is closed at
+// first. A press on the mark opens it and a second press closes it.
+// Escape closes an open note and leaves the popup open; a second Escape
+// closes the popup. A press outside the note closes it, and so does the
+// loss of the focus. A move to another page closes it, and it stays
+// closed on the way back.
+#[test]
+fn a_press_opens_the_note_and_each_way_out_closes_it() {
+    let mut applet = london_applet();
+    assert!(!mark_and_note(&applet).1);
+    press_mark(&mut applet);
+    assert!(mark_and_note(&applet).1);
+    press_mark(&mut applet);
+    assert!(!mark_and_note(&applet).1);
+
+    press_mark(&mut applet);
+    let id = applet.popup.unwrap().id;
+    let _ = applet.update(Message::Escape(id));
+    assert!(applet.popup.is_some());
+    assert!(!mark_and_note(&applet).1);
+    let _ = applet.update(Message::Escape(id));
+    assert!(applet.popup.is_none());
+
+    let _ = applet.update(Message::Pressed(super::tests::button()));
+    press_mark(&mut applet);
+    let sent = click(
+        applet.popup_content(Page::Forecast),
+        Point::new(SIDE + 4.0, 10.0),
+    );
+    assert!(
+        matches!(sent[..], [Message::NoAlertsNoteClosed]),
+        "{sent:?}"
+    );
+    let _ = applet.update(Message::NoAlertsNoteClosed);
+    assert!(!mark_and_note(&applet).1);
+
+    let _ = applet.update(Message::NoAlertsMarkFocused(true));
+    assert!(mark_and_note(&applet).1);
+    let _ = applet.update(Message::NoAlertsMarkFocused(false));
+    assert!(!mark_and_note(&applet).1);
+
+    press_mark(&mut applet);
+    let _ = applet.update(Message::Show(Page::Settings));
+    let _ = applet.update(Message::Show(Page::Forecast));
+    assert!(!mark_and_note(&applet).1);
+}
+
+// A note left open while the place's alerts become supported, here by a
+// change of the current place to one of the US weather service, closes:
+// the page has no mark then, and when a place without alerts is current
+// again its mark comes back with the note closed.
+#[test]
+fn the_note_closes_when_the_mark_goes() {
+    let mut applet = london_applet();
+    press_mark(&mut applet);
+    let us = Settings {
+        latitude: Some(39.74),
+        longitude: Some(-104.99),
+        ..Settings::default()
+    };
+    let back = applet.refresh.settings().cloned().unwrap();
+    let _ = applet
+        .refresh
+        .settings_changed(us, crate::refresh::tests::at(10));
+    let _ = applet.update(Message::Tick);
+    assert!(
+        applet
+            .forecast_page
+            .as_ref()
+            .unwrap()
+            .alerts
+            .unsupported
+            .is_none()
+    );
+    assert!(!applet.popup.unwrap().no_alerts_note);
+    let _ = applet
+        .refresh
+        .settings_changed(back, crate::refresh::tests::at(20));
+    let _ = applet.update(Message::Tick);
+    assert!(!mark_and_note(&applet).1);
+}

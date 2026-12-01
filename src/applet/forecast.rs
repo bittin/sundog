@@ -1062,7 +1062,7 @@ fn button_glyph(bytes: &'static [u8], size: u16) -> Element<'static, Message> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
@@ -1135,9 +1135,9 @@ mod tests {
 
     /// A tooltip as it is drawn: its box and its words.
     #[derive(Debug)]
-    struct ShownTooltip {
-        bounds: cosmic::iced::Rectangle,
-        words: Vec<String>,
+    pub(in crate::applet) struct ShownTooltip {
+        pub(in crate::applet) bounds: cosmic::iced::Rectangle,
+        pub(in crate::applet) words: Vec<String>,
     }
 
     /// What a pointer brings up that comes to rest on the middle of the
@@ -1145,7 +1145,7 @@ mod tests {
     /// `rest`: the tooltip, if one shows, as the toolkit asks the element
     /// again when the redraw that a tooltip asks for comes. Also the
     /// messages that the pointer sent, which should be none.
-    fn tooltip_after_rest(
+    pub(in crate::applet) fn tooltip_after_rest(
         element: impl Fn() -> Element<'static, Message>,
         width: f32,
         part: usize,

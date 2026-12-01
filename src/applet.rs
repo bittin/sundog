@@ -1750,6 +1750,8 @@ mod settings_tests;
 mod source_tests;
 #[cfg(test)]
 mod spacing_tests;
+#[cfg(test)]
+mod state3_tests;
 
 #[cfg(test)]
 mod tests {
