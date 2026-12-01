@@ -349,10 +349,13 @@ pub enum Message {
     /// The button `Hide full statement` of the alert card with this ID was
     /// pressed.
     HideStatement(String),
-    /// One of the two forecast cards was pressed, anywhere on it but inside
-    /// the strip of the hours: a collapsed card expands, an expanded one
-    /// collapses.
-    Expand(popup::ForecastCard),
+    /// The column of this date in the row of the days was pressed: its
+    /// day becomes the pressed day, whose hours the hours card shows, or,
+    /// when it already was, the press lets it go.
+    DayPressed(crate::time::Date),
+    /// `Back to now` was pressed: no day is pressed any more, and the
+    /// hours card shows the next 24 hours again.
+    BackToNow,
     /// The line that stands for the alert cards after the second was
     /// pressed: every card is shown until the popup closes.
     ShowAllAlerts,
@@ -469,6 +472,7 @@ impl cosmic::Application for Sundog {
     // of a round, a change of the settings), so that no future message can
     // leave a stale page on the screen. It costs a few dozen short texts.
     fn update(&mut self, message: Message) -> Task<Message> {
+        let pressed_before = self.shown_pressed_day();
         let mut task = self.handle(message);
         if let Some(written) = self.write_viewed() {
             task = cosmic::task::batch([task, written]);
@@ -483,6 +487,23 @@ impl cosmic::Application for Sundog {
             _ => {}
         }
         self.forecast_page = self.popup.map(|_| self.forecast_view());
+        // The pressed day lasts only while the popup is open and while the
+        // row shows its date: once midnight has made it today, or a new
+        // forecast has no column for it, it is gone for good, and does not
+        // come back should the date be shown again.
+        self.expansions.pressed = self.shown_pressed_day();
+        // The strip of the hours moves only when the pressed day changes:
+        // to the day's first hour from 6 AM, or to the left end of the next
+        // 24 hours when no day is pressed any more. A computation that keeps
+        // the day leaves the strip where the user left it.
+        let pressed_after = self.expansions.pressed;
+        if pressed_after != pressed_before && self.forecast_page.is_some() {
+            let open_at = self
+                .forecast_page
+                .as_ref()
+                .map_or(0, |page| page.hours_open_at);
+            task = cosmic::task::batch([task, forecast::scroll_hours_to(open_at)]);
+        }
         // An alert whose card is gone, because it ended or a new list left
         // it out, is forgotten: should it come back, its card starts
         // collapsed. So is one whose card a new list moved behind the line
@@ -948,19 +969,24 @@ impl Sundog {
             Message::HideStatement(id) => {
                 self.expanded_alerts.remove(&id);
             }
-            Message::Expand(card) => {
-                // Only a drawn card takes a press: a page with no forecast
-                // has neither card, and a closed popup has no page. The
-                // press returns no task, so that the body keeps its scroll
-                // position and the user scrolls to what the card adds.
+            Message::DayPressed(date) => {
+                // Only a drawn column takes a press: a closed popup has no
+                // page, and a date that the row does not show cannot be
+                // pressed. A second press on the pressed day lets it go; a
+                // press on another day moves the mark there. The strip is
+                // scrolled in `update`, where the new page is known.
                 let drawn = self.popup.is_some()
                     && self
                         .forecast_page
                         .as_ref()
-                        .is_some_and(|page| page.current.is_some());
+                        .is_some_and(|page| page.daily.iter().any(|day| day.date == date));
                 if drawn {
-                    self.expansions = self.expansions.toggled(card);
+                    self.expansions.pressed =
+                        (self.expansions.pressed != Some(date)).then_some(date);
                 }
+            }
+            Message::BackToNow => {
+                self.expansions.pressed = None;
             }
             Message::ShowAllAlerts => {
                 if self.popup.is_some() {
@@ -1421,6 +1447,12 @@ impl Sundog {
     }
 
     /// The forecast page at the time of the wall clock, from memory only.
+    /// The pressed day of the forecast page as last computed: none while
+    /// the popup is closed, and none when the row did not show the date.
+    fn shown_pressed_day(&self) -> Option<crate::time::Date> {
+        self.forecast_page.as_ref().and_then(|page| page.pressed)
+    }
+
     fn forecast_view(&self) -> ForecastView {
         let state = self.refresh.view_state();
         let zone = popup::place_zone(
@@ -2238,15 +2270,15 @@ mod tests {
     }
 
     // The popup opens while the first round of the Denver place runs, and
-    // stays open throughout. The end of that round shows its forecast, and
-    // a press expands the card of the current conditions, whose strip has
-    // the hour under way as `Now`. The tick 30 s after the end of that hour
-    // drops its column: the next hour becomes `Now` and every later column
-    // moves up one. A change of the unit to Celsius rewrites the texts, and
-    // the next round's new forecast, of other weather, replaces the page.
-    // Each change shows in the same popup, never by a reopening, and the
-    // card stays expanded through every one of them; a reopening computes
-    // the page afresh, with the card collapsed.
+    // stays open throughout. The end of that round shows its forecast with
+    // no day pressed, whose strip of the hours has the hour under way as
+    // `Now`. The tick 30 s after the end of that hour drops its column: the
+    // next hour becomes `Now` and every later column moves up one. Then the
+    // third day of the row is pressed. A change of the unit to Celsius
+    // rewrites the texts, and the next round's new forecast, of other
+    // weather, replaces the page. Each change shows in the same popup,
+    // never by a reopening, and the day stays pressed through both; a
+    // reopening computes the page afresh, with no day pressed.
     #[test]
     fn the_open_popup_follows_the_clock_the_forecast_and_the_unit() {
         let model = crate::provider::sample_model();
@@ -2285,13 +2317,11 @@ mod tests {
         assert_eq!(waiting.message.as_deref(), Some(view::WAITING));
         assert!(waiting.hourly.is_empty());
 
-        // The round ends: its forecast shows in the open popup, and a press
-        // expands the card of the current conditions.
+        // The round ends: its forecast shows in the open popup.
         let _ = applet.update(Message::Done(Box::new(round.run_at(model.now))));
-        let _ = applet.update(Message::Expand(popup::ForecastCard::Conditions));
         let before = page_of(&applet);
         assert_eq!(before.message, None);
-        assert!(before.current_expanded);
+        assert_eq!(before.pressed, None);
         assert_eq!(before.hourly.len(), 24);
         assert_eq!(before.hourly[0].time, popup::NOW);
         assert_eq!(before.daily.len(), 5);
@@ -2300,7 +2330,7 @@ mod tests {
         set_wall(first.end.plus(30));
         let _ = applet.update(Message::Tick);
         let after = page_of(&applet);
-        assert!(after.current_expanded);
+        assert_eq!(after.pressed, None);
         assert_eq!(after.hourly.len(), 24);
         assert_eq!(after.hourly[0].time, popup::NOW);
         let moved = |column: &popup::HourView| popup::HourView {
@@ -2312,6 +2342,13 @@ mod tests {
         let age = |page: &ForecastView| page.current.as_ref().unwrap().tiles[5].value.clone();
         assert_ne!(age(&after), age(&before));
 
+        // The third day of the row is pressed.
+        let third = after.daily[2].date;
+        let _ = applet.update(Message::DayPressed(third));
+        let pressed = page_of(&applet);
+        assert_eq!(pressed.pressed, Some(third));
+        assert!(pressed.hours_back);
+
         // A change of the unit, which starts no round.
         let celsius = Settings {
             unit: UnitSetting::Celsius,
@@ -2319,15 +2356,16 @@ mod tests {
         };
         let _ = applet.update(Message::Settings(celsius));
         let in_celsius = page_of(&applet);
-        assert!(in_celsius.current_expanded);
+        assert_eq!(in_celsius.pressed, Some(third), "the unit let the day go");
+        assert_eq!(in_celsius.hours_title, pressed.hours_title);
         let temperature = |page: &ForecastView| page.current.as_ref().unwrap().temperature.clone();
         assert!(temperature(&in_celsius).ends_with("°C"));
         assert!(temperature(&after).ends_with("°F"));
         assert_ne!(
             in_celsius.hourly[0].temperature,
-            after.hourly[0].temperature
+            pressed.hourly[0].temperature
         );
-        assert_eq!(in_celsius.hourly[0].time, popup::NOW);
+        assert_eq!(in_celsius.hourly[0].time, pressed.hourly[0].time);
         assert_ne!(in_celsius.daily[0].high, after.daily[0].high);
         assert_eq!(applet.popup, Some(open), "the popup was reopened");
 
@@ -2347,20 +2385,21 @@ mod tests {
         let renewed = page_of(&applet);
         assert_ne!(renewed.current, in_celsius.current);
         assert_ne!(renewed.hourly, in_celsius.hourly);
-        assert!(
-            renewed.current_expanded,
-            "a new forecast collapsed the card"
+        assert_eq!(
+            renewed.pressed,
+            Some(third),
+            "a new forecast let the day go"
         );
         assert_eq!(applet.popup, Some(open), "the popup was reopened");
 
         // Closed, the popup keeps no page; opened again a day later, its
-        // page is computed at that time, with the card collapsed.
+        // page is computed at that time, with no day pressed.
         let _ = applet.update(Message::Pressed(button()));
         assert_eq!(applet.forecast_page, None);
         set_wall(first.end.plus(86_400));
         let _ = applet.update(Message::Pressed(button()));
         let reopened = page_of(&applet);
-        assert!(!reopened.current_expanded);
+        assert_eq!(reopened.pressed, None);
         assert_ne!(reopened.hourly.first(), renewed.hourly.first());
     }
 

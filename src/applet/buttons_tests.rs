@@ -190,10 +190,9 @@ fn the_menu_buttons_take_their_corners_and_colours_from_the_class() {
 // class it is drawn with in the one place for classes: `Search` is
 // standard, `Add` and `Copy details` suggested, `Back` a text button and
 // the delete button of a place an icon button, `Restore…` and `Cancel`
-// standard and `Restore` destructive. Each view takes the class
-// of these buttons from that place and names no class of its own for a
-// standard, suggested or icon button, and the heading labels `Full
-// forecast` and `Less` are drawn as text and not as buttons.
+// standard, `Restore` destructive and `Back to now` a link. Each view
+// takes the class of these buttons from that place and names no class of
+// its own for a standard, suggested or icon button.
 #[test]
 fn every_button_of_the_popup_has_its_class_from_one_place() {
     assert_eq!(buttons::SEARCH, Class::Standard);
@@ -204,11 +203,13 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
     assert_eq!(buttons::RESTORE_ASK, Class::Standard);
     assert_eq!(buttons::CANCEL, Class::Standard);
     assert_eq!(buttons::RESTORE, Class::Destructive);
+    assert_eq!(buttons::BACK_TO_NOW, Class::Link);
+    assert!(matches!(Class::Link.style(), cosmic::theme::Button::Link));
     let views = [
         (
             "forecast",
             include_str!("forecast.rs"),
-            vec!["buttons::MENU.style()"],
+            vec!["buttons::MENU.style()", "buttons::BACK_TO_NOW.style()"],
         ),
         (
             "settings_ui",
@@ -248,11 +249,53 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
         }
     }
 
-    // The heading labels are texts of their cards, which are themselves
-    // the press targets, so the function that draws a heading line makes
-    // no button.
-    let code = include_str!("forecast.rs");
-    let heading = &code[code.find("pub(super) fn heading_line(").unwrap()..];
-    let heading = &heading[..heading.find("\n}\n").unwrap()];
+    // The function that draws a heading line makes no button of its own:
+    // the only button at the end of one is `Back to now`, made apart from
+    // it. A column of the row of the days is a press area with no button,
+    // and `Back to now` has the glyph `go-previous` before its label.
+    let heading = function_in(include_str!("forecast.rs"), "pub(super) fn heading_line(");
     assert!(!heading.contains("button::"), "{heading}");
+    let row = function_in(include_str!("forecast.rs"), "pub(super) fn days_row(");
+    assert!(!row.contains("button::"), "{row}");
+    assert!(row.contains("widget::mouse_area("), "{row}");
+    let back = function_in(include_str!("forecast.rs"), "fn back_to_now(");
+    let glyph = back.find("buttons::glyph(glyphs::GO_PREVIOUS").unwrap();
+    assert!(glyph < back.find("popup::BACK_TO_NOW").unwrap(), "{back}");
+}
+
+/// The text of the function of `source` that starts with `start`, to the
+/// first line that closes it.
+fn function_in<'a>(source: &'a str, start: &str) -> &'a str {
+    let code = &source[source.find(start).unwrap_or_else(|| panic!("{start}"))..];
+    &code[..code.find("\n}\n").unwrap()]
+}
+
+// The glyph of each menu button, and the one of `Back to now`, come from
+// the one place for a button's glyph, which makes a symbolic icon and gives
+// it no colour and no style of its own, so that the button's class colours
+// it. Drawn with libcosmic's dark and light themes, each glyph of the menu
+// has the colour of its label, and not the muted colour of a card's
+// secondary text.
+#[test]
+fn the_glyph_of_a_button_has_no_colour_of_its_own() {
+    let maker = function_in(include_str!("buttons.rs"), "pub(super) fn glyph<");
+    assert!(maker.contains("glyph_handle(bytes)"), "{maker}");
+    for own in [".class(", "Svg::", "color", "colour("] {
+        assert!(!maker.contains(own), "{maker}");
+    }
+    let menu = function_in(include_str!("forecast.rs"), "fn menu_button(");
+    assert_eq!(menu.matches("buttons::glyph(").count(), 1, "{menu}");
+    assert_eq!(menu.matches("glyph(").count(), 1, "{menu}");
+    let handle = function_in(include_str!("forecast.rs"), "pub(super) fn glyph_handle(");
+    assert!(handle.contains(".symbolic(true)"), "{handle}");
+
+    for (name, theme) in &themes()[..2] {
+        let (texts, glyphs) = colours_in(forecast::menu(&Spacing::default()), CONTENT_WIDTH, theme);
+        let muted = super::card_muted(theme);
+        for ((label, colour), glyph) in texts.iter().zip(&glyphs) {
+            assert_eq!(glyph, colour, "{name}: {label}");
+            assert_ne!(*glyph, muted, "{name}: {label}");
+        }
+        assert_eq!(glyphs.len(), 2, "{name}");
+    }
 }

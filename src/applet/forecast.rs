@@ -11,9 +11,10 @@
 //! bar, which keep their meaning in every theme.
 
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use cosmic::iced::widget::text::LineHeight;
-use cosmic::iced::widget::{container, svg, text};
+use cosmic::iced::widget::{container, scrollable, svg, text};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
@@ -28,8 +29,8 @@ use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon};
 use crate::icons::glyphs;
 use crate::popup::{
-    self, Bar, CurrentView, DayText, DayView, ForecastCard, ForecastView, Header, HourView, Page,
-    Tile, Unsupported,
+    self, Bar, CurrentView, DayText, DayView, ForecastView, Header, HourView, Page, Tile,
+    Unsupported,
 };
 use crate::window::POPUP_MAX_HEIGHT;
 
@@ -415,7 +416,7 @@ pub(super) fn glyph_handle(bytes: &'static [u8]) -> widget::icon::Handle {
 
 /// The glyph `bytes` at `size` in the colour that `colour` gives in the
 /// theme. Every page draws its glyphs through this function, or through
-/// `button_glyph` inside a button, and both make the icon from
+/// `buttons::glyph` inside a button, and both make the icon from
 /// `glyph_handle`, so that none of them can be drawn other than as a
 /// symbolic icon.
 pub(super) fn glyph(
@@ -443,11 +444,11 @@ fn named_glyph(
 }
 
 /// The heading line of a card: its title in capitals in the muted style,
-/// and at its right end, when the card has one, the text of its button
-/// with its chevron, in the accent colour.
+/// and at its right end `end` when the card has something there, such as
+/// `Back to now` over the hours of a pressed day.
 pub(super) fn heading_line(
     title: &str,
-    button: Option<(&'static str, &'static [u8])>,
+    end: Option<Element<'static, Message>>,
 ) -> Element<'static, Message> {
     let mut row = widget::row::with_capacity(3)
         .push(
@@ -458,19 +459,8 @@ pub(super) fn heading_line(
         )
         .push(widget::space::horizontal())
         .align_y(Alignment::Center);
-    if let Some((label, chevron)) = button {
-        row = row.push(
-            widget::row::with_capacity(2)
-                .push(
-                    widget::text::body(label)
-                        .size(HEADING_SIZE)
-                        .font(cosmic::font::semibold())
-                        .class(theme::Text::Custom(accent_text)),
-                )
-                .push(glyph(chevron, HEADING_CHEVRON, accent))
-                .spacing(HEADING_CHEVRON_GAP)
-                .align_y(Alignment::Center),
-        );
+    if let Some(end) = end {
+        row = row.push(end);
     }
     widget::container(row)
         .padding([0.0, 0.0, HEADING_BELOW, 0.0])
@@ -482,42 +472,6 @@ pub(super) fn heading_line(
 /// takes no press.
 fn message_card(message: String) -> Element<'static, Message> {
     card(widget::text::body(message).width(Length::Fill).into())
-}
-
-/// A card that expands in place: the whole card is one press target, which
-/// sends `Expand(which)`, and shows its border while the pointer is over
-/// it.
-fn press_card(
-    content: Element<'static, Message>,
-    which: ForecastCard,
-) -> Element<'static, Message> {
-    widget::button::custom(content)
-        .padding(CARD_PADDING)
-        .width(Length::Fill)
-        .class(theme::Button::Custom {
-            active: Box::new(|_, theme| press_card_style(theme, false)),
-            disabled: Box::new(|theme| press_card_style(theme, false)),
-            hovered: Box::new(|_, theme| press_card_style(theme, true)),
-            pressed: Box::new(|_, theme| press_card_style(theme, true)),
-        })
-        .on_press(Message::Expand(which))
-        .into()
-}
-
-/// The style of a card that takes a press, as the button that it is: the
-/// background, text colour, border and corners of `card_style`, so that it
-/// looks like every other card until the pointer is over it.
-pub(super) fn press_card_style(theme: &cosmic::Theme, hovered: bool) -> widget::button::Style {
-    let card = card_style(theme, hovered);
-    widget::button::Style {
-        background: card.background,
-        border_radius: card.border.radius,
-        border_width: card.border.width,
-        border_color: card.border.color,
-        text_color: card.text_color,
-        icon_color: card.text_color,
-        ..widget::button::Style::new()
-    }
 }
 
 /// A divider of 1 px across a card, in the divider colour of the card's
@@ -615,17 +569,62 @@ pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
                 row = row.push(hour_column(hour));
             }
             widget::scrollable::horizontal(row)
+                .id(HOURS_STRIP.clone())
                 .width(Length::Fill)
                 .into()
         }
     };
+    let back = shown.hours_back.then(back_to_now);
     card(
         widget::column::with_capacity(2)
-            .push(heading_line(&shown.hours_title, None))
+            .push(heading_line(&shown.hours_title, back))
             .push(hours)
             .width(Length::Fill)
             .into(),
     )
+}
+
+/// The id of the strip of the hours, which a press on a day scrolls.
+pub(super) static HOURS_STRIP: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("sundog-hours-strip"));
+
+/// The task that scrolls the strip of the hours so that the column at
+/// `index` is at its left end, the strip's left end for 0. Only the strip
+/// moves: the body of the page keeps its own scroll position.
+pub(super) fn scroll_hours_to<T>(index: usize) -> cosmic::iced::Task<T> {
+    // Every column has the same width and gap, so the column's left edge
+    // is a multiple of the two; the scrollable stops at its right end when
+    // the day has fewer columns after it than the strip shows.
+    let x = index as f32 * (HOUR_COLUMN + HOUR_GAP);
+    scrollable::scroll_to(
+        HOURS_STRIP.clone(),
+        scrollable::AbsoluteOffset {
+            x: Some(x),
+            y: None,
+        },
+    )
+}
+
+/// `Back to now` at the right end of the hours card's heading line: a
+/// button of the class that `buttons` names for it, the glyph
+/// `go-previous` before its label, both in the colour that the class
+/// gives. It has no padding of its own, so the heading line keeps the
+/// height it has with no button.
+fn back_to_now() -> Element<'static, Message> {
+    let content = widget::row::with_capacity(2)
+        .push(buttons::glyph(glyphs::GO_PREVIOUS, HEADING_CHEVRON))
+        .push(
+            widget::text::body(popup::BACK_TO_NOW)
+                .size(HEADING_SIZE)
+                .font(cosmic::font::semibold()),
+        )
+        .spacing(HEADING_CHEVRON_GAP)
+        .align_y(Alignment::Center);
+    widget::button::custom(content)
+        .padding(0)
+        .class(buttons::BACK_TO_NOW.style())
+        .on_press(Message::BackToNow)
+        .into()
 }
 
 /// One column of the strip: the time, the icon, the temperature, and the
@@ -782,54 +781,70 @@ fn tile_view(tile: &Tile) -> Element<'static, Message> {
         .into()
 }
 
-/// The text and chevron of the button of the card of the days: the chevron
-/// points down where a press opens the day texts below, and up where a press
-/// closes them.
-fn days_button(expanded: bool) -> (&'static str, &'static [u8]) {
-    if expanded {
-        (popup::LESS, glyphs::CHEVRON_UP)
-    } else {
-        (popup::FULL_FORECAST, glyphs::CHEVRON_DOWN)
-    }
-}
-
-/// The card of the days ahead: its heading line, then the row of the days
-/// when collapsed or the text block of each day when expanded. With no day
-/// left it holds only the note, and since there is nothing to expand it
-/// takes no press and its heading line has no button.
+/// The card of the days ahead: its heading line with no button, then the
+/// row of the days, or the note when no day is left. The card itself takes
+/// no press and never expands: only a column of the row does, for its own
+/// day, so a press between the columns or on the heading does nothing.
 pub(super) fn days_card(shown: &ForecastView) -> Element<'static, Message> {
-    if let Some(note) = shown.daily_note {
-        return card(
-            widget::column::with_capacity(2)
-                .push(heading_line(popup::DAYS_TITLE, None))
-                .push(muted_line(note, NOTE_SIZE))
-                .width(Length::Fill)
-                .into(),
-        );
-    }
-    let button = days_button(shown.daily_expanded);
-    let days = if shown.daily_expanded {
-        day_texts(&shown.daily_texts)
-    } else {
-        days_row(&shown.daily)
+    let days = match shown.daily_note {
+        Some(note) => muted_line(note, NOTE_SIZE),
+        None => days_row(&shown.daily),
     };
-    press_card(
+    card(
         widget::column::with_capacity(2)
-            .push(heading_line(popup::DAYS_TITLE, Some(button)))
+            .push(heading_line(popup::DAYS_TITLE, None))
             .push(days)
             .width(Length::Fill)
             .into(),
-        ForecastCard::Days,
     )
 }
 
-/// The row of the days: one column of equal width for each day.
+/// The row of the days: one column of equal width for each day. Each
+/// column is the press target of its day, with no button around it, so
+/// that the row looks the same whether or not a day is pressed; the
+/// pressed day's column is marked behind its content, and nothing in it
+/// moves.
 pub(super) fn days_row(days: &[DayView]) -> Element<'static, Message> {
     let mut row = widget::row::with_capacity(days.len()).spacing(DAY_GAP);
     for day in days {
-        row = row.push(day_column(day));
+        let marked = day.marked;
+        let column = widget::container(day_column(day))
+            .width(Length::FillPortion(1))
+            .class(theme::Container::custom(move |theme| {
+                pressed_day_style(theme, marked)
+            }));
+        row = row.push(
+            widget::mouse_area(column)
+                .interaction(cosmic::iced::mouse::Interaction::Pointer)
+                .on_press(Message::DayPressed(day.date)),
+        );
     }
     row.width(Length::Fill).into()
+}
+
+/// The style behind a column of the row of the days: nothing for a column
+/// that is not pressed, and for the pressed day's column a soft fill of
+/// the theme's accent colour with a border of 1 px in that colour and
+/// rounded corners of 10 px, as the design draws a chosen day. The fill is
+/// lighter on a light theme, where the same alpha would stand out more.
+pub(super) fn pressed_day_style(theme: &cosmic::Theme, marked: bool) -> container::Style {
+    if !marked {
+        return container::Style::default();
+    }
+    let line = accent(theme);
+    let soft = Color {
+        a: if theme.cosmic().is_dark { 0.16 } else { 0.10 },
+        ..line
+    };
+    container::Style {
+        background: Some(Background::Color(soft)),
+        border: Border {
+            color: line,
+            width: CARD_BORDER,
+            radius: 10.0.into(),
+        },
+        ..Default::default()
+    }
 }
 
 /// One column of the row of the days: the day's name, its icon, the high
@@ -849,7 +864,7 @@ fn day_column(day: &DayView) -> Element<'static, Message> {
         .push(widget::container(bar_track(day.bar)).padding([BAR_ABOVE, 0.0, BAR_BELOW, 0.0]))
         .push(chance_line(day.precipitation.as_deref()))
         .align_x(Alignment::Center)
-        .width(Length::FillPortion(1));
+        .width(Length::Fill);
     column.into()
 }
 
@@ -944,8 +959,10 @@ pub(super) fn bar_style(_theme: &cosmic::Theme) -> container::Style {
     }
 }
 
-/// The text blocks of the expanded card of the days, a divider between two
-/// of them.
+/// The text blocks of the days, a divider between two of them. The card
+/// of the days no longer expands into these blocks, so the page draws none
+/// of them until the text of a pressed day is drawn under the row.
+#[allow(dead_code)]
 pub(super) fn day_texts(blocks: &[DayText]) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(2 * blocks.len());
     for (index, block) in blocks.iter().enumerate() {
@@ -1068,7 +1085,7 @@ fn menu_button(
     spacing: &Spacing,
 ) -> Element<'static, Message> {
     let content = widget::row::with_capacity(2)
-        .push(button_glyph(
+        .push(buttons::glyph(
             glyphs::bytes(glyph_name).unwrap_or_default(),
             MENU_GLYPH,
         ))
@@ -1090,12 +1107,6 @@ fn menu_button(
     .class(buttons::MENU.style())
     .on_press(Message::Show(page))
     .into()
-}
-
-/// The glyph `bytes` at `size` in the colour of the icons of the button it
-/// is drawn in, which the button's class sets from the theme.
-fn button_glyph(bytes: &'static [u8], size: u16) -> Element<'static, Message> {
-    widget::icon(glyph_handle(bytes)).size(size).into()
 }
 
 #[cfg(test)]
@@ -1557,14 +1568,34 @@ pub(super) mod tests {
         assert_eq!((after.x, after.width), (140.0, 60.0));
     }
 
-    // The button of the card of the days points down at `Full forecast`,
-    // which opens the texts below it, and up at `Less`, which closes them.
+    // With libcosmic's dark and light themes, a column that is not pressed
+    // has nothing behind it, and the pressed day's column has the theme's
+    // accent colour at alpha 0.16 on the dark theme and 0.10 on the light
+    // one, a border of 1 px in the accent colour itself, and corners of
+    // 10 px.
     #[test]
-    fn the_chevron_of_the_days_button_points_where_the_card_moves() {
-        assert_eq!(
-            days_button(false),
-            (popup::FULL_FORECAST, glyphs::CHEVRON_DOWN)
+    fn the_pressed_day_is_marked_in_the_accent_colour_of_the_theme() {
+        for (theme, alpha) in [
+            (cosmic::Theme::dark(), 0.16),
+            (cosmic::Theme::light(), 0.10),
+        ] {
+            assert_eq!(
+                pressed_day_style(&theme, false),
+                container::Style::default()
+            );
+            let line = accent(&theme);
+            let style = pressed_day_style(&theme, true);
+            assert_eq!(
+                style.background,
+                Some(Background::Color(Color { a: alpha, ..line }))
+            );
+            assert_eq!(style.border.color, line);
+            assert_eq!(style.border.width, 1.0);
+            assert_eq!(style.border.radius, 10.0.into());
+        }
+        assert_ne!(
+            accent(&cosmic::Theme::dark()),
+            accent(&cosmic::Theme::light())
         );
-        assert_eq!(days_button(true), (popup::LESS, glyphs::CHEVRON_UP));
     }
 }

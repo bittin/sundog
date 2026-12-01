@@ -2295,9 +2295,10 @@ fn scrolled_body(node: &cosmic::iced::core::layout::Node) -> (Rectangle, Rectang
 // The settings page with ten places, and the About page, have bodies taller
 // than the popup, so their bodies scroll. The content of each body leaves
 // free, at its right, the width of the scroll bar and a gap before it, so
-// that no card, button or value runs under the bar. The forecast page with
-// its cards folded fits, shows no bar, and its body takes the whole width;
-// with both cards open it scrolls and leaves the same room.
+// that no card, button or value runs under the bar. The forecast page of
+// Denver fits, shows no bar, and its body takes the whole width; with five
+// times its tiles, which make it taller than the popup, it scrolls and
+// leaves the same room.
 #[test]
 fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
     let room = CONTENT_WIDTH - crate::applet::tests::SCROLLING_WIDTH;
@@ -2340,8 +2341,11 @@ fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
     let (body, content) = forecast_body(&node);
     assert!(content.height <= body.height, "the folded page scrolls");
     assert_eq!(content.width, body.width);
-    shown.current_expanded = true;
-    shown.daily_expanded = true;
+    let current = shown.current.as_mut().unwrap();
+    let tiles = current.tiles.clone();
+    for _ in 0..4 {
+        current.tiles.extend(tiles.iter().cloned());
+    }
     let node = layout_in(forecast::tests::forecast_page(shown), CONTENT_WIDTH);
     let (body, content) = forecast_body(&node);
     assert!(

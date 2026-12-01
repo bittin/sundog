@@ -11,7 +11,7 @@
 
 use std::borrow::Cow;
 
-use cosmic::{theme, widget};
+use cosmic::{Element, theme, widget};
 
 /// The classes of libcosmic that the popup's buttons use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,9 @@ pub(super) enum Class {
     /// A filled button in the theme's colour for an action that cannot be
     /// undone.
     Destructive,
+    /// A button with no fill that reads as a link: its label and glyph in
+    /// the theme's accent colour.
+    Link,
 }
 
 impl Class {
@@ -39,6 +42,7 @@ impl Class {
             Class::Text => theme::Button::Text,
             Class::Icon => theme::Button::Icon,
             Class::Destructive => theme::Button::Destructive,
+            Class::Link => theme::Button::Link,
         }
     }
 
@@ -71,3 +75,22 @@ pub(super) const RESTORE_ASK: Class = Class::Standard;
 pub(super) const CANCEL: Class = Class::Standard;
 /// `Restore`, which answers the question and cannot be undone.
 pub(super) const RESTORE: Class = Class::Destructive;
+/// `Back to now`, at the right end of the hours card's heading line while
+/// a day of the row is pressed. It keeps the accent text of a heading
+/// line with no fill, and libcosmic draws its hover, pressed and focus
+/// states.
+pub(super) const BACK_TO_NOW: Class = Class::Link;
+
+/// The glyph `bytes` at `size` inside a button: the menu's `gear` and
+/// `info` and the `go-previous` of `Back to now` are all made here.
+///
+/// It is a symbolic icon, whose strokes take the colour that the button's
+/// class gives its icons, and it gets no colour and no style of its own,
+/// so that it follows its label in every theme and in every state of the
+/// button. A glyph with a colour of its own would keep that colour under
+/// the pointer and in a theme the colour was not chosen for.
+pub(super) fn glyph<'a, Message: 'a>(bytes: &'static [u8], size: u16) -> Element<'a, Message> {
+    widget::icon(super::forecast::glyph_handle(bytes))
+        .size(size)
+        .into()
+}

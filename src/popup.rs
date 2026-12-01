@@ -41,11 +41,16 @@ pub const CHOOSE_PLACE: &str = "Choose a place in the settings";
 /// card of the current conditions shows.
 pub const HOURS_TITLE: &str = "Next 24 hours";
 
-/// The heading button of a collapsed card of the days ahead, which shows
-/// the text forecast of each day.
-pub const FULL_FORECAST: &str = "Full forecast";
+/// The label at the right end of the hours card's heading line while a day
+/// is pressed, which lets the day go and shows the next 24 hours again.
+pub const BACK_TO_NOW: &str = "Back to now";
 
-/// The heading button of an expanded card, which collapses it.
+/// The heading labels of the forecast cards when they still expanded in
+/// place: `Full forecast` opened the text of the days and `Less` closed a
+/// card. No card expands now, and the tests check that no page shows them.
+#[cfg(test)]
+pub const FULL_FORECAST: &str = "Full forecast";
+#[cfg(test)]
 pub const LESS: &str = "Less";
 
 /// The time of the column for the hour that is under way.
@@ -265,35 +270,6 @@ pub struct Expansions {
     pub pressed: Option<Date>,
 }
 
-/// One of the two forecast cards that expand in place when pressed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ForecastCard {
-    /// The card of the current conditions. The page draws this card with
-    /// no press target, since the hours ahead have a card of their own, so
-    /// outside the tests nothing sends this value.
-    #[cfg_attr(not(test), allow(dead_code))]
-    Conditions,
-    /// The card of the days ahead.
-    Days,
-}
-
-impl Expansions {
-    /// The expansions after a press on `card`: it expands when collapsed
-    /// and collapses when expanded, and the other card stays as it was.
-    pub fn toggled(self, card: ForecastCard) -> Expansions {
-        match card {
-            ForecastCard::Conditions => Expansions {
-                current: !self.current,
-                ..self
-            },
-            ForecastCard::Days => Expansions {
-                daily: !self.daily,
-                ..self
-            },
-        }
-    }
-}
-
 /// The mark between the whole part and the decimals of an amount of snow.
 /// Only snow amounts take it: coordinates keep the point everywhere, since
 /// they are typed and read back in that form.
@@ -396,6 +372,11 @@ pub struct DayView {
     pub day: String,
     /// Whether this is the pressed day, whose column is marked.
     pub marked: bool,
+    /// The date the column stands for, which a press on the column sends.
+    /// The expected files leave it out, since the weekday already names
+    /// the day.
+    #[serde(skip)]
+    pub date: Date,
     /// The day's icon file, always the daytime one.
     pub icon: &'static str,
     /// The words shown when the pointer rests on the icon: the name of the
@@ -967,6 +948,7 @@ fn day_view(entry: &DailyEntry, pressed: Option<Date>, unit: Unit, bar: Option<B
     DayView {
         day: day_name(entry.date),
         marked: pressed == Some(entry.date),
+        date: entry.date,
         // A day's icon is always the daytime one: the column stands for the
         // whole day, not for the hour that is under way.
         icon: icons::entry(entry.condition, true),
