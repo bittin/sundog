@@ -172,16 +172,23 @@ mod tests {
 
     // Every source file outside this folder is read, in any case, for the
     // words that name the service; none has one. The settings page takes
-    // the attribution text from the interface instead.
+    // the attribution text from the interface instead. The same service
+    // also gives a forecast, so its forecast provider's folder and the
+    // provider layer's common file, which makes that provider, may name
+    // it too; no other file of the provider layer may.
     #[test]
     fn no_source_outside_the_geocoder_names_the_service() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let geocoder = src.join("geocoder");
+        let allowed = [
+            src.join("geocoder"),
+            src.join("provider/open_meteo"),
+            src.join("provider/mod.rs"),
+        ];
         let mut files = vec![src.clone()];
         let mut found = Vec::new();
         let mut read = 0;
         while let Some(path) = files.pop() {
-            if path == geocoder {
+            if allowed.contains(&path) {
                 continue;
             }
             if path.is_dir() {

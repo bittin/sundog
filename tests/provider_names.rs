@@ -71,6 +71,59 @@ fn no_source_file_outside_the_provider_layer_names_a_provider() {
     assert!(found.is_empty(), "{found:?}");
 }
 
+/// The names of the second forecast service, which shares its name with
+/// the place search; the address of its forecast holds the first name.
+const SECOND_SERVICE_NAMES: [&str; 3] = ["open-meteo", "open_meteo", "openmeteo"];
+
+/// Whether a file may name the second service: any file of the provider
+/// layer, or of the place search, whose service has the same name.
+fn may_name_the_second_service(relative: &Path) -> bool {
+    relative.starts_with("provider") || relative.starts_with("geocoder")
+}
+
+// Every source file outside the provider layer and the place search is
+// free of the second service's names, in any letter case, and the check
+// finds each name, the address of the forecast among them.
+#[test]
+fn no_source_file_outside_the_provider_layer_names_the_second_service() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    source_files(&src, &mut files);
+    let mut checked = 0;
+    let mut found = Vec::new();
+    for path in files {
+        let relative = path.strip_prefix(&src).unwrap();
+        if may_name_the_second_service(relative) {
+            continue;
+        }
+        checked += 1;
+        let text = std::fs::read_to_string(&path).unwrap().to_lowercase();
+        for name in SECOND_SERVICE_NAMES {
+            if text.contains(name) {
+                found.push(format!("{}: {name}", relative.display()));
+            }
+        }
+    }
+    assert!(checked >= 4, "only {checked} files checked");
+    assert!(found.is_empty(), "{found:?}");
+
+    let named = |text: &str| {
+        let text = text.to_lowercase();
+        SECOND_SERVICE_NAMES.iter().any(|name| text.contains(name))
+    };
+    assert!(named(r#"let file = "Open-Meteo-forecast.json";"#));
+    assert!(named("mod open_meteo;"));
+    assert!(named("// OpenMeteo"));
+    assert!(named("https://api.open-meteo.com/v1/forecast"));
+    assert!(!named("let view = forecast.current;"));
+    assert!(may_name_the_second_service(Path::new(
+        "provider/open_meteo/request.rs"
+    )));
+    assert!(may_name_the_second_service(Path::new("geocoder/mod.rs")));
+    assert!(!may_name_the_second_service(Path::new("cache.rs")));
+    assert!(!may_name_the_second_service(Path::new("disk_cache.rs")));
+}
+
 // The check finds each name in any letter case, and lets only the common
 // file and the providers' folders name a provider.
 #[test]

@@ -2142,7 +2142,7 @@ mod tests {
         let list = AlertList {
             fetched_at: fetched.plus(-3 * 86400),
             fresh_until: fetched.plus(-3 * 86400 + 60),
-            source: "NWS",
+            source: "the alert source",
             alerts: Vec::new(),
         };
         inputs.alerts = Some(&list);
