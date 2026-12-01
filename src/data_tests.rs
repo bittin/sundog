@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::path::Path;
 
 /// The cases of the expected forecast pages, each in both units.
-const FORECAST_CASES: [&str; 11] = [
+const FORECAST_CASES: [&str; 12] = [
     "denver",
     "leadville",
     "denver-named",
@@ -23,6 +23,7 @@ const FORECAST_CASES: [&str; 11] = [
     "denver-morning",
     "denver-morning-failed",
     "denver-after-midnight",
+    "denver-week-later-failed-24h",
 ];
 
 /// The sequences of My places.

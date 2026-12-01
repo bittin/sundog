@@ -1270,7 +1270,7 @@ mod tests {
     }
 
     /// The cases of the expected forecast pages of version 0.2.
-    const FORECAST_CASES: [&str; 11] = [
+    const FORECAST_CASES: [&str; 12] = [
         "denver",
         "leadville",
         "denver-named",
@@ -1282,6 +1282,7 @@ mod tests {
         "denver-morning",
         "denver-morning-failed",
         "denver-after-midnight",
+        "denver-week-later-failed-24h",
     ];
 
     /// The forecast page of one expected forecast file of version 0.2, in
@@ -1709,10 +1710,8 @@ mod tests {
     // no tooltip at all.
     #[test]
     fn every_day_icon_has_the_expected_tooltip() {
-        let mut cases = FORECAST_CASES.to_vec();
-        cases.push("denver-week-later-failed-24h");
         let mut tooltips = 0;
-        each_forecast_case(&cases, |name, view, expected| {
+        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             let want: Vec<&str> = expected["daily"]
                 .as_array()
                 .unwrap()
@@ -2080,6 +2079,88 @@ mod tests {
         });
     }
 
+    // After a failed round that never reached the service, the warning line
+    // of the expected pages in both units names the time of the last good
+    // answer in Denver: the time alone the same evening, the weekday the
+    // next morning, and the month and day eight days later on the 24-hour
+    // clock, so that a date taken in UTC or a day written with two digits
+    // fails here.
+    #[test]
+    fn a_network_failure_names_the_time_of_the_last_good_answer() {
+        let cases = [
+            "denver-later",
+            "denver-morning-failed",
+            "denver-week-later-failed-24h",
+        ];
+        let mut lines = BTreeSet::new();
+        each_forecast_case(&cases, |name, view, expected| {
+            let warning = view.header.warning.clone().unwrap_or_default();
+            assert_eq!(
+                to_json(&view.header.warning),
+                expected["header"]["warning"],
+                "{name}"
+            );
+            assert!(
+                warning.contains("Unable to reach the weather service since "),
+                "{name}"
+            );
+            lines.insert(warning);
+        });
+        assert_eq!(lines.len(), 3, "each case has its own form of the time");
+    }
+
+    // Only a network failure names a time, and only when there is a last
+    // good answer to name. The warning line after a service error keeps its
+    // bare message; the alert line after a network failure with no alert
+    // list held has no time, and with a list held names the time of that
+    // list, not that of the forecast.
+    #[test]
+    fn only_a_network_failure_with_an_earlier_answer_names_a_time() {
+        let model = sample_model();
+        let fetched = model.fetched_at();
+        let zone = place_zone(Some("America/Denver"), None);
+        let none = BTreeSet::new();
+        let now = fetched.plus(10 * 60);
+        let service = ProviderError::Service {
+            status: 503,
+            wait_seconds: None,
+        };
+        let mut inputs = inputs_of(&model, now, &zone, &none);
+        inputs.error = Some(&service);
+        assert_eq!(
+            forecast_view(&inputs).header.warning.as_deref(),
+            Some("The weather service did not answer (HTTP 503)")
+        );
+
+        inputs.error = None;
+        inputs.alert_error = Some(&ProviderError::Network);
+        assert_eq!(
+            forecast_view(&inputs).alerts.error.as_deref(),
+            Some("Alerts could not be updated: Unable to reach the weather service")
+        );
+
+        let list = AlertList {
+            fetched_at: fetched.plus(-3 * 86400),
+            fresh_until: fetched.plus(-3 * 86400 + 60),
+            source: "NWS",
+            alerts: Vec::new(),
+        };
+        inputs.alerts = Some(&list);
+        let since = since_time(list.fetched_at, now, &zone, Clock::Twelve);
+        assert!(
+            WEEKDAYS
+                .iter()
+                .any(|day| since.starts_with(&format!("{day} "))),
+            "a list 3 days old names its weekday: {since}"
+        );
+        assert_eq!(
+            forecast_view(&inputs).alerts.error,
+            Some(format!(
+                "Alerts could not be updated: Unable to reach the weather service since {since}"
+            ))
+        );
+    }
+
     // Data fresh for two hours after its fetch is not out of date 2.5 hours
     // after the fetch at an interval of 15 min: the hour of grace counts
     // from the end of the freshness, not from the fetch. Past that hour, it
@@ -2368,8 +2449,12 @@ mod tests {
     // time in Denver on the 24-hour clock with two digits of the hour also
     // in the morning, a temperature without its unit in both units, a
     // chance that is no text when it rounds to 0, snow in both units with
-    // the point and with the comma, and the age of the tile `Updated`.
-    // Each clock row of the texts of 0.1 still holds on the 12-hour clock.
+    // the point and with the comma, the age of the tile `Updated`, and the
+    // time of the last good answer after a network failure: the time alone
+    // on the same Denver date or a later one, the weekday up to 6 days
+    // back, and the month with a one-digit day from 7 days back, with the
+    // dates turning at midnight in Denver, not in UTC. Each clock row of
+    // the texts of 0.1 still holds on the 12-hour clock.
     #[test]
     fn value_texts_and_both_clocks_match_the_expected_texts() {
         let denver = place_zone(Some("America/Denver"), None);
@@ -2392,6 +2477,16 @@ mod tests {
                     },
                 )),
                 ["updated"] => Some(age_words(input.parse().unwrap())),
+                ["since", "America/Denver"] => {
+                    let [answer, now, clock] = input.split(' ').collect::<Vec<_>>()[..] else {
+                        panic!("since needs the answer, now and the clock: {input}");
+                    };
+                    let on = match clock {
+                        "24" => Clock::TwentyFour,
+                        _ => Clock::Twelve,
+                    };
+                    Some(since_time(time_of(answer), time_of(now), &denver, on))
+                }
                 _ => panic!("unknown rule {rule}"),
             };
             let want = (row["text"] != "null").then(|| row["text"].clone());
@@ -2399,7 +2494,7 @@ mod tests {
             rules.insert(rule.to_owned());
             rows += 1;
         }
-        assert_eq!((rules.len(), rows), (9, 48));
+        assert_eq!((rules.len(), rows), (10, 64));
         let mut clocks = 0;
         for row in v02::read_tsv("expected/popup/texts.tsv") {
             if row["rule"] == "clock America/Denver" {
