@@ -198,9 +198,10 @@ fn the_hours_are_drawn_in_their_own_card_and_not_in_the_conditions() {
 
 // The card of the hours of the Denver forecast has the heading line with
 // the title of the view state in capitals and no button, then one column
-// for each hour with its time, temperature and chance, in time order. The
-// columns are wider than the card, so the strip scrolls sideways; a press
-// on a column, a drag along the strip and a drag out of it send nothing.
+// for each hour with its time, temperature and chance, in time order, the
+// chance an empty text for an hour that has none. The columns are wider
+// than the card, so the strip scrolls sideways; a press on a column, a
+// drag along the strip and a drag out of it send nothing.
 // With no hour left the card holds the title and the note in place of the
 // columns.
 #[test]
@@ -213,7 +214,7 @@ fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
     for hour in &shown.hourly {
         expected.push(hour.time.clone());
         expected.push(hour.temperature.clone());
-        expected.extend(hour.precipitation.clone());
+        expected.push(hour.precipitation.clone().unwrap_or_default());
     }
     assert_eq!(texts[1..], expected);
 

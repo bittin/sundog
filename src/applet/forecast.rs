@@ -666,7 +666,7 @@ fn back_to_now() -> Element<'static, Message> {
 }
 
 /// One column of the strip: the time, the icon, the temperature, and the
-/// chance when there is one.
+/// chance, or an empty line of its height when the hour has none.
 ///
 /// The first hour of a new day has the weekday in place of its time and is
 /// marked, so that the user sees where the day changes with no label above
@@ -690,7 +690,7 @@ pub(super) fn hour_column(hour: &HourView) -> Element<'static, Message> {
     } else {
         time
     };
-    let mut column = widget::column::with_capacity(4)
+    let column = widget::column::with_capacity(4)
         .push(marked(time))
         .push(widget::container(file_icon(hour.icon, HOUR_ICON)).padding([HOUR_ICON_MARGIN, 0.0]))
         .push(marked(
@@ -700,9 +700,11 @@ pub(super) fn hour_column(hour: &HourView) -> Element<'static, Message> {
         ))
         .align_x(Alignment::Center)
         .width(Length::Fixed(HOUR_COLUMN));
-    if let Some(chance) = &hour.precipitation {
-        column = column.push(chance_line(Some(chance)));
-    }
+    // An hour with no chance still gets the line, empty, so that every
+    // column has one height: a day whose hours have no chance then keeps
+    // the hours card as tall as any other, and the row of the days under
+    // it does not move up when that day is pressed.
+    let column = column.push(chance_line(hour.precipitation.as_deref()));
     if !mark {
         return column.into();
     }
