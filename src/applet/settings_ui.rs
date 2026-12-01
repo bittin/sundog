@@ -98,6 +98,12 @@ const SOURCE_NOTE_TEXT: u16 = 12;
 const SOURCE_ENTRY_PADDING: [f32; 2] = [8.0, 12.0];
 const SOURCE_MENU_RADIUS: f32 = 10.0;
 const GREYED_ALPHA: f32 = 0.45;
+/// The width of the open source list. The popover lays its list out with
+/// no width of its own, so a list that only shrinks to its entries, which
+/// fill their width so that the whole entry takes the press, would be
+/// drawn one pixel wide. This width holds each name, and each note but
+/// the longest, on one line.
+const SOURCE_MENU_WIDTH: f32 = 280.0;
 /// The size of the line under the label of an item of `Alerts`.
 const ITEM_LINE_TEXT: u16 = 12;
 /// The rows of the group `Add a place` with a field: their padding, the
@@ -563,7 +569,10 @@ pub(super) fn entry_press(index: usize, entry: &page::SourceEntry) -> Option<Mes
 ///
 /// The list takes every press inside it, so that a press on a greyed entry
 /// is not seen as a press outside the list, which would close it.
-fn source_menu(index: usize, entries: &[page::SourceEntry]) -> Element<'static, Message> {
+pub(super) fn source_menu(
+    index: usize,
+    entries: &[page::SourceEntry],
+) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(2 * entries.len());
     for (position, entry) in entries.iter().enumerate() {
         if position > 0 {
@@ -605,7 +614,7 @@ fn source_menu(index: usize, entries: &[page::SourceEntry]) -> Element<'static, 
         );
     }
     let menu = widget::container(column)
-        .width(Length::Shrink)
+        .width(Length::Fixed(SOURCE_MENU_WIDTH))
         .class(theme::Container::custom(source_menu_style));
     cosmic::iced::widget::mouse_area(menu).into()
 }

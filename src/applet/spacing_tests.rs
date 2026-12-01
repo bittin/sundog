@@ -174,7 +174,9 @@ const NOT_SPACING: &[&str] = &[
     // The inner layout of the source list of a place, which is a
     // drop-down: its padding and the room before its chevron set the
     // control's size, and its corners and the opacity of an entry that
-    // cannot be chosen are no room at all.
+    // cannot be chosen are no room at all. The width of the open list is
+    // the size of the control too.
+    "settings_ui::SOURCE_MENU_WIDTH",
     "settings_ui::SOURCE_CHEVRON_GAP",
     "settings_ui::SOURCE_RADIUS",
     "settings_ui::SOURCE_PADDING",
