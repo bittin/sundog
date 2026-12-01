@@ -78,7 +78,7 @@ fn spacings() -> Vec<Spacing> {
         // The card of the hours.
         forecast::HOUR_GAP => 8.0_f32,
         forecast::HOUR_ICON_MARGIN => 4.0_f32,
-        // The row of the days, its bars and its text blocks.
+        // The row of the days, its bars and the text part under it.
         forecast::DAY_GAP => 8.0_f32,
         forecast::HIGH_LOW_GAP => 4.0_f32,
         forecast::DAY_ICON_MARGIN => 4.0_f32,
@@ -86,9 +86,9 @@ fn spacings() -> Vec<Spacing> {
         forecast::BAR_ABOVE => 8.0_f32,
         forecast::BAR_INSET => 8.0_f32,
         forecast::BAR_BELOW => 4.0_f32,
-        forecast::BLOCK_ROOM => 12.0_f32,
-        forecast::BLOCK_GAP => 12.0_f32,
-        forecast::BLOCK_TEXT_ABOVE => 4.0_f32,
+        forecast::TEXT_PART_ABOVE => 12.0_f32,
+        forecast::TEXT_PART_BELOW => 12.0_f32,
+        forecast::PERIOD_GAP => 8.0_f32,
         // The menu under the body.
         forecast::MENU_ABOVE => 12.0_f32,
         forecast::MENU_BELOW_DIVIDER => 12.0_f32,
@@ -155,7 +155,8 @@ const NOT_SPACING: &[&str] = &[
     "forecast::DAY_MARK_LINE",
     "forecast::BAR_HEIGHT",
     "forecast::BAR_RADIUS",
-    "forecast::BLOCK_ICON_COLUMN",
+    "forecast::POINT_SIDE",
+    "forecast::POINT_LINE",
     "forecast::DIVIDER",
     "forecast::MENU_LINE",
     "forecast::TOP_ROW",

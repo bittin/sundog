@@ -29,7 +29,7 @@ use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon};
 use crate::icons::glyphs;
 use crate::popup::{
-    self, Bar, CurrentView, DayText, DayView, ForecastView, Header, HourView, Page, Tile,
+    self, Bar, CurrentView, DailyText, DayView, ForecastView, Header, HourView, Page, Tile,
     Unsupported,
 };
 use crate::window::POPUP_MAX_HEIGHT;
@@ -154,16 +154,19 @@ pub(super) const BAR_WARM: Color = Color::from_rgb8(0xFF, 0xC2, 0x3A);
 /// The parts a track is divided into to place a bar. A part is a little
 /// under a tenth of a pixel of a column, finer than a screen can show.
 const BAR_PARTS: f64 = 1000.0;
-/// A text block of the days: the room above and under it, its icon and
-/// the column the icon sits in, the room after that column, the size of
-/// its texts and the room above each text, under the title or the text
-/// before it.
-pub(super) const BLOCK_ROOM: f32 = SPACE_XS;
-pub(super) const BLOCK_ICON: u16 = 40;
-pub(super) const BLOCK_ICON_COLUMN: f32 = 44.0;
-pub(super) const BLOCK_GAP: f32 = SPACE_XS;
-pub(super) const BLOCK_TEXT_SIZE: u16 = 13;
-pub(super) const BLOCK_TEXT_ABOVE: f32 = SPACE_XXXS;
+/// The text part under the row of the days, with a day pressed: the room
+/// between the row and the divider, the room between the divider and the
+/// first period, the room between two periods, and the size of their
+/// names and texts.
+pub(super) const TEXT_PART_ABOVE: f32 = SPACE_XS;
+pub(super) const TEXT_PART_BELOW: f32 = SPACE_XS;
+pub(super) const PERIOD_GAP: f32 = SPACE_XXS;
+pub(super) const PERIOD_SIZE: u16 = 13;
+/// The point that ties the text part to the pressed day: the side of its
+/// square, which is turned by 45° so that a corner points up at the
+/// column, and the width of the line along its two upper sides.
+pub(super) const POINT_SIDE: f32 = 10.0;
+pub(super) const POINT_LINE: f32 = 1.0;
 /// The room between the body and the divider over the menu, and between
 /// the divider and the row of the menu's buttons.
 pub(super) const MENU_ABOVE: f32 = SPACE_XS;
@@ -782,21 +785,26 @@ fn tile_view(tile: &Tile) -> Element<'static, Message> {
 }
 
 /// The card of the days ahead: its heading line with no button, then the
-/// row of the days, or the note when no day is left. The card itself takes
-/// no press and never expands: only a column of the row does, for its own
-/// day, so a press between the columns or on the heading does nothing.
+/// row of the days, or the note when no day is left, and under the row the
+/// text part of the pressed day when the forecast has words for it. The
+/// card itself takes no press and never expands: only a column of the row
+/// does, for its own day, so a press between the columns or on the heading
+/// does nothing. The text part comes last, so that it opens downward and
+/// leaves the row and everything above it where they were.
 pub(super) fn days_card(shown: &ForecastView) -> Element<'static, Message> {
-    let days = match shown.daily_note {
-        Some(note) => muted_line(note, NOTE_SIZE),
-        None => days_row(&shown.daily),
-    };
-    card(
-        widget::column::with_capacity(2)
-            .push(heading_line(popup::DAYS_TITLE, None))
-            .push(days)
-            .width(Length::Fill)
-            .into(),
-    )
+    let mut column = widget::column::with_capacity(3)
+        .push(heading_line(popup::DAYS_TITLE, None))
+        .width(Length::Fill);
+    match shown.daily_note {
+        Some(note) => column = column.push(muted_line(note, NOTE_SIZE)),
+        None => {
+            column = column.push(days_row(&shown.daily));
+            if let Some(daily_text) = &shown.daily_text {
+                column = column.push(text_part(daily_text, shown.daily.len()));
+            }
+        }
+    }
+    card(column.into())
 }
 
 /// The row of the days: one column of equal width for each day. Each
@@ -959,72 +967,131 @@ pub(super) fn bar_style(_theme: &cosmic::Theme) -> container::Style {
     }
 }
 
-/// The text blocks of the days, a divider between two of them. The card
-/// of the days no longer expands into these blocks, so the page draws none
-/// of them until the text of a pressed day is drawn under the row.
-#[allow(dead_code)]
-pub(super) fn day_texts(blocks: &[DayText]) -> Element<'static, Message> {
-    let mut column = widget::column::with_capacity(2 * blocks.len());
-    for (index, block) in blocks.iter().enumerate() {
-        if index > 0 {
-            column = column.push(card_divider());
-        }
-        column = column.push(
-            widget::container(text_block(block))
-                .padding([BLOCK_ROOM, 0.0])
+/// The text part of the pressed day, under a row of `columns` days: a
+/// divider across the card with the point on it under the pressed column,
+/// then the periods, each its name in bold on a line of its own and then
+/// the forecast's text, wrapping to the width of the card.
+///
+/// The point is placed by a row of cells laid out as the row of the days
+/// is, with the same gap, so that its cell is exactly as wide as the
+/// pressed column and the point lands under that column's middle at any
+/// width of the popup. The row of cells lies over the divider, so that the
+/// point covers the divider where it stands.
+pub(super) fn text_part(daily_text: &DailyText, columns: usize) -> Element<'static, Message> {
+    let rule = widget::column::with_capacity(3)
+        .push(widget::space::vertical().height(Length::Fixed(TEXT_PART_ABOVE)))
+        .push(card_divider())
+        .push(widget::space::vertical().height(Length::Fixed(TEXT_PART_BELOW)))
+        .width(Length::Fill);
+    let mut cells = widget::row::with_capacity(columns)
+        .spacing(DAY_GAP)
+        .width(Length::Fill)
+        .height(Length::Fill);
+    for index in 0..columns {
+        let cell: Element<'static, Message> = if index == daily_text.under {
+            cosmic::iced::widget::canvas(DayPoint)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        } else {
+            widget::space::horizontal().width(Length::Fill).into()
+        };
+        cells = cells.push(
+            widget::container(cell)
+                .width(Length::FillPortion(1))
+                .height(Length::Fill),
+        );
+    }
+    let mut periods = widget::column::with_capacity(daily_text.periods.len()).spacing(PERIOD_GAP);
+    for period in &daily_text.periods {
+        periods = periods.push(
+            widget::column::with_capacity(2)
+                .push(text_at(period.name.clone(), PERIOD_SIZE).font(cosmic::font::bold()))
+                .push(text_at(period.text.clone(), PERIOD_SIZE).width(Length::Fill))
                 .width(Length::Fill),
         );
     }
-    column.width(Length::Fill).into()
-}
-
-/// One text block: the day's icon in a column of its own, then the title
-/// line with the high and the low at its right end, and under it the day's
-/// text, the night's line, or the note that there is no text. The texts
-/// wrap to the width of the card.
-fn text_block(block: &DayText) -> Element<'static, Message> {
-    let title = widget::row::with_capacity(3)
-        .push(widget::text::body(block.day.clone()).font(cosmic::font::bold()))
-        .push(widget::space::horizontal())
-        .push(widget::text::body(block.high_low.clone()).font(cosmic::font::semibold()))
-        .align_y(Alignment::Center)
-        .width(Length::Fill);
-    let mut lines: Vec<Element<'static, Message>> = Vec::with_capacity(3);
-    if let Some(day_text) = &block.day_text {
-        lines.push(
-            widget::text::body(day_text.clone())
-                .size(BLOCK_TEXT_SIZE)
+    widget::column::with_capacity(2)
+        .push(
+            cosmic::iced::widget::stack![rule, cells]
                 .width(Length::Fill)
-                .into(),
-        );
-    }
-    if let Some(night) = &block.night {
-        lines.push(muted_line(night.clone(), BLOCK_TEXT_SIZE));
-    }
-    if let Some(note) = block.note {
-        lines.push(muted_line(note, BLOCK_TEXT_SIZE));
-    }
-    let words = widget::column::with_capacity(2)
-        .push(title)
-        .push(
-            widget::container(
-                widget::column::with_children(lines)
-                    .spacing(BLOCK_TEXT_ABOVE)
-                    .width(Length::Fill),
-            )
-            .padding([BLOCK_TEXT_ABOVE, 0.0, 0.0, 0.0])
-            .width(Length::Fill),
+                .height(Length::Shrink),
         )
-        .width(Length::Fill);
-    widget::row::with_capacity(2)
-        .push(
-            widget::container(file_icon(block.icon, BLOCK_ICON))
-                .width(Length::Fixed(BLOCK_ICON_COLUMN)),
-        )
-        .push(words)
-        .spacing(BLOCK_GAP)
+        .push(periods.width(Length::Fill))
         .width(Length::Fill)
         .into()
+}
+
+/// The point of the text part, drawn in the cell of the pressed column
+/// over the divider: a square turned by 45° with its centre on the divider
+/// and in the middle of the cell, filled with the card's colour so that it
+/// breaks the divider, with a line in the accent colour along its two
+/// upper sides. It is drawn on a canvas because a container cannot be
+/// turned.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DayPoint;
+
+impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer> for DayPoint {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &cosmic::Renderer,
+        theme: &cosmic::Theme,
+        bounds: cosmic::iced::Rectangle,
+        _cursor: cosmic::iced::mouse::Cursor,
+    ) -> Vec<cosmic::iced::widget::canvas::Geometry<cosmic::Renderer>> {
+        use cosmic::iced::widget::canvas::{Frame, Path, Stroke};
+
+        let mut frame = Frame::new(renderer, bounds.size());
+        let [left, top, right, bottom] = point_corners(bounds.width);
+        let square = Path::new(|path| {
+            path.move_to(left);
+            path.line_to(top);
+            path.line_to(right);
+            path.line_to(bottom);
+            path.close();
+        });
+        frame.fill(&square, point_fill(theme));
+        let upper = Path::new(|path| {
+            path.move_to(left);
+            path.line_to(top);
+            path.line_to(right);
+        });
+        frame.stroke(
+            &upper,
+            Stroke::default()
+                .with_color(accent(theme))
+                .with_width(POINT_LINE),
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+/// The four corners of the point, from the left one clockwise, in a cell
+/// `width` wide whose top is the bottom of the row: the centre lies in the
+/// middle of the cell and on the middle of the divider's line.
+pub(super) fn point_corners(width: f32) -> [cosmic::iced::Point; 4] {
+    use cosmic::iced::Point;
+
+    let half = POINT_SIDE * std::f32::consts::FRAC_1_SQRT_2;
+    let (x, y) = (width / 2.0, TEXT_PART_ABOVE + DIVIDER / 2.0);
+    [
+        Point::new(x - half, y),
+        Point::new(x, y - half),
+        Point::new(x + half, y),
+        Point::new(x, y + half),
+    ]
+}
+
+/// The fill of the point: the background of a card, so that the point
+/// hides the divider under it and looks cut out of the card.
+pub(super) fn point_fill(theme: &cosmic::Theme) -> Color {
+    match card_style(theme, false).background {
+        Some(Background::Color(colour)) => colour,
+        _ => Color::TRANSPARENT,
+    }
 }
 
 /// The menu: a divider, then one row with a button for each page it
@@ -1133,9 +1200,8 @@ pub(super) mod tests {
             .collect()
     }
 
-    // The forecast page with its cards folded, the card of the hours, and
-    // the card of the days with its texts open, is drawn with the fonts of
-    // the test system. The glyphs of every text stay inside the box of the
+    // The forecast page, its card of the conditions, the card of the hours
+    // and the card of the days are drawn with the fonts of the test system. The glyphs of every text stay inside the box of the
     // text's own lines, and no two texts cover the same pixels. The 46 px
     // temperature is the text that once ran down over the condition under
     // it, when its line was the fixed line of a 14 px body text.
@@ -1146,7 +1212,6 @@ pub(super) mod tests {
         let mut shown = denver_page();
         shown.menu = true;
         assert_no_text_over_another(forecast_page(shown.clone()), CONTENT_WIDTH);
-        shown.daily_expanded = true;
         let current = shown
             .current
             .clone()
@@ -1302,9 +1367,8 @@ pub(super) mod tests {
     // as long on the day's name, its high, its low, its bar or its chance
     // brings up nothing, so only the icon is wrapped. The pointer sends no
     // message, since the tooltip is no press target and changes nothing.
-    // A pointer that rests on any part of an hour's column or of a day's
-    // text block brings up nothing either: only the row of the days has
-    // tooltips.
+    // A pointer that rests on any part of an hour's column brings up
+    // nothing either: only the row of the days has tooltips.
     #[test]
     fn only_a_day_icon_shows_its_condition_under_it_after_a_rest() {
         use crate::applet::tests::{layout_in, leaves};
@@ -1338,25 +1402,17 @@ pub(super) mod tests {
             assert_eq!(sent, 0);
         }
 
-        // The icons of the hourly strip and of the text forecast of the
-        // days get no tooltip.
+        // The icon and the other parts of a column of the hours get no
+        // tooltip.
         let page = denver_page();
         let hour = page.hourly[0].clone();
-        let block = page.daily_texts[0].clone();
         let hour_column = || hour_column(&hour);
-        let text_block = || text_block(&block);
-        for (name, width) in [("hour", 60.0), ("block", CONTENT_WIDTH)] {
-            let element: &dyn Fn() -> Element<'static, Message> = match name {
-                "hour" => &hour_column,
-                _ => &text_block,
-            };
-            let parts = leaves(&layout_in(element(), width));
-            assert!(parts.len() > 1, "{name}: {parts:?}");
-            for part in 0..parts.len() {
-                let (shown, _) =
-                    tooltip_after_rest(element, width, part, Duration::from_millis(120));
-                assert!(shown.is_none(), "{name} part {part}: {shown:?}");
-            }
+        let parts = leaves(&layout_in(hour_column(), 60.0));
+        assert!(parts.len() > 1, "{parts:?}");
+        for part in 0..parts.len() {
+            let (shown, _) =
+                tooltip_after_rest(&hour_column, 60.0, part, Duration::from_millis(120));
+            assert!(shown.is_none(), "hour part {part}: {shown:?}");
         }
     }
 

@@ -71,24 +71,16 @@ pub const NO_DAILY: &str = "No daily forecast";
 /// the popup with each column still wide enough for its texts.
 const DAILY_COLUMNS: usize = 5;
 
-/// The day of a column or a text block whose date is the place's date of
-/// now.
-pub const TODAY: &str = "Today";
-
-/// The line of a day's text block when the forecast has neither a day text
-/// nor a night text for it.
-pub const NO_TEXT: &str = "No text forecast";
-
-/// The name before a night's text when the forecast gives the night no
-/// name of its own.
+/// The name of a night period of the text part when the forecast gives the
+/// night no name of its own.
 pub const NIGHT: &str = "Night";
 
 /// The short weekday names, Monday first, for the days of the row and the
 /// times of an alert.
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/// The full weekday names, Monday first, for the titles of the text blocks
-/// of the days.
+/// The full weekday names, Monday first, for the day periods of the text
+/// part.
 const LONG_WEEKDAYS: [&str; 7] = [
     "Monday",
     "Tuesday",
@@ -323,9 +315,11 @@ pub struct ForecastView {
     pub hourly_note: Option<&'static str>,
     /// The columns of the row of the days ahead, tomorrow first.
     pub daily: Vec<DayView>,
-    /// The text forecast of the same days, one block each, which the
-    /// expanded card of the days shows.
-    pub daily_texts: Vec<DayText>,
+    /// The text part under the row: the forecast's words for the pressed
+    /// day. It is none with no day pressed, and none for a pressed day that
+    /// the forecast gives no text, so that the card then shows nothing
+    /// under the row rather than an empty part or a note.
+    pub daily_text: Option<DailyText>,
     /// With a forecast that has no day left ahead, the note that says so.
     pub daily_note: Option<&'static str>,
     /// The date of the pressed day, or none. It is none also when the date
@@ -403,21 +397,24 @@ pub struct Bar {
     pub right: f64,
 }
 
-/// The text forecast of one day, as the expanded card of the days shows it.
+/// The text part of the card of the days: the forecast's own words for the
+/// pressed day, drawn under the row with a point under that day's column.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct DayText {
-    /// `Today`, or the full weekday name of a later date.
-    pub day: String,
-    /// The same icon file as the day's column in the row.
-    pub icon: &'static str,
-    /// The high and the low without the unit's letter, as `52° / 26°`.
-    pub high_low: String,
-    /// The forecast's own text of the day.
-    pub day_text: Option<String>,
-    /// The night after the day, as `Tuesday Night: <text>`.
-    pub night: Option<String>,
-    /// `No text forecast`, when the forecast has neither text.
-    pub note: Option<&'static str>,
+pub struct DailyText {
+    /// The index in `daily` of the pressed column, under which the point
+    /// is drawn.
+    pub under: usize,
+    /// The day period and then the night period, each only when the
+    /// forecast has its text; never empty.
+    pub periods: Vec<TextPeriod>,
+}
+
+/// One period of the text part: its name on a line of its own, then the
+/// forecast's text of it, unchanged.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TextPeriod {
+    pub name: String,
+    pub text: String,
 }
 
 /// The top of the forecast page: which place, and whether its data needs a
@@ -581,10 +578,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 .zip(bars)
                 .map(|(entry, bar)| day_view(entry, pressed, inputs.unit, bar))
                 .collect();
-            let daily_texts = days
-                .iter()
-                .map(|entry| day_text(entry, today, inputs.unit))
-                .collect();
+            let daily_text = daily_text(&days, pressed);
             ForecastView {
                 header,
                 alerts,
@@ -597,7 +591,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 hourly: hours.columns,
                 daily_note: days.is_empty().then_some(NO_DAILY),
                 daily,
-                daily_texts,
+                daily_text,
                 pressed,
                 message: None,
                 menu: true,
@@ -617,7 +611,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             hourly: Vec::new(),
             hourly_note: None,
             daily: Vec::new(),
-            daily_texts: Vec::new(),
+            daily_text: None,
             daily_note: None,
             pressed: None,
             message: Some(no_forecast_message(inputs)),
@@ -1000,26 +994,30 @@ fn bars(days: &[&DailyEntry]) -> Vec<Option<Bar>> {
         .collect()
 }
 
-/// The text block of one day: its title with the high and the low, the
-/// day's text and the night's after it, in the forecast's own words.
-fn day_text(entry: &DailyEntry, today: Option<Date>, unit: Unit) -> DayText {
-    let night = entry.night_text.as_ref().map(|text| {
-        let name = entry.night_name.as_deref().unwrap_or(NIGHT);
-        format!("{name}: {text}")
-    });
-    let note = (entry.day_text.is_none() && night.is_none()).then_some(NO_TEXT);
-    DayText {
-        day: long_day_name(entry.date, today),
-        icon: icons::entry(entry.condition, true),
-        high_low: format!(
-            "{} / {}",
-            degrees(entry.temp_high_c, unit),
-            degrees(entry.temp_low_c, unit)
-        ),
-        day_text: entry.day_text.clone(),
-        night,
-        note,
+/// The text part of the pressed day among `days`, the columns of the row,
+/// or none with no day pressed or when the forecast has neither a day text
+/// nor a night text for it. The day period is named by its full weekday,
+/// and the night period by the forecast's own name for that night, or
+/// `Night` when it gives none: a weekday alone there would read as the
+/// day. A forecast with no text at all, as from a provider that sends
+/// only numbers, gets no words made up for it.
+fn daily_text(days: &[&DailyEntry], pressed: Option<Date>) -> Option<DailyText> {
+    let under = days.iter().position(|entry| Some(entry.date) == pressed)?;
+    let entry = days[under];
+    let mut periods = Vec::with_capacity(2);
+    if let Some(text) = &entry.day_text {
+        periods.push(TextPeriod {
+            name: weekday_name(entry.date).to_owned(),
+            text: text.clone(),
+        });
     }
+    if let Some(text) = &entry.night_text {
+        periods.push(TextPeriod {
+            name: entry.night_name.as_deref().unwrap_or(NIGHT).to_owned(),
+            text: text.clone(),
+        });
+    }
+    (!periods.is_empty()).then_some(DailyText { under, periods })
 }
 
 /// The short weekday name of `date`, which names each day of the row and
@@ -1029,13 +1027,10 @@ pub fn day_name(date: Date) -> String {
     WEEKDAYS[date.weekday_from_monday()].to_owned()
 }
 
-/// `Today` or the full weekday name of `date`, for the title of a text
-/// block.
-pub fn long_day_name(date: Date, today: Option<Date>) -> String {
-    match today {
-        Some(today) if date == today => TODAY.to_owned(),
-        _ => LONG_WEEKDAYS[date.weekday_from_monday()].to_owned(),
-    }
+/// The full weekday name of `date`, which names the day period of the
+/// text part.
+pub fn weekday_name(date: Date) -> &'static str {
+    LONG_WEEKDAYS[date.weekday_from_monday()]
 }
 
 /// The calendar date of `time` in `zone`. A time too far from the present
@@ -1640,17 +1635,15 @@ mod tests {
 
     /// The other fields of the forecast page: the alert block and the
     /// provider of the alerts, which the alert cases hold, the text of the
-    /// one card without a forecast, the menu, whether each of the two cards
-    /// is expanded, and the text blocks that the expanded card of the days
-    /// shows.
-    const OTHER_FIELDS: [&str; 7] = [
+    /// one card without a forecast, the menu, and whether each of the two
+    /// cards is expanded.
+    const OTHER_FIELDS: [&str; 6] = [
         "alerts",
         "alert_provider",
         "message",
         "menu",
         "current_expanded",
         "daily_expanded",
-        "daily_texts",
     ];
 
     /// The names of the fields of a page as plain data, in name order.
@@ -1898,7 +1891,7 @@ mod tests {
     // second day's is today: the row leaves out both, the first because it
     // has ended and the second because today's high and low are in the
     // card of the current conditions, and starts with the third, tomorrow,
-    // by its weekday. The text blocks of the days start with the same day.
+    // by its weekday.
     #[test]
     fn days_are_in_date_order_and_drop_a_day_that_just_ended() {
         let mut model = sample_model();
@@ -1923,13 +1916,11 @@ mod tests {
         assert_eq!(dates[0], second.date.next_day());
         let shown_dates: Vec<String> = dates[..5].iter().map(|date| day_name(*date)).collect();
         assert_eq!(days, shown_dates);
-        let titles: Vec<&str> = shown.daily_texts.iter().map(|t| t.day.as_str()).collect();
-        assert_eq!(titles[0], long_day_name(dates[0], None));
     }
 
     // The day of a column is counted from the place's date, not from the
     // UTC date: at 6 PM in Denver on Monday 23 November 2026 (Tuesday in
-    // UTC), tomorrow is the 24th, Tue, or Tuesday in a text block, and the
+    // UTC), tomorrow is the 24th, Tue, or Tuesday in the text part, and the
     // row has no `Today`; each later date has its own weekday, across the
     // end of a month and a leap day.
     #[test]
@@ -1957,7 +1948,7 @@ mod tests {
         ];
         for (day, short, long) in weekdays {
             assert_eq!(day_name(day), short, "{day}");
-            assert_eq!(long_day_name(day, today), long, "{day}");
+            assert_eq!(weekday_name(day), long, "{day}");
         }
     }
 
@@ -1976,7 +1967,7 @@ mod tests {
                 Vec::<String>::new()
             );
             assert_eq!(to_json(&view.daily_note), expected["daily_note"], "{name}");
-            for word in [TODAY, "Tomorrow"] {
+            for word in ["Today", "Tomorrow"] {
                 assert!(view.daily.iter().all(|day| day.day != word), "{name}");
             }
             firsts.extend(view.daily.first().map(|day| day.day.clone()));
@@ -2189,58 +2180,6 @@ mod tests {
             })));
     }
 
-    // For every case of the expected pages of 0.2 in both units, the text
-    // blocks of the days equal the expected ones: the same days as the row
-    // with the same icons, each titled by its full weekday or `Today`, with
-    // the forecast's own day text and its night under the night's name.
-    // Tonight in the evening is the night of no day and is in no block.
-    #[test]
-    fn every_text_block_of_the_days_matches_the_expected_forecast() {
-        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
-            assert_eq!(
-                to_json(&view.daily_texts),
-                expected["daily_texts"],
-                "{name}"
-            );
-            assert_eq!(view.daily_texts.len(), view.daily.len(), "{name}");
-            for (block, day) in view.daily_texts.iter().zip(&view.daily) {
-                assert_eq!(block.icon, day.icon, "{name}");
-            }
-            assert!(
-                view.daily_texts
-                    .iter()
-                    .flat_map(|block| &block.night)
-                    .all(|night| !night.starts_with("Tonight")),
-                "{name}"
-            );
-        });
-    }
-
-    // A night that the forecast does not name is written `Night: <text>`; a
-    // day with only its night text has no note, and a day with neither text
-    // has the one note `No text forecast`. A missing high is `--°`.
-    #[test]
-    fn a_text_block_names_an_unnamed_night_and_notes_a_day_without_text() {
-        let model = sample_model();
-        let mut entry = model.daily.entries[1].clone();
-        entry.day_text = None;
-        entry.night_name = None;
-        entry.night_text = Some("Clear, with a low around 20.".to_owned());
-        let block = day_text(&entry, None, Unit::Fahrenheit);
-        assert_eq!(
-            block.night.as_deref(),
-            Some("Night: Clear, with a low around 20.")
-        );
-        assert_eq!(block.note, None);
-
-        entry.night_text = None;
-        entry.temp_high_c = None;
-        let block = day_text(&entry, None, Unit::Celsius);
-        assert_eq!((block.day_text, block.night), (None, None));
-        assert_eq!(block.note, Some(NO_TEXT));
-        assert!(block.high_low.starts_with("--° / "), "{}", block.high_low);
-    }
-
     /// The icon file of an hour or a day for a condition named `name`,
     /// written out here rather than taken from the icon module, so that the
     /// test does not check the module against itself: the conditions whose
@@ -2279,7 +2218,7 @@ mod tests {
     // With the hours and the days of a forecast given each of the 41
     // conditions in turn, a column shows the plain file of its hour's
     // condition by day or by night, never a file of the moon's phase, and a
-    // day and its text block always the day file.
+    // day always the day file.
     #[test]
     fn every_icon_of_the_hours_and_the_days_is_the_file_of_its_condition() {
         let icons = |list: &Value| -> Vec<String> {
@@ -2323,9 +2262,6 @@ mod tests {
             }
             for day in &shown.daily {
                 assert_eq!(day.icon, file_of(name, true), "{name}");
-            }
-            for block in &shown.daily_texts {
-                assert_eq!(block.icon, file_of(name, true), "{name}");
             }
         }
     }
