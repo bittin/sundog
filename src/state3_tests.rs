@@ -129,11 +129,12 @@ fn each_case_of_a_place_without_alerts_ends_its_tooltip_with_the_line() {
     assert_eq!(lines.len(), 5, "{lines:?}");
     let mut pairs = 0;
     for (name, line) in &lines {
-        if let Some(base) = name.strip_suffix("-off.json") {
-            if let Some(on) = lines.get(&format!("{base}.json")) {
-                assert_eq!(line, on, "{name}");
-                pairs += 1;
-            }
+        let on = name
+            .strip_suffix("-off.json")
+            .and_then(|base| lines.get(&format!("{base}.json")));
+        if let Some(on) = on {
+            assert_eq!(line, on, "{name}");
+            pairs += 1;
         }
     }
     assert_eq!(pairs, 2, "{lines:?}");
@@ -155,7 +156,10 @@ fn the_line_comes_last_also_after_a_failed_round() {
         let plain = view::panel_of(&failed, None, now);
         let shown = view::panel_of(&failed, Some(&line), now);
         if model.is_none() {
-            assert!(plain.tooltip.contains(&view::NO_NETWORK.to_owned()), "{plain:?}");
+            assert!(
+                plain.tooltip.contains(&view::NO_NETWORK.to_owned()),
+                "{plain:?}"
+            );
         }
         let mut tooltip = plain.tooltip.clone();
         tooltip.push(line.clone());

@@ -882,11 +882,7 @@ impl Providers {
                 let identity = self.list[forecast].identity();
                 AlertSource {
                     provider: None,
-                    unsupported: Some(unsupported_statement(
-                        identity,
-                        area,
-                        with_other_sources,
-                    )),
+                    unsupported: Some(unsupported_statement(identity, area, with_other_sources)),
                     tooltip_line: Some(unsupported_line(identity)),
                 }
             }
