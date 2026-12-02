@@ -152,24 +152,12 @@ pub fn lifetime(kind: Kind, response: &Response) -> i64 {
     kind.default_lifetime()
 }
 
-/// The wait that an answer asks for in its `Retry-After` header: a number
-/// of seconds, or an HTTP date, read against the answer's own `Date` so
-/// that a wrong local clock does not change the wait.
-fn retry_after(response: &Response) -> Option<i64> {
-    let value = response.header("retry-after")?.trim();
-    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
-        return value.parse::<u32>().ok().map(i64::from);
-    }
-    let until = parse_http_date(value)?;
-    let date = parse_http_date(response.header("date")?)?;
-    Some(until.seconds_since(date).max(0))
-}
-
-/// The error of an answer whose status the provider does not accept.
+/// The error of an answer whose status the provider does not accept, with
+/// the wait that its `Retry-After` header asks for.
 fn service(response: &Response) -> ProviderError {
     ProviderError::Service {
         status: response.status,
-        wait_seconds: retry_after(response),
+        wait_seconds: response.retry_after(),
     }
 }
 
