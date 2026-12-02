@@ -850,6 +850,16 @@ impl Sundog {
                     .into_iter()
                     .map(|write| self.write_places(Some((write, None))))
                     .collect();
+                // That change alters a row of My places, so an open source
+                // list closes as it does for a change from any other
+                // writer; left open in the page's state, the next Escape
+                // or press on that row would only close a list that is no
+                // longer shown.
+                if !areas.is_empty()
+                    && let Some(settings) = self.refresh.settings()
+                {
+                    self.settings_page.follow_list(&places::my_places(settings));
+                }
                 let named = self.name_from_nearby();
                 let named =
                     cosmic::task::batch(areas.into_iter().chain([self.write_places(named)]));

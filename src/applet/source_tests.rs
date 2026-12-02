@@ -433,6 +433,59 @@ fn a_greyed_entry_takes_no_press_and_the_chosen_one_writes_nothing() {
     assert!(!folder.join("places").exists());
 }
 
+// Denver, current at the default with its area not known, has its source
+// list open while its round runs. The round's point request answers that
+// Denver is inside the US area, and the applet takes that change of the
+// list from the round, as it does for every round. The row now holds
+// another entry, so its list is closed, in the page's state as well as in
+// the view: one press on the row opens the list again, rather than only
+// closing a list that is no longer shown.
+#[test]
+fn an_area_answer_from_a_round_closes_the_list_of_its_row() {
+    use crate::provider::recorded::{DENVER, DENVER_ALERTS, denver_now};
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let providers = crate::provider::Providers::over(
+        Box::new(crate::testing::Scenario::new(&pairs)),
+        Box::new(crate::testing::Scenario::new(&pairs)),
+    );
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let refresh = Refresh::with_providers(providers, None);
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let _ = applet.update(Message::Pressed(Rectangle::new(
+        Point::new(0.0, 0.0),
+        Size::new(40.0, 30.0),
+    )));
+    let _ = applet.update(Message::Show(Page::Settings));
+    let denver = place("Denver, CO", 39.74, -104.99, None, Area::Unknown);
+    let settings = Settings {
+        latitude: Some(denver.latitude),
+        longitude: Some(denver.longitude),
+        place_name: denver.name.clone(),
+        places: vec![denver],
+        ..Settings::default()
+    };
+    let now = crate::refresh::tests::at(0);
+    let load = applet.refresh.settings_changed(settings, now).unwrap();
+    let round = applet
+        .refresh
+        .finished(load.run_at(denver_now()), now)
+        .expect("a round follows the read of the disk");
+    let _ = applet.update(Message::SourcePressed(0));
+    assert_eq!(open_rows(&applet), vec![0]);
+
+    let _ = applet.update(Message::Done(Box::new(round.run_at(denver_now()))));
+    assert_eq!(
+        applet.refresh.settings().unwrap().places[0].area,
+        Area::Inside
+    );
+    assert!(open_rows(&applet).is_empty());
+    assert_eq!(applet.settings_page.source_open, None);
+    let _ = applet.update(Message::SourcePressed(0));
+    assert_eq!(open_rows(&applet), vec![0]);
+}
+
 // The item of the source of new places lists the default and the two
 // providers by their full names, none of them greyed, and shows the value
 // of the key. A choice writes that key alone and changes no listed place;
