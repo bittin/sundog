@@ -668,6 +668,34 @@ fn a_change_of_source_after_a_round_empties_the_memory_and_starts_over() {
     assert!(refresh.kept(POINTS).is_none());
 }
 
+// Denver at the other provider with its area not known, with a cache
+// folder: its check gets the 200 that says inside, which is written, and
+// the round goes on with the other provider and then asks the alerts of
+// the place inside. The answer of the check was a request of its own, so
+// it is kept neither in memory nor on disk.
+#[test]
+fn the_answer_of_a_check_at_the_other_provider_is_kept_nowhere() {
+    let folder = scratch("sources-check-kept-nowhere");
+    let forecast = other_answer("om/denver/forecast");
+    let pairs = [DENVER[0], (forecast.0.as_str(), forecast.1), DENVER_ALERTS];
+    assert_eq!(pairs[0].0, POINTS);
+    let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
+    let settings = listing(vec![denver(Some(OTHER), Area::Unknown)]);
+    let load = refresh.settings_changed(settings, at(0));
+    drive_at(&mut refresh, load, at(0), dated(forecast.1));
+    assert_eq!(scenario.urls()[..2], [POINTS, forecast.0.as_str()]);
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    assert_eq!(
+        areas_written(&mut refresh),
+        [("39.74,-104.99".to_owned(), Area::Inside)]
+    );
+    assert!(refresh.kept(POINTS).is_none());
+    let names = file_names(&folder);
+    assert!(!names.is_empty(), "the round wrote no file");
+    assert!(!names.iter().any(|n| n == POINT_FILE), "{names:?}");
+}
+
 // London at the US service, though its area was last said to be inside:
 // its round gets the 404 of a place outside, which sets the area outside
 // and the source back to the default in one write. That is a change of
