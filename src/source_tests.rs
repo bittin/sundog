@@ -633,6 +633,41 @@ fn a_failed_check_of_a_place_at_the_other_provider_is_no_failed_round() {
     assert!(refresh.kept(POINTS).is_none());
 }
 
+// Denver at the default, inside the US service's area, after a round that
+// kept its answers and shows its model. The choice of the other provider
+// for Denver abandons nothing old into the new round: it starts at once
+// with the other provider and an empty memory cache, and no model or
+// error shows until it ends. Once it ends, the memory holds the answer of
+// the other provider and none of the US service.
+#[test]
+fn a_change_of_source_after_a_round_empties_the_memory_and_starts_over() {
+    let forecast = other_answer("om/denver/forecast");
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push((forecast.0.as_str(), forecast.1));
+    let (mut refresh, _) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(listing(vec![denver(None, Area::Inside)]), at(0));
+    drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert!(refresh.kept(POINTS).is_some());
+    assert!(refresh.model().is_some());
+    assert_eq!(refresh.current_provider(), Some(0));
+
+    let chosen = listing(vec![denver(Some(OTHER), Area::Inside)]);
+    let job = refresh
+        .settings_changed(chosen, at(1))
+        .expect("a new round");
+    assert!(matches!(job.work, Work::Round));
+    assert_eq!(job.provider, Some(1));
+    assert!(job.cache.get(POINTS).is_none());
+    assert!(refresh.model().is_none());
+    assert!(refresh.error().is_none());
+
+    drive_at(&mut refresh, Some(job), at(1), dated(forecast.1));
+    assert!(refresh.model().is_some());
+    assert!(refresh.kept(&forecast.0).is_some());
+    assert!(refresh.kept(POINTS).is_none());
+}
+
 // London at the US service, though its area was last said to be inside:
 // its round gets the 404 of a place outside, which sets the area outside
 // and the source back to the default in one write. That is a change of
