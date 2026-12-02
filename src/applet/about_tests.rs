@@ -205,13 +205,17 @@ fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
     assert_eq!(applet.popup.map(|open| open.page), Some(Page::Forecast));
 }
 
-// Each recorded case, played on the applet through its build, its
-// forecast and the answer of its last search, gives the whole About page
-// of its expected file field by field: the title, version, summary and
-// facts, the state lines of the two sources and the links. The names and
-// the credit lines are those that the provider and the geocoder in use
-// give: the test provider's for the forecast, so that a name written into
-// the page would show.
+// Each recorded case is set up on an applet with the applet's own
+// providers and place search: the case's build, its places, its source
+// for new places and its switch for the alerts of other sources, the
+// state of each provider as the case gives it, and the answer of its last
+// search the case's age ago. No forecast is played. The whole About page
+// then equals the page of the case's file field by field: the title,
+// version, summary and facts, one row for each provider in use and the
+// row of the place search, and the links. Since the providers are the
+// real ones, this test cannot tell a service name written into the page
+// from one that a provider gives; the name check under tests/, which
+// reads every source file outside the provider layer, catches that.
 #[test]
 fn the_about_page_of_each_case_comes_from_the_applet_state() {
     for case in cases().iter().map(String::as_str) {
