@@ -1784,6 +1784,8 @@ mod expansion_tests;
 #[cfg(test)]
 mod hours_tests;
 #[cfg(test)]
+mod no_alerts_tests;
+#[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
 mod settings_tests;
@@ -1793,8 +1795,6 @@ mod source_line_tests;
 mod source_tests;
 #[cfg(test)]
 mod spacing_tests;
-#[cfg(test)]
-mod state3_tests;
 
 #[cfg(test)]
 mod tests {

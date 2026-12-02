@@ -16,6 +16,8 @@ mod icons;
 #[cfg(test)]
 mod install_tests;
 mod links;
+#[cfg(test)]
+mod no_alerts_tests;
 mod package;
 mod panel;
 mod places;
@@ -25,8 +27,6 @@ mod refresh;
 mod schedule;
 mod settings;
 mod sky;
-#[cfg(test)]
-mod state3_tests;
 mod system;
 #[cfg(test)]
 mod test_provider;

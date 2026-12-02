@@ -228,8 +228,8 @@ pub enum Condition {
     RainSleet,
     SnowSleet,
     SnowFreezingRain,
-    /// Soft pellets of snow, also called snow pellets or small hail. Hail
-    /// itself is no condition of its own.
+    /// Soft pellets of snow, also called snow pellets or small hail. Real
+    /// hail, the hard ice of a thunderstorm, is `Hail` below.
     Graupel,
     /// Very small, flat grains of ice, the solid kind of drizzle.
     SnowGrains,
@@ -245,10 +245,11 @@ pub enum Condition {
     TropicalStorm,
     Hot,
     Cold,
-    /// Severe weather of no named kind, for a provider that gives only a
-    /// general class of it. The NWS provider names each kind, so nothing
-    /// builds this yet; it stays so that a second provider has it and its
-    /// icon keeps its meaning.
+    /// Severe weather of no named kind. No provider of the applet gives it:
+    /// the NWS provider names each kind of storm, and the weather codes of
+    /// Open-Meteo have no general class of severe weather. It stays, with
+    /// its icon and its words, so that a provider that reports only such a
+    /// general class has a condition to give, rather than `Unknown`.
     #[allow(dead_code)]
     Severe,
     Unknown,
