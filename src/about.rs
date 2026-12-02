@@ -75,9 +75,11 @@ pub struct SourceState {
 
 impl SourceState {
     /// A forecast round of the provider ended: with the time of the answer
-    /// its model came from, or with the error that failed the round. It
-    /// leaves the result of the alerts as it was.
-    pub fn round_ended(&mut self, result: Result<Time, &ProviderError>) {
+    /// its model came from, or with the error that failed the round. The
+    /// time is none when the model came from copies that an earlier run
+    /// kept, which are no answer of this run. It leaves the result of the
+    /// alerts as it was.
+    pub fn round_ended(&mut self, result: Result<Option<Time>, &ProviderError>) {
         match result {
             Ok(at) => {
                 self.answered(at);
@@ -88,9 +90,9 @@ impl SourceState {
     }
 
     /// An alert request of the provider ended: with the time of its
-    /// answer, or with its error. It leaves the result of the forecast as
-    /// it was.
-    pub fn alerts_ended(&mut self, result: Result<Time, &ProviderError>) {
+    /// answer, none for a list that an earlier run kept, or with its error.
+    /// It leaves the result of the forecast as it was.
+    pub fn alerts_ended(&mut self, result: Result<Option<Time>, &ProviderError>) {
         match result {
             Ok(at) => {
                 self.answered(at);
@@ -102,8 +104,8 @@ impl SourceState {
 
     /// Keeps `at` when it is the newest answer yet. An answer read again
     /// from the cache carries its first arrival, which is never newer.
-    fn answered(&mut self, at: Time) {
-        self.answered_at = Some(self.answered_at.map_or(at, |before| before.max(at)));
+    fn answered(&mut self, at: Option<Time>) {
+        self.answered_at = self.answered_at.max(at);
     }
 }
 

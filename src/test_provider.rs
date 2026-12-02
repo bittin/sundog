@@ -514,6 +514,75 @@ mod tests {
         );
     }
 
+    /// The line of the provider's row on the About page of `refresh`, with
+    /// one place in the list, `second` seconds after the start.
+    fn about_row(refresh: &Refresh, second: i64) -> String {
+        let places = [crate::config::PlaceEntry {
+            name: Some("Testville".to_owned()),
+            latitude: 39.7392,
+            longitude: -104.9903,
+            ..Default::default()
+        }];
+        let view = crate::about::about_view(&crate::about::Inputs {
+            version: "0.2.0",
+            package: None,
+            places: &places,
+            new_place_source: None,
+            alerts_with_other_sources: false,
+            providers: refresh.providers(),
+            states: refresh.source_states(),
+            now: Time::from_unix(START + second),
+            search: crate::about::SearchState::default(),
+            search_source: crate::geocoder::geocoder().source(),
+        });
+        view.sources[0].state.clone()
+    }
+
+    // The applet starts again over the fresh cache files of an earlier
+    // run. Its first round, 60 s after that run's answers, finds them
+    // still fresh and asks nothing, so the provider has given no answer in
+    // this run: its row on the About page waits for the first answer
+    // instead of giving the age of the copies. A round after the hourly
+    // answer is out of date asks for it, and the row then gives the age of
+    // that answer, just now.
+    #[test]
+    fn after_a_restart_the_about_page_counts_only_answers_of_this_run() {
+        let folder = scratch("second-provider-about-restart");
+        let transport = Canned::new();
+        transport.answer(HOURLY_URL, HERE, "21.5 rain");
+        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        let mut first = refresh(&transport, Some(&folder));
+        let load = first.settings_changed(here(), at(0));
+        run(&mut first, &transport, load, 0);
+        assert_eq!(transport.asked().len(), 2);
+        assert_eq!(
+            about_row(&first, 0),
+            "In use for Testville \u{b7} last answer just now"
+        );
+
+        let restarted = Canned::new();
+        restarted.answer(HOURLY_URL, HERE, "19.0 cloudy");
+        restarted.answer(OUTLOOK_URL, HERE, "27.0");
+        let mut second = refresh(&restarted, Some(&folder));
+        let load = second.settings_changed(here(), at(60));
+        run(&mut second, &restarted, load, 60);
+        assert!(restarted.asked().is_empty());
+        assert_eq!(shown(&second, 60).text, "71°F");
+        assert_eq!(
+            about_row(&second, 60),
+            "In use for Testville \u{b7} waiting for the first answer"
+        );
+
+        let round = second.poll(at(960));
+        assert!(round.is_some());
+        run(&mut second, &restarted, round, 960);
+        assert_eq!(restarted.asked(), asked(&[(HOURLY_URL, HERE)]));
+        assert_eq!(
+            about_row(&second, 960),
+            "In use for Testville \u{b7} last answer just now"
+        );
+    }
+
     fn with_warnings(transport: &Arc<Canned>, folder: &Path) -> Refresh {
         Refresh::new(
             Arc::new(Almanac::with_warnings(transport.clone())),

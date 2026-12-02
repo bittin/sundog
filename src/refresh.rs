@@ -100,6 +100,8 @@ pub struct Done {
     place: Place,
     cache: MemoryCache,
     given: Given,
+    /// The wall-clock time at which the job ran.
+    ran_at: Time,
 }
 
 #[derive(Clone, Debug)]
@@ -248,6 +250,7 @@ impl Job {
                 place,
                 cache,
                 given,
+                ran_at: now,
             },
             Err(panic) => {
                 if cfg!(test) {
@@ -274,6 +277,7 @@ impl Job {
                         Work::Alerts => Given::Alerts(Err(internal())),
                         Work::Check => Given::Check(Err(internal())),
                     },
+                    ran_at: now,
                 }
             }
         }
@@ -457,6 +461,10 @@ pub struct Refresh {
     /// for the About page. A change of place keeps it, since it tells of
     /// the provider and not of one place.
     sources: Vec<crate::about::SourceState>,
+    /// When the first read of the disk cache in this run ran. Every copy it
+    /// read was kept by an earlier run, so an answer older than this time
+    /// is no answer of this run.
+    loaded_at: Option<Time>,
 }
 
 impl Refresh {
@@ -505,6 +513,7 @@ impl Refresh {
             viewed: Viewed::default(),
             viewed_changes: 0,
             sources: vec![Default::default(); providers.all().len()],
+            loaded_at: None,
             providers,
         }
     }
@@ -616,6 +625,19 @@ impl Refresh {
     #[cfg(test)]
     pub fn set_source_state(&mut self, index: usize, state: crate::about::SourceState) {
         self.sources[index] = state;
+    }
+
+    /// The time of an answer, when a request of this run got it. The read
+    /// of the disk cache at start puts the copies of an earlier run into
+    /// the memory cache with that run's times. A round that finds them
+    /// still fresh asks nothing, yet its model carries their time; counted
+    /// as an answer, it would make the About page say that the provider
+    /// answered in this run when it never did.
+    fn of_this_run(&self, at: Time) -> Option<Time> {
+        match self.loaded_at {
+            Some(start) if at < start => None,
+            _ => Some(at),
+        }
     }
 
     /// The index of the provider of the current place, or none with no
@@ -1175,6 +1197,7 @@ impl Refresh {
                 alerts,
                 area,
             } => {
+                self.loaded_at.get_or_insert(done.ran_at);
                 if current {
                     if let Some(area) = area {
                         // A place that had no provider gets one: that is
@@ -1241,8 +1264,11 @@ impl Refresh {
                 };
                 // The forecast is applied now, before the alert request,
                 // and the view shows it while that request runs.
+                let answered = result
+                    .as_ref()
+                    .map(|model| self.of_this_run(model.fetched_at()));
                 if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
-                    state.round_ended(result.as_ref().map(Forecast::fetched_at));
+                    state.round_ended(answered);
                 }
                 let outcome = match result {
                     Ok(model) => {
@@ -1286,8 +1312,11 @@ impl Refresh {
                 // has says nothing of the alerts it has now.
                 if current && done.alert_epoch == self.alert_epoch {
                     let asked = self.current_alert_provider();
+                    let answered = result
+                        .as_ref()
+                        .map(|list| self.of_this_run(list.fetched_at));
                     if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
-                        state.alerts_ended(result.as_ref().map(|list| list.fetched_at));
+                        state.alerts_ended(answered);
                     }
                     self.alerts_ended(result, now);
                 }
