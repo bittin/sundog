@@ -3,7 +3,7 @@
 //! against the expected models of the recorded and derived answers.
 
 use super::answer;
-use super::model::model;
+use super::model::{day_flags, model};
 use super::request::LIFETIME_SECONDS;
 use super::wmo;
 use crate::icons;
@@ -230,6 +230,33 @@ fn each_derived_answer_gives_its_hours_and_current_conditions() {
             }
             _ => {}
         }
+    }
+}
+
+// The Denver answer with the day flags of its first hours taken out, in
+// memory: those hours have no hour with a flag before them, so each takes
+// the flag of the first later hour that has one. That hour is at night
+// both when only the first night hours lose their flag and when the
+// flags of the whole first day up to the evening go, so those hours are
+// night, not day; every later hour keeps its own flag.
+#[test]
+fn hours_with_no_day_flag_before_them_take_the_first_later_flag() {
+    let recorded = recorded("om/denver/forecast");
+    let whole = answer::read(&recorded.body).unwrap();
+    let flags = day_flags(&whole.hourly);
+    for blanked in [3, 20] {
+        assert!(!flags[blanked], "the first later flag is not at night");
+        let mut value: serde_json::Value = serde_json::from_slice(&recorded.body).unwrap();
+        let is_day = value["hourly"]["is_day"].as_array_mut().unwrap();
+        for flag in &mut is_day[..blanked] {
+            *flag = serde_json::Value::Null;
+        }
+        let body = answer::read(&serde_json::to_vec(&value).unwrap()).unwrap();
+        assert_eq!(body.hourly.is_day(0), None);
+        let filled = day_flags(&body.hourly);
+        assert_eq!(filled.len(), flags.len());
+        assert!(filled[..blanked].iter().all(|day| !day), "{blanked}");
+        assert_eq!(filled[blanked..], flags[blanked..], "{blanked}");
     }
 }
 
