@@ -314,11 +314,8 @@ impl Store {
             return;
         }
         *last = number;
-        match fs::remove_file(self.folder.join(FILE_NAME)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                crate::log(&format!("viewed alerts: not removed ({e})"));
-            }
-            _ => {}
+        if let Err(e) = crate::disk_cache::remove_own_file(&self.folder.join(FILE_NAME)) {
+            crate::log(&format!("viewed alerts: not removed ({e})"));
         }
     }
 }
@@ -604,6 +601,46 @@ mod tests {
         store.write(1, &older);
         assert_eq!(read(&folder), viewed);
         assert!(crate::take_logged().is_empty());
+    }
+
+    // The removal of the file, when the settings go back to their defaults,
+    // takes away a plain file, and a link but not the file it points to,
+    // with no log line. A named pipe of that name was not made by the
+    // applet: it stays, with one log line. A missing file gives none.
+    #[test]
+    fn a_removal_takes_a_file_or_a_link_and_leaves_a_pipe() {
+        use std::os::unix::fs::FileTypeExt;
+        let root = scratch("viewed-remove");
+        let folder = root.join("cache");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(FILE_NAME);
+        let store = Store::new(folder.clone());
+        crate::take_logged();
+
+        fs::write(&path, "{}").unwrap();
+        store.remove(1);
+        assert!(fs::symlink_metadata(&path).is_err());
+        let target = root.join("outside.json");
+        fs::write(&target, "{}").unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        store.remove(2);
+        assert!(fs::symlink_metadata(&path).is_err());
+        assert!(target.exists());
+        assert_eq!(crate::take_logged(), Vec::<String>::new());
+
+        crate::testing::make_fifo(&path);
+        store.remove(3);
+        let logged = crate::take_logged();
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert!(
+            logged[0].starts_with("viewed alerts: not removed"),
+            "{logged:?}"
+        );
+        assert!(fs::symlink_metadata(&path).unwrap().file_type().is_fifo());
+
+        fs::remove_file(&path).unwrap();
+        store.remove(4);
+        assert_eq!(crate::take_logged(), Vec::<String>::new());
     }
 
     // Past 100 IDs the oldest goes, and an ID already in the set is not

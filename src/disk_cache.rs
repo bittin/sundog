@@ -62,6 +62,27 @@ pub fn cache_folder(xdg_cache_home: Option<&OsStr>, home: Option<&OsStr>) -> Opt
     Some(base.join(crate::applet::APP_ID))
 }
 
+/// Removes one of the applet's files from the cache folder. A plain file
+/// goes, and so does a symbolic link, the link itself and never the file
+/// it points to. Any other entry of that name, such as a folder, a named
+/// pipe or a socket, was not made by the applet, which never reads such an
+/// entry either, so it stays and the removal fails with an error that the
+/// caller logs. A name with no entry counts as removed.
+pub fn remove_own_file(path: &Path) -> io::Result<()> {
+    let metadata = match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    };
+    let kind = metadata.file_type();
+    if !kind.is_file() && !kind.is_symlink() {
+        return Err(io::Error::other("not a plain file, left in place"));
+    }
+    match fs::remove_file(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
 /// One cache file, with its fields in the order in which they are written.
 #[derive(Serialize)]
 struct File<'a> {
@@ -159,10 +180,7 @@ impl DiskCache {
                 }
                 DiskChange::Remove(kind) => {
                     let name = self.file_name(kind);
-                    let result = match fs::remove_file(self.folder.join(&name)) {
-                        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-                        other => other,
-                    };
+                    let result = remove_own_file(&self.folder.join(&name));
                     (name, result)
                 }
             };

@@ -225,6 +225,19 @@ pub fn scratch(name: &str) -> PathBuf {
     folder
 }
 
+/// Makes a named pipe at `path`: an entry that is neither a plain file, a
+/// link nor a folder, for the tests of what the applet leaves alone.
+pub fn make_fifo(path: &std::path::Path) {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::FileTypeExt;
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: `name` is a valid C string that lives for the whole call.
+    let status = unsafe { libc::mkfifo(name.as_ptr(), 0o600) };
+    let error = std::io::Error::last_os_error();
+    assert_eq!(status, 0, "{}: {error}", path.display());
+    assert!(path.symlink_metadata().unwrap().file_type().is_fifo());
+}
+
 fn read(resolve: Resolve, name: &str) -> Vec<u8> {
     std::fs::read(resolve(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
