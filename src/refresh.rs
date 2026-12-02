@@ -351,6 +351,16 @@ fn round(
         };
         match &answer {
             Ok(known) => {
+                // A place at the provider whose point request is the check
+                // goes back to the default when that request says outside,
+                // since that provider cannot serve it. Asking its forecast
+                // anyway would send the same point request again for the
+                // same 404.
+                let source = if through_round && *known == Area::Outside {
+                    None
+                } else {
+                    source
+                };
                 used = providers.of(source, *known);
                 // A place that had a provider and gets another one by
                 // this answer changes provider, which starts a round of

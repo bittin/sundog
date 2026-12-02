@@ -721,6 +721,34 @@ fn outside_for_a_place_at_the_us_service_moves_it_to_the_other_provider() {
     );
 }
 
+// London at the US service by choice, its area not known: the round asks
+// the point request first and gets the 404 of a place outside. That one
+// answer sets the area outside and the source back to the default, and
+// the round of the other provider follows; the point request is sent
+// once, not again for the forecast of a provider the place no longer has.
+#[test]
+fn outside_for_a_place_at_the_us_service_with_no_known_area_asks_once() {
+    let forecast = other_answer("om/london/forecast");
+    let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(
+        listing(vec![london(Some(SOURCES[0]), Area::Unknown)]),
+        at(0),
+    );
+    let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
+    assert_eq!(ran, ["load", "round", "round"]);
+    assert_eq!(scenario.urls(), [LONDON_POINTS, forecast.0.as_str()]);
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    assert_eq!(refresh.failures(), 0);
+    let writes = refresh.take_writes();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        writes[0].places.as_ref().unwrap(),
+        &[london(None, Area::Outside)]
+    );
+}
+
 // Denver at the default, then Leadville and London with their areas not
 // known: after Denver's round and its alert request, Leadville and then
 // London are asked, each with a request of its own that no cache keeps,
