@@ -87,6 +87,49 @@ fn applet_with_cache(
     (applet, scenario)
 }
 
+/// A transport for an applet with both providers. It answers the URLs of
+/// the recorded rounds from the scenario, and any other URL with a timeout:
+/// after a round the applet asks the area of the other places of the list,
+/// which have no recorded answer, and a timeout leaves their areas unknown
+/// and changes nothing else. Every URL asked is kept, in order.
+struct Both {
+    scenario: Arc<Scenario>,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Transport for Both {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        self.asked.lock().unwrap().push(url.to_owned());
+        if recorded_pairs().iter().any(|(known, _)| *known == url) {
+            self.scenario.get(url, headers)
+        } else {
+            Err(TransportError::Network(format!("{url}: timeout")))
+        }
+    }
+}
+
+/// A test applet with both providers, as the real applet has, whose
+/// requests are answered by `Both`, with `cache` as its cache folder for
+/// the answers of each provider and the read alerts, and a config folder
+/// of its own. Gives the list of the URLs it asks.
+fn applet_with_both(cache: &Path) -> (Sundog, Arc<Mutex<Vec<String>>>) {
+    let scenario = Arc::new(Scenario::new(&recorded_pairs()));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let transport = || {
+        Box::new(Both {
+            scenario: scenario.clone(),
+            asked: asked.clone(),
+        })
+    };
+    let providers = crate::provider::Providers::over(transport(), transport());
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let refresh = Refresh::with_providers(providers, Some(cache.to_owned()));
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    applet.viewed_store = Some(viewed::Store::new(cache.to_owned()));
+    (applet, asked)
+}
+
 /// Opens the popup and shows the settings page.
 fn open_settings(applet: &mut Sundog) {
     let _ = applet.update(Message::Pressed(button()));
@@ -327,38 +370,25 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
     assert_eq!(state(&applet), page::Restore::Row);
 }
 
-/// The name of the cache file that this applet keeps for each kind of
-/// answer of its forecast source, and the file of the read alerts.
-fn files_kept_here(applet: &Sundog) -> BTreeSet<String> {
-    let source = crate::provider::recorded::provider(Box::new(crate::test_provider::Silent));
-    let mut names: BTreeSet<String> = applet
-        .refresh
-        .kinds()
-        .iter()
-        .map(|kind| format!("{}-{kind}.json", source.identity()))
-        .collect();
-    names.insert("viewed-alerts.json".to_owned());
-    names
-}
-
 // For each start of the expected results, with its key files in a test
 // config folder and its files in a test cache folder under target/ (no
 // cache folder at all for `no-cache-folder`), and a round of its place
 // run before so that the memory cache holds answers: `Restore` writes
 // every key, each read back from its file as the value of `written`; the
-// cache folder then holds the names of `cache_after` and none of
+// cache folder then holds exactly the names of `cache_after`, so none of
 // `removed`, or is still missing; the read alerts, the alert list and the
 // memory cache are empty; the place changes exactly when `place_changed`;
 // no request is sent and no round runs; and the page's state is that of
-// `after`. A key or a file of the expected results that belongs to a
-// setting or a forecast source this applet does not have is not checked.
+// `after`. The applet has both forecast providers, so that the files of
+// each must go: a restore that removed only those of one provider would
+// leave a file of the other in the folder.
 #[test]
 fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
     for name in CASES {
         let expected = case(name);
         let start = &expected["start"];
         let cache = crate::testing::scratch(&format!("restore-{name}")).join("cache");
-        let (mut applet, scenario) = applet_with_cache(&cache, None);
+        let (mut applet, asked) = applet_with_both(&cache);
 
         let folder = settings_files(&applet);
         std::fs::create_dir_all(&folder).unwrap();
@@ -401,7 +431,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
         applet.refresh.start_viewed(viewed);
 
         open_settings(&mut applet);
-        let asked = scenario.urls().len();
+        let asked_before = asked.lock().unwrap().len();
         let _ = applet.update(Message::RestoreAsked);
         let task = applet.update(Message::Restore);
         run_task(task);
@@ -416,23 +446,16 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
             assert_eq!(&key_value(&read_back, key), value, "{name}: {key}");
         }
 
-        let kept_here = files_kept_here(&applet);
-        match (names_in(&cache), expected["cache_after"].as_array()) {
-            (None, None) => {}
-            (Some(left), Some(cache_after)) => {
-                for file in cache_after {
-                    let file = file.as_str().unwrap();
-                    assert!(left.contains(file), "{name}: {file} was removed");
-                }
-                for file in texts(&expected["removed"]) {
-                    if kept_here.contains(file) {
-                        assert!(!left.contains(file), "{name}: {file} is still there");
-                    }
-                }
-            }
-            (left, cache_after) => {
-                panic!("{name}: the cache folder is {left:?}, not {cache_after:?}")
-            }
+        let cache_after: Option<BTreeSet<String>> =
+            expected["cache_after"].as_array().map(|names| {
+                names
+                    .iter()
+                    .map(|n| n.as_str().unwrap().to_owned())
+                    .collect()
+            });
+        assert_eq!(names_in(&cache), cache_after, "{name}");
+        for file in texts(&expected["removed"]) {
+            assert!(!cache.join(file).exists(), "{name}: {file} is still there");
         }
 
         assert_eq!(texts(&expected["viewed_after"]), Vec::<&str>::new());
@@ -454,7 +477,11 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
             applet.refresh.tick(Clocks::read()).is_none(),
             "{name}: a round is due"
         );
-        assert_eq!(scenario.urls().len(), asked, "{name}: a request was sent");
+        assert_eq!(
+            asked.lock().unwrap().len(),
+            asked_before,
+            "{name}: a request was sent"
+        );
 
         let after = &expected["after"];
         let held = applet.refresh.settings().unwrap();

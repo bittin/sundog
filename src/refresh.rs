@@ -618,14 +618,6 @@ impl Refresh {
         self.sources[index] = state;
     }
 
-    /// The provider of the current place, or the first one while the place
-    /// has none.
-    #[cfg(test)]
-    fn shown_provider(&self) -> &Arc<dyn Provider> {
-        let all = self.providers.all();
-        &all[self.current_provider().unwrap_or(0)]
-    }
-
     /// The index of the provider of the current place, or none with no
     /// place or while the default waits for the area.
     fn current_provider(&self) -> Option<usize> {
@@ -1017,13 +1009,6 @@ impl Refresh {
         self.viewed = Viewed::default();
         self.viewed_changes += 1;
         (job, self.viewed_changes)
-    }
-
-    /// The kinds of answer that the provider of the current place keeps on
-    /// disk.
-    #[cfg(test)]
-    pub fn kinds(&self) -> &'static [&'static str] {
-        self.shown_provider().kinds()
     }
 
     /// The clocks are read every 30 s: a suspend since the last tick starts
