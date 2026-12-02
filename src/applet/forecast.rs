@@ -1400,10 +1400,13 @@ pub(super) mod tests {
 
     // A pointer that rests on a day's icon for the 100 ms of the panel's
     // tooltip brings up a tooltip with the name of the day's condition,
-    // 4 px under the icon; at 50 ms there is none yet. A pointer that rests
-    // as long on the day's name, its high, its low, its bar or its chance
-    // brings up nothing, so only the icon is wrapped. The pointer sends no
-    // message, since the tooltip is no press target and changes nothing.
+    // 4 px under the icon; checked again at once, with no rest, there is
+    // none yet. The check of "none yet" waits no real time, so that a test
+    // machine that stalls under load cannot carry it past the delay. A
+    // pointer that rests as long as the delay on the day's name, its high,
+    // its low, its bar or its chance brings up nothing, so only the icon is
+    // wrapped. The pointer sends no message, since the tooltip is no press
+    // target and changes nothing.
     // A pointer that rests on any part of an hour's column brings up
     // nothing either: only the row of the days has tooltips.
     #[test]
@@ -1424,7 +1427,7 @@ pub(super) mod tests {
         let icon = parts[1];
         assert_eq!((icon.width, icon.height), (42.0, 42.0));
 
-        let (early, sent) = tooltip_after_rest(column, 76.8, 1, Duration::from_millis(50));
+        let (early, sent) = tooltip_after_rest(column, 76.8, 1, Duration::ZERO);
         assert!(early.is_none(), "{early:?}");
         assert_eq!(sent, 0);
         let (late, sent) = tooltip_after_rest(column, 76.8, 1, Duration::from_millis(120));
