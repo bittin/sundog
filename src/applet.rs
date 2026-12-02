@@ -214,9 +214,9 @@ pub struct Sundog {
     /// new computation and change of page, and the popup opens again with
     /// the line in place.
     all_alerts: bool,
-    /// Which forecast cards are expanded in the popup that is open now.
-    /// They hold through every new computation and change of page, and
-    /// each opening starts with both collapsed.
+    /// The pressed day of the row of days in the popup that is open now.
+    /// It holds through every new computation and change of page while
+    /// the row still shows it, and each opening starts with no day pressed.
     expansions: popup::Expansions,
     /// The order of the forecast page's body as last logged, while the
     /// popup is open, so that each change is logged once.
@@ -2137,8 +2137,7 @@ mod tests {
     // The menu holds `Settings` and then `About Sundog`, and each shows
     // its page. A popup closed on the About page, by a press or by the
     // compositor, or on the settings page, opens again on the forecast
-    // page with both forecast cards collapsed, also when they were
-    // expanded before.
+    // page with no day pressed, also when a day was pressed before.
     #[test]
     fn each_menu_entry_shows_its_page_and_each_opening_starts_on_the_forecast() {
         let labels: Vec<&str> = popup::MENU.iter().map(|(label, _, _)| *label).collect();
@@ -2156,15 +2155,16 @@ mod tests {
         }
         let _ = applet.update(Message::Show(Page::About));
         applet.expansions = popup::Expansions {
-            current: true,
-            daily: true,
-            ..popup::Expansions::default()
+            pressed: Some(crate::time::Date {
+                year: 2026,
+                month: 11,
+                day: 24,
+            }),
         };
         assert_eq!(press(&mut applet), None);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
         assert_eq!(applet.expansions, popup::Expansions::default());
-        let page = applet.forecast_view();
-        assert!(!page.current_expanded && !page.daily_expanded);
+        assert_eq!(applet.forecast_view().pressed, None);
         for other in [Page::About, Page::Settings] {
             let _ = applet.update(Message::Show(other));
             let open = applet.popup.unwrap();

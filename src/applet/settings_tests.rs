@@ -2160,23 +2160,19 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
 
     let mut shown = denver_page();
     shown.menu = true;
-    for (current, daily) in [(false, false), (true, true)] {
-        shown.current_expanded = current;
-        shown.daily_expanded = daily;
-        let (texts, glyphs) = colours_in(
-            forecast::tests::forecast_page(shown.clone()),
-            CONTENT_WIDTH,
-            &theme,
-        );
-        assert_eq!(muted_of(&texts), only(in_card), "{texts:?}");
-        let heading = popup::DAYS_TITLE.to_uppercase();
-        assert_eq!(colour_of(&texts, &heading), in_card);
-        assert!(glyphs.contains(&in_card), "no tile glyph: {glyphs:?}");
-        let label = colour_of(&texts, "Settings");
-        assert_eq!(label, on_background(&theme));
-        assert!(glyphs.contains(&label), "no menu glyph: {glyphs:?}");
-        assert!(!glyphs.contains(&on_page), "a muted glyph: {glyphs:?}");
-    }
+    let (texts, glyphs) = colours_in(
+        forecast::tests::forecast_page(shown.clone()),
+        CONTENT_WIDTH,
+        &theme,
+    );
+    assert_eq!(muted_of(&texts), only(in_card), "{texts:?}");
+    let heading = popup::DAYS_TITLE.to_uppercase();
+    assert_eq!(colour_of(&texts, &heading), in_card);
+    assert!(glyphs.contains(&in_card), "no tile glyph: {glyphs:?}");
+    let label = colour_of(&texts, "Settings");
+    assert_eq!(label, on_background(&theme));
+    assert!(glyphs.contains(&label), "no menu glyph: {glyphs:?}");
+    assert!(!glyphs.contains(&on_page), "a muted glyph: {glyphs:?}");
 
     let listed = |name: &str, latitude, longitude| PlaceEntry {
         name: Some(name.to_owned()),

@@ -37,8 +37,8 @@ pub const DAYS_TITLE: &str = "5 days";
 /// The body of the forecast page when no place is set.
 pub const CHOOSE_PLACE: &str = "Choose a place in the settings";
 
-/// The title of the heading line over the hours ahead, which the expanded
-/// card of the current conditions shows.
+/// The title of the hours card's heading line while no day of the row is
+/// pressed, when the card shows the hours ahead from now.
 pub const HOURS_TITLE: &str = "Next 24 hours";
 
 /// The label at the right end of the hours card's heading line while a day
@@ -228,8 +228,8 @@ pub struct Inputs<'a> {
     /// The latitude and the longitude of the place, from which the icon of
     /// the current conditions draws the sun and the moon where they stand.
     pub coordinates: Option<(f64, f64)>,
-    /// Which of the two forecast cards the user has opened while the popup
-    /// is open.
+    /// What the user has opened on the forecast page while the popup is
+    /// open: the pressed day of the row of days.
     pub expansions: Expansions,
     /// Where the alerts of the place come from: the provider that gives
     /// them, or the statement that the place gets none.
@@ -249,17 +249,11 @@ pub static NO_ALERT_SOURCE: AlertSource = AlertSource {
     tooltip_line: None,
 };
 
-/// What the user has opened on the forecast page while the popup is open:
-/// which of the forecast cards are expanded, and the day of the row of days
-/// that is pressed. Each opening of the popup starts with none of them.
+/// What the user has opened on the forecast page while the popup is open: a
+/// pressed day of the row of days opens that day's text and hours under the
+/// row. Each opening of the popup starts with no day pressed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Expansions {
-    /// The card of the current conditions, which then shows the hours
-    /// ahead.
-    pub current: bool,
-    /// The card of the days ahead, which then shows the text forecast of
-    /// each day.
-    pub daily: bool,
     /// The date of the pressed day, whose hours the hours card then shows
     /// in place of the next 24 hours. A date that the row no longer shows
     /// counts as none.
@@ -337,10 +331,6 @@ pub struct ForecastView {
     /// forecast page has it, so that a user with no place set, or whose
     /// forecast fails, can always reach the place to fix it.
     pub menu: bool,
-    /// Whether the card of the current conditions is expanded.
-    pub current_expanded: bool,
-    /// Whether the card of the days ahead is expanded.
-    pub daily_expanded: bool,
 }
 
 /// One column of the strip of the hours ahead, its parts from top to
@@ -606,11 +596,9 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 pressed,
                 message: None,
                 menu: true,
-                current_expanded: inputs.expansions.current,
-                daily_expanded: inputs.expansions.daily,
             }
         }
-        // The card of the page with no forecast does not expand.
+        // With no forecast there is no row of days, so no day is pressed.
         None => ForecastView {
             header,
             alerts,
@@ -627,8 +615,6 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             pressed: None,
             message: Some(no_forecast_message(inputs)),
             menu: true,
-            current_expanded: false,
-            daily_expanded: false,
         },
     }
 }
@@ -928,7 +914,7 @@ fn hour_in(time: Time, zone: &TimeZone) -> Option<i8> {
     Some(zone.to_datetime(instant).hour())
 }
 
-/// The days that the row and the text blocks show: the first days, in date
+/// The days that the row of days shows: the first days, in date
 /// order, that have not ended at `now` and are after `today`, the place's
 /// date of now. Today is left out because the card of the current
 /// conditions already gives its high and low, so the row starts tomorrow.
@@ -1535,10 +1521,7 @@ mod tests {
                 input["latitude"].as_f64().unwrap(),
                 input["longitude"].as_f64().unwrap(),
             )),
-            expansions: Expansions {
-                pressed,
-                ..Expansions::default()
-            },
+            expansions: Expansions { pressed },
             alert_source: &NO_ALERT_SOURCE,
             forecast_provider: input["model"].as_str().map(provider_of_model),
         };
@@ -1662,16 +1645,8 @@ mod tests {
 
     /// The other fields of the forecast page: the alert block and the
     /// provider of the alerts, which the alert cases hold, the text of the
-    /// one card without a forecast, the menu, and whether each of the two
-    /// cards is expanded.
-    const OTHER_FIELDS: [&str; 6] = [
-        "alerts",
-        "alert_provider",
-        "message",
-        "menu",
-        "current_expanded",
-        "daily_expanded",
-    ];
+    /// one card without a forecast, and the menu.
+    const OTHER_FIELDS: [&str; 4] = ["alerts", "alert_provider", "message", "menu"];
 
     /// The names of the fields of a page as plain data, in name order.
     fn field_names(page: &Value) -> Vec<String> {
@@ -1692,7 +1667,7 @@ mod tests {
     /// the page lacks, a field of the page in neither list, and each value
     /// that differs, texts exactly and numbers within the bound. The fields
     /// that the file does not hold must have the values of a page with no
-    /// alert list, a forecast, and both cards collapsed.
+    /// alert list and a forecast.
     pub(super) fn whole_page_differences(view: &ForecastView, expected: &Value) -> Vec<String> {
         let mut out = Vec::new();
         if field_names(expected) != sorted(&EXPECTED_FIELDS) {
@@ -1708,8 +1683,6 @@ mod tests {
             ("alert_provider", Value::Null),
             ("message", Value::Null),
             ("menu", Value::Bool(true)),
-            ("current_expanded", Value::Bool(false)),
-            ("daily_expanded", Value::Bool(false)),
         ] {
             if fields.get(field) != Some(&value) {
                 out.push(format!("{field}: {:?}", fields.get(field)));
@@ -1740,9 +1713,8 @@ mod tests {
     // value, texts exactly and numbers within the bound. Leaving any field
     // out of the page fails here. The page has no field beyond those of the
     // file but the alert block, empty with no alert list, and its provider,
-    // none here, the menu, the text of the card without a forecast, none
-    // here since each case has one, the two expansions, both collapsed as
-    // when the popup opens, and the text blocks of the expanded card.
+    // none here, the menu, and the text of the card without a forecast, none
+    // here since each case has one.
     #[test]
     fn every_forecast_page_matches_its_expected_page_field_by_field() {
         let mut all = Vec::new();
@@ -2533,7 +2505,7 @@ mod tests {
             assert_eq!(view.hourly_note, None);
             assert!(view.daily.is_empty());
             assert!(view.menu, "{error:?}");
-            assert!(!view.current_expanded && !view.daily_expanded);
+            assert_eq!(view.pressed, None, "{error:?}");
         }
     }
 

@@ -165,14 +165,13 @@ fn the_body_has_the_conditions_then_the_hours_then_the_days() {
     assert_eq!(body_parts(&page_with_alerts(None)), [Alerts, Note]);
 }
 
-// Each hour is drawn once on the page, in the card of the hours, even
-// with the state that once opened the strip inside the card of the
-// current conditions: that card draws its hero row, tiles and source line
-// alone, with no heading line, and a press anywhere on it sends nothing.
+// Each hour is drawn once on the page, in the card of the hours, and
+// never in the card of the current conditions: that card draws its hero
+// row, tiles and source line alone, with no heading line, and a press
+// anywhere on it sends nothing.
 #[test]
 fn the_hours_are_drawn_in_their_own_card_and_not_in_the_conditions() {
-    for mut shown in [denver_page(), page_of_case("london-fahrenheit")] {
-        shown.current_expanded = true;
+    for shown in [denver_page(), page_of_case("london-fahrenheit")] {
         let current = shown.current.clone().unwrap();
         let card = drawn(conditions_card(&current));
         let hours = drawn(hours_card(&shown));

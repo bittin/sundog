@@ -313,7 +313,6 @@ fn a_date_outside_the_row_is_no_pressed_day() {
         coordinates: None,
         expansions: Expansions {
             pressed: Some(date_of("2026-11-24")),
-            ..Expansions::default()
         },
         alert_source: &NO_ALERT_SOURCE,
         forecast_provider: None,
@@ -370,7 +369,6 @@ fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
         coordinates: None,
         expansions: Expansions {
             pressed: Some(first),
-            ..Expansions::default()
         },
         alert_source: &NO_ALERT_SOURCE,
         forecast_provider: None,
