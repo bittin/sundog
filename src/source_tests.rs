@@ -173,6 +173,31 @@ fn the_source_of_new_places_reads_each_way_it_can_be_written() {
     }
 }
 
+// A `places` file whose entry has a source that names no provider is read
+// twice, as at start, and again as after a change that the watcher sees:
+// the source is dropped each time, but the line that says so is logged
+// once. A file that drops another source, here the US service outside its
+// area, logs its own line once too.
+#[test]
+fn a_dropped_source_is_logged_once_per_value() {
+    let folder = scratch("sources-dropped-once");
+    let dropped_lines = |list: &[PlaceEntry]| {
+        std::fs::write(folder.join("places"), ron::to_string(list).unwrap()).unwrap();
+        let _ = crate::take_logged();
+        for _ in 0..3 {
+            let (settings, _) = Settings::read(&folder);
+            assert_eq!(settings.places[0].source, None);
+        }
+        crate::take_logged()
+            .into_iter()
+            .filter(|line| line.starts_with("setting places:"))
+            .count()
+    };
+    let ouray = |source: &str, area| entry("Ouray, CO", 38.02, -107.67, Some(source), area);
+    assert_eq!(dropped_lines(&[ouray("metno", Area::Unknown)]), 1);
+    assert_eq!(dropped_lines(&[ouray(SOURCES[0], Area::Outside)]), 1);
+}
+
 /// A place as 0.2 kept it, with no source and no area, to write a list as
 /// 0.2 wrote it.
 #[derive(serde::Serialize, serde::Deserialize)]

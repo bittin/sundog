@@ -362,14 +362,28 @@ impl Settings {
     }
 }
 
+/// The lines already logged for a source that was dropped from an entry.
+/// The `places` file is read twice at start and again at each change that
+/// the watcher sees, and the dropped source stays in the file until the
+/// next write of the list, so without this each reading would repeat the
+/// same line.
+static DROPPED_SOURCES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// An entry of the file as this version uses it, with one log line when
 /// its source had to be dropped; the entry itself stays in the list.
 fn checked_entry(entry: PlaceEntry) -> PlaceEntry {
     let (entry, why) = entry.checked();
     if let Some(why) = why {
-        crate::log(&format!(
-            "setting places: {why}; the place uses the default"
-        ));
+        let place = entry
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("{},{}", entry.latitude, entry.longitude));
+        let line = format!("setting places: {place}: {why}; the place uses the default");
+        let mut logged = DROPPED_SOURCES.lock().unwrap_or_else(|e| e.into_inner());
+        if !logged.contains(&line) {
+            crate::log(&line);
+            logged.push(line);
+        }
     }
     entry
 }
