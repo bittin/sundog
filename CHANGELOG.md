@@ -72,7 +72,7 @@ Settings, and each place starts at the source Default.
 Requested by: the maintainer, from his look at 0.1 and at the first build
 of 0.2.
 
-Units: 45 minor, 16 patch, 83 none
+Units: 45 minor, 16 patch, 85 none
 
 ## 0.1.0
 
