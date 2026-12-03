@@ -5,42 +5,61 @@ The changes of each release of Sundog, the newest first.
 ## 0.2.0
 
 What changed: the applet is now named Sundog in Add applet and in COSMIC
-Settings, with the sun pup as its app icon. The panel and the popup use
-Sundog's own icons, one for each kind of weather that the National Weather
-Service reports, graupel among them, in a light and a dark version; weather
-of two kinds, such as snow and sleet, shows both. The icon of the current
-conditions follows the time of day at the place, with a sunrise, a day, a
-sunset and a night version; at night a clear or partly cloudy sky shows the
-moon in its phase while the moon is above the horizon, with stars on a
-clear night and clouds over part of the moon on a partly cloudy one. The
-times of the sun and the phase of the moon are computed on the device, with
-no request. The tooltip gives a brief forecast that names what the icon
-shows, the temperature and the next period. An active alert now puts a "!"
-in the colour of its level in the corner of the panel icon, which by
-default blinks slowly, every 5 seconds, until the alert's full statement
-has been opened, and blinks again when the National Weather Service
-updates or replaces the alert; the opened alerts are kept across a
-restart. The new setting "Alert
-mark on the panel" chooses a slow blink, a steady mark or none. The popup
-now shows, from the top, the alerts, each with one line that says what it
-is and a click that opens its full statement in place; the current
-conditions, whose click opens the next 24 hours; and a row of 5 days with
-icon, high and low, whose click opens the text forecast of each day and
-night. It ends with the entries Settings and About Sundog. The settings
-page holds My places, to add, remove and choose the current place, and
-typed coordinates also take the forms 48.26°N 113.91°W, 48.26N 113.91W and
-48.26, -113.91. The unit, the clock and the decimal mark start at System
-settings and follow COSMIC Settings until a value is chosen. The About page
-names the version, the sources of the data with the state of each, and the
-links of the project, and copies these details on request.
+Settings, with the sun pup as its app icon. Each place now takes its
+forecast from one of two sources, the National Weather Service or
+Open-Meteo, chosen in a drop-down in its row of My places: Default gives a
+place in the United States the forecast of the National Weather Service and
+a place elsewhere that of Open-Meteo, and the setting "New places use"
+chooses where a newly added place starts. The panel and the popup use
+Sundog's own icons, one for each kind of weather that either source
+reports, graupel, drizzle, snow showers, snow grains and hail among them,
+in a light and a dark version; weather of two kinds, such as snow and
+sleet, shows both. The panel draws its icon larger than before. The icon
+of the current conditions follows the time of day at the place, with a
+sunrise, a day, a sunset and a night version; at night a clear or partly
+cloudy sky shows the moon in its phase while the moon is above the horizon,
+with stars on a clear night and clouds over part of the moon on a partly
+cloudy one. The times of the sun and the phase of the moon are computed on
+the device, with no request. The tooltip gives a brief forecast that names
+what the icon shows, the temperature and the next period. An active alert
+now puts a "!" in the colour of its level in the corner of the panel icon,
+which by default blinks slowly, every 5 seconds, until the alert's full
+statement has been opened, and blinks again when the National Weather
+Service updates or replaces the alert; the opened alerts are kept across a
+restart. The new setting "Alert mark on the panel" chooses a slow blink, a
+steady mark or none. Open-Meteo has no alerts: a place that gets none shows
+a crossed-out bell beside its name, which says so, and where to find
+warnings instead, on a hover or a press, and the switch "Show US NWS alerts
+with other weather sources" chooses whether a place in the United States
+whose source is Open-Meteo still gets the alerts of the National Weather
+Service. The popup now shows, from the top, the alerts, each as a card with
+one line that says what it is, which a press opens in place to its full
+statement; the current conditions; a card of the next 24 hours; and a card
+of 5 days with icon, high and low, where each icon names its weather in a
+tooltip and a press on a day shows its hours in the card above and its text
+forecast under the row. When the weather service cannot be reached, the
+warning says "Unable to reach the weather service since" and the time of
+the last good answer. The popup ends with two buttons, Settings and About
+Sundog. The settings page holds My places, to add, remove and choose the
+current place, and typed coordinates also take the forms 48.26°N 113.91°W,
+48.26N 113.91W and 48.26, -113.91. The unit, the clock and the decimal mark
+start at System settings and follow COSMIC Settings until a value is
+chosen. Restore Defaults, on the settings page, asks first, then
+sets every setting back to its default and empties My places. The About
+page names the version, each source of the data with the places it is in
+use for and its state, and the links of the project, and copies these
+details on request.
 
 Files and formats: the settings folder
 ~/.config/cosmic/io.github.elalonde.sundog/v1/ has the new files places,
-for My places, clock, decimal_mark and alert_mark, and unit takes the new
-value System, which is now its default. The applet keeps the alerts whose
-statement was opened in viewed-alerts.json, in its cache folder beside the
-saved answers, and it can be removed at any time; the alerts then blink
-again. The release adds the AppStream metainfo file
+for My places, clock, decimal_mark, alert_mark, new_place_source and
+alerts_with_other_sources, and unit takes the new value System, which is
+now its default. An entry of places can carry the fields source, the
+place's weather source, and area, whether the place is inside the area of
+the National Weather Service. The applet keeps the alerts whose statement
+was opened in viewed-alerts.json, in its cache folder beside the saved
+answers, and it can be removed at any time; the alerts then blink again.
+The release adds the AppStream metainfo file
 io.github.elalonde.sundog.metainfo.xml, with which a software centre lists
 the applet under its name, and the bundle sundog-0.2.0.flatpak and the
 source archive sundog-0.2.0-source.tar.gz.
@@ -48,11 +67,12 @@ source archive sundog-0.2.0-source.tar.gz.
 Migration: none needed. The settings of 0.1 are read as they are, since the
 settings folder keeps its version 1; a setting that 0.1 never wrote now
 starts at its new default, so a unit that was never chosen follows COSMIC
-Settings.
+Settings, and each place starts at the source Default.
 
-Requested by: the maintainer, from his look at 0.1.
+Requested by: the maintainer, from his look at 0.1 and at the first build
+of 0.2.
 
-Units: 14 minor, 13 patch, 53 none
+Units: 45 minor, 16 patch, 83 none
 
 ## 0.1.0
 
