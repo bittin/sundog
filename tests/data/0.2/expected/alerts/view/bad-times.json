@@ -14,7 +14,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Sub-freezing temperatures as low as 31 degrees expected.",
         "when": "Until further notice",

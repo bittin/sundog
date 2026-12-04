@@ -14,7 +14,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.3",
         "title": "Coastal Flood Watch",
-        "level": "Moderate",
+        "level": "Severity: Moderate",
         "tint": "warning",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "Until Wed Nov 25, 5 PM",
@@ -55,7 +55,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.4",
         "title": "Coastal Flood Watch",
-        "level": "Moderate",
+        "level": "Severity: Moderate",
         "tint": "warning",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "From Thu Nov 26, 3 AM · Until Thu Nov 26, 5 PM",
@@ -96,7 +96,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.2",
         "title": "High Surf Advisory",
-        "level": "Minor",
+        "level": "Severity: Minor",
         "tint": "plain",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "Until Wed Nov 25, 4 PM",

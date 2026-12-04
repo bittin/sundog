@@ -14,7 +14,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Sub-freezing temperatures as low as 31 degrees expected.",
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",
@@ -56,7 +56,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1.description-null",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Freeze Warning issued November 24 at 11:03AM CST until November 25 at 9:00AM CST by NWS Fort Worth TX",
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",
@@ -93,7 +93,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1.no-what",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Freeze Warning issued November 24 at 11:03AM CST until November 25 at 9:00AM CST by NWS Fort Worth TX",
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",
@@ -133,7 +133,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1.no-what-no-headline",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": null,
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",
@@ -173,7 +173,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1.what-empty",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Freeze Warning issued November 24 at 11:03AM CST until November 25 at 9:00AM CST by NWS Fort Worth TX",
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",
@@ -214,7 +214,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1.what-later",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Up to 0.5 inches of ice.",
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",
@@ -256,7 +256,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1.what-no-star",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Freeze Warning issued November 24 at 11:03AM CST until November 25 at 9:00AM CST by NWS Fort Worth TX",
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",
@@ -297,7 +297,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1.what-no-stop",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Patchy frost likely",
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",
@@ -338,7 +338,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.52619ba15e357c1352e898452ae93b3b99a56ebf.001.1.what-question",
         "title": "Freeze Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "Frost?",
         "when": "From Tue Nov 24, 11 PM · Until Wed Nov 25, 9 AM",

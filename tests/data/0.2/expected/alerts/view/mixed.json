@@ -14,7 +14,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.2.extreme",
         "title": "High Surf Warning",
-        "level": "Extreme",
+        "level": "Severity: Extreme",
         "tint": "destructive",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "Until Wed Nov 25, 4 PM",
@@ -55,7 +55,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.1",
         "title": "Coastal Flood Warning",
-        "level": "Severe",
+        "level": "Severity: Severe",
         "tint": "destructive",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "Until Tue Nov 24, 3 PM",
@@ -96,7 +96,7 @@
       {
         "id": "alert-11",
         "title": "Weather alert",
-        "level": "Moderate",
+        "level": "Severity: Moderate",
         "tint": "warning",
         "what": "Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
         "when": "Until Tue Nov 24, 10 PM",
@@ -133,7 +133,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.8f4e59650e1d1ff89ed4133b3a0b6eac712db8d4.001.1",
         "title": "Wind Advisory",
-        "level": "Moderate",
+        "level": "Severity: Moderate",
         "tint": "warning",
         "what": "Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
         "when": "Until Tue Nov 24, 10 PM",
@@ -173,7 +173,7 @@
       {
         "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.8f4e59650e1d1ff89ed4133b3a0b6eac712db8d4.001.1.no-event",
         "title": "Wind Advisory issued November 24 at 1:38AM PST until November 24 at 10:00PM PST by NWS Seattle WA",
-        "level": "Moderate",
+        "level": "Severity: Moderate",
         "tint": "warning",
         "what": "Southeast winds 20 to 30 mph with gusts up to 50 mph expected.",
         "when": "Until Tue Nov 24, 10 PM",
@@ -213,7 +213,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.3",
         "title": "Coastal Flood Watch",
-        "level": "Moderate",
+        "level": "Severity: Moderate",
         "tint": "warning",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "From Wed Nov 25, 2 AM · Until Wed Nov 25, 5 PM",
@@ -254,7 +254,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.4",
         "title": "Coastal Flood Watch",
-        "level": "Moderate",
+        "level": "Severity: Moderate",
         "tint": "warning",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "From Thu Nov 26, 3 AM · Until Thu Nov 26, 5 PM",
@@ -295,7 +295,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.2",
         "title": "High Surf Advisory",
-        "level": "Minor",
+        "level": "Severity: Minor",
         "tint": "plain",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "Until Wed Nov 25, 4 PM",
@@ -336,7 +336,7 @@
       {
         "id": "urn:oid:2.49.0.1.840.0.1c0fc6a4b027f4d7e8d5e7132ed4f015227c89b9.001.2.odd",
         "title": "Special Weather Statement",
-        "level": "Unknown severity",
+        "level": "Severity: Unknown",
         "tint": "plain",
         "what": "For the Coastal Flood Warning, significant coastal flooding expected.",
         "when": "Until Wed Nov 25, 4 PM",
