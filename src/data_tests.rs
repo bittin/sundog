@@ -191,7 +191,8 @@ fn the_written_form_finds_a_changed_space() {
 
 // Each expected file of the forecast, settings and About pages of 0.2 is at
 // its path: the forecast pages of every case in both units in their 0.2
-// form and in their revised form, the text table beside them, the four
+// form and in their revised form, the text table and the table of the
+// body's scroll beside them, the four
 // tables of the settings, each sequence of My places, and each case of the
 // About page, each folder with no other file. Each is in the form in which
 // the test data is written, so a space, a line break or a quote changed by
@@ -210,6 +211,7 @@ fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
         "the revised forecast pages"
     );
     pages.push("texts.tsv".to_owned());
+    pages.push("body-scroll.tsv".to_owned());
     assert_eq!(
         names_at("expected/forecast"),
         sorted(pages),

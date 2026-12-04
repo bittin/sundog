@@ -2,7 +2,7 @@
 //! card of the current conditions and the card of the days take no press
 //! and never expand, that a column of the row of the days presses its day
 //! and `Back to now` lets it go, how long a pressed day lasts, and where a
-//! press leaves the strip of the hours and the body of the page.
+//! press leaves the strip of the hours.
 
 use super::*;
 
@@ -507,13 +507,14 @@ fn offsets(
 
 // The body of the page scrolled down part of the way. A press on the
 // third day scrolls the strip of the hours so that the day's column of
-// 6 AM is at its left end, and the body keeps its offset. The strip moved
+// 6 AM is at its left end. The strip moved
 // by hand then stays where it was through the 30 s tick, which asks for
 // no scroll. A press on the fourth day scrolls the strip to that day's
 // 6 AM again; `Back to now` and a second press on the pressed day each
-// put it back at its left end. No press moves the body.
+// put it back at its left end. Where a press leaves the body is tested
+// with the body's own scroll.
 #[test]
-fn a_press_on_a_day_scrolls_the_strip_and_leaves_the_body_where_it_was() {
+fn a_press_on_a_day_scrolls_the_strip_of_the_hours() {
     let mut applet = open_applet();
     let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
     let page = forecast::tests::forecast_page(page_of(&applet));
@@ -544,8 +545,7 @@ fn a_press_on_a_day_scrolls_the_strip_and_leaves_the_body_where_it_was() {
         let page = forecast::tests::forecast_page(page_of(applet));
         let mut ui = UserInterface::build(page, page_room(), cache, &mut renderer);
         let scrolls = operate(task, &mut ui);
-        let (strip, after) = offsets(&mut ui);
-        assert_eq!(after, body, "the body moved");
+        let (strip, _) = offsets(&mut ui);
         (ui, strip, scrolls)
     };
 

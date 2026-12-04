@@ -1,0 +1,388 @@
+//! Tests of the vertical scroll of the forecast page's body: the offset
+//! that brings a pressed day's text part into view, the presses that move
+//! the body and the ones that leave it, and the page that comes back from
+//! the settings page or the About page with its strip of hours and its
+//! body as the user left them.
+
+use super::*;
+
+use crate::applet::expansion_tests::open_applet;
+use crate::applet::tests::{CONTENT_WIDTH, applet_with_model, button, page_of, set_wall};
+use crate::applet::{Message, POPUP_PADDING, Sundog, forecast};
+use crate::popup::Page;
+use crate::time::Time;
+use crate::window::POPUP_MAX_HEIGHT;
+use cosmic::Application;
+use cosmic::iced::core::{Event, Font, Pixels, Size, clipboard, mouse, window};
+use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+
+type Ui<'a> = UserInterface<'a, Message, cosmic::Theme, cosmic::Renderer>;
+
+/// The most that a measured offset may differ from the computed one: the
+/// layout places boxes on fractions of a pixel.
+const MEASURED: f32 = 0.5;
+
+/// The room of the popup's content at the largest height of the popup.
+fn room_at_cap() -> Size {
+    Size::new(CONTENT_WIDTH, POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING)
+}
+
+/// What a walk of the forecast page finds: the box of the body's view, the
+/// box of its content, its offset, the box of the text part when one is
+/// open, and the offset of the strip of the hours.
+#[derive(Debug, Default)]
+struct Found {
+    view: Rectangle,
+    content: Rectangle,
+    offset: f32,
+    text_part: Option<Rectangle>,
+    strip: Option<f32>,
+}
+
+impl Found {
+    /// The edges of the text part within the body's content.
+    fn text_edges(&self) -> (f32, f32) {
+        let part = self.text_part.expect("a text part is open");
+        let top = part.y - self.content.y;
+        (top, top + part.height)
+    }
+
+    /// The largest offset that the body's content allows.
+    fn largest_offset(&self) -> f32 {
+        (self.content.height - self.view.height).max(0.0)
+    }
+}
+
+impl Operation for Found {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&*TEXT_PART) {
+            self.text_part = Some(bounds);
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        content_bounds: Rectangle,
+        translation: Vector,
+        _state: &mut dyn operation::Scrollable,
+    ) {
+        if id == Some(&*BODY) {
+            self.view = bounds;
+            self.content = content_bounds;
+            self.offset = translation.y;
+        } else if id == Some(&*forecast::HOURS_STRIP) {
+            self.strip = Some(translation.x);
+        }
+    }
+}
+
+/// The open popup of an applet, laid out in a fixed room the way the
+/// window lays it out: each message goes to `update`, the page shown
+/// after it is laid out with the widget states of the page before, the
+/// widget operations that the message asked for run on it, and then a
+/// frame is drawn, at which the body reports where it stands.
+struct Popup {
+    applet: Sundog,
+    room: Size,
+    cache: Option<Cache>,
+}
+
+impl Popup {
+    fn new(applet: Sundog, room: Size) -> Self {
+        let mut popup = Popup {
+            applet,
+            room,
+            cache: Some(Cache::default()),
+        };
+        popup.frame(Task::none());
+        popup
+    }
+
+    fn page(&self) -> Page {
+        self.applet.popup.expect("the popup is open").page
+    }
+
+    /// Lays out the shown page, runs the widget operations of `task` on it,
+    /// draws a frame, and hands the messages of the frame to the applet.
+    fn frame(&mut self, task: Task<Message>) {
+        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let page = self.page();
+        let cache = self.cache.take().unwrap_or_default();
+        let mut ui = UserInterface::build(
+            self.applet.popup_content(page),
+            self.room,
+            cache,
+            &mut renderer,
+        );
+        run(task, &mut ui);
+        let redraw = Event::Window(window::Event::RedrawRequested(
+            cosmic::iced::core::time::Instant::now(),
+        ));
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[redraw],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        self.cache = Some(ui.into_cache());
+        for message in messages {
+            if matches!(message, Message::BodyScrolled(_)) {
+                let _ = self.applet.update(message);
+            }
+        }
+    }
+
+    fn send(&mut self, message: Message) {
+        let task = self.applet.update(message);
+        self.frame(task);
+    }
+
+    /// The forecast page as it stands now.
+    fn look(&mut self) -> Found {
+        assert_eq!(self.page(), Page::Forecast);
+        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let cache = self.cache.take().unwrap_or_default();
+        let mut ui = UserInterface::build(
+            self.applet.popup_content(Page::Forecast),
+            self.room,
+            cache,
+            &mut renderer,
+        );
+        let mut found = Found::default();
+        ui.operate(&renderer, &mut found);
+        self.cache = Some(ui.into_cache());
+        found
+    }
+
+    /// Scrolls the body to `y` as the user would, by hand.
+    fn scroll_by_hand(&mut self, y: f32) {
+        self.frame(scroll_body_to(y));
+    }
+
+    fn day(&self, index: usize) -> crate::time::Date {
+        page_of(&self.applet).daily[index].date
+    }
+}
+
+/// Runs the widget operations that `task` asks for on `ui`.
+fn run(task: Task<Message>, ui: &mut Ui<'_>) {
+    use cosmic::iced::futures::StreamExt;
+
+    let Some(stream) = cosmic::iced::runtime::task::into_stream(task) else {
+        return;
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    let actions: Vec<_> = runtime.block_on(stream.collect());
+    let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+    for action in actions {
+        if let Action::Widget(mut operation) = action {
+            ui.operate(&renderer, operation.as_mut());
+        }
+    }
+}
+
+type Task<T> = cosmic::Task<cosmic::Action<T>>;
+
+// Each case of the table of the body's scroll: the offset that the
+// function gives from the offset, the view, and the text part's top and
+// bottom equals the table's within 0.01 px.
+#[test]
+fn the_offset_for_a_text_part_matches_every_case_of_the_table() {
+    let rows = crate::testing::read_tsv("expected/forecast/body-scroll.tsv");
+    assert!(rows.len() >= 12, "{} cases", rows.len());
+    for row in rows {
+        let number = |name: &str| row[name].parse::<f32>().unwrap();
+        let new = offset_for_text(
+            number("offset"),
+            number("view"),
+            number("top"),
+            number("bottom"),
+        );
+        assert!(
+            (new - number("new")).abs() <= 0.01,
+            "{}: {new}",
+            row["case"]
+        );
+    }
+}
+
+// The Denver forecast in a popup at its largest height, its body at the
+// top. A press on Friday, the fourth day, opens a text part that ends
+// below the view: the body moves at once by the least amount, so that the
+// text part's bottom is at the view's bottom and its top still in view.
+// A press on Saturday then, whose text part is in view already, leaves
+// the offset; so does the 30 s tick. A second press on Saturday, and
+// `Back to now` after a new press on it, close the text part and leave
+// the offset, held within the shorter content.
+#[test]
+fn a_press_brings_the_text_part_into_view_by_the_least_move() {
+    let mut popup = Popup::new(open_applet(), room_at_cap());
+    assert_eq!(popup.look().offset, 0.0);
+    let (friday, saturday) = (popup.day(3), popup.day(4));
+
+    popup.send(Message::DayPressed(friday));
+    assert!(page_of(&popup.applet).hours_title.starts_with("Friday"));
+    let found = popup.look();
+    let (top, bottom) = found.text_edges();
+    let view = found.view.height;
+    assert!(bottom > view, "Friday's text ends in view: {found:?}");
+    let wanted = offset_for_text(0.0, view, top, bottom);
+    assert!((wanted - (bottom - view)).abs() < 0.01);
+    assert!(wanted > 0.0);
+    assert!((found.offset - wanted).abs() <= MEASURED, "{found:?}");
+    assert!(top >= found.offset, "the text's top left the view");
+    let at_friday = found.offset;
+
+    popup.send(Message::DayPressed(saturday));
+    let found = popup.look();
+    let (top, bottom) = found.text_edges();
+    assert!(top >= at_friday && bottom <= at_friday + found.view.height);
+    let wanted = offset_for_text(at_friday, found.view.height, top, bottom);
+    assert!((found.offset - wanted).abs() <= MEASURED, "{found:?}");
+    assert!((found.offset - at_friday).abs() <= MEASURED, "{found:?}");
+
+    set_wall(crate::provider::sample_model().now.plus(30));
+    popup.send(Message::Tick);
+    assert_eq!(page_of(&popup.applet).pressed, Some(saturday));
+    assert!((popup.look().offset - at_friday).abs() <= MEASURED);
+
+    popup.send(Message::DayPressed(saturday));
+    let found = popup.look();
+    assert_eq!(found.text_part, None);
+    let held = at_friday.min(found.largest_offset());
+    assert!((found.offset - held).abs() <= MEASURED, "{found:?}");
+
+    popup.send(Message::DayPressed(saturday));
+    let before = popup.look().offset;
+    popup.send(Message::BackToNow);
+    let found = popup.look();
+    assert_eq!(found.text_part, None);
+    let held = before.min(found.largest_offset());
+    assert!((found.offset - held).abs() <= MEASURED, "{found:?}");
+}
+
+// The recorded London forecast, whose days have no text, with the
+// body's view held at 400 px and the body scrolled to 100 px by hand. A
+// press on each day of the row in turn opens no text part and leaves the
+// body at 100 px.
+#[test]
+fn a_press_on_a_day_without_text_leaves_the_body_where_it_is() {
+    let london = crate::provider::sample_model_with_own_words("om/london/forecast");
+    let open = || {
+        let (mut applet, _) = applet_with_model(london.clone());
+        let _ = applet.update(Message::Pressed(button()));
+        applet
+    };
+    // While the body scrolls, its view takes what the room leaves under
+    // the header and over the menu, so a room shorter by the view's excess
+    // over 400 px gives a view of 400 px.
+    let half = Size::new(CONTENT_WIDTH, room_at_cap().height / 2.0);
+    let found = Popup::new(open(), half).look();
+    assert!(found.largest_offset() > 0.0, "{found:?}");
+    let room = Size::new(CONTENT_WIDTH, half.height - (found.view.height - 400.0));
+    let mut popup = Popup::new(open(), room);
+    let found = popup.look();
+    assert!((found.view.height - 400.0).abs() <= MEASURED, "{found:?}");
+    assert!(found.largest_offset() > 100.0, "{found:?}");
+    popup.scroll_by_hand(100.0);
+    assert_eq!(popup.look().offset, 100.0);
+
+    for index in 0..page_of(&popup.applet).daily.len() {
+        let day = popup.day(index);
+        popup.send(Message::DayPressed(day));
+        assert_eq!(page_of(&popup.applet).pressed, Some(day));
+        let found = popup.look();
+        assert_eq!(found.text_part, None, "day {index} has text");
+        assert!(
+            (found.offset - 100.0).abs() <= MEASURED,
+            "day {index}: {found:?}"
+        );
+    }
+}
+
+// The Denver forecast at the popup's largest height, Friday pressed: the
+// strip of the hours stands at Friday's first hour from 6 AM and the body
+// at the offset that the press gave it. Settings and `Back`, then About
+// and `Back`, each bring the forecast page back with Friday pressed, the
+// strip at the same place and the body at the same offset.
+#[test]
+fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
+    let mut popup = Popup::new(open_applet(), room_at_cap());
+    let friday = popup.day(3);
+    popup.send(Message::DayPressed(friday));
+    let open_at = page_of(&popup.applet).hours_open_at;
+    assert!(open_at > 0);
+    let pressed = popup.look();
+    let strip = pressed.strip.unwrap();
+    assert_eq!(
+        strip,
+        open_at as f32 * (forecast::HOUR_COLUMN + forecast::HOUR_GAP)
+    );
+    assert!(pressed.offset > 0.0);
+
+    for other in [Page::Settings, Page::About] {
+        popup.send(Message::Show(other));
+        assert_eq!(popup.page(), other);
+        popup.send(Message::Show(Page::Forecast));
+        assert_eq!(page_of(&popup.applet).pressed, Some(friday));
+        let back = popup.look();
+        assert_eq!(back.strip, Some(strip), "after {other:?}");
+        assert!(
+            (back.offset - pressed.offset).abs() <= MEASURED,
+            "after {other:?}: {back:?}"
+        );
+    }
+}
+
+// The Denver forecast with no day pressed, in a popup half as tall as its
+// largest so that the body scrolls, the body scrolled to 100 px by hand.
+// Settings and `Back` bring the forecast page back with the strip of the
+// next 24 hours at its left end and the body at 100 px.
+#[test]
+fn with_no_day_pressed_the_page_comes_back_with_the_body_where_it_was() {
+    let room = Size::new(CONTENT_WIDTH, room_at_cap().height / 2.0);
+    let mut popup = Popup::new(open_applet(), room);
+    assert!(popup.look().largest_offset() > 100.0);
+    popup.scroll_by_hand(100.0);
+    assert_eq!(popup.look().offset, 100.0);
+
+    popup.send(Message::Show(Page::Settings));
+    popup.send(Message::Show(Page::Forecast));
+    assert_eq!(page_of(&popup.applet).pressed, None);
+    let back = popup.look();
+    assert_eq!(back.strip, Some(0.0));
+    assert!((back.offset - 100.0).abs() <= MEASURED, "{back:?}");
+}
+
+// The Denver forecast at 2 AM, after midnight: Monday, the last day of
+// the row, has no hour from 6 AM, so its strip opens at its left end, and
+// comes back there after Settings and `Back`.
+#[test]
+fn a_day_with_no_hour_from_6_am_comes_back_with_its_strip_at_the_left_end() {
+    let after_midnight: jiff::Timestamp = "2026-11-25T09:00:00Z".parse().unwrap();
+    let mut applet = open_applet();
+    set_wall(Time::from_unix(after_midnight.as_second()));
+    let _ = applet.update(Message::Tick);
+    let mut popup = Popup::new(applet, room_at_cap());
+    let monday = popup.day(4);
+    popup.send(Message::DayPressed(monday));
+    let shown = page_of(&popup.applet);
+    assert_eq!(shown.hours_title, "Monday, November 30");
+    assert_eq!(shown.hours_open_at, 0);
+    popup.send(Message::Show(Page::Settings));
+    popup.send(Message::Show(Page::Forecast));
+    assert_eq!(page_of(&popup.applet).pressed, Some(monday));
+    assert_eq!(popup.look().strip, Some(0.0));
+}

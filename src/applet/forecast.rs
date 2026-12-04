@@ -24,6 +24,7 @@ use cosmic::iced::{Degrees, Gradient};
 
 use cosmic::cosmic_theme::Spacing;
 
+use super::body_scroll;
 use super::buttons;
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon};
@@ -292,7 +293,11 @@ pub(super) fn forecast_layout<'a>(
     menu: Element<'a, Message>,
     menu_height: f32,
 ) -> Element<'a, Message> {
+    // The body reports where the user leaves it, so that it can be put back
+    // there when the page is built anew on its return from another page.
     let body = widget::scrollable(body)
+        .id(body_scroll::BODY.clone())
+        .on_scroll(|viewport| Message::BodyScrolled(viewport.absolute_offset().y))
         .spacing(SCROLLBAR_GAP)
         .height(Length::Shrink)
         .width(Length::Fill);
@@ -1055,13 +1060,19 @@ pub(super) fn text_part(daily_text: &DailyText, columns: usize) -> Element<'stat
                 .width(Length::Fill),
         );
     }
-    widget::column::with_capacity(2)
+    // The container's box is what a press brings into view: from the row's
+    // bottom edge to the bottom of the last line, with no padding of the
+    // card under it.
+    let part = widget::column::with_capacity(2)
         .push(
             cosmic::iced::widget::stack![rule, cells]
                 .width(Length::Fill)
                 .height(Length::Shrink),
         )
         .push(periods.width(Length::Fill))
+        .width(Length::Fill);
+    widget::container(part)
+        .id(body_scroll::TEXT_PART.clone())
         .width(Length::Fill)
         .into()
 }

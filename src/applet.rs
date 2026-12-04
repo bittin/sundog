@@ -267,6 +267,11 @@ pub struct Sundog {
     /// It holds through every new computation and change of page while
     /// the row still shows it, and each opening starts with no day pressed.
     expansions: popup::Expansions,
+    /// Where the body of the forecast page stands in the popup that is
+    /// open now, as its scrollable last reported it. The page is built anew
+    /// when it comes back from another page, and is put back here. Each
+    /// opening starts at the top.
+    body_offset: f32,
     /// The order of the forecast page's body as last logged, while the
     /// popup is open, so that each change is logged once.
     logged_body: Option<String>,
@@ -402,6 +407,9 @@ pub enum Message {
     /// `Back to now` was pressed: no day is pressed any more, and the
     /// hours card shows the next 24 hours again.
     BackToNow,
+    /// The body of the forecast page now stands at this offset from the
+    /// top of its content, after a scroll by the user or by the applet.
+    BodyScrolled(f32),
     /// The line that stands for the alert cards after the second was
     /// pressed: every card is shown until the popup closes.
     ShowAllAlerts,
@@ -533,6 +541,8 @@ impl cosmic::Application for Sundog {
     // leave a stale page on the screen. It costs a few dozen short texts.
     fn update(&mut self, message: Message) -> Task<Message> {
         let pressed_before = self.shown_pressed_day();
+        let page_before = self.popup.map(|open| open.page);
+        let day_press = matches!(message, Message::DayPressed(_));
         let mut task = self.handle(message);
         if let Some(written) = self.write_viewed() {
             task = cosmic::task::batch([task, written]);
@@ -569,6 +579,40 @@ impl cosmic::Application for Sundog {
                 .as_ref()
                 .map_or(0, |page| page.hours_open_at);
             task = cosmic::task::batch([task, forecast::scroll_hours_to(open_at)]);
+        }
+        // A press that opens the text part under another day than before
+        // brings it into view, since it opens at the bottom of the body and
+        // can open out of sight. A press that shows no text part, a second
+        // press on the pressed day and `Back to now` leave the body where
+        // the user has it.
+        let text_opened = day_press
+            && pressed_after.is_some()
+            && pressed_after != pressed_before
+            && self
+                .forecast_page
+                .as_ref()
+                .is_some_and(|page| page.daily_text.is_some());
+        if text_opened {
+            task = cosmic::task::batch([task, body_scroll::bring_text_into_view()]);
+        }
+        // The forecast page is built anew when it comes back from another
+        // page, with its strip at the left end and its body at the top.
+        // Both are put back as the user left them: the strip of a pressed
+        // day at its first hour from 6 AM, as at the press, so that it
+        // agrees with the marked day and its open text, and the body at its
+        // offset, so that what the user had scrolled to is still in view.
+        let page_after = self.popup.map(|open| open.page);
+        let returned = page_after == Some(Page::Forecast)
+            && page_before.is_some_and(|page| page != Page::Forecast);
+        if returned {
+            if pressed_after.is_some() {
+                let open_at = self
+                    .forecast_page
+                    .as_ref()
+                    .map_or(0, |page| page.hours_open_at);
+                task = cosmic::task::batch([task, forecast::scroll_hours_to(open_at)]);
+            }
+            task = cosmic::task::batch([task, body_scroll::scroll_body_to(self.body_offset)]);
         }
         // An alert whose card is gone, because it ended or a new list left
         // it out, is forgotten: should it come back, its card starts
@@ -764,6 +808,7 @@ impl Sundog {
             shown_place: None,
             all_alerts: false,
             expansions: popup::Expansions::default(),
+            body_offset: 0.0,
             logged_body: None,
             viewed_store: None,
             viewed_sent: 0,
@@ -1071,6 +1116,13 @@ impl Sundog {
                         (self.expansions.pressed != Some(date)).then_some(date);
                 }
             }
+            Message::BodyScrolled(offset) => {
+                // Only the forecast page's body reports, and only while it
+                // is shown.
+                if self.popup.is_some_and(|open| open.page == Page::Forecast) {
+                    self.body_offset = offset;
+                }
+            }
             Message::BackToNow => {
                 self.expansions.pressed = None;
             }
@@ -1137,6 +1189,7 @@ impl Sundog {
         self.expanded_alerts.clear();
         self.all_alerts = false;
         self.expansions = popup::Expansions::default();
+        self.body_offset = 0.0;
         self.settings_page.shown();
         let Some(settings) = self.popup_settings() else {
             return Task::none();
@@ -1591,17 +1644,20 @@ impl Sundog {
 
     /// The page that the popup shows, without its frame.
     fn popup_content(&self, page: Page) -> Element<'_, Message> {
-        // The alert block is the same on every page: the forecast page's,
-        // computed once for the open popup.
-        let forecast = self
-            .forecast_page
-            .clone()
-            .unwrap_or_else(|| self.forecast_view());
-        let note = self.popup.is_some_and(|open| open.no_alerts_note.is_open());
+        // The settings page and the About page show no alert, so only the
+        // forecast page needs the forecast. Their builders still take an
+        // alert list, which they ignore, so they are given an empty one.
         match page {
-            Page::Forecast => forecast::forecast_page_with(forecast, note),
-            Page::Settings => settings_page(self.settings_view(), &forecast.alerts),
-            Page::About => about_ui::about_page(self.about_view(), &forecast.alerts),
+            Page::Forecast => {
+                let forecast = self
+                    .forecast_page
+                    .clone()
+                    .unwrap_or_else(|| self.forecast_view());
+                let note = self.popup.is_some_and(|open| open.no_alerts_note.is_open());
+                forecast::forecast_page_with(forecast, note)
+            }
+            Page::Settings => settings_page(self.settings_view(), &popup::AlertsView::default()),
+            Page::About => about_ui::about_page(self.about_view(), &popup::AlertsView::default()),
         }
     }
 
@@ -1853,6 +1909,7 @@ fn on_background(theme: &cosmic::Theme) -> Color {
 
 mod about_ui;
 mod alerts;
+mod body_scroll;
 mod buttons;
 mod forecast;
 mod settings_ui;
@@ -3586,7 +3643,15 @@ mod tests {
     /// round, with the test's wall clock, and the provider that counts its
     /// rounds.
     pub(super) fn denver_applet() -> (Sundog, Arc<crate::refresh::tests::Counting>) {
-        let model = crate::provider::sample_model();
+        applet_with_model(crate::provider::sample_model())
+    }
+
+    /// An applet at the Denver place that shows `model` after one round,
+    /// with the test's wall clock at the model's moment, and the provider
+    /// that counts its rounds.
+    pub(super) fn applet_with_model(
+        model: crate::provider::Forecast,
+    ) -> (Sundog, Arc<crate::refresh::tests::Counting>) {
         let provider = Arc::new(crate::refresh::tests::Counting {
             rounds: std::sync::Mutex::new(0),
             results: vec![Ok(())],
