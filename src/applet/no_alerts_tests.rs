@@ -347,6 +347,25 @@ fn the_mark_and_its_note_have_the_look_of_the_header() {
     assert_eq!(note.border.radius, 8.0.into());
 }
 
+// The note is drawn on its own as the popup draws it, on the page's text
+// colour, in a dark and in a light theme. Its words take the card's text
+// colour, which the note stands on, and not the page's, which differs
+// from it in these themes.
+#[test]
+fn the_words_of_the_note_take_the_text_colour_of_the_card() {
+    use super::tests::colours_in;
+
+    for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
+        assert_ne!(on_card(&theme), on_background(&theme));
+        let note = alerts::no_alerts_note("Alerts are not supported.".to_owned());
+        let (texts, _) = colours_in(note, 250.0, &theme);
+        assert_eq!(
+            texts,
+            [("Alerts are not supported.".to_owned(), on_card(&theme))]
+        );
+    }
+}
+
 /// Hands one pointer move far from the header to the interface, which
 /// lets the mark see whether its focus changed, and gives back the
 /// messages that it sent.

@@ -584,11 +584,11 @@ pub(super) fn mark_style(
 }
 
 /// The note under the mark, with the same words as its tooltip.
-fn no_alerts_note(words: String) -> Element<'static, Message> {
+pub(super) fn no_alerts_note(words: String) -> Element<'static, Message> {
     widget::container(
         widget::text(words)
             .size(NOTE_SIZE)
-            .class(theme::Text::Custom(plain_text)),
+            .class(theme::Text::Custom(note_text)),
     )
     .padding(NOTE_PADDING)
     .width(Length::Fixed(NOTE_WIDTH))
@@ -610,6 +610,13 @@ pub(super) fn note_style(theme: &cosmic::Theme) -> container::Style {
         },
         ..Default::default()
     }
+}
+
+/// The note's words, in the text colour of its box. The note stands on
+/// the card colour, not on the page, so the page's text colour could
+/// lack contrast there.
+fn note_text(theme: &cosmic::Theme) -> text::Style {
+    coloured(super::on_card(theme))
 }
 
 /// Wraps `content` and sends `on_change(true)` when a button inside it
