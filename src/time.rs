@@ -536,7 +536,10 @@ mod tests {
     }
 
     // A time without an offset, or one that is not a real time, is refused
-    // rather than read in some assumed zone.
+    // rather than read in some assumed zone. So is every other form than
+    // the one that is read: an offset of hours only, an offset out of
+    // range, a leap second, and a lower-case `t` or `z`. The offset may be
+    // written with or without its colon.
     #[test]
     fn times_without_an_offset_or_out_of_range_are_refused() {
         for text in [
@@ -545,11 +548,21 @@ mod tests {
             "2026-02-29T00:00:00Z",
             "2026-11-23T24:00:00Z",
             "2026-11-23T18:00:00-07:00x",
+            "2026-11-23T18:00:00+05",
+            "2026-11-23T18:00:00+24:00",
+            "2026-11-23T18:00:00+0060",
+            "2026-12-31T23:59:60Z",
+            "2026-11-23t18:00:00Z",
+            "2026-11-23T18:00:00z",
             "",
         ] {
             assert_eq!(parse_iso(text), None, "{text}");
         }
         assert!(parse_iso("2028-02-29T00:00:00Z").is_some());
+        assert_eq!(
+            parse_iso("2026-11-23T18:00:00-0700"),
+            parse_iso("2026-11-23T18:00:00-07:00")
+        );
     }
 
     // The local date is the date in the offset the time was written in, so

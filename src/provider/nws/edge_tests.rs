@@ -8,10 +8,10 @@ use super::request::{Kind, Requests};
 use super::round::tests::{DENVER, DENVER_ALERTS, FORECAST, HOURLY, denver_now};
 use crate::cache::MemoryCache;
 use crate::http::{Response, Transport, TransportError};
-use crate::provider::ProviderError;
+use crate::provider::{Place, ProviderError};
 use crate::refresh::Refresh;
 use crate::refresh::tests::{at, denver_settings, drive};
-use crate::testing::Scenario;
+use crate::testing::{Scenario, read_tsv};
 use std::sync::Arc;
 
 /// The transport that the provider owns, sharing the test's scenario so
@@ -96,5 +96,26 @@ fn a_retry_after_too_large_for_an_integer_waits_one_day() {
         }
         assert_eq!(scenario.urls().len(), asked, "{file}");
         assert!(refresh.poll(at(86400)).is_some(), "{file}");
+    }
+}
+
+// A coordinate whose binary value lies exactly halfway between two texts of
+// 2 decimals goes to the text whose last digit is even: 39.125 gives 39.12
+// and 39.375 gives 39.38. The decimal 39.745 is no such tie, since its
+// binary value lies a little below it, so it gives 39.74. The pairs and
+// their texts come from the expected table of coordinates.
+#[test]
+fn an_exact_tie_of_the_coordinates_rounds_to_the_even_digit() {
+    let rows = read_tsv("expected/coordinates.tsv");
+    for latitude in ["39.125", "39.375", "39.745"] {
+        let row = rows
+            .iter()
+            .find(|row| row["latitude"] == latitude)
+            .unwrap_or_else(|| panic!("no row for {latitude}"));
+        let place = Place::new(
+            row["latitude"].parse().unwrap(),
+            row["longitude"].parse().unwrap(),
+        );
+        assert_eq!(place.text, row["path"], "{latitude}");
     }
 }
