@@ -765,11 +765,11 @@ fn the_note_closes_when_the_mark_goes() {
 #[test]
 fn a_press_on_another_button_closes_the_note_and_works_at_once() {
     let mut applet = london_applet();
-    press_mark(&mut applet);
-    let (mark, note) = mark_and_note(&applet);
-    assert!(note);
-
+    let (mark, _) = mark_and_note(&applet);
     let drawn = seen(applet.popup_content(Page::Forecast));
+    press_mark(&mut applet);
+    assert!(applet.popup.unwrap().no_alerts_note.is_open());
+
     let mut shown = None;
     for (bounds, _) in drawn.focusables.iter().filter(|(b, _)| *b != mark) {
         let sent = click(applet.popup_content(Page::Forecast), middle(bounds));
