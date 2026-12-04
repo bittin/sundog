@@ -79,18 +79,6 @@ pub const NIGHT: &str = "Night";
 /// times of an alert.
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/// The full weekday names, Monday first, for the day periods of the text
-/// part.
-const LONG_WEEKDAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
-
 /// The short month names, January first, for the times of an alert.
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -1004,7 +992,7 @@ fn daily_text(days: &[&DailyEntry], pressed: Option<Date>) -> Option<DailyText> 
     let mut periods = Vec::with_capacity(2);
     if let Some(text) = &entry.day_text {
         periods.push(TextPeriod {
-            name: weekday_name(entry.date).to_owned(),
+            name: entry.date.weekday_name().to_owned(),
             text: text.clone(),
         });
     }
@@ -1022,12 +1010,6 @@ fn daily_text(days: &[&DailyEntry], pressed: Option<Date>) -> Option<DailyText> 
 /// `Tomorrow` would not fit a fifth of the row.
 pub fn day_name(date: Date) -> String {
     WEEKDAYS[date.weekday_from_monday()].to_owned()
-}
-
-/// The full weekday name of `date`, which names the day period of the
-/// text part.
-pub fn weekday_name(date: Date) -> &'static str {
-    LONG_WEEKDAYS[date.weekday_from_monday()]
 }
 
 /// The calendar date of `time` in `zone`. A time too far from the present
@@ -1948,7 +1930,7 @@ mod tests {
         ];
         for (day, short, long) in weekdays {
             assert_eq!(day_name(day), short, "{day}");
-            assert_eq!(weekday_name(day), long, "{day}");
+            assert_eq!(day.weekday_name(), long, "{day}");
         }
     }
 
@@ -2291,7 +2273,7 @@ mod tests {
             text.periods,
             [
                 TextPeriod {
-                    name: weekday_name(third).to_owned(),
+                    name: third.weekday_name().to_owned(),
                     text: entry.day_text.clone().unwrap(),
                 },
                 TextPeriod {
