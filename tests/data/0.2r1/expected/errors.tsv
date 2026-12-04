@@ -1,4 +1,6 @@
 file	status	error	retry_after_s	redirect_to
+nws/derived/forecast-max-age-empty.json	200	none		
+nws/derived/forecast-max-age-negative.json	200	none		
 nws/derived/forecast-max-age-word.json	200	none		
 nws/derived/forecast-no-daytime.json	200	data		
 nws/derived/forecast-no-text.json	200	none		
