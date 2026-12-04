@@ -5,9 +5,9 @@
 Sundog is a weather applet for the COSMIC panel, listed under that name in
 COSMIC Settings, with the sun pup above as its app icon. It shows the
 current temperature and an icon for the current weather of one place, and a
-tooltip with a brief forecast and the age of the data. A click on it opens a popup with the active weather alerts, the
-current conditions, the next 24 hours and the days ahead, a settings page and
-an About page.
+tooltip with a brief forecast and the age of the data. A click on it opens a
+popup with the active weather alerts, the current conditions, the next 24
+hours and the days ahead, a settings page and an About page.
 
 For a place in the United States, the forecast and the alerts come from the
 US National Weather Service (api.weather.gov); for a place elsewhere, the
@@ -163,10 +163,10 @@ Some("open-meteo"), area: Outside)`. `source` is the place's weather source:
 last learned it; leave it out, and the applet asks. `Default` gives a place
 inside that area, in the United States, the forecast of US NWS, and a place
 outside it the forecast of Open-Meteo; while the area is not known, the
-applet first asks US NWS whether the place is inside it. Open-Meteo has no alerts, so a place outside the
-United States has none. A place in the United States whose source is
-Open-Meteo gets the alerts of US NWS while `alerts_with_other_sources` is
-`true`.
+applet first asks US NWS whether the place is inside it. Open-Meteo has no
+alerts, so a place outside the United States has none. A place in the United
+States whose source is Open-Meteo gets the alerts of US NWS while
+`alerts_with_other_sources` is `true`.
 
 `System` follows the desktop, as set in COSMIC Settings: the unit takes the
 measurement locale of the session from Region & Language (°F for the

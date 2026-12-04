@@ -5,9 +5,8 @@
 //! test it, and the credit for the forecast and the place search. Each of
 //! these is the only written help for that step, and the credit is a
 //! condition of the data's licence, so a part that goes missing in an edit
-//! fails here. It also
-//! checks that the README and the change log write the applet's name as a
-//! person reads it, Sundog, outside code and paths.
+//! fails here. It also checks that the README and the change log write the
+//! applet's name as a person reads it, Sundog, outside code and paths.
 
 use std::path::Path;
 
