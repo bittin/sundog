@@ -433,6 +433,24 @@ fn a_greyed_entry_takes_no_press_and_the_chosen_one_writes_nothing() {
     assert!(!folder.join("places").exists());
 }
 
+// The open list of London has the US service greyed. A press on that
+// entry sends nothing, yet the list takes it: the popover that holds the
+// list closes it at any press that no widget of the list took, so a press
+// the list let through would close it as if it were a press outside.
+#[test]
+fn the_open_list_takes_a_press_on_a_greyed_entry_so_it_stays_open() {
+    let mut applet = applet_with(denver_and_london());
+    let _ = applet.update(Message::SourcePressed(1));
+    let london = applet.settings_view().sources[1].clone();
+    assert!(!london.entries[1].enabled);
+    let menu = || settings_ui::source_menu(1, &london.entries);
+    let node = layout_in(menu(), CONTENT_WIDTH);
+    let greyed = split(&node).children()[2].bounds().center();
+    let (sent, taken) = press(menu(), greyed);
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(taken, "the press on the greyed entry went through the list");
+}
+
 // Denver, current at the default with its area not known, has its source
 // list open while its round runs. The round's point request answers that
 // Denver is inside the US area, and the applet takes that change of the
