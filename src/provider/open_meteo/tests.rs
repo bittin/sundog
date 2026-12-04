@@ -297,8 +297,10 @@ fn reason_of(file: &str) -> String {
 
 // The one log line of a refusal with 400 holds the service's reason: the
 // whole of a short one, and the first 200 characters of the long one and
-// not the 201st. The lines of the 404 and of the 503 in HTML hold no text
-// of their bodies.
+// not the 201st. The line of every other status holds only that status
+// and no text of its body: not the reason of the JSON error bodies of the
+// 404, the 429 and the 500, not the start of the 503's page in HTML, and
+// nothing for the 302.
 #[test]
 fn the_log_line_of_an_error_holds_only_the_reason_of_a_refusal() {
     let reason = reason_of("om/hand/bad-request-400");
@@ -323,15 +325,27 @@ fn the_log_line_of_an_error_holds_only_the_reason_of_a_refusal() {
 
     for (file, status) in [
         ("om/hand/not-found-404", 404),
+        ("om/hand/too-many-429", 429),
+        ("om/hand/server-error-500", 500),
         ("om/hand/unavailable-503", 503),
+        ("om/hand/redirect-302", 302),
     ] {
         let lines = logged_by(file);
         assert_eq!(lines, [format!("forecast answer: HTTP {status}")], "{file}");
+        let line = lines[0].to_lowercase();
         let body = String::from_utf8(recorded(file).body).unwrap();
         for part in body.split(['<', '>', '"', '{', '}', ':']) {
             let part = part.trim();
             if part.len() > 4 {
                 assert!(!lines[0].contains(part), "{file}: {part}");
+            }
+        }
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
+            let reason = json["reason"].as_str().unwrap().to_lowercase();
+            for word in reason.split(|c: char| !c.is_alphabetic()) {
+                if word.len() > 2 {
+                    assert!(!line.contains(word), "{file}: {word}");
+                }
             }
         }
     }
