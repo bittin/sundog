@@ -276,21 +276,24 @@ fn text_rows(rule: &str) -> Vec<(Value, String)> {
 }
 
 // Each time of the expected table reads as its instant in UTC, or does not
-// read: an offset or Z is needed, written with a colon, and the date, the
-// hour, the minute, the second and the offset must each be in range, with
-// no leap second.
+// read: an offset or Z is needed, and the date, the hour, the minute, the
+// second and the offset must each be in range, with no leap second. An
+// offset without its colon, such as -0600, does not read, although a
+// forecast time may be written so: the table holds that case too.
 #[test]
 fn each_time_of_the_table_reads_as_expected() {
-    for (input, output) in text_rows("time") {
+    let rows = text_rows("time");
+    assert!(
+        rows.iter()
+            .any(|(input, _)| input.as_str().is_some_and(|t| t.ends_with(":00-0600")))
+    );
+    for (input, output) in rows {
         let got = alert_time(&input).map(|t| t.to_string());
         let want = (output != "null").then_some(output);
         assert_eq!(got, want, "{input}");
     }
-    // A time written with an offset without its colon, or with an empty
-    // fraction, does not read either.
-    for input in ["2026-11-24T23:00:00-0600", "2026-11-24T23:00:00.Z"] {
-        assert_eq!(alert_time(&json!(input)), None, "{input}");
-    }
+    // A time with an empty fraction does not read either.
+    assert_eq!(alert_time(&json!("2026-11-24T23:00:00.Z")), None);
     assert_eq!(alert_time(&json!(null)), None);
     assert_eq!(alert_time(&json!(1_795_483_945)), None);
 }
