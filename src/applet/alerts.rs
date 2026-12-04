@@ -1129,6 +1129,47 @@ pub(super) mod tests {
         assert!(rest.next().is_none());
     }
 
+    // Every card of every expected alert view, laid out at the width of
+    // the popup's content, once collapsed and once expanded. The chevron
+    // is the last part of the card, 14 px square, and it starts 2 px after
+    // the end of the button text before it: after the text that the
+    // expected view gives the collapsed card, and after `Hide full
+    // statement` in the expanded one.
+    #[test]
+    fn the_chevron_stands_2_px_after_the_button_text() {
+        use std::collections::BTreeSet;
+
+        let width = crate::applet::tests::CONTENT_WIDTH;
+        let mut wanted = BTreeSet::from([popup::HIDE_STATEMENT.to_owned()]);
+        let mut checked = BTreeSet::new();
+        for name in crate::testing::overlay_names("expected/alerts/view") {
+            let case = crate::testing::v02::expected(&format!("expected/alerts/view/{name}"));
+            for card in case["alerts"]["cards"].as_array().into_iter().flatten() {
+                wanted.insert(card["button"].as_str().unwrap().to_owned());
+            }
+            for card in super::chip_tests::cards_of(&case["input"]) {
+                let open = AlertCard {
+                    expanded: true,
+                    button: popup::HIDE_STATEMENT.to_owned(),
+                    ..card.clone()
+                };
+                for shown in [card, open] {
+                    let parts = leaves(&layout_in(alert_card(&shown), width));
+                    let [.., text, chevron] = parts[..] else {
+                        panic!("{name}: a card has its button");
+                    };
+                    let label = &shown.button;
+                    let want = one_line(label, PROMPT_SIZE, cosmic::font::semibold());
+                    assert_eq!(text.width, want.width, "{name}: {label}");
+                    assert_eq!((chevron.width, chevron.height), (14.0, 14.0));
+                    assert_eq!(chevron.x, right(&text) + 2.0, "{name}: {label}");
+                    checked.insert(label.clone());
+                }
+            }
+        }
+        assert_eq!(checked, wanted);
+    }
+
     // The line of the others is one text at 13 px semibold.
     #[test]
     fn the_line_of_the_others_is_a_semibold_text_of_13_px() {

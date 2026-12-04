@@ -37,7 +37,7 @@ fn case(name: &str) -> Value {
 /// the alert answer of its input at the case's now, with every card shown.
 /// The time of the last failed request and the clock do not change the
 /// chip, so the cards are built without them.
-fn cards_of(input: &Value) -> Vec<AlertCard> {
+pub(super) fn cards_of(input: &Value) -> Vec<AlertCard> {
     let alerts = input["answer"].as_str().map(|file| {
         crate::provider::sample_alerts_v02(file, at(input["fetched_at"].as_str().unwrap()))
     });
