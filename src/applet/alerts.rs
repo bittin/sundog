@@ -805,6 +805,12 @@ mod focus_watch {
     }
 }
 
+// The tests of the level's chip and of the top line that holds it sit in a
+// file of their own beside the applet's other test files.
+#[cfg(test)]
+#[path = "chip_tests.rs"]
+mod chip_tests;
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;

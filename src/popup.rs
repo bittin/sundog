@@ -496,7 +496,8 @@ pub struct AlertCard {
     /// across new alert lists.
     pub id: String,
     pub title: String,
-    /// The level in words, in the chip on the right of the title.
+    /// The text of the chip on the right of the title, such as `Severity:
+    /// Moderate`.
     pub level: &'static str,
     pub tint: Tint,
     /// The line under the title that says what the alert is.
@@ -737,14 +738,16 @@ pub fn tint(level: Level) -> Tint {
     }
 }
 
-/// The words for a level in the chip of an alert card.
+/// The text of the chip of an alert card for a level. It names what the
+/// level measures, since a bare `Moderate` or `Minor` beside a title can be
+/// read as the size of the event rather than how serious the alert is.
 pub fn level_text(level: Level) -> &'static str {
     match level {
-        Level::Extreme => "Extreme",
-        Level::Severe => "Severe",
-        Level::Moderate => "Moderate",
-        Level::Minor => "Minor",
-        Level::Unknown => "Unknown severity",
+        Level::Extreme => "Severity: Extreme",
+        Level::Severe => "Severity: Severe",
+        Level::Moderate => "Severity: Moderate",
+        Level::Minor => "Severity: Minor",
+        Level::Unknown => "Severity: Unknown",
     }
 }
 
@@ -3222,8 +3225,8 @@ mod tests {
             for (card, want) in page.alerts.cards.iter().zip(expected) {
                 assert_eq!(to_json(&card.tint), want["tint"], "{name} {}", card.id);
                 let by_level = match card.level {
-                    "Extreme" | "Severe" => Tint::Destructive,
-                    "Moderate" => Tint::Warning,
+                    "Severity: Extreme" | "Severity: Severe" => Tint::Destructive,
+                    "Severity: Moderate" => Tint::Warning,
                     _ => Tint::Plain,
                 };
                 assert_eq!(card.tint, by_level, "{name} {}", card.id);

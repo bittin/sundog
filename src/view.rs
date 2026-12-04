@@ -949,7 +949,13 @@ mod tests {
         let cases = alert_cases_v02();
         for (_, case) in &cases {
             let first = &case["alerts"]["cards"][0];
-            let level = first["level"].as_str().map(str::to_lowercase);
+            // The chip text of a card, such as `Severity: Moderate`, ends
+            // with the level's word.
+            let level = first["level"].as_str().map(|chip| {
+                chip.strip_prefix("Severity: ")
+                    .unwrap_or_else(|| panic!("chip text {chip}"))
+                    .to_lowercase()
+            });
             assert_eq!(
                 case["panel"]["mark_level"].as_str(),
                 level.as_deref(),
