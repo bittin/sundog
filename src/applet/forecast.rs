@@ -555,10 +555,12 @@ pub(super) fn conditions_card(current: &CurrentView) -> Element<'static, Message
         // each, so that a line with a link sits at the same place under the
         // tiles and takes the same height as a plain one. Without it the
         // paragraph with a link would take the toolkit's default line of
-        // 1.3 times its size, about 14 px.
+        // 1.3 times its size, about 14 px. The plain form starts from the
+        // toolkit's bare text, not the body preset, so that its line, too,
+        // comes from the height set here and not from the preset's own.
         let line: Element<'static, Message> = match current.source_link {
             Some(link) => source_line(source, link),
-            None => widget::text::body(source.clone())
+            None => widget::text(source.clone())
                 .size(SOURCE_SIZE)
                 .line_height(LineHeight::Absolute(BODY_LINE.into()))
                 .class(theme::Text::Custom(card_muted_text))
