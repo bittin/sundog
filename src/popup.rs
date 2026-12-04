@@ -2079,7 +2079,8 @@ mod tests {
     // page after each press of a day holds the same words, since a press
     // opens the hours of that day and changes neither the card nor the row
     // of days. The days are matched by their names, so that each day's
-    // words are checked whichever day the row starts on.
+    // words are checked whichever day the row starts on, and every one of
+    // the five days of each page must match.
     #[test]
     fn the_conditions_card_and_the_days_show_the_providers_own_words() {
         for unit in ["celsius", "fahrenheit"] {
@@ -2099,6 +2100,8 @@ mod tests {
             assert_eq!(tooltips.get("Thu"), Some(&"Drizzle"), "{name}");
             assert_eq!(tooltips.get("Fri"), Some(&"Overcast"), "{name}");
             assert_eq!(tooltips.get("Sat"), Some(&"Light drizzle"), "{name}");
+            assert_eq!(tooltips.get("Sun"), Some(&"Light drizzle"), "{name}");
+            assert_eq!(tooltips.len(), 5, "{name}");
             let pages = std::iter::once(&file["view"]).chain(presses.iter().map(|p| &p["view"]));
             for page in pages {
                 assert_eq!(hero, page["current"]["condition"], "{name}");
@@ -2109,7 +2112,7 @@ mod tests {
                         matched += 1;
                     }
                 }
-                assert!(matched >= 4, "{name}: {matched} days matched");
+                assert_eq!(matched, 5, "{name}: {matched} days matched");
             }
         }
     }
