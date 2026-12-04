@@ -108,17 +108,22 @@ fn case_page(name: &str) -> (ForecastView, serde_json::Value) {
 }
 
 /// What a walk of a drawn element finds: each widget that can take the
-/// focus, with its box and whether it has the focus, and each text with
-/// its box, overlays among them.
+/// focus, with its box and whether it has the focus, each text with its
+/// box, and the box of each container, overlays among them.
 #[derive(Default)]
 struct Seen {
     focusables: Vec<(Rectangle, bool)>,
     texts: Vec<(String, Rectangle)>,
+    containers: Vec<Rectangle>,
 }
 
 impl Operation for Seen {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
         operate(self);
+    }
+
+    fn container(&mut self, _id: Option<&WidgetId>, bounds: Rectangle) {
+        self.containers.push(bounds);
     }
 
     fn focusable(
@@ -193,7 +198,7 @@ fn mark_in(seen: &Seen) -> Option<Rectangle> {
         .focusables
         .iter()
         .map(|(bounds, _)| *bounds)
-        .filter(|b| b.width == alerts::MARK_SIZE && b.height == alerts::MARK_SIZE && b.y < 40.0)
+        .filter(|b| b.width == 28.0 && b.height == 28.0 && b.y < 40.0)
         .collect();
     assert!(marks.len() <= 1, "{marks:?}");
     marks.first().copied()
@@ -213,8 +218,9 @@ fn text_box(seen: &Seen, words: &str) -> Option<Rectangle> {
 
 // For each expected case of where the alerts of a place come from, the
 // forecast page is drawn. In the cases of a place that gets alerts from no
-// provider, and in those alone, the header has the round mark of 28 px;
-// a pointer that rests on it brings up a tooltip under it with the
+// provider, and in those alone, the header has the round mark of 28 px
+// with a bell of 16 px; a pointer that rests on the bell brings up a
+// tooltip under it with the
 // expected statement of the case. The switch here is the setting
 // `alerts_with_other_sources`, which lets a place in the United States
 // whose forecast comes from another provider still get the US alerts; the
@@ -243,7 +249,7 @@ fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
         let parts = super::tests::leaves(&super::tests::layout_in(header(), CONTENT_WIDTH));
         let glyph = parts
             .iter()
-            .position(|p| p.width == f32::from(alerts::MARK_GLYPH))
+            .position(|p| p.width == 16.0)
             .expect("the bell is drawn");
         let (tooltip, sent) =
             tooltip_after_rest(header, CONTENT_WIDTH, glyph, Duration::from_millis(120));
@@ -330,7 +336,7 @@ fn the_mark_and_its_note_have_the_look_of_the_header() {
     let hover = Color::from(colours.icon_button.hover);
     assert_eq!(rest.background, Some(Background::Color(hover)));
     assert_eq!(rest.icon_color, Some(muted(&theme)));
-    assert_eq!(rest.border_radius, (alerts::MARK_SIZE / 2.0).into());
+    assert_eq!(rest.border_radius, 14.0.into());
     assert_eq!(rest.outline_width, 0.0);
     let pressed = alerts::mark_style(&theme, false, true);
     let darker = Color::from(colours.icon_button.pressed);
@@ -395,9 +401,10 @@ fn focus_messages(messages: &[Message]) -> Vec<bool> {
 // The mark is the one widget of the header that takes the keyboard focus.
 // When it takes the focus it says so once, which opens its note, and when
 // it loses the focus it says so once, which closes it; an event with no
-// change of the focus says nothing. With its note open, the note holds
-// the same words as the tooltip, 250 px wide, under the mark with a 4 px
-// gap and right-aligned with it.
+// change of the focus says nothing. With its note open, the note is a box
+// 250 px wide, under the mark with a 4 px gap and right-aligned with it,
+// and holds the same words as the tooltip in 12 px text, 4 px from its top
+// and 8 px from its sides.
 #[test]
 fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
     let mark = london_mark();
@@ -421,11 +428,40 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
 
     let closed = seen(forecast::header(&header, Some(&mark), false));
     assert!(text_box(&closed, &mark.tooltip).is_none());
+    let (bell, words, note) =
+        open_note(forecast::header(&header, Some(&mark), true), &mark.tooltip);
+    assert_eq!(note.width, 250.0, "{note:?}");
+    assert_eq!(
+        note.x + note.width,
+        bell.x + bell.width,
+        "{note:?} {bell:?}"
+    );
+    assert_eq!(note.y, bell.y + bell.height + 4.0, "{note:?} {bell:?}");
+    assert_eq!(
+        (words.x - note.x, words.y - note.y),
+        (8.0, 4.0),
+        "{words:?}"
+    );
+    assert!(
+        words.x + words.width <= note.x + note.width - 8.0,
+        "{words:?}"
+    );
+
+    let sizes = super::tests::sizes_in(alerts::no_alerts_note(mark.tooltip.clone()), 250.0);
+    assert_eq!(sizes, [(mark.tooltip.clone(), 12.0)]);
+}
+
+/// Lays out `header` with its note open, in a window as wide as the
+/// popup's, and gives back the box of the mark, the box of the note's
+/// `words`, and the box of the note: the smallest container around the
+/// words.
+fn open_note(header: Element<'_, Message>, words: &str) -> (Rectangle, Rectangle, Rectangle) {
     // The popup's window is wider than its content by its padding, and the
     // note may reach into that padding, so the window here is wider too.
-    let padded = widget::container(forecast::header(&header, Some(&mark), true))
+    let padded = widget::container(header)
         .padding(POPUP_PADDING)
         .width(Length::Fixed(CONTENT_WIDTH + 2.0 * POPUP_PADDING));
+    let mut renderer = renderer();
     let mut ui = UserInterface::build(
         Element::from(padded),
         Size::new(applet_window::POPUP_WIDTH, 1_000.0),
@@ -433,20 +469,60 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
         &mut renderer,
     );
     let open = walk(&mut ui);
-    let bell = mark_in(&open).unwrap();
-    let note = text_box(&open, &mark.tooltip).expect("the note shows the statement");
-    let padding = alerts::NOTE_PADDING;
-    let left = note.x - padding[1];
-    assert_eq!(
-        left + alerts::NOTE_WIDTH,
-        bell.x + bell.width,
-        "{note:?} {bell:?}"
-    );
-    assert!(
-        note.width <= alerts::NOTE_WIDTH - 2.0 * padding[1],
-        "{note:?}"
-    );
-    assert_eq!(note.y - padding[0], bell.y + bell.height + alerts::NOTE_GAP);
+    let bell = mark_in(&open).expect("the mark is drawn");
+    let text = text_box(&open, words).expect("the note shows the statement");
+    let note = open
+        .containers
+        .iter()
+        .filter(|b| b.contains(text.position()) && b.width < CONTENT_WIDTH)
+        .min_by(|a, b| a.area().total_cmp(&b.area()))
+        .copied()
+        .expect("the note has a box");
+    (bell, text, note)
+}
+
+// For each expected case of a place without alerts, the header of its
+// forecast page is drawn. The mark takes the keyboard focus and says so,
+// and a press on it sends the one message that opens its note. With the
+// note open, the note holds the expected statement of the case, the same
+// as the tooltip. Among the cases is a place in the United States whose
+// switch for US alerts with other providers is off, whose statement says
+// where to turn it on.
+#[test]
+fn in_each_case_without_alerts_the_note_shows_the_statement_of_the_case() {
+    let mut marked = Vec::new();
+    for name in case_names() {
+        let (page, case) = case_page(&name);
+        let Some(statement) = case["alerts"]["unsupported"]["tooltip"].as_str() else {
+            continue;
+        };
+        marked.push(name.trim_end_matches(".json").to_owned());
+        let mark = page
+            .alerts
+            .unsupported
+            .clone()
+            .expect("the case has a mark");
+        let header = |note| forecast::header(&page.header, Some(&mark), note);
+
+        let mut renderer = renderer();
+        let mut ui = ui_of(header(false), &mut renderer);
+        ui.operate(&renderer, &mut SetFocus(true));
+        let focused = nudge(&mut ui, &mut renderer);
+        assert_eq!(focus_messages(&focused), [true], "{name}");
+
+        let bell = mark_in(&seen(header(false))).expect("the mark is drawn");
+        let sent = click(header(false), middle(&bell));
+        assert!(
+            matches!(sent[..], [Message::NoAlertsMarkPressed]),
+            "{name}: {sent:?}"
+        );
+
+        let (_, words, note) = open_note(header(true), statement);
+        assert!(note.contains(words.position()), "{name}: {note:?}");
+    }
+    // The same five cases as in the test of the tooltip; the count keeps
+    // the loop from passing on none.
+    assert_eq!(marked.len(), 5, "{marked:?}");
 }
 
 /// An applet whose current place, London, has the forecast of the

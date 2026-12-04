@@ -2597,32 +2597,13 @@ mod tests {
         width: f32,
         theme: &cosmic::Theme,
     ) -> (Vec<(String, Color)>, Vec<Color>) {
-        use cosmic::iced::advanced::graphics::{image::Image, text::Text};
-        use cosmic::iced::core::widget::Tree;
-        use cosmic::iced::core::{Font, Pixels, layout::Layout, mouse, renderer};
+        drawn_in(element, width, theme, colours_drawn)
+    }
 
-        let mut element = element;
-        let mut tree = Tree::new(element.as_widget());
-        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-        let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
-        let node = element
-            .as_widget_mut()
-            .layout(&mut tree, &renderer, &limits);
-        let text = on_background(theme);
-        let style = renderer::Style {
-            icon_color: text,
-            text_color: text,
-            scale_factor: 1.0,
-        };
-        element.as_widget().draw(
-            &tree,
-            &mut renderer,
-            theme,
-            &style,
-            Layout::new(&node),
-            mouse::Cursor::Unavailable,
-            &Rectangle::with_size(node.size()),
-        );
+    /// The words and colour of each text that `renderer` drew, and the
+    /// colour of each symbolic glyph, in the order they were drawn.
+    fn colours_drawn(renderer: &mut cosmic::Renderer) -> (Vec<(String, Color)>, Vec<Color>) {
+        use cosmic::iced::advanced::graphics::{image::Image, text::Text};
 
         let (mut texts, mut glyphs) = (Vec::new(), Vec::new());
         for layer in renderer.layers() {
@@ -2650,6 +2631,66 @@ mod tests {
             }
         }
         (texts, glyphs)
+    }
+
+    /// The words and the font size in pixels of each text that `element`
+    /// draws, laid out at most `width` wide, in the order they are drawn.
+    pub(super) fn sizes_in(element: Element<'_, Message>, width: f32) -> Vec<(String, f32)> {
+        use cosmic::iced::advanced::graphics::text::Text;
+
+        drawn_in(element, width, &cosmic::Theme::dark(), |renderer| {
+            let mut sizes = Vec::new();
+            for layer in renderer.layers() {
+                for drawn in layer.text.iter().flat_map(|item| item.as_slice()) {
+                    if let Text::Paragraph { paragraph, .. } = drawn
+                        && let Some(p) = paragraph.upgrade()
+                    {
+                        let lines = p.buffer().lines.iter().map(|line| line.text());
+                        let words = lines.collect::<Vec<_>>().join("\n");
+                        sizes.push((words, p.buffer().metrics().font_size));
+                    }
+                }
+            }
+            sizes
+        })
+    }
+
+    /// Draws `element` in `theme`, laid out at most `width` wide and drawn
+    /// as the popup draws it, on the background's text colour, and hands
+    /// the renderer to `read`. The drawn texts point at paragraphs that the
+    /// element's state holds, so they are read while the element lives.
+    fn drawn_in<T>(
+        element: Element<'_, Message>,
+        width: f32,
+        theme: &cosmic::Theme,
+        read: impl FnOnce(&mut cosmic::Renderer) -> T,
+    ) -> T {
+        use cosmic::iced::core::widget::Tree;
+        use cosmic::iced::core::{Font, Pixels, layout::Layout, mouse, renderer};
+
+        let mut element = element;
+        let mut tree = Tree::new(element.as_widget());
+        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        let node = element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits);
+        let text = on_background(theme);
+        let style = renderer::Style {
+            icon_color: text,
+            text_color: text,
+            scale_factor: 1.0,
+        };
+        element.as_widget().draw(
+            &tree,
+            &mut renderer,
+            theme,
+            &style,
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(node.size()),
+        );
+        read(&mut renderer)
     }
 
     /// A text as it is drawn: its words, the box of its lines, and the box
