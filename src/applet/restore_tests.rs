@@ -148,7 +148,8 @@ fn key_value(settings: &Settings, key: &str) -> Value {
         "refresh_minutes" => serde_json::to_value(settings.refresh_minutes),
         "clock" => serde_json::to_value(settings.clock),
         "decimal_mark" => serde_json::to_value(settings.decimal_mark),
-        "alert_mark" => serde_json::to_value(settings.alert_mark),
+        // The expected results give the alert mark as the text of its file.
+        "alert_mark" => serde_json::to_value(ron::to_string(&settings.alert_mark).unwrap()),
         "new_place_source" => serde_json::to_value(&settings.new_place_source),
         "alerts_with_other_sources" => serde_json::to_value(settings.alerts_with_other_sources),
         _ => panic!("{key} is not a key of the settings"),
@@ -445,6 +446,17 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
                 .expect("the expected results name every key");
             assert_eq!(&key_value(&read_back, key), value, "{name}: {key}");
         }
+        // The file itself, since a `SlowBlink` left over from the older
+        // version would read back as the default too.
+        let mark_file = std::fs::read_to_string(folder.join("alert_mark")).unwrap();
+        assert_eq!(
+            Some(mark_file.as_str()),
+            written["alert_mark"].as_str(),
+            "{name}"
+        );
+        assert_eq!(mark_file, "Blink(2)", "{name}");
+        let choice = applet.settings_view().alert_mark;
+        assert_eq!(choice.entries[choice.shown], "Blink every 2 s", "{name}");
 
         let cache_after: Option<BTreeSet<String>> =
             expected["cache_after"].as_array().map(|names| {
