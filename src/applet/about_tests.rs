@@ -633,10 +633,7 @@ fn the_about_page_and_its_rows_have_the_room_of_the_spacing_scale() {
     for case in cases().iter().map(String::as_str) {
         let applet = applet_in_case(case);
 
-        let frame = layout_in(
-            about_ui::about_page(applet.about_view(), &popup::AlertsView::default()),
-            CONTENT_WIDTH,
-        );
+        let frame = layout_in(about_ui::about_page(applet.about_view()), CONTENT_WIDTH);
         let drawn = leaves(&frame);
         // The top row holds the glyph of `Back`, its word and the page's
         // title; the divider is the next part, and the title of the body

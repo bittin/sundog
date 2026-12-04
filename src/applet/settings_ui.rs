@@ -15,7 +15,7 @@ use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, POPUP_PADDING, Page, card_muted, card_muted_text, on_background, on_card};
 use crate::icons::glyphs;
 use crate::places::Row;
-use crate::popup::{self, AlertsView};
+use crate::popup;
 use crate::settings::{self as page, SettingsView};
 use crate::window::POPUP_MAX_HEIGHT;
 
@@ -118,15 +118,12 @@ pub(super) const MESSAGE_PADDING: [f32; 4] = [0.0, SPACE_S, SPACE_XS, SPACE_S];
 /// `Settings`, then its groups in order. Every change on the page applies
 /// at once; there is nothing to save.
 ///
-/// The popup hands each of its pages the alert cards of the forecast page,
-/// but this page draws none of them, so that `My places` always comes
-/// first: a card here would push the settings down, and stay there while
-/// the user works through them. The popup keeps the state of the cards
-/// meanwhile, so that `Back` shows them as the user left them.
-pub(super) fn settings_page(
-    shown: SettingsView,
-    _alerts: &AlertsView,
-) -> Element<'static, Message> {
+/// This page draws none of the alert cards of the forecast page, so that
+/// `My places` always comes first: a card here would push the settings
+/// down, and stay there while the user works through them. The popup keeps
+/// the state of the cards meanwhile, so that `Back` shows them as the user
+/// left them.
+pub(super) fn settings_page(shown: SettingsView) -> Element<'static, Message> {
     page_frame(popup::SETTINGS, settings_body(shown))
 }
 

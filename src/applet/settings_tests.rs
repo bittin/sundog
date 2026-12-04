@@ -958,7 +958,7 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
     assert!(coordinates.bounds().y > attribution.bounds().y);
     assert_eq!(leaves(attribution).len(), 1);
 
-    let (size, list) = popup_layout(settings_page(shown, &popup::AlertsView::default()));
+    let (size, list) = popup_layout(settings_page(shown));
     assert_eq!(size.height, POPUP_MAX_HEIGHT);
     assert_eq!(
         list.y,
@@ -1492,10 +1492,7 @@ fn the_settings_page_and_its_rows_have_the_room_of_the_spacing_scale() {
         }
     };
 
-    let frame = layout_in(
-        settings_page(shown.clone(), &popup::AlertsView::default()),
-        CONTENT_WIDTH,
-    );
+    let frame = layout_in(settings_page(shown.clone()), CONTENT_WIDTH);
     let [top, divider, body] = [0, 1, 2].map(|n| frame.children()[n].bounds());
     check("top row to divider", gap_after(top, divider, false), 12.0);
     check("divider to body", gap_after(divider, body, false), 12.0);
@@ -2297,7 +2294,7 @@ fn the_title_of_each_place_shows_in_the_text_colour_of_the_card() {
         .collect();
     assert_eq!(titles.len(), 2, "{titles:?}");
     for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
-        let page = settings_page(applet.settings_view(), &popup::AlertsView::default());
+        let page = settings_page(applet.settings_view());
         let (texts, _) = colours_in(page, CONTENT_WIDTH, &theme);
         for title in &titles {
             let drawn = texts.iter().find(|(words, _)| words == title);
@@ -2340,15 +2337,8 @@ fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
         },
         &[],
     );
-    let alerts = popup::AlertsView::default();
-    let settings = layout_in(
-        settings_page(applet.settings_view(), &alerts),
-        CONTENT_WIDTH,
-    );
-    let about = layout_in(
-        about_ui::about_page(applet.about_view(), &alerts),
-        CONTENT_WIDTH,
-    );
+    let settings = layout_in(settings_page(applet.settings_view()), CONTENT_WIDTH);
+    let about = layout_in(about_ui::about_page(applet.about_view()), CONTENT_WIDTH);
     for (page, node) in [("settings", settings), ("About", about)] {
         let (body, content) = scrolled_body(&node);
         assert!(content.height > body.height, "{page} does not scroll");

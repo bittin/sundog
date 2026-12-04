@@ -17,7 +17,7 @@ use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXXS};
 use super::{Message, card_muted_text, muted_text};
 use crate::about::{AboutView, SourceRow};
 use crate::icons::glyphs;
-use crate::popup::{self, AlertsView};
+use crate::popup;
 
 /// The size of the version line and of the summary.
 const ABOUT_TEXT: u16 = 14;
@@ -80,12 +80,11 @@ pub(super) const ABOUT_PARTS: [AboutPart; 5] = [
 
 /// The About page of `shown`.
 ///
-/// The popup hands each of its pages the alert cards of the forecast page,
-/// but this page draws none of them: a user who opens it has turned away
-/// from the weather, and a card here would push the page's own content
-/// down. The popup keeps the state of the cards meanwhile, so that `Back`
-/// shows them as the user left them.
-pub(super) fn about_page(shown: AboutView, _alerts: &AlertsView) -> Element<'static, Message> {
+/// This page draws none of the alert cards of the forecast page: a user who
+/// opens it has turned away from the weather, and a card here would push
+/// the page's own content down. The popup keeps the state of the cards
+/// meanwhile, so that `Back` shows them as the user left them.
+pub(super) fn about_page(shown: AboutView) -> Element<'static, Message> {
     page_frame(popup::ABOUT_TITLE, about_body(shown))
 }
 

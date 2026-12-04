@@ -1645,8 +1645,7 @@ impl Sundog {
     /// The page that the popup shows, without its frame.
     fn popup_content(&self, page: Page) -> Element<'_, Message> {
         // The settings page and the About page show no alert, so only the
-        // forecast page needs the forecast. Their builders still take an
-        // alert list, which they ignore, so they are given an empty one.
+        // forecast page needs the forecast.
         match page {
             Page::Forecast => {
                 let forecast = self
@@ -1656,8 +1655,8 @@ impl Sundog {
                 let note = self.popup.is_some_and(|open| open.no_alerts_note.is_open());
                 forecast::forecast_page_with(forecast, note)
             }
-            Page::Settings => settings_page(self.settings_view(), &popup::AlertsView::default()),
-            Page::About => about_ui::about_page(self.about_view(), &popup::AlertsView::default()),
+            Page::Settings => settings_page(self.settings_view()),
+            Page::About => about_ui::about_page(self.about_view()),
         }
     }
 
