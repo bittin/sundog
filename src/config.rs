@@ -72,7 +72,6 @@ fn is_unknown(area: &Area) -> bool {
 impl PlaceEntry {
     /// The identity of the provider of this place, or none while the
     /// default waits for the area.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn provider(&self) -> Option<&'static str> {
         crate::provider::provider_of(self.source.as_deref(), self.area)
     }

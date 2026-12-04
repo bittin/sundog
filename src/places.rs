@@ -282,7 +282,6 @@ pub fn current_entry(settings: &Settings) -> Option<PlaceEntry> {
 
 /// The identity of the provider of the current place, or none with no
 /// place or while the default waits for the area.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn provider(settings: &Settings) -> Option<&'static str> {
     current_entry(settings)?.provider()
 }
