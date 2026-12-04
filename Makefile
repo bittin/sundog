@@ -62,7 +62,10 @@ build:
 # The headless sway check, with no config and then with a saved forecast on
 # disk, and then the test that the check itself fails for an applet that
 # exits at start, never shows a window, or does not show the saved forecast.
+# The check's run that presses the panel button at its edges needs the
+# helper that gives the headless seat a pointer.
 sway-check: build
+	cargo build --locked --example virtual-pointer
 	tools/sway-check.sh
 	tools/sway-check.sh --from-disk
 	tests/sway-check-test.sh

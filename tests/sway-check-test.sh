@@ -8,8 +8,9 @@
 # not show it or that
 # does not show the saved alert, for an applet that ignores the start option
 # that opens the popup, for one that exits after the popup opened, for one
-# that opens the settings page when asked for the About page, and for one
-# that exits after the About page opened.
+# that opens the settings page when asked for the About page, for one
+# that exits after the About page opened, and for one whose popup does not
+# open on a press at the edge of the panel button.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -214,6 +215,18 @@ if reason=$("$check" sh -c "$about_exits" "$applet" 2>&1 >/dev/null); then
 	fail "the check passes for an applet that exits after the About page opens"
 elif ! grep -q '^sway-check: run about: the applet exited' <<<"$reason"; then
 	fail "the check fails for an applet that exits after the About page opens, but not for that reason"
+fi
+
+# The real applet whose log loses the line that the popup was shown, in the
+# run that presses the panel button at its edges, looks like an applet whose
+# edge presses open nothing. Only that run sets WAYLAND_DEBUG, so the runs
+# before it still pass, and the check fails at the first edge, the top.
+edge_dead='[ -n "${WAYLAND_DEBUG:-}" ] || exec "$0"
+"$0" 2>&1 | sed -u "/popup shown: forecast\$/d"'
+if reason=$("${broken_settle[@]}" "$check" sh -c "$edge_dead" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet whose popup does not open at the edges"
+elif ! grep -q '^sway-check: run edges: the press at the top edge ([0-9]*,[0-9]*) did not open the popup' <<<"$reason"; then
+	fail "the check fails for an applet whose popup does not open at the edges, but not for that reason"
 fi
 
 if [ "$failures" -ne 0 ]; then

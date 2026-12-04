@@ -23,6 +23,23 @@
 # --die-with-parent, so that stopping one run also stops the applet inside
 # the sandbox.
 #
+# Last, with no place, the edges run presses the panel button at its edges.
+# The window must have no resize border: inside one, the pointer takes a
+# resize shape and a press becomes a request to resize the window, which the
+# panel ignores, so a press near the edge of the button would open nothing.
+# The seat of a headless sway has no pointer, so the check first starts the
+# helper examples/virtual-pointer.rs, which gives the seat one, and moves and
+# presses it with sway's seat cursor commands. For each edge in turn, top,
+# left, right and bottom, the pointer moves to the centre of the window and
+# then onto the outermost pixel at the middle of that edge, since the applet
+# acts on motion and a pointer that only arrives at the edge would miss a
+# border; it presses there, and the applet has to log that the popup was
+# shown within 2 s. A press at the centre then closes the popup again. The
+# applet runs with WAYLAND_DEBUG=1, and its log must hold no resize request
+# of its window and no resize shape of the pointer. A command that starts
+# with `flatpak run` skips this run: the helper is built in the source tree,
+# not in the bundle, and the bundle holds the same window code.
+#
 # With --own-home, HOME is also a new, empty folder of the run. A Flatpak app
 # keeps its data under ~/.var/app/ and not in the XDG folders, so without this
 # a run through `flatpak run` would write into the account's home.
@@ -84,6 +101,13 @@ if [ "$#" -eq 0 ]; then
 	# looked for there first; a fixed target/ would run a stale build.
 	set -- "${CARGO_TARGET_DIR:-$here/../target}/debug/cosmic-applet-sundog"
 fi
+# The helper that gives the seat a pointer, built with
+# `cargo build --example virtual-pointer`.
+pointer_helper="${CARGO_TARGET_DIR:-$here/../target}/debug/examples/virtual-pointer"
+edges=
+if [ -z "$from_disk" ] && ! { [ "$1" = flatpak ] && [ "${2:-}" = run ]; }; then
+	edges=1
+fi
 
 fail() {
 	echo "sway-check: $*" >&2
@@ -109,6 +133,9 @@ fail_run() {
 for tool in sway swaymsg python3; do
 	command -v "$tool" >/dev/null || fail "$tool is missing"
 done
+if [ -n "$edges" ] && [ ! -x "$pointer_helper" ]; then
+	fail "the pointer helper is missing: $pointer_helper (cargo build --example virtual-pointer)"
+fi
 [[ $settle_seconds =~ ^[0-9]+$ ]] ||
 	fail "SWAY_CHECK_SETTLE_SECONDS is not a number of seconds: $settle_seconds"
 
@@ -117,12 +144,13 @@ mkdir -p "$cache_root"
 base=$(mktemp -d "$cache_root/sway-check.XXXXXX")
 sway_pid=
 applet_pid=
+pointer_pid=
 
-# Stop both processes and remove the folder however the script ends, so that
+# Stop every process and remove the folder however the script ends, so that
 # a failed run does not leave a compositor running or files behind.
 cleanup() {
 	local pid
-	for pid in "$applet_pid" "$sway_pid"; do
+	for pid in "$applet_pid" "$pointer_pid" "$sway_pid"; do
 		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 			stop "$pid"
 		fi
@@ -337,7 +365,7 @@ for n in nodes(json.load(sys.stdin)):
 	# shows, with where it comes from and, for a built-in file, the number of
 	# bytes the binary gives for it, which has to be the size of the file.
 	case "$name" in
-	plain | popup | settings | about)
+	plain | popup | settings | about | edges)
 		if ! grep -q "panel icon: unknown.svg, built in, $(icon_size unknown.svg) bytes\$" "$log"; then
 			lacking="the panel did not show the built-in unknown.svg"
 			return 0
@@ -416,6 +444,91 @@ fail_if_exited() {
 	fi
 }
 
+# Move the seat's pointer to the layout point $1,$2.
+point_at() {
+	swaymsg -s "$ipc" seat seat0 cursor set "$1" "$2" >/dev/null
+}
+
+# Press and release the primary button where the pointer is.
+click() {
+	swaymsg -s "$ipc" seat seat0 cursor press button1 >/dev/null
+	sleep 0.1
+	swaymsg -s "$ipc" seat seat0 cursor release button1 >/dev/null
+}
+
+# The number of lines of the log $1 that match the extended pattern $2.
+count_lines() {
+	grep -cE -- "$2" "$1" || true
+}
+
+# Press the panel button at the middle of each of its edges, with the
+# applet's log in $1, and fail the edges run when a press opens no popup or
+# the applet asks for a resize. The window's place and size come from sway's
+# tree. The resize shapes are the values 18 to 29 of the cursor shape
+# protocol, the arrows that point at an edge or a corner.
+press_edges() {
+	local log=$1 rect x y width height centre_x centre_y edge
+	local resize_request='xdg_toplevel#[0-9]+\.resize\('
+	local resize_shape='wp_cursor_shape_device_v1#[0-9]+\.set_shape\([0-9]+, (1[89]|2[0-9])\)'
+	local shown='popup shown: forecast$'
+	rect=$(swaymsg -s "$ipc" -t get_tree -r | python3 -c '
+import json, sys
+app_id = sys.argv[1]
+def nodes(node):
+    yield node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        yield from nodes(child)
+for n in nodes(json.load(sys.stdin)):
+    if n.get("app_id") == app_id and n.get("visible"):
+        r = n["rect"]
+        print(r["x"], r["y"], r["width"], r["height"])
+        break
+' "$app_id") || true
+	read -r x y width height <<<"$rect" || true
+	if [ -z "${height:-}" ] || [ "$width" -lt 3 ] || [ "$height" -lt 3 ]; then
+		fail_run edges "$log" "sway gave no usable rectangle of the window: \"$rect\""
+	fi
+	centre_x=$((x + width / 2))
+	centre_y=$((y + height / 2))
+	declare -A at=(
+		[top]="$centre_x $y"
+		[left]="$x $centre_y"
+		[right]="$((x + width - 1)) $centre_y"
+		[bottom]="$centre_x $((y + height - 1))"
+	)
+	for edge in top left right bottom; do
+		local px py before after
+		read -r px py <<<"${at[$edge]}"
+		point_at "$centre_x" "$centre_y"
+		sleep 0.3
+		point_at "$px" "$py"
+		sleep 0.3
+		before=$(count_lines "$log" "$shown")
+		click
+		after=$before
+		for _ in $(seq 20); do
+			after=$(count_lines "$log" "$shown")
+			[ "$after" -gt "$before" ] && break
+			sleep 0.1
+		done
+		if [ "$(count_lines "$log" "$resize_request")" -ne 0 ]; then
+			fail_run edges "$log" "the press at the $edge edge ($px,$py) made the applet ask to resize its window"
+		fi
+		if [ "$(count_lines "$log" "$resize_shape")" -ne 0 ]; then
+			fail_run edges "$log" "at the $edge edge ($px,$py) the pointer took a resize shape: $(grep -oE -- "$resize_shape" "$log" | head -n 1)"
+		fi
+		if [ "$after" -le "$before" ]; then
+			fail_run edges "$log" "the press at the $edge edge ($px,$py) did not open the popup within 2 s"
+		fi
+		# A press at the centre closes the popup, so that the next edge
+		# press opens it again.
+		point_at "$centre_x" "$centre_y"
+		sleep 0.3
+		click
+		sleep 0.5
+	done
+}
+
 # One run of the applet: start it, wait, check its window and its log, and
 # stop it, so that the next run starts in the same sway with no window of
 # this one left. The name is the run's name in messages and in the name of
@@ -434,6 +547,10 @@ run() {
 		start=(flatpak run "${options[@]}" "${start[@]:2}")
 	elif [ -n "$page" ]; then
 		open_env=(SUNDOG_OPEN="$page")
+	fi
+	# The edges run reads the applet's Wayland requests from its log.
+	if [ "$name" = edges ]; then
+		open_env+=(WAYLAND_DEBUG=1)
 	fi
 
 	"${session[@]}" "${applet_env[@]}" "${open_env[@]}" WAYLAND_DISPLAY="$display" \
@@ -471,6 +588,11 @@ run() {
 	plain | popup | settings | about)
 		echo "sway-check: with no place the panel shows the built-in unknown.svg and no theme icon"
 		;;
+	edges)
+		press_edges "$log"
+		fail_if_exited "$name" "$log" "after the presses at the edges"
+		echo "sway-check: a press at each edge of the panel button opens the popup, with no resize"
+		;;
 	from-disk)
 		echo "sway-check: the applet shows the saved temperature at start, before any request"
 		echo "sway-check: the panel shows a built-in weather file for the saved forecast"
@@ -501,4 +623,22 @@ else
 	run popup popup
 	run settings settings
 	run about about
+	if [ -n "$edges" ]; then
+		# The helper stays connected for the whole run; the seat has a
+		# pointer only while it does.
+		"${session[@]}" WAYLAND_DISPLAY="$display" "$pointer_helper" >"$base/pointer.log" 2>&1 &
+		pointer_pid=$!
+		for _ in $(seq 50); do
+			grep -q '^virtual pointer ready$' "$base/pointer.log" && break
+			running "$pointer_pid" || fail "the pointer helper exited: $(tail -n 3 "$base/pointer.log")"
+			sleep 0.1
+		done
+		grep -q '^virtual pointer ready$' "$base/pointer.log" ||
+			fail "the pointer helper did not give the seat a pointer within 5 s"
+		run edges ""
+		stop "$pointer_pid"
+		pointer_pid=
+	else
+		echo "sway-check: the edges run is skipped under flatpak run"
+	fi
 fi
