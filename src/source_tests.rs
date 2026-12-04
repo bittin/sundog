@@ -921,6 +921,213 @@ fn a_check_that_asks_for_a_wait_holds_back_every_check() {
     assert!(refresh.take_writes().is_empty());
 }
 
+/// A transport whose recorded answers the test replaces between rounds,
+/// so that a service can fail one round and answer the next.
+#[derive(Clone)]
+struct Turns(Arc<std::sync::Mutex<Arc<Scenario>>>);
+
+impl Turns {
+    /// Serves `pairs` from now on. Gives the scenario, to see which URLs
+    /// were asked while it served.
+    fn serve(&self, pairs: &[(&str, &str)]) -> Arc<Scenario> {
+        let scenario = Arc::new(Scenario::new(pairs));
+        *self.0.lock().unwrap() = scenario.clone();
+        scenario
+    }
+}
+
+impl Transport for Turns {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        let scenario = self.0.lock().unwrap().clone();
+        scenario.get(url, headers)
+    }
+}
+
+/// A refresh with no cache folder over the answers of `turns`.
+fn refresh_in_turns() -> (Refresh, Turns) {
+    let turns = Turns(Arc::new(std::sync::Mutex::new(Arc::new(
+        Scenario::new(&[]),
+    ))));
+    let providers = Providers::over(Box::new(turns.clone()), Box::new(turns.clone()));
+    (Refresh::with_providers(providers, None), turns)
+}
+
+/// A recorded 429 that asks for a wait of 60 s in its `Retry-After`.
+const TOO_MANY: &str = "om/hand/too-many-429";
+
+/// A recorded 503 with no `Retry-After`, which asks for no wait.
+const UNAVAILABLE: &str = "alerts/live/bad-point-503";
+
+/// The point request of Boulder, at the default with its area not known.
+fn boulder_points() -> String {
+    LONDON_POINTS.replace("51.51,-0.13", "40.01,-105.27")
+}
+
+/// Denver, current at the default inside the area; London at the other
+/// provider, outside it; then Leadville and Boulder at the default, whose
+/// areas are not known.
+fn waiting_list() -> Vec<PlaceEntry> {
+    vec![
+        denver(None, Area::Inside),
+        london(Some(OTHER), Area::Outside),
+        leadville(),
+        entry(
+            "Boulder, Colorado, United States",
+            40.01499,
+            -105.27055,
+            None,
+            Area::Unknown,
+        ),
+    ]
+}
+
+/// The settings of `list` with its entry at `index` current.
+fn current_at(list: Vec<PlaceEntry>, index: usize) -> Settings {
+    let current = list[index].clone();
+    Settings {
+        latitude: Some(current.latitude),
+        longitude: Some(current.longitude),
+        place_name: current.name,
+        ..listing(list)
+    }
+}
+
+/// The answers of a round of Denver with `forecast` and `alerts` as the
+/// answers of its forecast and alert requests, and of the checks of
+/// Leadville and Boulder, both inside the area.
+fn denver_round<'a>(
+    forecast: &'a str,
+    alerts: &'a str,
+    boulder: &'a str,
+) -> Vec<(&'a str, &'a str)> {
+    let mut pairs = DENVER.to_vec();
+    pairs[1].1 = forecast;
+    pairs.push((DENVER_ALERTS.0, alerts));
+    pairs.push(LEADVILLE[0]);
+    pairs.push((boulder, LEADVILLE[0].1));
+    pairs
+}
+
+/// Whether the scenario asked the area of Leadville or Boulder.
+fn asked_an_area(scenario: &Scenario, boulder: &str) -> bool {
+    scenario
+        .urls()
+        .iter()
+        .any(|u| u == LEADVILLE[0].0 || u == boulder)
+}
+
+// A forecast round of Denver gets a 429 that asks for a wait. The checks
+// of Leadville and Boulder are points requests to the same service, so
+// none is made at the end of that round, nor before the wait ends. The
+// first round after the wait asks them, Leadville first.
+#[test]
+fn a_wait_of_the_us_service_in_a_forecast_round_holds_back_the_checks() {
+    let boulder = boulder_points();
+    let (mut refresh, turns) = refresh_in_turns();
+    let wall = denver_now().unix();
+    let failed = turns.serve(&denver_round(TOO_MANY, DENVER_ALERTS.1, &boulder));
+    let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
+    assert!(refresh.tick(at(0)).is_none());
+    let ran = drive_at(&mut refresh, load, at(0), wall);
+    assert_eq!(ran, ["load", "round"]);
+    assert!(refresh.error().is_some());
+    assert!(refresh.tick(at(59)).is_none());
+    assert!(!asked_an_area(&failed, &boulder));
+
+    let answered = turns.serve(&denver_round(DENVER[1].1, DENVER_ALERTS.1, &boulder));
+    let job = refresh.tick(at(61));
+    let ran = drive_at(&mut refresh, job, at(61), wall + 61);
+    assert_eq!(ran, ["round", "alerts", "check", "check"]);
+    let urls = answered.urls();
+    let tail: Vec<&str> = urls[urls.len() - 3..].iter().map(String::as_str).collect();
+    assert_eq!(tail, [DENVER_ALERTS.0, LEADVILLE[0].0, boulder.as_str()]);
+}
+
+// A forecast round of Denver gets a 503 with no Retry-After: it backs off,
+// but the service asked for no wait, so the end of the round, after its
+// alert request, asks the areas of Leadville and Boulder as before.
+#[test]
+fn a_failed_round_with_no_wait_still_asks_the_areas_at_its_end() {
+    let boulder = boulder_points();
+    let (mut refresh, turns) = refresh_in_turns();
+    let scenario = turns.serve(&denver_round(UNAVAILABLE, DENVER_ALERTS.1, &boulder));
+    let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
+    assert!(refresh.error().is_some());
+    let urls = scenario.urls();
+    assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, boulder.as_str()]);
+}
+
+// London is current at the other provider, whose forecast gets a 429 that
+// asks for a wait. That service's pause says nothing of the service that
+// answers the areas, so the end of the round asks Leadville and Boulder.
+#[test]
+fn a_wait_of_the_other_provider_asks_the_areas_at_the_end_of_the_round() {
+    let boulder = boulder_points();
+    let (london_url, _) = other_answer("om/london/forecast");
+    let (mut refresh, turns) = refresh_in_turns();
+    let scenario = turns.serve(&[
+        (london_url.as_str(), TOO_MANY),
+        LEADVILLE[0],
+        (boulder.as_str(), LEADVILLE[0].1),
+    ]);
+    let load = refresh.settings_changed(current_at(waiting_list(), 1), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), dated("om/london/forecast"));
+    assert_eq!(ran.last(), Some(&"check"));
+    assert_eq!(ran.iter().filter(|work| **work == "check").count(), 2);
+    assert!(refresh.error().is_some());
+    let urls = scenario.urls();
+    assert_eq!(urls[0], london_url);
+    assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, boulder.as_str()]);
+}
+
+// Denver's forecast answers, and its alert request gets a 429 that asks
+// for a wait. That wait holds back only the alert requests, so the end of
+// the round asks the areas of Leadville and Boulder.
+#[test]
+fn a_wait_of_the_alerts_asks_the_areas_at_the_end_of_the_round() {
+    let boulder = boulder_points();
+    let (mut refresh, turns) = refresh_in_turns();
+    let scenario = turns.serve(&denver_round(DENVER[1].1, TOO_MANY, &boulder));
+    let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
+    assert!(refresh.error().is_none());
+    assert!(refresh.alert_error().is_some());
+    let urls = scenario.urls();
+    assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, boulder.as_str()]);
+}
+
+// During the wait that a 429 of Denver's forecast round asked for, the
+// user makes London current. A change of place ends the wait, and with it
+// the hold: the end of London's round asks Leadville and Boulder.
+#[test]
+fn a_change_of_place_ends_the_hold_of_the_checks() {
+    let boulder = boulder_points();
+    let (london_url, london_file) = other_answer("om/london/forecast");
+    let (mut refresh, turns) = refresh_in_turns();
+    let failed = turns.serve(&denver_round(TOO_MANY, DENVER_ALERTS.1, &boulder));
+    let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round"]);
+    assert!(!asked_an_area(&failed, &boulder));
+
+    let london = turns.serve(&[
+        (london_url.as_str(), london_file),
+        LEADVILLE[0],
+        (boulder.as_str(), LEADVILLE[0].1),
+    ]);
+    let job = refresh.settings_changed(current_at(waiting_list(), 1), at(30));
+    let ran = drive_at(&mut refresh, job, at(30), dated(london_file));
+    assert_eq!(ran.last(), Some(&"check"));
+    assert_eq!(ran.iter().filter(|work| **work == "check").count(), 2);
+    assert!(refresh.model().is_some());
+    let urls = london.urls();
+    assert_eq!(urls[0], london_url);
+    assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, boulder.as_str()]);
+}
+
 /// Runs one round of Denver inside the US service's area, with its cache
 /// files in a new folder named `name`, so that the files of the US service
 /// are there as a round leaves them. Gives the folder.

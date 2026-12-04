@@ -407,7 +407,8 @@ pub struct Refresh {
     /// The cache files of each provider, in the order of the providers.
     disks: Vec<Option<DiskCache>>,
     /// The boot time until which no area check of any place is made,
-    /// because a check asked for that wait.
+    /// because the service that answers the area asked for that wait, in a
+    /// check or in a forecast round of the current place.
     area_wait_until: Option<Duration>,
     /// The number and the abandon flag of the check of another place's
     /// area that runs, while one does.
@@ -932,7 +933,7 @@ impl Refresh {
         }
     }
 
-    /// Whether the wait of a failed area check still runs at `now`.
+    /// Whether a wait that holds back the area checks still runs at `now`.
     fn area_waits(&self, now: Clocks) -> bool {
         self.area_wait_until.is_some_and(|until| now.boot < until)
     }
@@ -966,8 +967,10 @@ impl Refresh {
         changed
     }
 
-    /// A failed area check that asks for a wait holds back every area
-    /// check until the wait ends, at most a day.
+    /// An error of the service that answers the area, of an area check or
+    /// of a forecast round of the current place, that asks for a wait
+    /// holds back every area check until the wait ends, at most a day.
+    /// A change of place ends the hold.
     fn area_failed(&mut self, error: &ProviderError, now: Clocks) {
         if let Some(seconds) = error.wait_seconds() {
             let seconds = u64::try_from(seconds).unwrap_or(0);
@@ -1109,7 +1112,7 @@ impl Refresh {
 
     /// Whether the round of the current place asks its area first: the
     /// area is not known, the providers tell places apart by it, and no
-    /// wait of a failed check runs.
+    /// wait holds the checks back.
     fn may_ask_area(&self, now: Clocks) -> bool {
         self.providers.checks_area()
             && self
@@ -1289,6 +1292,14 @@ impl Refresh {
                     Err(error) => {
                         let wait_seconds = error.wait_seconds();
                         crate::log(&format!("round failed: {}", error.kind()));
+                        // Every area check is a point request to the
+                        // service that answers the area, so a pause that
+                        // this service asks for in its own round holds the
+                        // checks of the other places back too. A pause of
+                        // another provider says nothing of this service.
+                        if asked.is_some_and(|index| self.providers.answers_area(index)) {
+                            self.area_failed(&error, now);
+                        }
                         self.error = Some(error);
                         Outcome::Failure { wait_seconds }
                     }
