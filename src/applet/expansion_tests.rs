@@ -358,10 +358,11 @@ fn only_the_column_of_the_pressed_day_is_drawn_marked() {
 // round's forecast, a change of the unit, and a visit to the settings and
 // the About page and back. After the popup closes and opens again no day
 // is pressed, also when a press reached the applet while it was closed.
-// The first day pressed, a tick at 6 AM of that day, when it has become
-// today and left the row, lets it go for good: the applet keeps no date
-// that the row no longer shows. Restore of the settings leaves no place,
-// and so no row, and the day pressed before it goes with the row.
+// The first day pressed, a tick just past the place's midnight, when that
+// day has become today and left the row, lets it go for good: the applet
+// keeps no date that the row no longer shows. Restore of the settings
+// leaves no place, and so no row, and the day pressed before it goes with
+// the row.
 #[test]
 fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     let mut applet = open_applet();
@@ -419,14 +420,21 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     let first = page_of(&applet).daily[0].date;
     apply(&mut applet, &[Message::DayPressed(first)]);
     assert_eq!(page_of(&applet).pressed, Some(first));
-    let morning = crate::provider::sample_model()
-        .daily
-        .entries
-        .iter()
-        .find(|entry| entry.date == first)
-        .expect("the model has the first day of the row")
-        .start;
-    set_wall(morning.plus(30));
+    // The tick comes 30 s after midnight in the forecast's own zone, the
+    // first moment at which the pressed day is today.
+    let model = crate::provider::sample_model();
+    let zone = popup::place_zone(model.time_zone.as_deref(), None);
+    assert_ne!(zone, jiff::tz::TimeZone::UTC, "the model has no zone");
+    let midnight = jiff::civil::date(
+        i16::try_from(first.year).unwrap(),
+        i8::try_from(first.month).unwrap(),
+        i8::try_from(first.day).unwrap(),
+    )
+    .to_zoned(zone)
+    .unwrap()
+    .timestamp()
+    .as_second();
+    set_wall(crate::time::Time::from_unix(midnight).plus(30));
     apply(&mut applet, &[Message::Tick]);
     let today = page_of(&applet);
     assert_ne!(today.daily[0].date, first, "the day is still in the row");
