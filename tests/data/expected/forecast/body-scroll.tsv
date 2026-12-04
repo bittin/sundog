@@ -1,0 +1,13 @@
+case	offset	view	top	bottom	new
+denver-friday	0	687.2	643	760	72.8
+denver-saturday-after-friday	72.8	687.2	643	760	72.8
+inside-view	100	400	150	300	100
+bottom-at-view-bottom	0	400	300	400	0
+one-px-below	0	400	300	401	1
+below-partly-in-view	200	400	500	650	250
+below-out-of-view	0	400	500	650	250
+taller-than-view	0	400	300	800	300
+as-tall-as-view	0	400	300	700	300
+taller-partly-in-view	200	400	300	900	300
+above-view-top	500	400	300	400	500
+taller-top-above-view	350	400	300	800	350
