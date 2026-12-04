@@ -2822,9 +2822,9 @@ mod tests {
     // the wind's tile with a gust under a speed, in mph and km/h, as its
     // second line `gusts <speed>`, and with no such line without a gust or
     // without a speed; and the text of each unknown value in both units: a
-    // temperature with
-    // and without its unit, a percent, an amount of snow, and no chance at
-    // all. No snow is `0.0`, so that the tile says that none is expected.
+    // temperature with and without its unit, a percent, an amount of snow,
+    // and no chance at all. No snow is `0.0`, so that the tile says that none
+    // is expected.
     #[test]
     fn wind_values_and_unknown_values() {
         let f = Unit::Fahrenheit;
