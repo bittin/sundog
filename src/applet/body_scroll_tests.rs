@@ -346,6 +346,36 @@ fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
     }
 }
 
+// The Denver forecast at the popup's largest height, Friday pressed, and
+// then the body scrolled back to the top by hand, so that Friday's text
+// part ends below the view. Settings and `Back`, then About and `Back`,
+// each bring the page back with the body at the top as the user left it:
+// the return puts back the kept offset and does not bring the text part
+// into view again, which here would move the body down.
+#[test]
+fn the_page_comes_back_with_the_text_part_out_of_view_as_left() {
+    let mut popup = Popup::new(open_applet(), room_at_cap());
+    let friday = popup.day(3);
+    popup.send(Message::DayPressed(friday));
+    assert!(popup.look().offset > 0.0);
+    popup.scroll_by_hand(0.0);
+    let left = popup.look();
+    assert_eq!(left.offset, 0.0);
+    let (top, bottom) = left.text_edges();
+    let view = left.view.height;
+    assert!(bottom > view, "Friday's text ends in view: {left:?}");
+    assert!(offset_for_text(0.0, view, top, bottom) > MEASURED);
+
+    for other in [Page::Settings, Page::About] {
+        popup.send(Message::Show(other));
+        assert_eq!(popup.page(), other);
+        popup.send(Message::Show(Page::Forecast));
+        assert_eq!(page_of(&popup.applet).pressed, Some(friday));
+        let back = popup.look();
+        assert!(back.offset.abs() <= MEASURED, "after {other:?}: {back:?}");
+    }
+}
+
 // The Denver forecast with no day pressed, in a popup half as tall as its
 // largest so that the body scrolls, the body scrolled to 100 px by hand.
 // Settings and `Back` bring the forecast page back with the strip of the
