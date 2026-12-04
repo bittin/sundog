@@ -12,9 +12,7 @@ use cosmic::{Element, theme};
 use super::buttons;
 use super::forecast::{SCROLLBAR_GAP, TOP_ROW, card_divider_style, divider_style, glyph};
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
-use super::{
-    Message, POPUP_PADDING, Page, alerts, card_muted, card_muted_text, on_background, on_card,
-};
+use super::{Message, POPUP_PADDING, Page, card_muted, card_muted_text, on_background, on_card};
 use crate::icons::glyphs;
 use crate::places::Row;
 use crate::popup::{self, AlertsView};
@@ -116,58 +114,43 @@ pub(super) const FIELD_GAP: f32 = SPACE_XXS;
 /// the row over them is already padded.
 pub(super) const MESSAGE_PADDING: [f32; 4] = [0.0, SPACE_S, SPACE_XS, SPACE_S];
 
-/// A part of the body of the settings page, from top to bottom.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SettingsPart {
-    /// The alert block of the open popup.
-    Alerts,
-    /// A group, by its title.
-    Group(&'static str),
-}
-
-/// The parts of the body: the alert block first when it is shown, so that
-/// a warning never needs the way back to be read, then the groups in the
-/// order of the page.
-pub(super) fn settings_parts(shown: &SettingsView, alerts_shown: bool) -> Vec<SettingsPart> {
-    let mut parts = Vec::with_capacity(1 + shown.groups.len());
-    if alerts_shown {
-        parts.push(SettingsPart::Alerts);
-    }
-    parts.extend(shown.groups.iter().map(|title| SettingsPart::Group(title)));
-    parts
-}
-
 /// The settings page: the frame of `page_frame` with the title
-/// `Settings`, then the parts of `settings_parts`. Every change on the page
-/// applies at once; there is nothing to save.
-pub(super) fn settings_page(shown: SettingsView, alerts: &AlertsView) -> Element<'static, Message> {
-    page_frame(popup::SETTINGS, settings_body(shown, alerts))
+/// `Settings`, then its groups in order. Every change on the page applies
+/// at once; there is nothing to save.
+///
+/// The popup hands each of its pages the alert cards of the forecast page,
+/// but this page draws none of them, so that `My places` always comes
+/// first: a card here would push the settings down, and stay there while
+/// the user works through them. The popup keeps the state of the cards
+/// meanwhile, so that `Back` shows them as the user left them.
+pub(super) fn settings_page(
+    shown: SettingsView,
+    _alerts: &AlertsView,
+) -> Element<'static, Message> {
+    page_frame(popup::SETTINGS, settings_body(shown))
 }
 
-/// The body of the settings page, as it scrolls under the top row.
+/// The body of the settings page, as it scrolls under the top row: a title
+/// and a card for each group, in the order of the page.
 pub(super) fn settings_body(
     shown: SettingsView,
-    alerts: &AlertsView,
 ) -> widget::Column<'static, Message, cosmic::Theme> {
-    let mut body = widget::column::with_capacity(13);
-    for (index, part) in settings_parts(&shown, alerts.shown).into_iter().enumerate() {
-        body = match part {
-            SettingsPart::Alerts => body.push(alerts::alert_block(alerts)),
-            SettingsPart::Group(title) => body
-                .push(
-                    widget::container(
-                        widget::text(title)
-                            .size(GROUP_TITLE_SIZE)
-                            .font(cosmic::font::bold()),
-                    )
-                    .padding(if index == 0 {
-                        FIRST_GROUP_TITLE_PADDING
-                    } else {
-                        GROUP_TITLE_PADDING
-                    }),
+    let mut body = widget::column::with_capacity(2 * shown.groups.len());
+    for (index, title) in shown.groups.iter().copied().enumerate() {
+        body = body
+            .push(
+                widget::container(
+                    widget::text(title)
+                        .size(GROUP_TITLE_SIZE)
+                        .font(cosmic::font::bold()),
                 )
-                .push(padded_card(group_rows(title, &shown))),
-        };
+                .padding(if index == 0 {
+                    FIRST_GROUP_TITLE_PADDING
+                } else {
+                    GROUP_TITLE_PADDING
+                }),
+            )
+            .push(padded_card(group_rows(title, &shown)));
     }
     body
 }

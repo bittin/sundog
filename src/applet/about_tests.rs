@@ -154,9 +154,7 @@ fn clipboard_writes(task: Task<Message>) -> Vec<String> {
 /// scrolled through. The parts of one row, which share its middle line,
 /// are told once.
 fn presses_of_the_body(applet: &Sundog) -> Vec<String> {
-    let body = || -> Element<'static, Message> {
-        about_ui::about_body(applet.about_view(), &popup::AlertsView::default()).into()
-    };
+    let body = || -> Element<'static, Message> { about_ui::about_body(applet.about_view()).into() };
     let parts = leaves(&layout_in(body(), CONTENT_WIDTH));
     let mut sent: Vec<(String, i32)> = Vec::new();
     for part in parts {
@@ -277,9 +275,7 @@ fn swept_presses(applet: &Sundog) -> Vec<String> {
     use cosmic::iced::core::{Font, Pixels, Point, clipboard, mouse};
     use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
 
-    let body = || -> Element<'static, Message> {
-        about_ui::about_body(applet.about_view(), &popup::AlertsView::default()).into()
-    };
+    let body = || -> Element<'static, Message> { about_ui::about_body(applet.about_view()).into() };
     let parts = leaves(&layout_in(body(), CONTENT_WIDTH));
     let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
     let mut ui = UserInterface::build(
@@ -652,7 +648,7 @@ fn the_about_page_and_its_rows_have_the_room_of_the_spacing_scale() {
         );
 
         let body = layout_in(
-            about_ui::about_body(applet.about_view(), &popup::AlertsView::default()).into(),
+            about_ui::about_body(applet.about_view()).into(),
             CONTENT_WIDTH,
         );
         let parts = body.children();

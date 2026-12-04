@@ -1,14 +1,16 @@
 //! Tests of the presses on the alert cards of the open popup: where a
 //! press on a card acts, the recorded sequences of popup events with the
 //! cards, the line of the others and the opened statements after each
-//! step, and the alert block on the settings page.
+//! step, and the settings and About pages, which show no alert card while
+//! the popup keeps the cards' state for the forecast page.
 
 use super::*;
 
 use super::tests::{
-    CONTENT_WIDTH, SCROLLING_WIDTH, at, button, denver_applet, layout_in, leaves, page_of,
-    run_task, set_wall, test_wall,
+    CONTENT_WIDTH, at, button, denver_applet, layout_in, leaves, page_of, run_task, set_wall,
+    sizes_in, test_wall,
 };
+use crate::provider::ProviderError;
 use cosmic::Application;
 use cosmic::iced::Point;
 
@@ -175,8 +177,9 @@ fn steps(name: &str) -> Vec<Step> {
 }
 
 /// The applet at the Denver place, with the alert answer of the view case
-/// `case` held as if just received, the wall clock at the time of that
-/// answer, and a store for the read alerts in a folder of its own.
+/// `case` held as if just received, if it has one, and the error of its
+/// last alert request, if any; the wall clock at the time of the case, and
+/// a store for the read alerts in a folder of its own.
 ///
 /// The store of read alerts goes in a scratch folder named by `test` as
 /// well as by the case. The tests run as threads of one process, and a
@@ -187,10 +190,21 @@ fn applet_with_case(case: &str, test: &str) -> Sundog {
     let input =
         crate::testing::v02::expected(&format!("expected/alerts/view/{case}.json"))["input"]
             .clone();
-    let fetched = at(input["fetched_at"].as_str().unwrap());
     set_wall(at(input["now"].as_str().unwrap()));
-    let alerts = crate::provider::sample_alerts_v02(input["answer"].as_str().unwrap(), fetched);
-    applet.refresh.hold_alerts(Some(alerts), None);
+    let alerts = input["answer"].as_str().map(|answer| {
+        let fetched = at(input["fetched_at"].as_str().unwrap());
+        crate::provider::sample_alerts_v02(answer, fetched)
+    });
+    let failed = &input["last_error"];
+    let error = failed["kind"].as_str().map(|kind| match kind {
+        "network" => ProviderError::Network,
+        "service" => ProviderError::Service {
+            status: u16::try_from(failed["status"].as_u64().unwrap()).unwrap(),
+            wait_seconds: None,
+        },
+        other => panic!("unknown error kind {other}"),
+    });
+    applet.refresh.hold_alerts(alerts, error);
     applet.viewed_store = Some(viewed::Store::new(
         crate::testing::scratch(&format!("alert-steps-{test}-{case}")).join("cache"),
     ));
@@ -198,16 +212,18 @@ fn applet_with_case(case: &str, test: &str) -> Sundog {
     applet
 }
 
-/// The cards drawn now, in order.
+/// The cards drawn now, in order. Only the forecast page draws cards; that
+/// the settings and the About page draw none is checked on the drawn page
+/// by `assert_no_alert_block`.
 fn drawn_cards(applet: &Sundog) -> Vec<popup::AlertCard> {
     match applet.popup {
-        Some(_) => page_of(applet)
+        Some(open) if open.page == Page::Forecast => page_of(applet)
             .alerts
             .cards
             .into_iter()
             .filter(|card| !card.hidden)
             .collect(),
-        None => Vec::new(),
+        _ => Vec::new(),
     }
 }
 
@@ -289,22 +305,77 @@ fn play(applet: &mut Sundog, step: &Step) -> Vec<String> {
 }
 
 /// Checks the state of the applet after `step` against the step's
-/// columns.
+/// columns. The expanded cards are those that the popup keeps for the
+/// forecast page, also while another page is shown; the line of the
+/// others counts only where it is drawn, on the forecast page. On the
+/// settings and the About page the drawn page must hold no part of the
+/// alert block.
 fn assert_step(applet: &Sundog, step: &Step, opened: &[String]) {
     let page = applet.popup.map_or("closed", |open| open.page.name());
     assert_eq!(page, step.page, "step {}", step.step);
-    let cards = drawn_cards(applet);
-    let visible: Vec<String> = cards.iter().map(|card| card.id.clone()).collect();
+    let visible: Vec<String> = drawn_cards(applet)
+        .iter()
+        .map(|card| card.id.clone())
+        .collect();
     assert_eq!(visible, step.visible, "visible, step {}", step.step);
-    let expanded: Vec<String> = cards
+    let kept = match applet.popup {
+        Some(_) => page_of(applet).alerts.cards,
+        None => Vec::new(),
+    };
+    let expanded: Vec<String> = kept
         .iter()
         .filter(|card| card.expanded)
         .map(|card| card.id.clone())
         .collect();
     assert_eq!(expanded, step.expanded, "expanded, step {}", step.step);
-    let more = applet.popup.is_some() && page_of(applet).alerts.more.is_some();
+    let on_forecast = applet.popup.is_some_and(|open| open.page == Page::Forecast);
+    let more = on_forecast && page_of(applet).alerts.more.is_some();
     assert_eq!(more, step.more, "more, step {}", step.step);
     assert_eq!(opened, step.opened, "opened, step {}", step.step);
+    if let Some(open) = applet.popup.filter(|_| !on_forecast) {
+        assert_no_alert_block(applet, open.page, &format!("step {}", step.step));
+    }
+}
+
+/// Every text that the alert block of `shown` can draw: each card, hidden
+/// or not, both collapsed and expanded, then the line of the others and
+/// the error line when the block has them.
+fn alert_texts(shown: &popup::AlertsView) -> Vec<String> {
+    let mut texts = Vec::new();
+    for expanded in [false, true] {
+        let mut every = shown.clone();
+        for card in &mut every.cards {
+            card.hidden = false;
+            card.expanded = expanded;
+        }
+        texts.extend(
+            sizes_in(alerts::alert_block(&every), CONTENT_WIDTH)
+                .into_iter()
+                .map(|(text, _)| text),
+        );
+    }
+    texts.sort();
+    texts.dedup();
+    texts
+}
+
+/// Checks that `page`, the settings or the About page as the applet draws
+/// it now, holds no text of the alert block that the forecast page holds,
+/// and that the page's own content starts right under its top row.
+fn assert_no_alert_block(applet: &Sundog, page: Page, label: &str) {
+    let (title, first) = match page {
+        Page::Settings => (popup::SETTINGS, "My places"),
+        Page::About => (popup::ABOUT_TITLE, "Sundog"),
+        Page::Forecast => panic!("{label}: the forecast page has the alert block"),
+    };
+    let drawn: Vec<String> = sizes_in(applet.popup_content(page), CONTENT_WIDTH)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect();
+    assert_eq!(drawn[..3], ["Back", title, first], "{label}: {drawn:?}");
+    for text in alert_texts(&page_of(applet).alerts) {
+        assert!(!drawn.contains(&text), "{label}: {text:?} on {title}");
+    }
 }
 
 /// Plays the steps of sequence `name` on the applet of view case `case`
@@ -361,9 +432,9 @@ fn the_line_of_the_others_shows_every_card_until_the_popup_closes() {
 
 // In the three sequences, each step whose press turns a card from
 // collapsed to expanded gives the event of an opened statement with that
-// card's ID, once, on the forecast and on the settings page; no other step
-// gives one: not the opening, not a collapse, not the line of the others,
-// not a change of page or of the clock. After such a press the ID is in
+// card's ID, once, on the forecast page; no other step gives one: not the
+// opening, not a collapse, not the line of the others, not a change of
+// page or of the clock. After such a press the ID is in
 // the read alerts, kept in the store, and the panel's mark no longer
 // counts the alert as unread; the Dallas alert, the only one, stops its
 // blink, and a second opening of its statement in a later popup changes
@@ -421,110 +492,50 @@ fn only_a_press_that_expands_a_card_opens_its_statement() {
     }
 }
 
-// The steps of `settings-page` before the About page: the settings page
-// draws the alert block first, right under its top row, with the cards of
-// the forecast page in the same state; a press there opens a card and
-// counts as opened, and the card stays open through `Back`.
+// The whole sequence `settings-page` on the Ocean Shores alerts: the
+// settings page and the About page, shown with no card expanded, with the
+// first card expanded on the forecast page, and after the line of the
+// others was pressed there, draw no alert card and no line of the others,
+// and their own content starts right under the top row. Meanwhile the
+// popup keeps the expanded card and the pressed line, so that each `Back`
+// shows the forecast page's cards as the user left them. Each step has
+// the page, the cards, the expanded ones, the line and the opened
+// statements of the recorded step; a change of page opens no statement,
+// and the popup opened again has every card collapsed.
 #[test]
-fn the_settings_page_draws_the_alert_block_first_with_the_same_cards() {
-    let mut applet = applet_with_case("several", "settings-page");
-    let mut on_settings = 0;
-    for step in steps("settings-page") {
-        if step.event == "about" {
-            break;
-        }
-        let opened = play(&mut applet, &step);
-        assert_step(&applet, &step, &opened);
-        if step.page == "settings" {
-            on_settings += 1;
-            let shown = page_of(&applet).alerts;
-            assert!(shown.shown);
-            // The page with the block scrolls, so its content is as wide as
-            // a scrolling body leaves it.
-            let block = leaves(&layout_in(alerts::alert_block(&shown), SCROLLING_WIDTH));
-            // The page that the applet itself hands to the popup, so that a
-            // settings page built without the forecast page's alerts fails.
-            let page = leaves(&layout_in(
-                applet.popup_content(Page::Settings),
-                CONTENT_WIDTH,
-            ));
-            let without = leaves(&layout_in(
-                settings_page(applet.settings_view(), &popup::AlertsView::default()),
-                CONTENT_WIDTH,
-            ));
-            assert_eq!(page.len(), without.len() + block.len());
-            // The top row holds the way back, its glyph and the title, and
-            // the divider under it follows.
-            let top = 4;
-            assert_eq!(page[..top], without[..top]);
-            let first = page[top];
-            assert!(first.y >= without[top - 1].y + without[top - 1].height);
-            for (drawn, alone) in page[top..top + block.len()].iter().zip(&block) {
-                assert_eq!(drawn.size(), alone.size());
-                assert_eq!(drawn.y - first.y, alone.y - block[0].y);
-            }
-            assert_eq!(
-                page[top + block.len()..]
-                    .iter()
-                    .map(|r| r.size())
-                    .collect::<Vec<_>>(),
-                without[top..].iter().map(|r| r.size()).collect::<Vec<_>>()
-            );
-        }
+fn the_settings_and_about_pages_show_no_card_and_back_finds_the_cards_as_left() {
+    let recorded = steps("settings-page");
+    for page in ["settings", "about"] {
+        assert!(recorded.iter().any(|step| step.page == page), "{page}");
     }
-    // The page itself, then the press on it.
-    assert_eq!(on_settings, 2);
+    let (_, played) = run_sequence("settings-page", "several", None);
+    assert_eq!(played, recorded.len());
 }
 
-// The whole sequence `settings-page`, and from its first `about` on the
-// About page: a card expanded on the settings page is still expanded when
-// the About page opens, `hide` there collapses it, and a press on the line
-// of the others there shows every card, each step with the page, the
-// cards, the expanded ones, the line and the opened statements of the
-// recorded step. On the About page the alert block is drawn first, right
-// under the top row, with the cards in the state of the forecast page,
-// and the page's own content follows unchanged.
+// With an alert error, the forecast page shows the error line under the
+// cards kept from before (`several-after-network-error`) or alone
+// (`no-answer-service-error`). The settings page and the About page show
+// neither the cards nor the error line, each with its own content right
+// under its top row, and `Back` finds the forecast page's alert block as
+// it was.
 #[test]
-fn the_about_page_draws_the_alert_block_first_with_the_same_cards() {
-    let mut applet = applet_with_case("several", "about-page");
-    let mut on_about = Vec::new();
-    for step in steps("settings-page") {
-        let opened = play(&mut applet, &step);
-        assert_step(&applet, &step, &opened);
-        if step.page != "about" {
-            continue;
-        }
-        on_about.push(step.event.clone());
+fn with_an_alert_error_the_settings_and_about_pages_show_no_error_line() {
+    for (case, with_cards) in [
+        ("several-after-network-error", true),
+        ("no-answer-service-error", false),
+    ] {
+        let mut applet = applet_with_case(case, "error-pages");
+        let _ = send(&mut applet, Message::Pressed(button()));
         let shown = page_of(&applet).alerts;
-        assert!(shown.shown);
-        // The page with the block scrolls, so its content is as wide as a
-        // scrolling body leaves it.
-        let block = leaves(&layout_in(alerts::alert_block(&shown), SCROLLING_WIDTH));
-        let page = leaves(&layout_in(applet.popup_content(Page::About), CONTENT_WIDTH));
-        let without = leaves(&layout_in(
-            about_ui::about_page(applet.about_view(), &popup::AlertsView::default()),
-            CONTENT_WIDTH,
-        ));
-        assert_eq!(page.len(), without.len() + block.len());
-        // The top row holds the way back, its glyph and the title, and the
-        // divider under it follows.
-        let top = 4;
-        assert_eq!(page[..top], without[..top]);
-        let first = page[top];
-        assert!(first.y >= without[top - 1].y + without[top - 1].height);
-        for (drawn, alone) in page[top..top + block.len()].iter().zip(&block) {
-            assert_eq!(drawn.size(), alone.size());
-            assert_eq!(drawn.y - first.y, alone.y - block[0].y);
+        assert!(shown.shown && shown.error.is_some(), "{case}");
+        assert_eq!(!shown.cards.is_empty(), with_cards, "{case}");
+        for page in [Page::Settings, Page::About] {
+            let _ = send(&mut applet, Message::Show(page));
+            assert_no_alert_block(&applet, page, case);
+            let _ = send(&mut applet, Message::Show(Page::Forecast));
+            assert_eq!(page_of(&applet).alerts, shown, "{case}");
         }
-        assert_eq!(
-            page[top + block.len()..]
-                .iter()
-                .map(|r| r.size())
-                .collect::<Vec<_>>(),
-            without[top..].iter().map(|r| r.size()).collect::<Vec<_>>()
-        );
     }
-    assert_eq!(on_about, ["about", "hide 1", "more"]);
 }
 
 // A card that was expanded and that a new list then moved behind the line

@@ -1371,28 +1371,43 @@ fn the_alert_times_follow_the_clock_setting() {
     );
 }
 
-// With a severe alert active for the place, the settings page has the
-// alert block first, then its six groups in order, under the top row
-// with `Back`; without an alert the groups come first. The coordinates
-// field is empty each time the page is shown, after a text was typed and
-// the page left, and is emptied after a place that it adds; the search
-// field keeps its text when the page is shown again.
+// With a severe alert active for the place, whose cards the forecast page
+// shows first, the settings page that the applet draws has, under the top
+// row with `Back`, its six group titles in order and no alert card, so
+// that `My places` is the first text of its body. The coordinates field
+// is empty each time the page is shown, after a text was typed and the
+// page left, and is emptied after a place that it adds; the search field
+// keeps its text when the page is shown again.
 #[test]
-fn the_page_has_the_alert_block_then_its_groups_and_an_empty_field() {
-    use settings_ui::SettingsPart;
+fn the_page_has_its_groups_first_and_an_empty_field() {
     let (mut applet, _) = ocean_shores_applet(ClockSetting::TwelveHour);
     let _ = applet.update(Message::Show(Page::Settings));
-    let alerts = super::tests::page_of(&applet).alerts;
-    assert!(alerts.shown);
-    let parts = settings_ui::settings_parts(&applet.settings_view(), alerts.shown);
-    let mut want = vec![SettingsPart::Alerts];
-    want.extend(GROUPS.map(SettingsPart::Group));
-    assert_eq!(parts, want);
-    let (size, _) = popup_layout(settings_page(applet.settings_view(), &alerts));
-    assert!(size.height > 0.0);
-
-    let quiet = settings_ui::settings_parts(&applet.settings_view(), false);
-    assert_eq!(quiet, GROUPS.map(SettingsPart::Group));
+    assert!(super::tests::page_of(&applet).alerts.shown);
+    let drawn: Vec<String> =
+        super::tests::sizes_in(applet.popup_content(Page::Settings), CONTENT_WIDTH)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+    assert_eq!(
+        drawn[..3],
+        ["Back", popup::SETTINGS, GROUPS[0]],
+        "{drawn:?}"
+    );
+    // The popup shows only the top of the page, so the whole body, laid
+    // out alone, gives the order of the groups.
+    let body: Vec<String> = super::tests::sizes_in(
+        settings_ui::settings_body(applet.settings_view()).into(),
+        CONTENT_WIDTH,
+    )
+    .into_iter()
+    .map(|(text, _)| text)
+    .collect();
+    let titles: Vec<&str> = body
+        .iter()
+        .map(String::as_str)
+        .filter(|text| GROUPS.contains(text))
+        .collect();
+    assert_eq!(titles, GROUPS, "{body:?}");
 
     let _ = applet.update(Message::SearchInput("Den".to_owned()));
     let _ = applet.update(Message::CoordinatesInput("39.74, -104.99".to_owned()));
@@ -1496,7 +1511,7 @@ fn the_settings_page_and_its_rows_have_the_room_of_the_spacing_scale() {
     );
 
     let body = layout_in(
-        settings_ui::settings_body(shown.clone(), &popup::AlertsView::default()).into(),
+        settings_ui::settings_body(shown.clone()).into(),
         CONTENT_WIDTH,
     );
     let parts = body.children();
@@ -2210,7 +2225,7 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
     let attribution = settings.attribution;
     let subtitle = settings.places[1].subtitle.clone();
     let (texts, glyphs) = colours_in(
-        settings_ui::settings_body(settings, &popup::AlertsView::default()).into(),
+        settings_ui::settings_body(settings).into(),
         CONTENT_WIDTH,
         &theme,
     );
@@ -2228,11 +2243,7 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
 
     let about = applet.about_view();
     let (summary, label) = (about.summary, about.facts[0].0);
-    let (texts, _) = colours_in(
-        about_ui::about_body(about, &popup::AlertsView::default()).into(),
-        CONTENT_WIDTH,
-        &theme,
-    );
+    let (texts, _) = colours_in(about_ui::about_body(about).into(), CONTENT_WIDTH, &theme);
     assert_eq!(colour_of(&texts, summary), on_page);
     assert_eq!(colour_of(&texts, label), in_card);
 

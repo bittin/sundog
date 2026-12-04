@@ -1,8 +1,8 @@
-//! The About page as it is drawn: the top row with the way back, the alert
-//! block when it is shown, the title, version and summary, then the cards
-//! of facts, data sources and links, and the button that copies the
-//! details. Everything it shows comes from the About state; the page has
-//! no app icon.
+//! The About page as it is drawn: the top row with the way back, the
+//! title, version and summary, then the cards of facts, data sources and
+//! links, and the button that copies the details. Everything it shows
+//! comes from the About state; the page has no app icon and no alert
+//! cards, which only the forecast page shows.
 
 use cosmic::iced::widget::text::Span;
 use cosmic::iced::widget::{container, rich_text, span};
@@ -14,7 +14,7 @@ use super::buttons;
 use super::forecast::{accent, accent_text, glyph};
 use super::settings_ui::{GROUP_TITLE_PADDING, list_card, page_frame};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXXS};
-use super::{Message, alerts, card_muted_text, muted_text};
+use super::{Message, card_muted_text, muted_text};
 use crate::about::{AboutView, SourceRow};
 use crate::icons::glyphs;
 use crate::popup::{self, AlertsView};
@@ -61,8 +61,6 @@ pub(super) const COPY_GAP: f32 = SPACE_XXXS;
 /// A part of the body of the About page, from top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AboutPart {
-    /// The alert block of the open popup.
-    Alerts,
     /// The title, the version and the summary, centred.
     Heading,
     Facts,
@@ -71,38 +69,31 @@ pub(super) enum AboutPart {
     Copy,
 }
 
-/// The parts of the body: the alert block first when it is shown, so that
-/// a warning never needs the way back to be read, then the page's own
-/// content.
-pub(super) fn about_parts(alerts_shown: bool) -> Vec<AboutPart> {
-    let mut parts = Vec::with_capacity(6);
-    if alerts_shown {
-        parts.push(AboutPart::Alerts);
-    }
-    parts.extend([
-        AboutPart::Heading,
-        AboutPart::Facts,
-        AboutPart::Sources,
-        AboutPart::Links,
-        AboutPart::Copy,
-    ]);
-    parts
-}
+/// The parts of the body, from top to bottom.
+pub(super) const ABOUT_PARTS: [AboutPart; 5] = [
+    AboutPart::Heading,
+    AboutPart::Facts,
+    AboutPart::Sources,
+    AboutPart::Links,
+    AboutPart::Copy,
+];
 
-/// The About page of `shown`, with the alert block of the open popup.
-pub(super) fn about_page(shown: AboutView, alerts: &AlertsView) -> Element<'static, Message> {
-    page_frame(popup::ABOUT_TITLE, about_body(shown, alerts))
+/// The About page of `shown`.
+///
+/// The popup hands each of its pages the alert cards of the forecast page,
+/// but this page draws none of them: a user who opens it has turned away
+/// from the weather, and a card here would push the page's own content
+/// down. The popup keeps the state of the cards meanwhile, so that `Back`
+/// shows them as the user left them.
+pub(super) fn about_page(shown: AboutView, _alerts: &AlertsView) -> Element<'static, Message> {
+    page_frame(popup::ABOUT_TITLE, about_body(shown))
 }
 
 /// The body of the About page, under its top row, as it scrolls.
-pub(super) fn about_body(
-    shown: AboutView,
-    alerts: &AlertsView,
-) -> widget::Column<'static, Message, cosmic::Theme> {
+pub(super) fn about_body(shown: AboutView) -> widget::Column<'static, Message, cosmic::Theme> {
     let mut body = widget::column::with_capacity(8);
-    for part in about_parts(alerts.shown) {
+    for part in ABOUT_PARTS {
         body = match part {
-            AboutPart::Alerts => body.push(alerts::alert_block(alerts)),
             AboutPart::Heading => body.push(heading(&shown)),
             AboutPart::Facts => body.push(list_card(
                 shown
