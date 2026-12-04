@@ -92,10 +92,55 @@ struct OpenPopup {
     page: Page,
     /// Whether it took the pointer grab, which only a press can give.
     grab: bool,
-    /// Whether the note under the mark of a place that gets no alerts is
-    /// open: after a press on the mark, or while the mark has the keyboard
-    /// focus, for a user who cannot hover to see its tooltip.
-    no_alerts_note: bool,
+    /// The note under the mark of a place that gets no alerts, which opens
+    /// after a press on the mark or while the mark has the keyboard focus,
+    /// for a user who cannot hover to see its tooltip.
+    no_alerts_note: MarkNote,
+}
+
+/// Why the note under the mark of a place that gets no alerts is open.
+///
+/// The focus and a press are kept apart. Enter on a focused mark is a
+/// press, and with one flag for both it would close the note that the
+/// focus had just opened, so the user who reached the mark by keyboard
+/// could never keep its words on screen. Here the first press keeps the
+/// note open, and only a second press closes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct MarkNote {
+    /// The mark took the keyboard focus, and the note was not closed since.
+    by_focus: bool,
+    /// The mark was pressed, and the note was not closed since.
+    by_press: bool,
+}
+
+impl MarkNote {
+    fn is_open(self) -> bool {
+        self.by_focus || self.by_press
+    }
+
+    fn close(&mut self) {
+        *self = MarkNote::default();
+    }
+
+    /// A press on the mark: the first opens the note, or keeps it open
+    /// when the focus opened it, and a second closes it.
+    fn press(&mut self) {
+        if self.by_press {
+            self.close();
+        } else {
+            self.by_press = true;
+        }
+    }
+
+    /// The mark took the keyboard focus (true), which opens the note, or
+    /// lost it, which closes the note however it was opened.
+    fn focus(&mut self, focused: bool) {
+        if focused {
+            self.by_focus = true;
+        } else {
+            self.close();
+        }
+    }
 }
 
 /// How long the watch of the settings waits with no further change before
@@ -360,7 +405,8 @@ pub enum Message {
     /// pressed: every card is shown until the popup closes.
     ShowAllAlerts,
     /// The mark beside the name of a place that gets no alerts was
-    /// pressed: its note opens, or closes when it is open.
+    /// pressed, with the pointer or with Enter: its note opens, or stays
+    /// open when the focus opened it, and a second press closes it.
     NoAlertsMarkPressed,
     /// The mark beside the name of a place that gets no alerts took the
     /// keyboard focus (true), which opens its note, or lost it, which
@@ -526,7 +572,7 @@ impl cosmic::Application for Sundog {
             .as_ref()
             .is_some_and(|page| page.alerts.unsupported.is_some());
         if let Some(open) = self.popup.as_mut().filter(|_| !marked) {
-            open.no_alerts_note = false;
+            open.no_alerts_note.close();
         }
         self.log_body();
         task
@@ -931,8 +977,8 @@ impl Sundog {
                     // it.
                     if self.settings_page.source_open.is_some() {
                         self.settings_page.close_source();
-                    } else if open.no_alerts_note {
-                        open.no_alerts_note = false;
+                    } else if open.no_alerts_note.is_open() {
+                        open.no_alerts_note.close();
                     } else {
                         return self.close_popup();
                     }
@@ -951,7 +997,7 @@ impl Sundog {
                     open.page = page;
                     // The mark is on the forecast page alone, and its note
                     // starts closed when the user comes back to it.
-                    open.no_alerts_note = false;
+                    open.no_alerts_note.close();
                     if page == Page::Settings {
                         self.settings_page.shown();
                     } else {
@@ -1005,17 +1051,17 @@ impl Sundog {
             }
             Message::NoAlertsMarkPressed => {
                 if let Some(open) = self.popup.as_mut() {
-                    open.no_alerts_note = !open.no_alerts_note;
+                    open.no_alerts_note.press();
                 }
             }
             Message::NoAlertsMarkFocused(focused) => {
                 if let Some(open) = self.popup.as_mut() {
-                    open.no_alerts_note = focused;
+                    open.no_alerts_note.focus(focused);
                 }
             }
             Message::NoAlertsNoteClosed => {
                 if let Some(open) = self.popup.as_mut() {
-                    open.no_alerts_note = false;
+                    open.no_alerts_note.close();
                 }
             }
             Message::StatementOpened(id) => {
@@ -1056,7 +1102,7 @@ impl Sundog {
             id: window::Id::unique(),
             page,
             grab,
-            no_alerts_note: false,
+            no_alerts_note: MarkNote::default(),
         });
         self.expanded_alerts.clear();
         self.all_alerts = false;
@@ -1517,7 +1563,7 @@ impl Sundog {
             .forecast_page
             .clone()
             .unwrap_or_else(|| self.forecast_view());
-        let note = self.popup.is_some_and(|open| open.no_alerts_note);
+        let note = self.popup.is_some_and(|open| open.no_alerts_note.is_open());
         match page {
             Page::Forecast => forecast::forecast_page_with(forecast, note),
             Page::Settings => settings_page(self.settings_view(), &forecast.alerts),

@@ -539,6 +539,77 @@ fn a_press_opens_the_note_and_each_way_out_closes_it() {
     assert!(!mark_and_note(&applet).1);
 }
 
+/// Enter, pressed once on the interface `ui`, and the messages it sent.
+fn enter(ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer) -> Vec<Message> {
+    use cosmic::iced::keyboard::{self, key};
+
+    let away = Point::new(1.0, 5_000.0);
+    let event = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: keyboard::Key::Named(key::Named::Enter),
+        modified_key: keyboard::Key::Named(key::Named::Enter),
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::default(),
+        text: None,
+        repeat: false,
+    });
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[event],
+        mouse::Cursor::Available(away),
+        renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    messages
+}
+
+/// Hands each of `messages` to `applet`, and says whether the note shows
+/// then.
+fn note_after(applet: &mut Sundog, messages: Vec<Message>) -> bool {
+    for message in messages {
+        let _ = applet.update(message);
+    }
+    mark_and_note(applet).1
+}
+
+// A keyboard user reaches the mark of a place without alerts, which opens
+// its note, and presses Enter on it. The header that the messages come
+// from is the real one, with the mark focused as Tab focuses it. Enter on
+// the focused mark sends one press and nothing else, and after it the
+// note still shows, as after a press with the pointer; the second Enter
+// closes it, and a third opens it again. Moving the focus away closes it.
+#[test]
+fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
+    let mut applet = london_applet();
+    let mark = london_mark();
+    let header = Header {
+        place: "London".to_owned(),
+        warning: None,
+    };
+    let mut renderer = renderer();
+    let mut ui = ui_of(forecast::header(&header, Some(&mark), false), &mut renderer);
+
+    ui.operate(&renderer, &mut SetFocus(true));
+    let focused = nudge(&mut ui, &mut renderer);
+    assert_eq!(focus_messages(&focused), [true]);
+    assert!(note_after(&mut applet, focused));
+
+    let first = enter(&mut ui, &mut renderer);
+    assert!(
+        matches!(first[..], [Message::NoAlertsMarkPressed]),
+        "{first:?}"
+    );
+    assert!(note_after(&mut applet, first), "the first Enter keeps it");
+    assert!(!note_after(&mut applet, enter(&mut ui, &mut renderer)));
+    assert!(note_after(&mut applet, enter(&mut ui, &mut renderer)));
+
+    ui.operate(&renderer, &mut SetFocus(false));
+    let left = nudge(&mut ui, &mut renderer);
+    assert_eq!(focus_messages(&left), [false]);
+    assert!(!note_after(&mut applet, left));
+}
+
 // A note left open while the place's alerts become supported, here by a
 // change of the current place to one of the US weather service, closes:
 // the page has no mark then, and when a place without alerts is current
@@ -566,7 +637,7 @@ fn the_note_closes_when_the_mark_goes() {
             .unsupported
             .is_none()
     );
-    assert!(!applet.popup.unwrap().no_alerts_note);
+    assert!(!applet.popup.unwrap().no_alerts_note.is_open());
     let _ = applet
         .refresh
         .settings_changed(back, crate::refresh::tests::at(20));

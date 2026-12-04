@@ -518,8 +518,9 @@ pub(super) const NOTE_GAP: f32 = SPACE_XXXS;
 /// A tooltip needs a pointer that can hover, so the same words also open
 /// in a note under the mark, right-aligned with it: after a press on the
 /// mark, and while the mark has the keyboard focus. `note` is whether the
-/// note is open. A second press closes it, as do Escape, a press outside
-/// it, and the loss of the focus. The mark does nothing else.
+/// note is open. A press on a mark whose note the focus opened keeps it
+/// open. A second press closes it, as do Escape, a press outside it, and
+/// the loss of the focus. The mark does nothing else.
 pub(super) fn no_alerts_mark(mark: &popup::Unsupported, note: bool) -> Element<'static, Message> {
     let bell = glyphs::bytes(mark.glyph).unwrap_or_default();
     let button = widget::button::icon(super::forecast::glyph_handle(bell))
