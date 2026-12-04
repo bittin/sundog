@@ -85,10 +85,11 @@ names what the icon shows, with the temperature and the next period of the
 forecast.
 
 While an alert is active, the icon carries a "!" in its corner in the colour
-of the alert's level, and blinks every 5 seconds between the plain icon and
-the marked one until the alert's full statement has been opened. The setting
-"Alert mark on the panel", on the settings page, chooses `Slow blink`, the
-default, `Steady` or `Off`; the section "Alerts" below tells more.
+of the alert's level, and by default blinks every 2 s between the plain icon
+and the marked one until the alert's full statement has been opened. The
+setting "Alert mark on the panel", on the settings page, chooses a blink
+every 1 to 5 s (`Blink every 2 s` is the default), `Steady (no blink)` or
+`Off`; the section "Alerts" below tells more.
 
 ## Set the place and the unit
 
@@ -114,7 +115,7 @@ applies at once, with no button to save and no restart.
 - `Alerts`: whether a US place whose source is Open-Meteo still gets the
   alerts of US NWS, in `Show US NWS alerts with other weather sources`, and
   how the panel marks an active alert, in `Alert mark on the panel`:
-  `Slow blink`, `Steady` or `Off`.
+  a blink every 1 to 5 s, `Steady (no blink)` or `Off`.
 
 Without the page, for example on a machine set up by a script, the same
 settings are files in `~/.config/cosmic/io.github.elalonde.sundog/v1/`, one
@@ -138,7 +139,7 @@ in degrees Celsius:
 | `clock` | `System`, `TwelveHour` or `TwentyFourHour` | `System` |
 | `decimal_mark` | `System`, `Point` or `Comma` | `System` |
 | `refresh_minutes` | minutes between two updates, such as `15` | `15` |
-| `alert_mark` | `SlowBlink`, `Steady` or `Off`: how the panel marks an active alert | `SlowBlink` |
+| `alert_mark` | `Blink(1)` to `Blink(5)`, a blink every 1 to 5 s, `Steady` or `Off`: how the panel marks an active alert | `Blink(2)` |
 | `new_place_source` | `None` for `Default`, `Some("nws")` or `Some("open-meteo")`: the source a new place starts at | `None` |
 | `alerts_with_other_sources` | `true` or `false`: whether a US place whose source is Open-Meteo gets the alerts of US NWS | `true` |
 
@@ -181,13 +182,13 @@ The applet shows the active weather alerts of the National Weather Service
 for the place: warnings, watches, advisories and statements. They are
 checked at each refresh, together with the forecast.
 
-While an alert is active, the icon on the panel blinks slowly between the
-weather icon and the same icon with a "!" in its corner. The "!" is red for
-an extreme or severe alert, amber for a moderate one and grey for a minor
-alert or one of unknown severity, after the most serious alert that is
-active. The setting "Alert mark on the panel" chooses how the mark shows:
-a slow blink, steady, or off. The tooltip names the first alert and how
-many more there are.
+While an alert is active, the icon on the panel blinks every 2 s by default
+between the weather icon and the same icon with a "!" in its corner. The
+"!" is red for an extreme or severe alert, amber for a moderate one and
+grey for a minor alert or one of unknown severity, after the most serious
+alert that is active. The setting "Alert mark on the panel" chooses how the
+mark shows: a blink every 1 to 5 s, steady (no blink), or off. The tooltip
+names the first alert and how many more there are.
 
 The popup shows each active alert as a card at the top, above the
 forecast: its title, its level, one line that says what it is, and when it

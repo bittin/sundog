@@ -180,8 +180,8 @@ fn readme_and_change_log_write_the_name_with_a_capital_s() {
 // the icon of the current conditions follows the time of day with the moon
 // in its phase at night, that all of it is computed on the device, and that
 // an active alert puts a "!" in the level's colour on the icon, blinking
-// every 5 seconds until the statement is opened, with the setting and its
-// three values.
+// every 2 s by default until the statement is opened, with the setting and
+// its choices.
 #[test]
 fn readme_has_a_section_on_the_panel_icon() {
     let icon = flowed(&has_section(&readme(), "The panel icon"));
@@ -196,10 +196,10 @@ fn readme_has_a_section_on_the_panel_icon() {
         "on the device",
         "asks no service for them",
         "a \"!\" in its corner in the colour of the alert's level",
-        "blinks every 5 seconds",
+        "by default blinks every 2 s",
         "until the alert's full statement has been opened",
         "\"Alert mark on the panel\"",
-        "`Slow blink`, the default, `Steady` or `Off`",
+        "a blink every 1 to 5 s (`Blink every 2 s` is the default), `Steady (no blink)` or `Off`",
     ] {
         assert_says(&icon, part, words);
     }
@@ -337,6 +337,25 @@ fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
 // `unit` with the value `System`, and says what each key of the system
 // follows: the units the measurement locale, the clock the panel clock's
 // switch, the decimal mark the numeric locale. It says that the page holds
+// The table of keys gives `Blink(2)` as the default of `alert_mark`, and
+// the whole README no longer names the old value `SlowBlink` nor the old
+// period of 5 s, so that no reader sets a value the applet now reads as
+// the default or expects the old pace.
+#[test]
+fn readme_gives_a_blink_of_two_seconds_as_the_default_alert_mark() {
+    let readme = readme();
+    let settings = has_section(&readme, "Set the place and the unit");
+    let row = settings
+        .lines()
+        .find(|line| line.starts_with("| `alert_mark` |"))
+        .expect("the table of keys has a row for alert_mark");
+    assert!(row.ends_with("| `Blink(2)` |"), "{row}");
+    let whole = flowed(&readme);
+    for old in ["SlowBlink", "every 5 s", "every 5 seconds", "Slow blink"] {
+        assert!(!whole.contains(old), "the README still says {old:?}");
+    }
+}
+
 // My places and that each item of `Units and formats` follows COSMIC
 // Settings until a value is chosen, and keeps the files as the way without
 // the page.
@@ -364,7 +383,11 @@ fn readme_names_the_keys_of_0_2_and_where_the_system_values_come_from() {
     );
     assert_says(&settings, part, "`TwelveHour` or `TwentyFourHour`");
     assert_says(&settings, part, "`Point` or `Comma`");
-    assert_says(&settings, part, "`SlowBlink`, `Steady` or `Off`");
+    assert_says(
+        &settings,
+        part,
+        "`Blink(1)` to `Blink(5)`, a blink every 1 to 5 s, `Steady` or `Off`",
+    );
     assert_says(&settings, part, "`My places`");
     assert_says(&settings, part, "`places` holds My places");
     assert_says(&settings, part, "`Units and formats`");
@@ -384,9 +407,10 @@ fn readme_names_the_keys_of_0_2_and_where_the_system_values_come_from() {
 }
 
 // The alerts section says that the applet shows the service's active alerts
-// for the place, checked at each refresh; that the panel icon blinks slowly
-// to the same icon with a "!" whose colour follows the level; the setting
-// "Alert mark on the panel" and its three choices; that the popup shows
+// for the place, checked at each refresh; that the panel icon blinks every
+// 2 s by default to the same icon with a "!" whose colour follows the
+// level; the setting "Alert mark on the panel" and its choices; that the
+// popup shows
 // each alert as a card whose press opens the complete statement in place,
 // also from the settings page; that the blink stops once the statement is
 // opened while the "!" stays, and an update blinks again; that the opened
@@ -402,10 +426,10 @@ fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
         "active weather alerts",
         "for the place",
         "checked at each refresh",
-        "blinks slowly between the weather icon and the same icon with a \"!\"",
+        "blinks every 2 s by default between the weather icon and the same icon with a \"!\"",
         "red for an extreme or severe alert, amber for a moderate one and grey",
         "The setting \"Alert mark on the panel\"",
-        "a slow blink, steady, or off",
+        "a blink every 1 to 5 s, steady (no blink), or off",
         "each active alert as a card",
         "one line that says what it is",
         "A press on the card opens the complete NWS statement in place",
