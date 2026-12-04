@@ -333,10 +333,6 @@ fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
     );
 }
 
-// The settings section of 0.2 names every key of the config in its table,
-// `unit` with the value `System`, and says what each key of the system
-// follows: the units the measurement locale, the clock the panel clock's
-// switch, the decimal mark the numeric locale. It says that the page holds
 // The table of keys gives `Blink(2)` as the default of `alert_mark`, and
 // the whole README no longer names the old value `SlowBlink` nor the old
 // period of 5 s, so that no reader sets a value the applet now reads as
@@ -356,6 +352,10 @@ fn readme_gives_a_blink_of_two_seconds_as_the_default_alert_mark() {
     }
 }
 
+// The settings section of 0.2 names every key of the config in its table,
+// `unit` with the value `System`, and says what each key of the system
+// follows: the units the measurement locale, the clock the panel clock's
+// switch, the decimal mark the numeric locale. It says that the page holds
 // My places and that each item of `Units and formats` follows COSMIC
 // Settings until a value is chosen, and keeps the files as the way without
 // the page.
