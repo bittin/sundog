@@ -135,8 +135,8 @@ pub struct Mark {
 /// Which frames of the icon the button shows while an alert is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Frames {
-    /// The badged frame and the plain one in turn, 5 s each, so that a new
-    /// alert catches the eye.
+    /// The badged frame and the plain one in turn, each for the period of
+    /// the setting, so that a new alert catches the eye.
     Blink,
     /// The badged frame alone.
     Steady,
@@ -201,9 +201,9 @@ pub fn mark_at(state: &State, unsupported: bool, now: Time) -> Option<Mark> {
 }
 
 /// The mark of the alerts `active` at the moment, in the order they are
-/// shown, or none when no alert is active. With `SlowBlink` the badge
-/// blinks while one of them is not read and stays once all are, so that
-/// it still says that an alert is active.
+/// shown, or none when no alert is active. With a blink of any period the
+/// badge blinks while one of them is not read and stays once all are, so
+/// that it still says that an alert is active.
 pub fn mark(state: &State, active: &[&Alert]) -> Option<Mark> {
     let first = active.first()?;
     let unviewed: Vec<String> = active
@@ -214,8 +214,8 @@ pub fn mark(state: &State, active: &[&Alert]) -> Option<Mark> {
     let frames = match state.alert_mark {
         AlertMark::Off => Frames::Plain,
         AlertMark::Steady => Frames::Steady,
-        AlertMark::SlowBlink if unviewed.is_empty() => Frames::Steady,
-        AlertMark::SlowBlink => Frames::Blink,
+        AlertMark::Blink(_) if unviewed.is_empty() => Frames::Steady,
+        AlertMark::Blink(_) => Frames::Blink,
     };
     Some(Mark {
         level: first.level,
@@ -562,7 +562,7 @@ mod tests {
             alerts: None,
             place: Some(DENVER),
             viewed: None,
-            alert_mark: AlertMark::SlowBlink,
+            alert_mark: AlertMark::Blink(2),
             clock: Clock::Twelve,
             system_zone: None,
         }
@@ -998,7 +998,7 @@ mod tests {
     #[test]
     fn each_case_of_the_mark_table_gives_its_mark() {
         let rows = v02::read_tsv("expected/panel/mark.tsv");
-        assert_eq!(rows.len(), 15);
+        assert_eq!(rows.len(), 17);
         let now = time("2026-11-24T20:36:49Z");
         let model = denver();
         for row in &rows {
@@ -1286,7 +1286,7 @@ mod tests {
                     )),
                     alerts: alerts.as_ref(),
                     viewed: None,
-                    alert_mark: AlertMark::SlowBlink,
+                    alert_mark: AlertMark::Blink(2),
                     clock: match input["clock"].as_str().unwrap() {
                         "12" => Clock::Twelve,
                         "24" => Clock::TwentyFour,

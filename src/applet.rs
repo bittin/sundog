@@ -269,11 +269,8 @@ pub struct Sundog {
     /// Where the alerts that the user has read are kept across a restart;
     /// none with no cache folder, and then they live in memory only.
     viewed_store: Option<viewed::Store>,
-    /// The moment the alert mark began to blink, while it blinks. The
-    /// badged frame shows in the first 5 s from then, the plain one in the
-    /// next 5 s, and so on, so that a new alert shows its "!" at once and
-    /// a change of the icon or the level keeps the cycle where it is.
-    blink_since: Option<Time>,
+    /// The cycle of the alert mark, while it blinks.
+    blink: Option<BlinkCycle>,
     /// The badged frame of the icon as last made, so that it is made again
     /// only when its file, its level or the panel's colour changes, not at
     /// each blink.
@@ -430,16 +427,29 @@ pub enum Message {
     CopyDetails,
     /// A popup to open or close, passed on to libcosmic.
     Surface(cosmic::surface::Action<Message>),
-    /// The 5 s of one frame of the blinking alert mark have passed. It
+    /// One frame of the blinking alert mark has shown for its period. It
     /// only makes a new view, which shows the other frame.
     Blink,
 }
 
-/// How long each frame of the blinking alert mark shows.
-const BLINK_SECONDS: i64 = 5;
+/// The blink of the alert mark: the moment it began and how long each
+/// frame shows, from the setting. The badged frame shows in the first
+/// period from `since`, the plain one in the next, and so on, so that a
+/// new alert shows its "!" at once and a change of the icon or the level
+/// keeps the cycle where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BlinkCycle {
+    since: Time,
+    seconds: i64,
+}
 
-/// The timer of the blinking alert mark.
-const BLINK: Duration = Duration::from_secs(BLINK_SECONDS as u64);
+/// The timer of a blink whose frames show for `seconds` each. Two timers
+/// of the same period are the same subscription, so a view that keeps the
+/// period keeps the running timer; another period is a new timer.
+fn blink_timer(seconds: i64) -> Subscription<Message> {
+    let period = Duration::from_secs(u64::try_from(seconds).unwrap_or(1).max(1));
+    cosmic::iced::time::every(period).map(|_| Message::Blink)
+}
 
 /// Which of the two frames of the icon the button shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -525,13 +535,19 @@ impl cosmic::Application for Sundog {
         }
         // The blink starts with the badged frame at the moment the mark
         // begins to blink, and ends, with its timer, when it no longer does.
+        // A new period starts the cycle again, as its timer starts anew.
         let now = (self.wall)();
-        let blinking = self.mark_frames(now) == Some(Frames::Blink);
-        match (blinking, self.blink_since) {
-            (true, None) => self.blink_since = Some(now),
-            (false, Some(_)) => self.blink_since = None,
-            _ => {}
-        }
+        let seconds = (self.mark_frames(now) == Some(Frames::Blink))
+            .then(|| self.refresh.view_state().alert_mark.blink_seconds())
+            .flatten();
+        self.blink = match (seconds, self.blink) {
+            (Some(seconds), Some(cycle)) if cycle.seconds == seconds => Some(cycle),
+            (Some(seconds), _) => Some(BlinkCycle {
+                since: now,
+                seconds,
+            }),
+            (None, _) => None,
+        };
         self.forecast_page = self.popup.map(|_| self.forecast_view());
         // The pressed day lasts only while the popup is open and while the
         // row shows its date: once midnight has made it today, or a new
@@ -610,9 +626,9 @@ impl cosmic::Application for Sundog {
             cosmic::iced::time::every(TICK).map(|_| Message::Tick),
         ];
         // The timer of the blink exists only while the mark blinks, so that
-        // the applet is not woken every 5 s with nothing to blink.
-        if self.blink_since.is_some() {
-            subscriptions.push(cosmic::iced::time::every(BLINK).map(|_| Message::Blink));
+        // the applet is not woken with nothing to blink.
+        if let Some(cycle) = self.blink {
+            subscriptions.push(blink_timer(cycle.seconds));
         }
         // The line after a restore has a timer only while it is shown; its
         // first tick ends it, and leaving the page or closing the popup
@@ -740,7 +756,7 @@ impl Sundog {
             logged_body: None,
             viewed_store: None,
             viewed_sent: 0,
-            blink_since: None,
+            blink: None,
             badged: std::cell::RefCell::new(None),
             #[cfg(test)]
             shown_frame: std::cell::Cell::new(None),
@@ -1182,15 +1198,19 @@ impl Sundog {
     }
 
     /// The frame that the button shows at `now` for `mark`. While it
-    /// blinks, the badged frame comes first: in the first 5 s from the
-    /// start of the blink, then every other 5 s.
+    /// blinks, the badged frame comes first: in the first period from the
+    /// start of the blink, then in every other period.
     fn frame(&self, mark: Option<&view::Mark>, now: Time) -> Frame {
         match mark.map(|mark| mark.frames) {
             None | Some(Frames::Plain) => Frame::Plain,
             Some(Frames::Steady) => Frame::Badged,
             Some(Frames::Blink) => {
-                let since = self.blink_since.unwrap_or(now);
-                let periods = now.seconds_since(since).div_euclid(BLINK_SECONDS);
+                let Some(cycle) = self.blink else {
+                    return Frame::Badged;
+                };
+                let periods = now
+                    .seconds_since(cycle.since)
+                    .div_euclid(cycle.seconds.max(1));
                 if periods.rem_euclid(2) == 0 {
                     Frame::Badged
                 } else {
@@ -1834,6 +1854,8 @@ mod about_tests;
 mod alert_source_tests;
 #[cfg(test)]
 mod alert_steps_tests;
+#[cfg(test)]
+mod blink_tests;
 #[cfg(test)]
 mod buttons_tests;
 #[cfg(test)]
@@ -2924,7 +2946,7 @@ mod tests {
                     alerts: Some(&alerts),
                     place: Some((39.74, -104.99)),
                     viewed: None,
-                    alert_mark: crate::config::AlertMark::SlowBlink,
+                    alert_mark: crate::config::AlertMark::Blink(2),
                     clock: popup::Clock::Twelve,
                     system_zone: None,
                 };
@@ -3162,7 +3184,7 @@ mod tests {
     }
 
     /// The frame that the button draws now.
-    fn drawn_frame(applet: &Sundog) -> Frame {
+    pub(super) fn drawn_frame(applet: &Sundog) -> Frame {
         let _ = applet.view();
         applet.shown_frame.get().expect("the view sets the frame")
     }
@@ -3229,9 +3251,9 @@ mod tests {
         cosmic::iced::advanced::subscription::into_recipes(applet.subscription()).len()
     }
 
-    // With the Dallas Freeze Warning not read and the setting `SlowBlink`,
+    // With the Dallas Freeze Warning not read and the default blink of 2 s,
     // the button shows the badged frame from the moment the alert comes,
-    // the plain one 5 s later and the badged one 10 s later, on a test
+    // the plain one 2 s later and the badged one 4 s later, on a test
     // clock, with the timer of the blink as one more subscription. A new
     // level keeps the cycle where it is. Opening the popup and a press on
     // the warning's `Hide full statement` leave it unread and blinking;
@@ -3261,10 +3283,10 @@ mod tests {
             drawn_frame(applet)
         };
         assert_eq!(at_second(&mut applet, 0), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 1), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 2), Frame::Plain);
+        assert_eq!(at_second(&mut applet, 3), Frame::Plain);
         assert_eq!(at_second(&mut applet, 4), Frame::Badged);
-        assert_eq!(at_second(&mut applet, 5), Frame::Plain);
-        assert_eq!(at_second(&mut applet, 9), Frame::Plain);
-        assert_eq!(at_second(&mut applet, 10), Frame::Badged);
 
         let mut moderate = alerts.clone();
         moderate.alerts[0].level = Level::Moderate;
@@ -3276,27 +3298,27 @@ mod tests {
 
         let _ = applet.update(Message::Pressed(button()));
         let _ = applet.update(Message::HideStatement(id.clone()));
-        assert_eq!(at_second(&mut applet, 25), Frame::Plain);
+        assert_eq!(at_second(&mut applet, 26), Frame::Plain);
         assert_eq!(subscriptions(&applet), without + 1);
         let _ = applet.update(Message::StatementOpened(id.clone()));
         assert!(applet.refresh.viewed().contains(&id));
         assert_eq!(subscriptions(&applet), without);
-        assert_eq!(at_second(&mut applet, 26), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 27), Frame::Badged);
         assert_eq!(at_second(&mut applet, 31), Frame::Badged);
         let _ = applet.update(Message::Pressed(button()));
 
         let mut update = moderate;
         update.alerts[0].id = format!("{id}.update");
-        // The new blink starts at second 36, when a cycle kept from second
+        // The new blink starts at second 38, when a cycle kept from second
         // 0 would show the plain frame, so only a new cycle shows the
-        // badged frame there and the plain one 5 s later.
-        set_wall(t0.plus(36));
+        // badged frame there and the plain one 2 s later.
+        set_wall(t0.plus(38));
         applet.refresh.hold_alerts(Some(update), None);
         let _ = applet.update(Message::Blink);
         assert!(!applet.refresh.viewed().contains(&id));
         assert_eq!(subscriptions(&applet), without + 1);
-        assert_eq!(at_second(&mut applet, 36), Frame::Badged);
-        assert_eq!(at_second(&mut applet, 41), Frame::Plain);
+        assert_eq!(at_second(&mut applet, 38), Frame::Badged);
+        assert_eq!(at_second(&mut applet, 40), Frame::Plain);
 
         for (mark, frame) in [
             (crate::config::AlertMark::Steady, Frame::Badged),

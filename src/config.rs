@@ -176,19 +176,80 @@ impl DecimalMarkSetting {
 }
 
 /// How the panel button tells of an active weather alert: by a "!" badge
-/// on its weather icon that blinks slowly until the user has read every
-/// active alert, by the badge alone, or not at all.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// on its weather icon that blinks until the user has read every active
+/// alert, by the badge alone, or not at all.
+///
+/// A file is read through [`StoredMark`], so that the values an older
+/// version wrote still read and a period out of range counts as a broken
+/// file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "StoredMark")]
 pub enum AlertMark {
-    /// The badge shows for 5 s and goes for 5 s while an active alert has
-    /// not been read, and stays once all of them have; a blink is hard to
-    /// miss, and a steady badge still says that an alert is active.
-    #[default]
-    SlowBlink,
+    /// The badge shows for the given number of seconds and goes for as
+    /// many while an active alert has not been read, and stays once all of
+    /// them have; a blink is hard to miss, and a steady badge still says
+    /// that an alert is active. The period is 1 to 5 s.
+    Blink(u8),
     /// The badge stays for as long as an alert is active.
     Steady,
     /// No badge; the tooltip and the popup still show the alerts.
     Off,
+}
+
+impl Default for AlertMark {
+    /// A blink of 2 s: quick enough to catch the eye, slow enough not to
+    /// flicker.
+    fn default() -> AlertMark {
+        AlertMark::Blink(2)
+    }
+}
+
+impl AlertMark {
+    /// The shortest and the longest period of a blink, in seconds.
+    pub const BLINK_PERIODS: std::ops::RangeInclusive<u8> = 1..=5;
+
+    /// How long each frame of the blink shows, or none when the mark does
+    /// not blink.
+    pub fn blink_seconds(self) -> Option<i64> {
+        match self {
+            AlertMark::Blink(seconds) => Some(i64::from(seconds)),
+            AlertMark::Steady | AlertMark::Off => None,
+        }
+    }
+}
+
+/// The text of the file `alert_mark` as it may be found on disk. Besides
+/// the values the applet writes, it reads `SlowBlink`, the default of the
+/// version before the period became a setting, and `Blink(0)`, a blink of
+/// no period.
+#[derive(serde::Deserialize)]
+enum StoredMark {
+    Blink(u8),
+    SlowBlink,
+    Steady,
+    Off,
+}
+
+impl TryFrom<StoredMark> for AlertMark {
+    type Error = String;
+
+    /// `SlowBlink` reads as today's default, since it was the default then
+    /// too: a user who never chose keeps getting the default, and one who
+    /// chose a blink still blinks. `Blink(0)` reads as the steady badge it
+    /// amounts to. A longer period than 5 s is refused, so the file counts
+    /// as broken and the default applies.
+    fn try_from(stored: StoredMark) -> Result<AlertMark, String> {
+        match stored {
+            StoredMark::SlowBlink => Ok(AlertMark::default()),
+            StoredMark::Blink(0) => Ok(AlertMark::Steady),
+            StoredMark::Blink(n) if AlertMark::BLINK_PERIODS.contains(&n) => {
+                Ok(AlertMark::Blink(n))
+            }
+            StoredMark::Blink(n) => Err(format!("a blink of {n} s is longer than 5 s")),
+            StoredMark::Steady => Ok(AlertMark::Steady),
+            StoredMark::Off => Ok(AlertMark::Off),
+        }
+    }
 }
 
 /// The settings as read. Each field holds the value of its file, or the
@@ -911,7 +972,7 @@ mod tests {
         assert_eq!(settings.refresh_minutes, 15);
         assert_eq!(settings.place(), None);
         assert_eq!(settings.place_name, None);
-        assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
+        assert_eq!(settings.alert_mark, AlertMark::Blink(2));
         assert_eq!(settings.clock, ClockSetting::System);
         assert_eq!(settings.decimal_mark, DecimalMarkSetting::System);
         assert_eq!(settings.places, []);
@@ -1312,28 +1373,48 @@ mod tests {
     }
 
     // The key `alert_mark` lives in the applet's folder of version 1, which
-    // a new key with a default leaves as it is. With no file it is
-    // `SlowBlink`; each of the three values reads as written; a file that
-    // does not read gives the default with one log line; and a new value
-    // written while the applet runs is read again and reported as changed,
-    // so that it applies with no restart.
+    // the period of the blink leaves as it is, so that no key of an older
+    // version is lost. With no file it is a blink of 2 s. Each value the
+    // applet writes reads as itself, and choosing it writes the same text.
+    // `SlowBlink`, which the older version wrote, reads as the default and
+    // `Blink(0)` as the steady badge, both without a log line. A period out
+    // of range, a negative or fractional one, or a blink with no period is a
+    // broken file: the default with one log line. A new value written while
+    // the applet runs is read again and reported as changed, so that it
+    // applies with no restart.
     #[test]
-    fn the_alert_mark_key_reads_each_value_and_defaults_to_the_slow_blink() {
+    fn the_alert_mark_key_reads_each_value_and_defaults_to_a_blink_of_two_seconds() {
         assert_eq!(VERSION, 1);
         let root = scratch("config-alert-mark");
         let config = config_in(&root);
         let folder = folder(&config).unwrap().to_owned();
         assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
-        assert_eq!(Settings::default().alert_mark, AlertMark::SlowBlink);
+        assert_eq!(Settings::default().alert_mark, AlertMark::Blink(2));
         let (settings, _) = Settings::read(&folder);
-        assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
+        assert_eq!(settings.alert_mark, AlertMark::Blink(2));
 
-        for (text, value) in [
-            ("SlowBlink", AlertMark::SlowBlink),
+        let written = [
+            ("Blink(1)", AlertMark::Blink(1)),
+            ("Blink(2)", AlertMark::Blink(2)),
+            ("Blink(3)", AlertMark::Blink(3)),
+            ("Blink(4)", AlertMark::Blink(4)),
+            ("Blink(5)", AlertMark::Blink(5)),
             ("Steady", AlertMark::Steady),
             ("Off", AlertMark::Off),
-        ] {
+        ];
+        for (text, value) in written {
+            std::fs::remove_file(folder.join("alert_mark")).ok();
+            KeyWrite::AlertMark(value).run(&Folder::Root(root.clone()));
+            let file = std::fs::read_to_string(folder.join("alert_mark")).unwrap();
+            assert_eq!(file, text);
+        }
+        let older = [
+            ("SlowBlink", AlertMark::Blink(2)),
+            ("Blink(0)", AlertMark::Steady),
+        ];
+        for (text, value) in written.into_iter().chain(older) {
             std::fs::write(folder.join("alert_mark"), text).unwrap();
+            crate::take_logged();
             let (settings, problems) = Settings::read(&folder);
             assert_eq!(settings.alert_mark, value, "{text}");
             assert!(
@@ -1342,7 +1423,29 @@ mod tests {
                     .all(|p| !p.starts_with("setting alert_mark")),
                 "{text}: {problems:?}"
             );
+            let mut again = Settings::default();
+            again.update_keys(&config, &["alert_mark"]);
+            assert_eq!(again.alert_mark, value, "{text}");
+            assert_eq!(crate::take_logged(), Vec::<String>::new(), "{text}");
         }
+        for text in ["Blink(6)", "Blink(-1)", "Blink(2.5)", "Blink"] {
+            std::fs::write(folder.join("alert_mark"), text).unwrap();
+            let mut settings = Settings {
+                alert_mark: AlertMark::Off,
+                ..Settings::default()
+            };
+            crate::take_logged();
+            settings.update_keys(&config, &["alert_mark"]);
+            let logged = crate::take_logged();
+            assert_eq!(settings.alert_mark, AlertMark::Blink(2), "{text}");
+            assert_eq!(logged.len(), 1, "{text}: {logged:?}");
+            assert!(logged[0].starts_with("setting alert_mark:"), "{logged:?}");
+        }
+        let versions: Vec<_> = std::fs::read_dir(root.join("cosmic/io.github.elalonde.sundog"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(versions, ["v1"]);
 
         let mut settings = Settings::read(&folder).0;
         std::fs::write(folder.join("alert_mark"), "Steady").unwrap();
@@ -1355,7 +1458,7 @@ mod tests {
         let (_, changed) = settings.update_keys(&config, &["alert_mark"]);
         let logged = crate::take_logged();
         assert_eq!(changed, ["alert_mark"]);
-        assert_eq!(settings.alert_mark, AlertMark::SlowBlink);
+        assert_eq!(settings.alert_mark, AlertMark::Blink(2));
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(logged[0].starts_with("setting alert_mark:"), "{logged:?}");
     }

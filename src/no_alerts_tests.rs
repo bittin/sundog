@@ -57,7 +57,7 @@ fn state<'a>(
         alerts,
         place: None,
         viewed: None,
-        alert_mark: AlertMark::SlowBlink,
+        alert_mark: AlertMark::Blink(2),
         clock: Clock::Twelve,
         system_zone: None,
     }

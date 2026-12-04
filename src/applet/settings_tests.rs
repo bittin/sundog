@@ -1257,7 +1257,12 @@ fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
     let files = write_denver(&applet);
     let marks = crate::testing::v02::read_tsv("expected/panel/mark.tsv");
 
-    for (index, case) in [(1, "steady-new"), (2, "off-new"), (0, "severe-new")] {
+    for (index, case) in [
+        (5, "steady-new"),
+        (6, "off-new"),
+        (0, "blink-1-new"),
+        (1, "severe-new"),
+    ] {
         let row = marks.iter().find(|row| row["case"] == case).unwrap();
         let value = page::ALERT_MARKS[index];
         let task = applet.update(Message::AlertMark(value));
@@ -1276,7 +1281,7 @@ fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
             "{case}"
         );
         let shown = applet.settings_view().alert_mark;
-        assert_eq!(shown.entries, ["Slow blink", "Steady", "Off"]);
+        assert_eq!(shown.entries.len(), 7);
         assert_eq!(shown.shown, index, "{case}");
         let mark: serde_json::Value = serde_json::from_str(&row["mark"]).unwrap();
         let frames = applet

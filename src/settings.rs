@@ -319,8 +319,18 @@ pub const DECIMAL_MARK_SETTINGS: [DecimalMarkSetting; 3] = [
     DecimalMarkSetting::Comma,
 ];
 
-/// The values of the alert mark's list, in the order of its entries.
-pub const ALERT_MARKS: [AlertMark; 3] = [AlertMark::SlowBlink, AlertMark::Steady, AlertMark::Off];
+/// The values of the alert mark's list, in the order of its entries: the
+/// blinks from the quickest to the slowest, then the badge that does not
+/// blink, then none.
+pub const ALERT_MARKS: [AlertMark; 7] = [
+    AlertMark::Blink(1),
+    AlertMark::Blink(2),
+    AlertMark::Blink(3),
+    AlertMark::Blink(4),
+    AlertMark::Blink(5),
+    AlertMark::Steady,
+    AlertMark::Off,
+];
 
 /// The words of a set of units.
 fn unit_words(unit: Unit) -> &'static str {
@@ -410,11 +420,10 @@ pub fn alert_mark_choice(mark: AlertMark) -> Choice {
         entries: ALERT_MARKS
             .iter()
             .map(|mark| match mark {
-                AlertMark::SlowBlink => "Slow blink",
-                AlertMark::Steady => "Steady",
-                AlertMark::Off => "Off",
+                AlertMark::Blink(seconds) => format!("Blink every {seconds} s"),
+                AlertMark::Steady => "Steady (no blink)".to_owned(),
+                AlertMark::Off => "Off".to_owned(),
             })
-            .map(str::to_owned)
             .collect(),
         shown: position(&ALERT_MARKS, &mark),
     }
@@ -1113,13 +1122,25 @@ mod tests {
         }
     }
 
-    // The alert mark's list has the three entries in order, with no entry
-    // for the system, and shows the entry of the configured value.
+    // The alert mark's list has the seven entries in order, the five blinks
+    // from 1 s to 5 s, the steady badge and none, with no entry for the
+    // system, and shows the entry of the configured value.
     #[test]
     fn the_alert_mark_list_shows_the_configured_value() {
         for (index, mark) in ALERT_MARKS.into_iter().enumerate() {
             let choice = alert_mark_choice(mark);
-            assert_eq!(choice.entries, ["Slow blink", "Steady", "Off"]);
+            assert_eq!(
+                choice.entries,
+                [
+                    "Blink every 1 s",
+                    "Blink every 2 s",
+                    "Blink every 3 s",
+                    "Blink every 4 s",
+                    "Blink every 5 s",
+                    "Steady (no blink)",
+                    "Off",
+                ]
+            );
             assert_eq!(choice.shown, index);
         }
     }
