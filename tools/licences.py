@@ -109,7 +109,8 @@ The text of the licence CC BY 4.0 follows.
 # byte differs in one of them.
 LEGAL_CODE_SIZE = 18657
 LEGAL_CODE_SHA256 = "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
-TOKEN =re.compile(r"\s*(\(|\)|/|[A-Za-z0-9.+:-]+)")
+
+TOKEN = re.compile(r"\s*(\(|\)|/|[A-Za-z0-9.+:-]+)")
 
 
 class ExpressionError(Exception):
