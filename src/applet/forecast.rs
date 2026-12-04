@@ -135,8 +135,8 @@ pub(super) const DAY_ICON_MARGIN: f32 = SPACE_XXXS;
 /// The room between a day's icon and the tooltip with its condition under
 /// it.
 pub(super) const DAY_TOOLTIP_GAP: f32 = SPACE_XXXS;
-/// The side of a day's icon where its tooltip shows: under it, the gap
-/// above apart.
+/// The side of a day's icon where its tooltip shows: under the icon, as
+/// far from it as `DAY_TOOLTIP_GAP` says.
 pub(super) const DAY_TOOLTIP_POSITION: widget::tooltip::Position =
     widget::tooltip::Position::Bottom;
 /// The track of a day's bar: the room above it, its height and corner
