@@ -39,6 +39,9 @@ spec-p[0-9]+
 spec-p[0-9]+r[0-9]+
 impl-p[0-9]+
 kickoff-r[0-9]+
+spec-p[0-9]+[a-z]
+spec-p[0-9]+[a-z]r[0-9]+
+impl-p[0-9]+[a-z]
 
 [control IDs]
 # A Rust test name cannot hold a hyphen, so the class also matches the form
