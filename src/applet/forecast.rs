@@ -546,10 +546,16 @@ pub(super) fn conditions_card(current: &CurrentView) -> Element<'static, Message
         .push(hero_row(current))
         .push(tile_grid(&current.tiles));
     if let Some(source) = &current.source {
+        // Both forms of the line stand on the body's line of 21 px, set on
+        // each, so that a line with a link sits at the same place under the
+        // tiles and takes the same height as a plain one. Without it the
+        // paragraph with a link would take the toolkit's default line of
+        // 1.3 times its size, about 14 px.
         let line: Element<'static, Message> = match current.source_link {
             Some(link) => source_line(source, link),
             None => widget::text::body(source.clone())
                 .size(SOURCE_SIZE)
+                .line_height(LineHeight::Absolute(BODY_LINE.into()))
                 .class(theme::Text::Custom(card_muted_text))
                 .into(),
         };
@@ -569,6 +575,7 @@ pub(super) type SourceSpan = Span<'static, &'static str, cosmic::font::Font>;
 fn source_line(source: &str, link: (&'static str, &'static str)) -> Element<'static, Message> {
     rich_text(source_spans(source, link, accent(&cosmic::theme::active())))
         .size(SOURCE_SIZE)
+        .line_height(LineHeight::Absolute(BODY_LINE.into()))
         .class(theme::Text::Custom(card_muted_text))
         .on_link_click(|address: &'static str| Message::OpenLink(address.to_owned()))
         .into()

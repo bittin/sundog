@@ -6,8 +6,8 @@
 use super::*;
 
 use super::tests::{
-    CONTENT_WIDTH, OPENED, accepting_opener, button, layout_in, leaves, refusing_opener, run_task,
-    set_wall, test_wall,
+    CONTENT_WIDTH, OPENED, SCROLLING_WIDTH, accepting_opener, button, layout_in, leaves,
+    refusing_opener, run_task, set_wall, test_wall,
 };
 use crate::config::{ClockSetting, PlaceEntry, UnitSetting};
 use crate::popup::CurrentView;
@@ -16,6 +16,7 @@ use crate::provider::{Area, Providers, SOURCES};
 use crate::refresh::tests::{at, drive};
 use crate::testing::{Scenario, recorded, to_json, v02};
 use cosmic::Application;
+use cosmic::iced::Vector;
 use serde_json::Value;
 
 /// The distance between two points of the sweep of the card, small enough
@@ -217,6 +218,28 @@ fn the_source_line_of_the_other_provider_has_its_credit_and_link() {
 // and nothing in the drawn card opens an address.
 #[test]
 fn a_place_of_the_us_provider_has_a_source_line_with_no_link() {
+    let applet = denver_applet();
+    let current = current_of(&applet);
+    let source = current
+        .source
+        .clone()
+        .expect("a line for the current conditions");
+    let (credit, _) = expected_link(&london_expected("celsius"));
+    assert!(!source.contains(&credit), "{source}");
+    assert!(!source.contains('·'), "{source}");
+    assert_eq!(current.source_link, None);
+    assert!(to_json(&current).get("source_link").is_none());
+    let presses = card_presses(&current);
+    assert!(
+        presses.iter().all(|m| !m.contains("OpenLink")),
+        "{presses:?}"
+    );
+}
+
+/// The applet after a round over the recorded Denver answers, with Denver
+/// current at the default and inside the US area, and the wall clock at
+/// the moment of those answers.
+fn denver_applet() -> Sundog {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     let mut applet = applet_over(&pairs);
@@ -237,20 +260,62 @@ fn a_place_of_the_us_provider_has_a_source_line_with_no_link() {
     let load = applet.refresh.settings_changed(settings, at(0));
     drive(&mut applet.refresh, load, 0, now.unix());
     set_wall(now);
-    let current = current_of(&applet);
-    let source = current
-        .source
-        .clone()
-        .expect("a line for the current conditions");
-    let (credit, _) = expected_link(&london_expected("celsius"));
-    assert!(!source.contains(&credit), "{source}");
-    assert!(!source.contains('·'), "{source}");
-    assert_eq!(current.source_link, None);
-    assert!(to_json(&current).get("source_link").is_none());
-    let presses = card_presses(&current);
+    applet
+}
+
+/// The source line of the card of the current conditions of `current`,
+/// laid out as the forecast page lays it out, in the width of the page's
+/// body while it scrolls: its box, and the distance of its top under the
+/// grid of tiles.
+fn source_line_box(current: &CurrentView) -> (Rectangle, f32) {
+    let card = layout_in(forecast::conditions_card(current), SCROLLING_WIDTH);
+    // The card wraps one column of three parts: the hero row, the grid of
+    // tiles and the source line in its padding.
+    let mut node = &card;
+    let mut offset = Vector::new(0.0, 0.0);
+    while node.children().len() == 1 {
+        offset += Vector::new(node.bounds().x, node.bounds().y);
+        node = &node.children()[0];
+    }
+    offset += Vector::new(node.bounds().x, node.bounds().y);
+    let parts = node.children();
+    assert_eq!(parts.len(), 3, "hero row, grid and source line");
+    let grid = parts[1].bounds();
+    let padded = parts[2].bounds();
+    let line = parts[2].children()[0].bounds();
+    let top = padded.y + line.y;
+    let shown = Rectangle {
+        x: offset.x + padded.x + line.x,
+        y: offset.y + top,
+        ..line
+    };
+    (shown, top - (grid.y + grid.height))
+}
+
+// The plain source line of Denver and the source line of London with its
+// link each stand on the body's line of 21 px: in the width of the card,
+// each is one line 21 px tall, and both start at the same distance under
+// the grid of tiles. A paragraph with a link left at the toolkit's own
+// line height would be about 14 px tall.
+#[test]
+fn both_forms_of_the_source_line_stand_on_a_line_of_21_px() {
+    let denver = current_of(&denver_applet());
+    assert!(denver.source_link.is_none());
+    let expected = london_expected("celsius");
+    let london = current_of(&london_applet(&expected, None));
+    assert!(london.source_link.is_some());
+    let (plain, plain_gap) = source_line_box(&denver);
+    let (linked, linked_gap) = source_line_box(&london);
+    for (label, line) in [("plain", plain), ("with a link", linked)] {
+        assert!(
+            (line.height - 21.0).abs() <= 0.5,
+            "{label}: {} px tall",
+            line.height
+        );
+    }
     assert!(
-        !presses.iter().any(|press| press.starts_with("OpenLink")),
-        "{presses:?}"
+        (plain_gap - linked_gap).abs() <= 0.5,
+        "{plain_gap} and {linked_gap} px under the grid"
     );
 }
 
