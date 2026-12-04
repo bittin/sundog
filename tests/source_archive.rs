@@ -186,16 +186,23 @@ fn a_second_run_replaces_the_archive() {
     assert_eq!(fs::read_dir(tree.out()).unwrap().count(), 1);
 }
 
-// A tree whose VERSION does not hold a version fails with the reason, and
-// nothing is written into the output folder.
+// A tree whose VERSION does not hold a version of three numbers, with an
+// optional label after a dash, fails with the reason, and nothing is written
+// into the output folder. The forms tried are the near misses a hand edit
+// makes: a word, two or four numbers, a leading "v" and a dash with no label.
 #[test]
 fn a_bad_version_fails_and_writes_nothing() {
     let tree = Tree::new("bad-version");
-    tree.write("VERSION", "two\n");
-    let output = tree.run();
-    assert!(!output.status.success());
-    assert!(text(&output).contains("VERSION"), "{}", text(&output));
-    assert!(!tree.out().exists() || fs::read_dir(tree.out()).unwrap().count() == 0);
+    for version in ["two", "2.3", "2.3.4.5", "v2.3.4", "2.3.4-"] {
+        tree.write("VERSION", &format!("{version}\n"));
+        let output = tree.run();
+        assert!(!output.status.success(), "{version} was taken");
+        assert!(text(&output).contains("VERSION"), "{}", text(&output));
+        assert!(
+            !tree.out().exists() || fs::read_dir(tree.out()).unwrap().count() == 0,
+            "{version} left a file"
+        );
+    }
 }
 
 // In a clone, only the files that git tracks go into the archive: a new

@@ -498,19 +498,15 @@ fn make_check_goes_past_the_hook_in_a_copy_made_by_git_archive() {
 // The two slow checks have their own make targets: `sway-check` runs the
 // headless check of the binary, and `flatpak` builds the bundle and runs the
 // same check through `flatpak run`. A release runs the two halves of the
-// latter by the names `package` and `package-check`. A target that is
-// renamed or no longer runs its script would leave a check that passes
-// without testing anything.
+// latter by the names `package` and `package-check`, and writes the source
+// archive with `source-archive`. A target that is renamed or no longer runs
+// its script would leave a check that passes without testing anything.
+// `package` only builds the bundle: a release builds it once and then checks
+// that copy, so a `package` that also ran the check would check a bundle
+// before the release step that is meant to.
 #[test]
 fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
-    for (target, command) in [
-        ("sway-check", "tools/sway-check.sh"),
-        ("flatpak", "tools/flatpak.sh package"),
-        ("flatpak", "tools/flatpak.sh check"),
-        ("package", "tools/flatpak.sh package"),
-        ("package-check", "tools/flatpak.sh check"),
-        ("source-archive", "python3 tools/source-archive.py"),
-    ] {
+    let dry_run = |target: &str| {
         let output = Command::new("make")
             .args(["--dry-run", "--no-print-directory", target])
             .current_dir(ROOT)
@@ -520,10 +516,25 @@ fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
             .output()
             .expect("cannot run make");
         assert!(output.status.success(), "make has no target {target}");
-        let text = String::from_utf8_lossy(&output.stdout);
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    for (target, command) in [
+        ("sway-check", "tools/sway-check.sh"),
+        ("flatpak", "tools/flatpak.sh package"),
+        ("flatpak", "tools/flatpak.sh check"),
+        ("package", "tools/flatpak.sh package"),
+        ("package-check", "tools/flatpak.sh check"),
+        ("source-archive", "python3 tools/source-archive.py"),
+    ] {
         assert!(
-            text.lines().any(|line| line.trim() == command),
+            dry_run(target).lines().any(|line| line.trim() == command),
             "make {target} does not run {command}"
         );
     }
+    assert!(
+        !dry_run("package")
+            .lines()
+            .any(|line| line.trim() == "tools/flatpak.sh check"),
+        "make package also runs the check of the bundle"
+    );
 }
