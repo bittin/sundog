@@ -412,7 +412,10 @@ fn readme_names_the_keys_of_0_2_and_where_the_system_values_come_from() {
 // level; the setting "Alert mark on the panel" and its choices; that the
 // popup shows
 // each alert as a card whose press opens the complete statement in place,
-// also from the settings page; that the blink stops once the statement is
+// on the forecast page only, with no card on the settings page or the
+// About page, so that it no longer says the cards are at the top of those
+// pages or that a statement opens there; that the blink stops once the
+// statement is
 // opened while the "!" stays, and an update blinks again; that the opened
 // alerts are kept across a restart; and that an alert stays until its end,
 // also when no new answer arrives, or, with no end, until its message
@@ -433,7 +436,8 @@ fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
         "each active alert as a card",
         "one line that says what it is",
         "A press on the card opens the complete NWS statement in place",
-        "at the top of the settings page, and a statement opens from there too",
+        "The cards show on the forecast page only",
+        "the settings page and the About page show none",
         "The blink stops for an alert once its statement has been opened",
         "the \"!\" stays while the alert is active",
         "blinks again",
@@ -443,7 +447,14 @@ fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
     ] {
         assert_says(&alerts, part, words);
     }
-    for gone in ["beside the weather icon", "warning sign", "Show full text"] {
+    for gone in [
+        "beside the weather icon",
+        "warning sign",
+        "Show full text",
+        "top of the settings page",
+        "opens from there too",
+        "shows them at its top",
+    ] {
         assert!(!alerts.contains(gone), "{part} still says \"{gone}\"");
     }
 }

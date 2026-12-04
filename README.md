@@ -194,9 +194,9 @@ The popup shows each active alert as a card at the top, above the
 forecast: its title, its level, one line that says what it is, and when it
 ends. A press on the card opens the complete NWS statement in place, in the
 card: the headline, what NWS says, what to do, the times, the area and the
-office that issued it. The cards are also at the top of the settings page,
-and a statement opens from there too; the About page shows them at its top
-in the same way.
+office that issued it. The cards show on the forecast page only: the
+settings page and the About page show none, and Back returns to the cards
+as they were left, with the same statements open.
 
 The blink stops for an alert once its statement has been opened; the "!"
 stays while the alert is active. When NWS updates an alert, the update is a
