@@ -890,7 +890,7 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
     assert_eq!(shown.clock.shown, 2);
     assert_eq!(shown.decimal_mark.shown, 2);
     assert_eq!(shown.refresh_shown, 60);
-    assert_eq!(shown.alert_mark.shown, 2);
+    assert_eq!(shown.alert_mark.shown, 6);
     assert_eq!(shown.new_place_source.shown, 2);
     assert!(!shown.alerts_switch.on);
     assert_eq!(shown.search_field, before.search_field);
@@ -2040,7 +2040,18 @@ fn check_settings_page(
         .unwrap();
     assert_eq!(
         page["alert_mark"],
-        serde_json::json!({"entries": ["Slow blink", "Steady", "Off"], "shown": mark}),
+        serde_json::json!({
+            "entries": [
+                "Blink every 1 s",
+                "Blink every 2 s",
+                "Blink every 3 s",
+                "Blink every 4 s",
+                "Blink every 5 s",
+                "Steady (no blink)",
+                "Off",
+            ],
+            "shown": mark,
+        }),
         "{label}"
     );
 }

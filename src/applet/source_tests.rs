@@ -668,8 +668,11 @@ fn each_alert_case_gives_its_switch_line_mark_line_and_unsupported_rows() {
             assert!(texts.contains(&row["mark_line"]), "{label}");
             // A greyed item draws the value itself; the drop-down of an
             // enabled one draws it from its entries.
-            assert_eq!(shown.alert_mark.entries[shown.alert_mark.shown], "Steady");
-            let value_drawn = texts.iter().any(|t| t == "Steady");
+            assert_eq!(
+                shown.alert_mark.entries[shown.alert_mark.shown],
+                "Steady (no blink)"
+            );
+            let value_drawn = texts.iter().any(|t| t == "Steady (no blink)");
             assert!(enabled || value_drawn, "{label}: {texts:?}");
             let (switch, node) = alerts_item(&shown, 0);
             let (sent, _) = press(switch, control_of(&node));
