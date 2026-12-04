@@ -3,9 +3,11 @@
 
 use super::tests::texts_in;
 use super::*;
+use crate::applet::tests::{layout_in, leaves};
 use crate::popup::{DecimalMark, Expansions, Inputs};
 use crate::time::Time;
 use crate::units::Unit;
+use cosmic::iced::{Font, Rectangle, Size};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -94,4 +96,155 @@ fn the_chip_names_the_severity_of_each_level() {
         assert_eq!(chip.font, cosmic::font::bold());
     }
     assert_eq!(seen, BTreeSet::from(CHIP_TEXTS));
+}
+
+/// A title of 60 letters in eleven words, too long for one line beside the
+/// chip.
+const LONG_TITLE: &str = "Coastal Flood Warning and High Surf Advisory for the Northwest Beaches";
+
+/// How far two measures of the layout may differ and still count as the
+/// same: the layout rounds some sizes to whole pixels.
+const SAME: f32 = 0.5;
+
+fn right(leaf: &Rectangle) -> f32 {
+    leaf.x + leaf.width
+}
+
+fn middle(leaf: &Rectangle) -> f32 {
+    leaf.y + leaf.height / 2.0
+}
+
+/// The size of `text` alone on one line, at `size` in `font`.
+fn one_line(text: &str, size: u16, font: Font) -> Size {
+    let element: Element<'static, Message> = widget::text::body(text.to_owned())
+        .size(size)
+        .font(font)
+        .into();
+    layout_in(element, f32::INFINITY).bounds().size()
+}
+
+/// The lines into which the layout broke the text `content` of `element`,
+/// laid out at most `width` wide: the part of the text that each line
+/// holds, as the layout placed it. A line that was cut short or ended with
+/// an ellipsis holds less of the text than the words it should end with.
+fn lines_of(element: Element<'_, Message>, width: f32, content: &str) -> Vec<String> {
+    use cosmic::iced::core::widget::{Tree, text::State, tree};
+    use cosmic::iced::core::{Pixels, layout::Limits};
+    type Paragraph = <cosmic::Renderer as cosmic::iced::core::text::Renderer>::Paragraph;
+
+    fn find(tree: &Tree, content: &str, out: &mut Option<Vec<String>>) {
+        if tree.tag == tree::Tag::of::<State<Paragraph>>() {
+            let paragraph = &tree.state.downcast_ref::<State<Paragraph>>().paragraph;
+            if paragraph.as_text().content == content {
+                let lines = paragraph
+                    .raw()
+                    .buffer()
+                    .layout_runs()
+                    .map(|run| {
+                        let start = run.glyphs.iter().map(|glyph| glyph.start).min();
+                        let end = run.glyphs.iter().map(|glyph| glyph.end).max();
+                        match (start, end) {
+                            (Some(start), Some(end)) => run.text[start..end].to_owned(),
+                            _ => String::new(),
+                        }
+                    })
+                    .collect();
+                *out = Some(lines);
+            }
+        }
+        for child in &tree.children {
+            find(child, content, out);
+        }
+    }
+
+    let mut element = element;
+    let mut tree = Tree::new(element.as_widget());
+    let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+    let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+    let _ = element
+        .as_widget_mut()
+        .layout(&mut tree, &renderer, &limits);
+    let mut out = None;
+    find(&tree, content, &mut out);
+    out.unwrap_or_else(|| panic!("{content} is not drawn"))
+}
+
+/// The triangle, the title and the chip's text of the top line of `card`,
+/// laid out at the width of a card's content.
+fn top_line(card: &AlertCard) -> (Rectangle, Rectangle, Rectangle) {
+    let parts = leaves(&layout_in(alert_card(card), CARD_WIDTH));
+    (parts[0], parts[1], parts[2])
+}
+
+fn near(got: f32, want: f32, what: &str) {
+    assert!((got - want).abs() <= SAME, "{what}: {got} against {want}");
+}
+
+// A severe card of the case with one alert of each level, its title set to
+// 60 letters in eleven words and laid out at the width of a card's content:
+// the title wraps between its words onto two lines or more, and every
+// word of it is drawn whole, with no ellipsis and nothing cut. Beside it the
+// chip keeps its whole text `Severity: Severe` on one line, at the width
+// and height it has beside the card's own short title, 8 px after the
+// title, and the triangle, the title and the chip are centred on the
+// height of the top line, which is the height of the title's lines.
+#[test]
+fn a_long_title_wraps_by_word_beside_the_whole_chip() {
+    let severe = cards_of(&case("mixed")["input"])
+        .into_iter()
+        .find(|card| card.level == "Severity: Severe")
+        .unwrap();
+    assert_eq!(
+        LONG_TITLE.chars().filter(char::is_ascii_alphabetic).count(),
+        60
+    );
+    let long = AlertCard {
+        title: LONG_TITLE.to_owned(),
+        ..severe.clone()
+    };
+    let bold = cosmic::font::bold();
+
+    let lines = lines_of(alert_card(&long), CARD_WIDTH, LONG_TITLE);
+    assert!(lines.len() >= 2, "{lines:?}");
+    let words: Vec<&str> = lines
+        .iter()
+        .flat_map(|line| line.split_whitespace())
+        .collect();
+    assert_eq!(
+        words,
+        LONG_TITLE.split_whitespace().collect::<Vec<_>>(),
+        "{lines:?}"
+    );
+
+    let (glyph, title, chip) = top_line(&long);
+    let line_height = one_line(LONG_TITLE, TITLE_SIZE, bold).height;
+    near(
+        title.height,
+        line_height * lines.len() as f32,
+        "the title's lines",
+    );
+
+    let (_, short_title, short_chip) = top_line(&severe);
+    near(short_title.height, line_height, "the short title");
+    let chip_line = one_line(severe.level, CHIP_SIZE, bold);
+    near(chip.width, short_chip.width, "the chip's width");
+    near(chip.width, chip_line.width, "the chip's text on one line");
+    near(chip.height, chip_line.height, "the chip's height");
+    near(
+        right(&chip) + CHIP_PADDING[1],
+        CARD_WIDTH - CARD_PADDING_X - CARD_BORDER,
+        "the chip's end",
+    );
+    let drawn = texts_in(alert_card(&long), CARD_WIDTH);
+    assert_eq!(drawn[1].content, "Severity: Severe");
+
+    near(
+        chip.x - CHIP_PADDING[1] - right(&title),
+        8.0,
+        "the gap before the chip",
+    );
+
+    assert!(title.height > glyph.height && title.height > chip.height + 2.0 * CHIP_PADDING[0]);
+    near(middle(&glyph), middle(&title), "the triangle");
+    near(middle(&chip), middle(&title), "the chip");
 }

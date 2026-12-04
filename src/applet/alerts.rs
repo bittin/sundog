@@ -275,6 +275,10 @@ pub(super) fn alert_card(card: &AlertCard) -> Element<'static, Message> {
         },
         ..Default::default()
     }));
+    // The chip keeps the width of its whole text and the title takes the
+    // rest of the line, wrapping between its words, so that a long title
+    // never squeezes the level onto two lines or cuts itself short. The
+    // triangle and the chip stay centred on the title's lines.
     let top = widget::row::with_capacity(3)
         .push(glyph(glyphs::WARNING, GLYPH, tint))
         .push(
