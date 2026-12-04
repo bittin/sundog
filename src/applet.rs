@@ -693,11 +693,14 @@ impl Sundog {
     /// provider of their own.
     fn new(mut core: Core, panel: PanelInputs, refresh: Refresh) -> (Self, Task<Message>) {
         applet_window::make_applet_core(&mut core);
-        // libcosmic gives a window with no resize border, but the window
-        // itself stays resizable unless it is told otherwise, and a
-        // compositor could then let the user drag the panel button larger.
+        // The resize band of zero width in the start settings keeps presses
+        // on the button's edges from becoming resize requests, but iced
+        // still marks the window resizable, and a compositor could then let
+        // the user drag the panel button larger. So the window is told
+        // that it is not resizable as well.
         let main = core.main_window_id().unwrap_or(window::Id::RESERVED);
-        let task = window::set_resizable(main, false);
+        let resizable = applet_window::window_settings(&panel).resizable;
+        let task = window::set_resizable(main, resizable);
         let applet = Self {
             core,
             panel,

@@ -35,6 +35,13 @@ pub struct WindowSettings {
     /// When on, libcosmic asks the compositor for no frame around the window.
     pub client_decorations: bool,
     pub resizable: bool,
+    /// The width in pixels of the band along each edge where the pointer
+    /// takes a resize shape and a press starts a resize. It must be
+    /// `Some(0.0)`, not `None`: libcosmic leaves iced's band of 8 pixels in
+    /// place when it is given no width, and the panel button then loses
+    /// every press near its edges to a resize request that the panel
+    /// ignores. Marking the window not resizable does not remove the band.
+    pub resize_border: Option<f64>,
     pub exit_on_close: bool,
 }
 
@@ -51,18 +58,20 @@ pub fn window_settings(inputs: &PanelInputs) -> WindowSettings {
         transparent: true,
         client_decorations: true,
         resizable: false,
+        resize_border: Some(0.0),
         exit_on_close: true,
     }
 }
 
 /// The libcosmic settings that start the application with this window.
+/// libcosmic's fields cannot be read back, so every value comes from
+/// `window_settings`, which the tests check.
 pub fn app_settings(inputs: &PanelInputs) -> cosmic::app::Settings {
     let window = window_settings(inputs);
-    let resize_border = if window.resizable { Some(8.0) } else { None };
     cosmic::app::Settings::default()
         .size(window.size)
         .size_limits(Limits::NONE.min_width(1.0).min_height(1.0))
-        .resizable(resize_border)
+        .resizable(window.resize_border)
         .client_decorations(window.client_decorations)
         .transparent(window.transparent)
         .exit_on_close(window.exit_on_close)
@@ -328,6 +337,25 @@ mod tests {
             window_settings(&left).size,
             Size::new(48.0 + 24.0, 48.0 + 32.0)
         );
+    }
+
+    // On every panel edge and size, the window that the applet starts with
+    // asks for a resize band of zero width and is not resizable. A missing
+    // width would leave libcosmic's band of 8 pixels, and any width above
+    // zero would turn presses near the button's edges into resize requests.
+    #[test]
+    fn window_has_no_resize_band_on_any_edge() {
+        for anchor in [Anchor::Top, Anchor::Bottom, Anchor::Left, Anchor::Right] {
+            for size in [PanelSize::XS, PanelSize::M, PanelSize::XL] {
+                let settings = window_settings(&PanelInputs {
+                    size,
+                    anchor,
+                    ..PanelInputs::default()
+                });
+                assert_eq!(settings.resize_border, Some(0.0), "{anchor:?} {size:?}");
+                assert!(!settings.resizable, "{anchor:?} {size:?}");
+            }
+        }
     }
 
     // After the applet's setup, libcosmic draws no header bar, no window
