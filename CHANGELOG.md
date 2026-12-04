@@ -2,6 +2,46 @@
 
 The changes of each release of Sundog, the newest first.
 
+## 0.3.0
+
+What changed: a press on a day of the 5-day card, which opens its text
+forecast under the row, now also scrolls the popup at once by just enough
+to show the whole text; when the text is taller than the popup, its top
+goes to the top of the view. The popup does not move when the text is
+already in view, never scrolls up, and stays where it is for a second
+press on the same day, for "Back to now" and for an alert card. The "!"
+of an active alert on the panel icon now blinks every 2 seconds by
+default, instead of every 5. The setting "Alert mark on the panel"
+chooses the pace: "Blink every 1 s" to "Blink every 5 s", "Steady (no
+blink)" or "Off". The settings page and the About page no longer show the
+alerts at their top; the alerts stay on the main page of the popup. The
+chip of an alert now says what its level measures, for example
+"Severity: Moderate", in the same colours as before. The panel button no
+longer shows a resize pointer at its top, side or bottom edge, and a
+press anywhere on the button opens the popup; before, a press where that
+pointer showed did nothing. The popup shows no resize pointer either.
+Where a place gets no alerts, Enter on the focused crossed-out bell now
+keeps its note open until a second Enter, and the words of the note take
+the text colour of the card, so that they read well in the light and the
+dark theme.
+
+Files and formats: the setting alert_mark in the settings folder
+~/.config/cosmic/io.github.elalonde.sundog/v1/ takes the new values
+Blink(1) to Blink(5), the seconds between two changes of the mark, and
+its default is now Blink(2). The value SlowBlink of 0.2 is no longer
+written. The release has the bundle sundog-0.3.0.flatpak and the source
+archive sundog-0.3.0-source.tar.gz.
+
+Migration: none needed. The settings of 0.2 are read as they are, since
+the settings folder keeps its version 1. A mark set to slow blink in 0.2
+now blinks every 2 seconds, the new default; Steady and Off keep their
+meaning. A pace chosen in 0.3 reads in 0.2 as no choice, so that 0.2
+blinks slowly.
+
+Requested by: the maintainer, from daily use of 0.2.
+
+Units: 10 minor, 6 patch, 24 none
+
 ## 0.2.0
 
 What changed: the applet is now named Sundog in Add applet and in COSMIC
