@@ -254,6 +254,10 @@ pub struct Sundog {
     /// still drawn are kept, and the set is emptied when the popup opens,
     /// so that each opening starts with every card collapsed.
     expanded_alerts: BTreeSet<String>,
+    /// The coordinates of the current place as the last update left them,
+    /// so that the next update sees a change of place, whichever message
+    /// made it.
+    shown_place: Option<String>,
     /// Whether the line that stands for the alert cards after the second
     /// was pressed in the popup that is open now. It holds through every
     /// new computation and change of page, and the popup opens again with
@@ -582,12 +586,18 @@ impl cosmic::Application for Sundog {
         }
         // A note whose mark is gone, because the place now gets alerts or
         // another place is current, closes, so that a later mark does not
-        // come back with its note already open.
+        // come back with its note already open. A change of place closes it
+        // also when the new place has a mark as well: the words belong to
+        // the place they were opened on, and the new place's note opens
+        // only when the user asks for it.
         let marked = self
             .forecast_page
             .as_ref()
             .is_some_and(|page| page.alerts.unsupported.is_some());
-        if let Some(open) = self.popup.as_mut().filter(|_| !marked) {
+        let place = self.refresh.place().map(|place| place.text.clone());
+        let moved = place != self.shown_place;
+        self.shown_place = place;
+        if let Some(open) = self.popup.as_mut().filter(|_| !marked || moved) {
             open.no_alerts_note.close();
         }
         self.log_body();
@@ -751,6 +761,7 @@ impl Sundog {
             watched: None,
             last_watched: 0,
             expanded_alerts: BTreeSet::new(),
+            shown_place: None,
             all_alerts: false,
             expansions: popup::Expansions::default(),
             logged_body: None,

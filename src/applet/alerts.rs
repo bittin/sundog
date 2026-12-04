@@ -507,13 +507,17 @@ pub(super) const MARK_INSET: f32 = (MARK_SIZE - MARK_GLYPH as f32) / 2.0;
 /// The width of the note that opens under the mark.
 pub(super) const NOTE_WIDTH: f32 = 250.0;
 pub(super) const NOTE_SIZE: u16 = 12;
-/// The padding inside the note, above and below, and at the sides.
-pub(super) const NOTE_PADDING: [f32; 2] = [SPACE_XXXS, SPACE_XXS];
+/// The padding inside the note, above and below, and at the sides. The
+/// note is a small bubble of one or two lines that belongs to the mark,
+/// and it takes the design's own values: a step of the spacing scale
+/// would make it either cramped or as loose as a card.
+pub(super) const NOTE_PADDING: [f32; 2] = [6.0, 10.0];
 pub(super) const NOTE_RADIUS: f32 = 8.0;
 pub(super) const NOTE_BORDER: f32 = 1.0;
-/// The room between the mark and the note under it, the same as between a
-/// day's icon and its tooltip.
-pub(super) const NOTE_GAP: f32 = SPACE_XXXS;
+/// The room between the mark and the note under it, the design's own
+/// value for this bubble and not a step of the spacing scale, like its
+/// padding.
+pub(super) const NOTE_GAP: f32 = 6.0;
 
 /// The mark beside the name of a place that gets alerts from no provider: a
 /// round button with a crossed-out bell, whose tooltip says that the
@@ -551,7 +555,13 @@ pub(super) fn no_alerts_mark(mark: &popup::Unsupported, note: bool) -> Element<'
     // The note's left edge is placed so that its right edge meets the
     // mark's; the toolkit keeps it inside the popup.
     let under = cosmic::iced::Point::new(MARK_SIZE - NOTE_WIDTH, MARK_SIZE + NOTE_GAP);
-    let mut popover = widget::popover(watched).position(widget::popover::Position::Point(under));
+    // The note stays a plain popover, not a modal one: it covers nothing
+    // but its own box, so a press outside it closes it and also reaches
+    // what it lands on, and the user never spends a press on closing it.
+    // It holds no control either, so the keyboard focus stays on the mark.
+    let mut popover = widget::popover(watched)
+        .modal(false)
+        .position(widget::popover::Position::Point(under));
     if note {
         popover = popover
             .popup(no_alerts_note(mark.tooltip.clone()))

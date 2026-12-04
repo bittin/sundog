@@ -402,9 +402,11 @@ fn focus_messages(messages: &[Message]) -> Vec<bool> {
 // When it takes the focus it says so once, which opens its note, and when
 // it loses the focus it says so once, which closes it; an event with no
 // change of the focus says nothing. With its note open, the note is a box
-// 250 px wide, under the mark with a 4 px gap and right-aligned with it,
-// and holds the same words as the tooltip in 12 px text, 4 px from its top
-// and 8 px from its sides.
+// 250 px wide, under the mark with a 6 px gap and right-aligned with it,
+// and holds the same words as the tooltip in 12 px text, 6 px from its top
+// and bottom and 10 px from its sides. The open note holds nothing that
+// takes the focus: the mark is still the one widget that can, and it keeps
+// the focus while the note shows.
 #[test]
 fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
     let mark = london_mark();
@@ -436,16 +438,31 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
         bell.x + bell.width,
         "{note:?} {bell:?}"
     );
-    assert_eq!(note.y, bell.y + bell.height + 4.0, "{note:?} {bell:?}");
+    assert_eq!(note.y, bell.y + bell.height + 6.0, "{note:?} {bell:?}");
     assert_eq!(
         (words.x - note.x, words.y - note.y),
-        (8.0, 4.0),
+        (10.0, 6.0),
         "{words:?}"
     );
     assert!(
-        words.x + words.width <= note.x + note.width - 8.0,
+        words.x + words.width <= note.x + note.width - 10.0,
         "{words:?}"
     );
+    assert_eq!(
+        note.y + note.height,
+        words.y + words.height + 6.0,
+        "{note:?} {words:?}"
+    );
+
+    let mut ui = ui_of(forecast::header(&header, Some(&mark), true), &mut renderer);
+    let open = walk(&mut ui);
+    assert!(text_box(&open, &mark.tooltip).is_some());
+    assert_eq!(open.focusables.len(), 1);
+    ui.operate(&renderer, &mut SetFocus(true));
+    let focused = walk(&mut ui);
+    assert_eq!(focused.focusables.len(), 1);
+    assert_eq!(mark_in(&focused), mark_in(&open));
+    assert!(focused.focusables[0].1, "the mark keeps the focus");
 
     let sizes = super::tests::sizes_in(alerts::no_alerts_note(mark.tooltip.clone()), 250.0);
     assert_eq!(sizes, [(mark.tooltip.clone(), 12.0)]);
@@ -738,4 +755,109 @@ fn the_note_closes_when_the_mark_goes() {
         .settings_changed(back, crate::refresh::tests::at(20));
     let _ = applet.update(Message::Tick);
     assert!(!mark_and_note(&applet).1);
+}
+
+// With the note open on the forecast page of a place without alerts, the
+// pointer presses a button of the menu under the body. The note does not
+// hold the press for itself: the one press both closes the note and works
+// on the button, which shows the page it leads to. Back on the forecast
+// page, the note is closed.
+#[test]
+fn a_press_on_another_button_closes_the_note_and_works_at_once() {
+    let mut applet = london_applet();
+    press_mark(&mut applet);
+    let (mark, note) = mark_and_note(&applet);
+    assert!(note);
+
+    let drawn = seen(applet.popup_content(Page::Forecast));
+    let mut shown = None;
+    for (bounds, _) in drawn.focusables.iter().filter(|(b, _)| *b != mark) {
+        let sent = click(applet.popup_content(Page::Forecast), middle(bounds));
+        if let [Message::NoAlertsNoteClosed, Message::Show(page)] = sent[..] {
+            shown = Some((page, sent));
+            break;
+        }
+    }
+    let (page, sent) = shown.expect("a button of the menu works through the note");
+    assert_ne!(page, Page::Forecast);
+    for message in sent {
+        let _ = applet.update(message);
+    }
+    assert_eq!(applet.popup.map(|open| open.page), Some(page));
+    assert!(!applet.popup.unwrap().no_alerts_note.is_open());
+    let _ = applet.update(Message::Show(Page::Forecast));
+    assert!(!mark_and_note(&applet).1);
+}
+
+/// Makes `place` the current place, with the US alerts for places of
+/// other providers on or off, and lets the applet see it.
+fn move_to(applet: &mut Sundog, place: PlaceEntry, us_alerts: bool, seconds: u64) {
+    let settings = Settings {
+        latitude: Some(place.latitude),
+        longitude: Some(place.longitude),
+        place_name: place.name.clone(),
+        places: vec![place],
+        alerts_with_other_sources: us_alerts,
+        ..Settings::default()
+    };
+    let _ = applet
+        .refresh
+        .settings_changed(settings, crate::refresh::tests::at(seconds));
+    let _ = applet.update(Message::Tick);
+}
+
+/// Whether the forecast page of the open popup has the mark of a place
+/// without alerts.
+fn has_mark(applet: &Sundog) -> bool {
+    applet
+        .forecast_page
+        .as_ref()
+        .is_some_and(|page| page.alerts.unsupported.is_some())
+}
+
+// The note is open on London, a place without alerts. The current place
+// changes to Denver, whose forecast comes from the provider without
+// alerts and whose switch for the US alerts is off, so that it has the
+// mark as well: the note closes, as its words were about London, and it
+// stays closed on Denver through the next tick and while the mark keeps
+// the focus. A press opens Denver's note, and a change back to London
+// closes it again. Last, with the note open, Denver with the US weather
+// service becomes current, a place that gets alerts: the note closes and
+// stays closed.
+#[test]
+fn the_note_closes_at_every_change_of_place() {
+    let mut applet = london_applet();
+    let london = applet.refresh.settings().unwrap().places[0].clone();
+    let denver = PlaceEntry {
+        name: Some("Denver".to_owned()),
+        latitude: 39.74,
+        longitude: -104.99,
+        source: Some(OTHER.to_owned()),
+        area: Area::Inside,
+    };
+
+    let _ = applet.update(Message::NoAlertsMarkFocused(true));
+    assert!(mark_and_note(&applet).1);
+    move_to(&mut applet, denver.clone(), false, 10);
+    assert!(has_mark(&applet));
+    assert!(!mark_and_note(&applet).1, "the note of London stays behind");
+    let _ = applet.update(Message::Tick);
+    assert!(!mark_and_note(&applet).1);
+
+    press_mark(&mut applet);
+    assert!(mark_and_note(&applet).1);
+    move_to(&mut applet, london, true, 20);
+    assert!(has_mark(&applet));
+    assert!(!mark_and_note(&applet).1);
+
+    press_mark(&mut applet);
+    let us = PlaceEntry {
+        source: None,
+        ..denver
+    };
+    move_to(&mut applet, us, true, 30);
+    assert!(!has_mark(&applet));
+    assert!(!applet.popup.unwrap().no_alerts_note.is_open());
+    let _ = applet.update(Message::Tick);
+    assert!(!applet.popup.unwrap().no_alerts_note.is_open());
 }
