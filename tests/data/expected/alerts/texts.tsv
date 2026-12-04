@@ -19,6 +19,7 @@ time	"2026-11-24T23:00:00+00:60"	null
 time	"2026-11-24T23:00:00+23:59"	2026-11-23T23:01:00Z
 time	"2026-02-30T00:00:00Z"	null
 time	"2026-11-24T24:00:00Z"	null
+time	"2026-11-24T23:00:00-0600"	null
 level	"Extreme"	extreme
 level	"Severe"	severe
 level	"Moderate"	moderate

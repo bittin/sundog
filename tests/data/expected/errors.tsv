@@ -1,4 +1,5 @@
 file	status	error	retry_after_s	redirect_to
+nws/derived/forecast-max-age-word.json	200	none		
 nws/derived/forecast-no-daytime.json	200	data		
 nws/derived/forecast-no-text.json	200	none		
 nws/derived/forecast-overnight.json	200	none		
@@ -23,6 +24,8 @@ nws/derived/points-redirect-other-origin.json	301	service		https://example.com/p
 nws/derived/points-url-other-origin.json	200	data		
 nws/derived/unavailable-503-date-no-date.json	503	service		
 nws/derived/unavailable-503-date.json	503	service	120	
+nws/derived/unavailable-503-retry-2e32.json	503	service	86400	
+nws/derived/unavailable-503-retry-2e64.json	503	service	86400	
 nws/errors/gridpoint-unknown.json	404	service		
 nws/errors/points-five-decimals.json	301	redirect		https://api.weather.gov/points/39.7456,-104.9923
 nws/errors/points-outside-us.json	404	not_covered	86400	
