@@ -365,7 +365,7 @@ for n in nodes(json.load(sys.stdin)):
 	# shows, with where it comes from and, for a built-in file, the number of
 	# bytes the binary gives for it, which has to be the size of the file.
 	case "$name" in
-	plain | popup | settings | about | edges)
+	plain | popup | settings | about)
 		if ! grep -q "panel icon: unknown.svg, built in, $(icon_size unknown.svg) bytes\$" "$log"; then
 			lacking="the panel did not show the built-in unknown.svg"
 			return 0
@@ -470,7 +470,11 @@ press_edges() {
 	local log=$1 rect x y width height centre_x centre_y edge
 	local resize_request='xdg_toplevel#[0-9]+\.resize\('
 	local resize_shape='wp_cursor_shape_device_v1#[0-9]+\.set_shape\([0-9]+, (1[89]|2[0-9])\)'
-	local shown='popup shown: forecast$'
+	# The Wayland library writes each of its debug lines at once, but the
+	# applet writes its own lines in parts, so a debug line can land between
+	# the applet's text and the end of its line. The applet's line is found
+	# by its text alone, and the plain run already checks the panel icon.
+	local shown='popup shown: forecast'
 	rect=$(swaymsg -s "$ipc" -t get_tree -r | python3 -c '
 import json, sys
 app_id = sys.argv[1]

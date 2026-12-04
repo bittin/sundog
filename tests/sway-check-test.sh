@@ -222,7 +222,7 @@ fi
 # edge presses open nothing. Only that run sets WAYLAND_DEBUG, so the runs
 # before it still pass, and the check fails at the first edge, the top.
 edge_dead='[ -n "${WAYLAND_DEBUG:-}" ] || exec "$0"
-"$0" 2>&1 | sed -u "/popup shown: forecast\$/d"'
+"$0" 2>&1 | sed -u "/popup shown: forecast/d"'
 if reason=$("${broken_settle[@]}" "$check" sh -c "$edge_dead" "$applet" 2>&1 >/dev/null); then
 	fail "the check passes for an applet whose popup does not open at the edges"
 elif ! grep -q '^sway-check: run edges: the press at the top edge ([0-9]*,[0-9]*) did not open the popup' <<<"$reason"; then
