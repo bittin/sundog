@@ -40,22 +40,18 @@ pub const HOURLY: [&str; 10] = [
     "snowfall",
 ];
 
-/// The values of each day. The rain total, the sun times and the UV index
-/// are asked and checked like the others although the model does not use
-/// them, so that the request stays the one that the service's own counting
-/// of calls was reckoned for.
-pub const DAILY: [&str; 11] = [
+/// The values of each day, only those that a daily entry of the model
+/// reads. The service counts a request as one call for each ten values it
+/// asks, so a value that nothing shows would only spend the free quota;
+/// the sun times stay the applet's own reckoning.
+pub const DAILY: [&str; 7] = [
     "weather_code",
     "temperature_2m_max",
     "temperature_2m_min",
     "precipitation_probability_max",
-    "precipitation_sum",
     "snowfall_sum",
     "wind_speed_10m_max",
     "wind_gusts_10m_max",
-    "sunrise",
-    "sunset",
-    "uv_index_max",
 ];
 
 /// How long an answer stays fresh, whatever its headers say. It is a

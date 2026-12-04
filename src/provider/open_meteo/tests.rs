@@ -153,6 +153,66 @@ fn a_cold_round_asks_the_one_url_of_each_place_with_two_headers() {
     ));
 }
 
+// The request of a cold round of each recorded place asks exactly the
+// seven daily values that a daily entry of the model reads, in this order,
+// and none of the four that the service also offers and nothing shows: the
+// rain total, the two sun times and the UV index. Each recorded answer,
+// whose daily lists are only those seven, still reads.
+#[test]
+fn a_cold_round_asks_only_the_seven_daily_values_that_the_model_reads() {
+    let seven = [
+        "weather_code",
+        "temperature_2m_max",
+        "temperature_2m_min",
+        "precipitation_probability_max",
+        "snowfall_sum",
+        "wind_speed_10m_max",
+        "wind_gusts_10m_max",
+    ];
+    for (name, latitude, longitude) in PLACES {
+        let file = format!("om/{name}/forecast");
+        let place = Place::new(latitude, longitude);
+        let mut cache = MemoryCache::new();
+        cache.set_place(&place.text);
+        let recorded_url = recorded(&file).meta["url"].clone();
+        let scenario = scenario(&[(&recorded_url, &file)]);
+        let result = round(Some(&scenario), &mut cache, &place, date_of(&file));
+        assert!(result.is_ok(), "{name}: {result:?}");
+        let asked = &scenario.asked()[0].url;
+        assert_eq!(asked, &recorded_url, "{name}");
+        let daily = asked
+            .split('&')
+            .find_map(|parameter| parameter.strip_prefix("daily="))
+            .unwrap();
+        assert_eq!(daily.split(',').collect::<Vec<_>>(), seven, "{name}");
+        for unread in ["precipitation_sum", "sunrise", "sunset", "uv_index_max"] {
+            assert!(!asked.contains(unread), "{name}: {unread}");
+        }
+        let body: serde_json::Value = serde_json::from_slice(&recorded(&file).body).unwrap();
+        let mut lists: Vec<&str> = body["daily"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .filter(|key| *key != "time")
+            .collect();
+        lists.sort_unstable();
+        let mut want = seven.to_vec();
+        want.sort_unstable();
+        assert_eq!(lists, want, "{name}");
+    }
+
+    // The check asks for each of the seven: the Denver answer without its
+    // daily snowfall is a data error and is not kept.
+    let file = "om/derived/missing-variable";
+    let body: serde_json::Value = serde_json::from_slice(&recorded(file).body).unwrap();
+    assert!(body["daily"].get("snowfall_sum").is_none());
+    let mut cache = MemoryCache::new();
+    let (result, _) = round_with(file, &denver(), date_of(DENVER), &mut cache);
+    assert!(matches!(result, Err(ProviderError::Data(_))), "{result:?}");
+    assert!(cache.get(&url(&denver())).is_none());
+}
+
 // Each recorded answer, asked by a round of Denver an hour after the
 // Denver answer was kept, gives its row of the error table: no error for a
 // 200 that reads, `data` for one that does not, `service` with its status
