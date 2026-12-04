@@ -1,16 +1,18 @@
 case	setting	active	viewed	mark
-no-alert	SlowBlink	[]	[]	null
-severe-new	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"]]	[]	{"level": "severe", "badge": "#E5484D", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog001.001.1"]}
-extreme-new	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "extreme"]]	[]	{"level": "extreme", "badge": "#E5484D", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog001.001.1"]}
-severe-viewed	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"]]	["urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "severe", "badge": "#E5484D", "frames": "steady", "unviewed": []}
-moderate-new	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	[]	{"level": "moderate", "badge": "#E9A90F", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog002.001.1"]}
-minor-new	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog003.001.1", "minor"]]	[]	{"level": "minor", "badge": "#8A8A8A", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog003.001.1"]}
-unknown-new	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog004.001.1", "unknown"]]	[]	{"level": "unknown", "badge": "#8A8A8A", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog004.001.1"]}
-two-one-viewed	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"], ["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	["urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "severe", "badge": "#E5484D", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog002.001.1"]}
-two-both-viewed	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"], ["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	["urn:oid:2.49.0.1.840.0.sundog002.001.1", "urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "severe", "badge": "#E5484D", "frames": "steady", "unviewed": []}
-viewed-id-not-active	SlowBlink	[["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	["urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "moderate", "badge": "#E9A90F", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog002.001.1"]}
+no-alert	Blink(2)	[]	[]	null
+severe-new	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"]]	[]	{"level": "severe", "badge": "#E5484D", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog001.001.1"]}
+extreme-new	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "extreme"]]	[]	{"level": "extreme", "badge": "#E5484D", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog001.001.1"]}
+severe-viewed	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"]]	["urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "severe", "badge": "#E5484D", "frames": "steady", "unviewed": []}
+moderate-new	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	[]	{"level": "moderate", "badge": "#E9A90F", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog002.001.1"]}
+minor-new	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog003.001.1", "minor"]]	[]	{"level": "minor", "badge": "#8A8A8A", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog003.001.1"]}
+unknown-new	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog004.001.1", "unknown"]]	[]	{"level": "unknown", "badge": "#8A8A8A", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog004.001.1"]}
+two-one-viewed	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"], ["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	["urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "severe", "badge": "#E5484D", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog002.001.1"]}
+two-both-viewed	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"], ["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	["urn:oid:2.49.0.1.840.0.sundog002.001.1", "urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "severe", "badge": "#E5484D", "frames": "steady", "unviewed": []}
+viewed-id-not-active	Blink(2)	[["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	["urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "moderate", "badge": "#E9A90F", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog002.001.1"]}
 steady-new	Steady	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"]]	[]	{"level": "severe", "badge": "#E5484D", "frames": "steady", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog001.001.1"]}
 steady-viewed	Steady	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"]]	["urn:oid:2.49.0.1.840.0.sundog001.001.1"]	{"level": "severe", "badge": "#E5484D", "frames": "steady", "unviewed": []}
 off-new	Off	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"]]	[]	{"level": "severe", "badge": "#E5484D", "frames": "plain", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog001.001.1"]}
 off-viewed	Off	[["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	["urn:oid:2.49.0.1.840.0.sundog002.001.1"]	{"level": "moderate", "badge": "#E9A90F", "frames": "plain", "unviewed": []}
 no-alert-steady	Steady	[]	["urn:oid:2.49.0.1.840.0.sundog001.001.1"]	null
+blink-1-new	Blink(1)	[["urn:oid:2.49.0.1.840.0.sundog001.001.1", "severe"]]	[]	{"level": "severe", "badge": "#E5484D", "frames": "blink", "unviewed": ["urn:oid:2.49.0.1.840.0.sundog001.001.1"]}
+blink-5-viewed	Blink(5)	[["urn:oid:2.49.0.1.840.0.sundog002.001.1", "moderate"]]	["urn:oid:2.49.0.1.840.0.sundog002.001.1"]	{"level": "moderate", "badge": "#E9A90F", "frames": "steady", "unviewed": []}

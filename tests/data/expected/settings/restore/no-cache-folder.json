@@ -47,7 +47,7 @@
     "refresh_minutes": 15,
     "clock": "System",
     "decimal_mark": "System",
-    "alert_mark": "SlowBlink",
+    "alert_mark": "Blink(2)",
     "new_place_source": null,
     "alerts_with_other_sources": true
   },
@@ -68,7 +68,7 @@
       "refresh_minutes": 15,
       "clock": "System",
       "decimal_mark": "System",
-      "alert_mark": "SlowBlink",
+      "alert_mark": "Blink(2)",
       "new_place_source": null,
       "alerts_with_other_sources": true
     },
