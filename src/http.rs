@@ -79,14 +79,20 @@ impl Response {
     /// answer's own `Date`, so that a wrong local clock does not change the
     /// wait. A date in the past gives 0; a header that does not read, or a
     /// date without a `Date` to read it against, gives no wait.
+    ///
+    /// Every wait is cut to the longest wait the applet keeps to, one day.
+    /// A number of seconds too large for an integer is still a long wait,
+    /// so it gives that day too: reading it as no wait, or cutting its
+    /// digits to fit, would let the applet ask again at once.
     pub fn retry_after(&self) -> Option<i64> {
+        const LONGEST: i64 = crate::schedule::MAX_ERROR_WAIT_SECONDS as i64;
         let value = self.header("retry-after")?.trim();
         if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
-            return value.parse::<u32>().ok().map(i64::from);
+            return Some(value.parse::<i64>().map_or(LONGEST, |s| s.min(LONGEST)));
         }
         let until = crate::time::parse_http_date(value)?;
         let date = crate::time::parse_http_date(self.header("date")?)?;
-        Some(until.seconds_since(date).max(0))
+        Some(until.seconds_since(date).clamp(0, LONGEST))
     }
 }
 

@@ -122,6 +122,12 @@ impl Kind {
 /// How long an answer stays fresh, in seconds, from its headers: no time at
 /// all when `Cache-Control` forbids keeping it, else its `max-age`, else
 /// the time from its `Date` to its `Expires`, else the default of its kind.
+///
+/// A `max-age` counts only when its value is ASCII digits. Any other value,
+/// such as a word, nothing, or a negative or signed number, is read as if
+/// the directive were absent, so the `Expires` of the answer still gives
+/// its lifetime: reading such a value as 0 would ask the same URL again at
+/// every round.
 pub fn lifetime(kind: Kind, response: &Response) -> i64 {
     if let Some(control) = response.header("cache-control") {
         let directives: Vec<(String, Option<&str>)> = control
@@ -139,7 +145,11 @@ pub fn lifetime(kind: Kind, response: &Response) -> i64 {
         }
         let max_age = directives.iter().find_map(|(name, value)| {
             let digits = value.filter(|_| name == "max-age")?.trim_matches('"');
-            digits.parse::<u32>().ok()
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            // A number too large to hold is a very long lifetime, not none.
+            Some(digits.parse::<u32>().unwrap_or(u32::MAX))
         });
         if let Some(seconds) = max_age {
             return i64::from(seconds);
