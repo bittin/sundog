@@ -9,10 +9,12 @@
 
 use crate::provider::Condition;
 
-/// Each code that the service documents, with its condition and words.
-/// No code gives the general severe condition: a heavy thunderstorm is a
-/// forecast, not a warning, and the severe icon beside a service that has
-/// no alerts could be taken for one.
+/// The codes that this provider maps, 29 of them, each with its condition
+/// and words. The list is this table, not whatever the service may send:
+/// a code that is not here gives an unknown condition. No code gives the
+/// general severe condition: a heavy thunderstorm is a forecast, not a
+/// warning, and the severe icon beside a service that has no alerts could
+/// be taken for one.
 const TABLE: [(i64, Condition, &str); 29] = [
     (0, Condition::Clear, "Clear"),
     (1, Condition::MostlyClear, "Mostly clear"),
