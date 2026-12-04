@@ -109,8 +109,9 @@ impl Popup {
     }
 
     /// Lays out the shown page, runs the widget operations of `task` on it,
-    /// draws a frame, and hands the messages of the frame to the applet.
-    fn frame(&mut self, task: Task<Message>) {
+    /// draws a frame, and hands the messages of the frame to the applet. It
+    /// gives the body's offset after each of those operations.
+    fn frame(&mut self, task: Task<Message>) -> Vec<f32> {
         let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
         let page = self.page();
         let cache = self.cache.take().unwrap_or_default();
@@ -120,7 +121,7 @@ impl Popup {
             cache,
             &mut renderer,
         );
-        run(task, &mut ui);
+        let offsets = run(task, &mut ui);
         let redraw = Event::Window(window::Event::RedrawRequested(
             cosmic::iced::core::time::Instant::now(),
         ));
@@ -138,11 +139,20 @@ impl Popup {
                 let _ = self.applet.update(message);
             }
         }
+        offsets
     }
 
     fn send(&mut self, message: Message) {
         let task = self.applet.update(message);
         self.frame(task);
+    }
+
+    /// Sends `message` as `send` does and gives the body's offset after
+    /// each widget operation that it asked for. A step whose offset a
+    /// later step puts back shows here, though not in the page after it.
+    fn send_watching(&mut self, message: Message) -> Vec<f32> {
+        let task = self.applet.update(message);
+        self.frame(task)
     }
 
     /// The forecast page as it stands now.
@@ -172,12 +182,13 @@ impl Popup {
     }
 }
 
-/// Runs the widget operations that `task` asks for on `ui`.
-fn run(task: Task<Message>, ui: &mut Ui<'_>) {
+/// Runs the widget operations that `task` asks for on `ui`, in the order
+/// the task hands them out, and gives the body's offset after each one.
+fn run(task: Task<Message>, ui: &mut Ui<'_>) -> Vec<f32> {
     use cosmic::iced::futures::StreamExt;
 
     let Some(stream) = cosmic::iced::runtime::task::into_stream(task) else {
-        return;
+        return Vec::new();
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
@@ -186,11 +197,16 @@ fn run(task: Task<Message>, ui: &mut Ui<'_>) {
         .unwrap();
     let actions: Vec<_> = runtime.block_on(stream.collect());
     let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+    let mut offsets = Vec::new();
     for action in actions {
         if let Action::Widget(mut operation) = action {
             ui.operate(&renderer, operation.as_mut());
+            let mut found = Found::default();
+            ui.operate(&renderer, &mut found);
+            offsets.push(found.offset);
         }
     }
+    offsets
 }
 
 type Task<T> = cosmic::Task<cosmic::Action<T>>;
@@ -349,9 +365,10 @@ fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
 // The Denver forecast at the popup's largest height, Friday pressed, and
 // then the body scrolled back to the top by hand, so that Friday's text
 // part ends below the view. Settings and `Back`, then About and `Back`,
-// each bring the page back with the body at the top as the user left it:
-// the return puts back the kept offset and does not bring the text part
-// into view again, which here would move the body down.
+// each bring the page back with the body at the top as the user left it,
+// and no step of the return moves it from there: the return puts back
+// the kept offset and does not bring the text part into view again, which
+// here would move the body down, even if a later step put it back.
 #[test]
 fn the_page_comes_back_with_the_text_part_out_of_view_as_left() {
     let mut popup = Popup::new(open_applet(), room_at_cap());
@@ -369,7 +386,12 @@ fn the_page_comes_back_with_the_text_part_out_of_view_as_left() {
     for other in [Page::Settings, Page::About] {
         popup.send(Message::Show(other));
         assert_eq!(popup.page(), other);
-        popup.send(Message::Show(Page::Forecast));
+        let steps = popup.send_watching(Message::Show(Page::Forecast));
+        assert!(!steps.is_empty(), "the return scrolls nothing");
+        assert!(
+            steps.iter().all(|offset| offset.abs() <= MEASURED),
+            "after {other:?}, the body at each step: {steps:?}"
+        );
         assert_eq!(page_of(&popup.applet).pressed, Some(friday));
         let back = popup.look();
         assert!(back.offset.abs() <= MEASURED, "after {other:?}: {back:?}");
