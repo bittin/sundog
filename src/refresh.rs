@@ -968,12 +968,21 @@ impl Refresh {
     }
 
     /// An error of the service that answers the area, of an area check or
-    /// of a forecast round of the current place, that asks for a wait
-    /// holds back every area check until the wait ends, at most a day.
-    /// A change of place ends the hold.
+    /// of a forecast round of the current place, whose answer asks for a
+    /// wait in its `Retry-After` holds back every area check until the
+    /// wait ends, at most a day. A change of place ends the hold.
+    ///
+    /// Only that service error counts: a place that the service does not
+    /// cover also carries a wait, but it is how long that answer holds for
+    /// that one place, not a pause of the service, and it must not stop
+    /// the checks of the other places for a day.
     fn area_failed(&mut self, error: &ProviderError, now: Clocks) {
-        if let Some(seconds) = error.wait_seconds() {
-            let seconds = u64::try_from(seconds).unwrap_or(0);
+        if let ProviderError::Service {
+            wait_seconds: Some(seconds),
+            ..
+        } = error
+        {
+            let seconds = u64::try_from(*seconds).unwrap_or(0);
             self.area_wait_until =
                 Some(now.boot + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS)));
         }

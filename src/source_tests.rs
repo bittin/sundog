@@ -1128,6 +1128,40 @@ fn a_change_of_place_ends_the_hold_of_the_checks() {
     assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, boulder.as_str()]);
 }
 
+// Only a wait that the service asked for in its Retry-After holds back the
+// area checks. Before Denver's first round, the hold is handed a place
+// that the US service does not cover, whose error also carries a wait of
+// a day: that wait is no pause of the service, so the end of the round
+// asks Leadville and Boulder. A 429 with a Retry-After of 60 s handed the
+// same way holds both checks back. The error goes to the hold directly
+// because a round meets a place that is not covered only when that place
+// is in no entry of the list.
+#[test]
+fn only_a_wait_from_retry_after_holds_back_the_checks() {
+    let boulder = boulder_points();
+    let round_after = |error: ProviderError| {
+        let (mut refresh, turns) = refresh_in_turns();
+        let scenario = turns.serve(&denver_round(DENVER[1].1, DENVER_ALERTS.1, &boulder));
+        let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
+        refresh.area_failed(&error, at(0));
+        let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+        (ran, asked_an_area(&scenario, &boulder))
+    };
+
+    let (ran, asked) = round_after(ProviderError::NotCovered {
+        wait_seconds: 86400,
+    });
+    assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
+    assert!(asked);
+
+    let (ran, asked) = round_after(ProviderError::Service {
+        status: 429,
+        wait_seconds: Some(60),
+    });
+    assert_eq!(ran, ["load", "round", "alerts"]);
+    assert!(!asked);
+}
+
 /// Runs one round of Denver inside the US service's area, with its cache
 /// files in a new folder named `name`, so that the files of the US service
 /// are there as a round leaves them. Gives the folder.
