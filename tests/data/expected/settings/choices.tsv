@@ -17,3 +17,15 @@ decimal_mark	Point	point	System settings · 0.6 | 0.6 | 0,6	1	point
 decimal_mark	Point	comma	System settings · 0,6 | 0.6 | 0,6	1	point
 decimal_mark	Comma	point	System settings · 0.6 | 0.6 | 0,6	2	comma
 decimal_mark	Comma	comma	System settings · 0,6 | 0.6 | 0,6	2	comma
+alert_mark	Blink(1)	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	0	Blink(1)
+alert_mark	Blink(2)	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	1	Blink(2)
+alert_mark	Blink(3)	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	2	Blink(3)
+alert_mark	Blink(4)	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	3	Blink(4)
+alert_mark	Blink(5)	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	4	Blink(5)
+alert_mark	Steady	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	5	Steady
+alert_mark	Off	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	6	Off
+alert_mark	-	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	1	Blink(2)
+alert_mark	SlowBlink	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	1	Blink(2)
+alert_mark	Blink(0)	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	5	Steady
+alert_mark	Blink( 3 )	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	2	Blink(3)
+alert_mark	Blink(6)	-	Blink every 1 s | Blink every 2 s | Blink every 3 s | Blink every 4 s | Blink every 5 s | Steady (no blink) | Off	1	Blink(2)
