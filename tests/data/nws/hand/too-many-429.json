@@ -1,0 +1,8 @@
+{
+    "correlationId": "00000002",
+    "title": "Too Many Requests",
+    "type": "https://api.weather.gov/problems/TooManyRequests",
+    "status": 429,
+    "detail": "Too many requests have been made. Wait before you ask again.",
+    "instance": "https://api.weather.gov/requests/00000002"
+}

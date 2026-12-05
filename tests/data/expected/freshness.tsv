@@ -8,6 +8,8 @@ nws/denver/observation-kbjc.json	observation	200	194
 nws/denver/observation-kbkf.json	observation	200	132
 nws/denver/points.json	points	200	53674
 nws/denver/stations.json	stations	200	77304
+nws/derived/forecast-max-age-2-days.json	forecast	200	86400
+nws/derived/forecast-max-age-2e64.json	forecast	200	86400
 nws/derived/forecast-max-age-empty.json	forecast	200	1800
 nws/derived/forecast-max-age-negative.json	forecast	200	1800
 nws/derived/forecast-max-age-word.json	forecast	200	1800
@@ -43,6 +45,7 @@ nws/errors/points-outside-us.json	points	404	86400
 nws/errors/points-trailing-zero.json	points	200	86400
 nws/hand/forecast-truncated.json	forecast	200	3600
 nws/hand/server-error-500.json	forecast	500	0
+nws/hand/too-many-429.json	forecast	429	0
 nws/hand/unavailable-503.json	hourly	503	0
 nws/leadville/forecast.json	forecast	200	3600
 nws/leadville/griddata.json	griddata	200	3600

@@ -1,0 +1,8 @@
+status: 429
+source: handwritten
+kind: forecast
+url: https://api.weather.gov/gridpoints/BOU/63,62/forecast
+content-type: application/problem+json
+date: Tue, 24 Nov 2026 01:40:00 GMT
+cache-control: private, no-cache
+retry-after: 600

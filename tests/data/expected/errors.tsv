@@ -1,4 +1,6 @@
 file	status	error	retry_after_s	redirect_to
+nws/derived/forecast-max-age-2-days.json	200	none		
+nws/derived/forecast-max-age-2e64.json	200	none		
 nws/derived/forecast-max-age-empty.json	200	none		
 nws/derived/forecast-max-age-negative.json	200	none		
 nws/derived/forecast-max-age-word.json	200	none		
@@ -35,4 +37,5 @@ nws/errors/points-trailing-zero.json	200	none
 nws/hand/forecast-truncated.json	200	data		
 nws/hand/server-error-500.json	500	service		
 nws/hand/timeout.json	timeout	network		
+nws/hand/too-many-429.json	429	service	600	
 nws/hand/unavailable-503.json	503	service	120	
