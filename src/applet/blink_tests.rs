@@ -2,7 +2,9 @@
 //! button shows over time for each period, the timer that drives them, and
 //! the list `Alert mark on the panel` that chooses the period.
 
-use super::tests::{at, denver_applet, drawn_frame, run_task, set_wall, settings_files};
+use super::tests::{
+    at, denver_applet, drawn_frame, run_task, set_wall, set_wall_millis, settings_files,
+};
 use super::*;
 use crate::config::AlertMark;
 use cosmic::Application;
@@ -39,8 +41,15 @@ fn blink_timers(applet: &Sundog) -> Vec<i64> {
 /// from `start` on, with the alert mark `mark` applied as the settings
 /// page applies a choice.
 fn blinking_applet(mark: AlertMark, start: Time) -> Sundog {
+    blinking_from(mark, start.unix() * 1000)
+}
+
+/// The applet of `blinking_applet`, whose blink begins at `millis`
+/// milliseconds since the epoch, which may fall inside a second.
+fn blinking_from(mark: AlertMark, millis: i64) -> Sundog {
     let (mut applet, _) = denver_applet();
-    set_wall(start);
+    set_wall_millis(millis);
+    let start = Time::from_unix(millis.div_euclid(1000));
     let _ = applet.update(Message::AlertMark(mark));
     let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", start);
     applet.refresh.hold_alerts(Some(alerts), None);
@@ -62,8 +71,8 @@ fn frame_at(applet: &mut Sundog, start: Time, second: i64) -> Frame {
 // still at 1 s, plain at 2 s and badged at 4 s; a blink of 5 s is badged at
 // 0 s, plain at 5 s and badged at 10 s; a blink of 1 s is plain at 1 s and
 // badged at 2 s. The one timer of the blink has the period of the setting.
-// The test clock counts whole seconds, so 1 s is the last moment before
-// the first change of a blink of 2 s.
+// This test looks at whole seconds only; the test after it looks at the
+// last millisecond before each change.
 #[test]
 fn each_period_shows_each_frame_for_that_many_seconds() {
     let start = at("2026-11-24T20:36:49Z");
@@ -103,6 +112,37 @@ fn each_period_shows_each_frame_for_that_many_seconds() {
                 "a blink of {seconds} s at {second} s"
             );
         }
+    }
+}
+
+// A blink that begins inside a second shows each frame for its whole
+// period, to the millisecond. A blink of 1 s that begins 990 ms into a
+// second is still badged 999 ms later and plain at 1000 ms, then plain at
+// 1999 ms and badged again at 2000 ms. A blink of 2 s that begins 400 ms
+// into a second is badged until 1999 ms and plain from 2000 ms. A frame
+// worked out in whole seconds would change at the next whole second, up to
+// a second early, so each frame before an edge would already be the next.
+#[test]
+fn each_frame_changes_at_its_period_from_the_start_and_not_before() {
+    let start = at("2026-11-24T20:36:49Z").unix() * 1000;
+    let cases: [(u8, i64, i64, Frame); 6] = [
+        (1, 990, 999, Frame::Badged),
+        (1, 990, 1000, Frame::Plain),
+        (1, 990, 1999, Frame::Plain),
+        (1, 990, 2000, Frame::Badged),
+        (2, 400, 1999, Frame::Badged),
+        (2, 400, 2000, Frame::Plain),
+    ];
+    for (seconds, offset, after, frame) in cases {
+        let began = start + offset;
+        let mut applet = blinking_from(AlertMark::Blink(seconds), began);
+        set_wall_millis(began + after);
+        let _ = applet.update(Message::Blink);
+        assert_eq!(
+            drawn_frame(&applet),
+            frame,
+            "a blink of {seconds} s from {offset} ms, {after} ms later"
+        );
     }
 }
 

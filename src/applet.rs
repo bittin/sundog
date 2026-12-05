@@ -210,6 +210,10 @@ pub struct Sundog {
     /// the tests set a clock of their own to move time past the end of an
     /// hour or across a sunrise.
     wall: fn() -> Time,
+    /// The same wall clock in milliseconds, which only the blink of the
+    /// alert mark reads. The tests read it from their own clock, which
+    /// they move to either side of the change of a frame.
+    wall_millis: fn() -> i64,
     /// The weather icon that the panel showed last, so that the log tells
     /// of each change once.
     shown_icon: std::cell::Cell<Option<view::Icon>>,
@@ -444,14 +448,17 @@ pub enum Message {
     Blink,
 }
 
-/// The blink of the alert mark: the moment it began and how long each
-/// frame shows, from the setting. The badged frame shows in the first
-/// period from `since`, the plain one in the next, and so on, so that a
-/// new alert shows its "!" at once and a change of the icon or the level
-/// keeps the cycle where it is.
+/// The blink of the alert mark: the moment it began, in milliseconds of
+/// the wall clock, and how long each frame shows, from the setting. The
+/// badged frame shows in the first period from `since`, the plain one in
+/// the next, and so on, so that a new alert shows its "!" at once and a
+/// change of the icon or the level keeps the cycle where it is. The start
+/// is kept to the millisecond so that each frame shows for its whole
+/// period: in whole seconds, a frame of a blink of 1 s could change early
+/// at any redraw, or show for 2 s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BlinkCycle {
-    since: Time,
+    since: i64,
     seconds: i64,
 }
 
@@ -557,7 +564,7 @@ impl cosmic::Application for Sundog {
         self.blink = match (seconds, self.blink) {
             (Some(seconds), Some(cycle)) if cycle.seconds == seconds => Some(cycle),
             (Some(seconds), _) => Some(BlinkCycle {
-                since: now,
+                since: (self.wall_millis)(),
                 seconds,
             }),
             (None, _) => None,
@@ -707,7 +714,7 @@ impl cosmic::Application for Sundog {
         if self.shown_icon.replace(Some(shown.icon)) != Some(shown.icon) {
             crate::log(&format!("panel icon: {}", shown.icon.describe()));
         }
-        let frame = self.frame(shown.mark.as_ref(), now);
+        let frame = self.frame(shown.mark.as_ref());
         #[cfg(test)]
         self.shown_frame.set(Some(frame));
         let badged = match (frame, &shown.mark) {
@@ -783,6 +790,12 @@ impl Sundog {
             system_zone: None,
             forecast_page: None,
             wall: Time::now,
+            #[cfg(not(test))]
+            wall_millis: crate::time::now_millis,
+            // Every test applet reads the blink from the clock that the
+            // tests move, also one that sets a wall clock of its own.
+            #[cfg(test)]
+            wall_millis: tests::test_wall_millis,
             shown_icon: std::cell::Cell::new(None),
             geocoder: geocoder::geocoder(),
             settings_page: SettingsPage::default(),
@@ -1261,10 +1274,10 @@ impl Sundog {
         view::mark_at(&state, unsupported, now).map(|mark| mark.frames)
     }
 
-    /// The frame that the button shows at `now` for `mark`. While it
-    /// blinks, the badged frame comes first: in the first period from the
-    /// start of the blink, then in every other period.
-    fn frame(&self, mark: Option<&view::Mark>, now: Time) -> Frame {
+    /// The frame that the button shows now for `mark`. While it blinks,
+    /// the badged frame comes first: in the first period from the start of
+    /// the blink, then in every other period.
+    fn frame(&self, mark: Option<&view::Mark>) -> Frame {
         match mark.map(|mark| mark.frames) {
             None | Some(Frames::Plain) => Frame::Plain,
             Some(Frames::Steady) => Frame::Badged,
@@ -1272,9 +1285,8 @@ impl Sundog {
                 let Some(cycle) = self.blink else {
                     return Frame::Badged;
                 };
-                let periods = now
-                    .seconds_since(cycle.since)
-                    .div_euclid(cycle.seconds.max(1));
+                let periods = ((self.wall_millis)() - cycle.since)
+                    .div_euclid(cycle.seconds.max(1).saturating_mul(1000));
                 if periods.rem_euclid(2) == 0 {
                     Frame::Badged
                 } else {
@@ -2359,17 +2371,26 @@ mod tests {
     }
 
     thread_local! {
-        /// The wall clock of `test_wall`, in seconds since the epoch. Each
-        /// test thread has its own, so tests that move it do not meet.
+        /// The wall clock of `test_wall` and `test_wall_millis`, in
+        /// milliseconds since the epoch. Each test thread has its own, so
+        /// tests that move it do not meet.
         static WALL: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
     }
 
     pub(super) fn test_wall() -> Time {
-        Time::from_unix(WALL.with(std::cell::Cell::get))
+        Time::from_unix(test_wall_millis().div_euclid(1000))
+    }
+
+    pub(super) fn test_wall_millis() -> i64 {
+        WALL.with(std::cell::Cell::get)
     }
 
     pub(super) fn set_wall(time: Time) {
-        WALL.with(|wall| wall.set(time.unix()));
+        set_wall_millis(time.unix() * 1000);
+    }
+
+    pub(super) fn set_wall_millis(millis: i64) {
+        WALL.with(|wall| wall.set(millis));
     }
 
     /// The forecast page of the open popup, as it would be drawn now.

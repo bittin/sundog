@@ -39,12 +39,19 @@ impl Time {
 
     /// The current wall-clock time.
     pub fn now() -> Time {
-        let since = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        Time(since)
+        Time(now_millis().div_euclid(1000))
     }
+}
+
+/// The current wall-clock time in milliseconds since the epoch. The blink
+/// of the alert mark reads it: its frames change on the timer of the blink,
+/// which runs from the moment the blink began, and a reading in whole
+/// seconds would move a change of frame by up to a second from that timer.
+pub fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }
 
 /// Written in UTC as `YYYY-MM-DDTHH:MM:SSZ`, the form of the expected files.
