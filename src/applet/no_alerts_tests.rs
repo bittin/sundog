@@ -220,14 +220,12 @@ fn text_box(seen: &Seen, words: &str) -> Option<Rectangle> {
 // forecast page is drawn. In the cases of a place that gets alerts from no
 // provider, and in those alone, the header has the round mark of 28 px
 // with a bell of 16 px; a pointer that rests on the bell brings up a
-// tooltip under it with the
-// expected statement of the case. The switch here is the setting
-// `alerts_with_other_sources`, which lets a place in the United States
-// whose forecast comes from another provider still get the US alerts; the
-// statement of a US place with that switch off says so. In every other
-// case, a place with
-// alerts, with an alert error, with no forecast provider or with no place,
-// the page has no such mark.
+// tooltip under it with the expected statement of the case. The switch
+// here is the setting `alerts_with_other_sources`, which lets a place in
+// the United States whose forecast comes from another provider still get
+// the US alerts; the statement of a US place with that switch off says
+// so. In every other case, a place with alerts, with an alert error, with
+// no forecast provider or with no place, the page has no such mark.
 #[test]
 fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
     let names = case_names();

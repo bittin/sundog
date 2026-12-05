@@ -21,7 +21,7 @@ const CHIP_TEXTS: [&str; 5] = [
     "Severity: Unknown",
 ];
 
-/// The width of the content of a card in the popup.
+/// The width of a card in the popup's body.
 const CARD_WIDTH: f32 = 416.0;
 
 fn at(text: &str) -> Time {
