@@ -1,6 +1,6 @@
 case	offset	view	top	bottom	new
-denver-friday	0	687.2	643	760	72.8
-denver-saturday-after-friday	72.8	687.2	643	760	72.8
+denver-friday	0	695.2	655	772	76.8
+denver-saturday-after-friday	76.8	695.2	655	772	76.8
 inside-view	100	400	150	300	100
 bottom-at-view-bottom	0	400	300	400	0
 one-px-below	0	400	300	401	1
