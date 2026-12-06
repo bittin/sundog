@@ -1235,3 +1235,176 @@ fn no_usable_point_file_at_start_removes_every_cache_file() {
     drive_at(&mut refresh, round, at(0), wall);
     assert_eq!(scenario.urls()[0], POINTS);
 }
+
+/// Checks the refresh right after the loss of a job at `now`, where `next`
+/// is what the loss handed out: the memory cache keeps nothing of `url`,
+/// since the lost job took the cache with it, and a round either starts
+/// at once, with that empty cache, or is due later.
+fn after_loss(refresh: &Refresh, next: Option<Job>, now: Clocks, url: &str, label: &str) {
+    match next {
+        Some(job) => {
+            assert!(matches!(job.work, Work::Round), "{label}: {job:?}");
+            assert!(job.cache.get(url).is_none(), "{label}");
+        }
+        None => {
+            assert!(refresh.idle(), "{label}");
+            assert!(refresh.kept(url).is_none(), "{label}");
+            assert!(refresh.due(now).is_some(), "{label}: no round is due");
+        }
+    }
+}
+
+// Denver at the US service, inside its area. The load at start is lost;
+// after a full round, whose answers the memory cache keeps, the forecast
+// round of the next interval is lost; in another run the alert request of
+// that round is lost. After each loss the memory cache is empty, and a
+// round starts at once or is due, so that the rounds never stop.
+#[test]
+fn the_loss_of_a_job_of_each_kind_empties_the_memory_and_keeps_the_rounds() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let wall = denver_now().unix();
+    let settings = listing(vec![denver(None, Area::Inside)]);
+    let points = DENVER[0].0;
+
+    let (mut refresh, _) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(settings.clone(), at(0)).unwrap();
+    assert!(matches!(load.work, Work::Load));
+    let next = refresh.lost(load.id(), at(0));
+    after_loss(&refresh, next, at(0), points, "load");
+
+    for lose_alerts in [false, true] {
+        let (mut refresh, _) = refresh_over(&pairs, None);
+        let load = refresh.settings_changed(settings.clone(), at(0));
+        drive_at(&mut refresh, load, at(0), wall);
+        assert!(refresh.kept(points).is_some());
+        let mut job = refresh.tick(at(900)).unwrap();
+        assert!(matches!(job.work, Work::Round));
+        if lose_alerts {
+            let done = job.run_at(Time::from_unix(wall + 900));
+            job = refresh.finished(done, at(901)).unwrap();
+            assert!(matches!(job.work, Work::Alerts));
+        }
+        let label = if lose_alerts { "alerts" } else { "round" };
+        let next = refresh.lost(job.id(), at(902));
+        after_loss(&refresh, next, at(902), points, label);
+    }
+}
+
+/// The recorded forecast of Denver of the provider without alerts.
+const OTHER_DENVER: &str = "om/denver/forecast";
+
+/// A recorded 503 whose `Retry-After` asks for a pause of 300 s after its
+/// date.
+const PAUSE: &str = "alerts/hand/unavailable-503";
+
+/// A recorded alert answer with one alert in it.
+const ONE_ALERT: &str = "alerts/live/dallas-one";
+
+/// Denver at the provider without alerts, inside the US area, with the
+/// switch for the alerts of other providers on and a 5 minute interval.
+fn denver_with_us_alerts() -> Settings {
+    Settings {
+        alerts_with_other_sources: true,
+        refresh_minutes: 5,
+        ..listing(vec![denver(Some(OTHER), Area::Inside)])
+    }
+}
+
+// Denver at the provider without alerts, which gets the US alerts. Its
+// forecast answers 503 with a pause of 300 s, so the round of the next
+// interval asks the alerts alone; that round is lost. The memory cache is
+// empty after it, and the round of the schedule is still due.
+#[test]
+fn the_loss_of_a_round_of_the_alerts_alone_keeps_the_rounds() {
+    let (forecast, _) = other_answer(OTHER_DENVER);
+    let pairs = [(forecast.as_str(), PAUSE), (DENVER_ALERTS.0, ONE_ALERT)];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let now = Time::from_unix(dated(PAUSE));
+    let load = refresh.settings_changed(denver_with_us_alerts(), at(0));
+    let round = refresh.finished(load.unwrap().run_at(now), at(0));
+    let alerts = refresh.finished(round.unwrap().run_at(now), at(8));
+    assert!(
+        refresh
+            .finished(alerts.unwrap().run_at(now), at(8))
+            .is_none()
+    );
+    assert_eq!(scenario.urls(), [forecast.as_str(), DENVER_ALERTS.0]);
+
+    let job = refresh.tick(at(300)).unwrap();
+    assert!(matches!(job.work, Work::Alerts));
+    let next = refresh.lost(job.id(), at(301));
+    assert!(next.is_none(), "{next:?}");
+    after_loss(&refresh, next, at(301), DENVER_ALERTS.0, "alerts alone");
+    let job = refresh.poll(at(308)).expect("the round of the schedule");
+    assert!(matches!(job.work, Work::Round));
+}
+
+// Denver at the provider without alerts gets the US alerts. While the
+// alert request of its round runs, the switch is turned off: the request's
+// answer, when it comes, is dropped, and no alert file is written.
+#[test]
+fn the_switch_turned_off_drops_the_alert_answer_in_flight() {
+    let folder = scratch("loss-switch-in-flight");
+    let (forecast, file) = other_answer(OTHER_DENVER);
+    let pairs = [(forecast.as_str(), file), (DENVER_ALERTS.0, ONE_ALERT)];
+    let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
+    let now = Time::from_unix(dated(ONE_ALERT));
+    let on = denver_with_us_alerts();
+    let off = Settings {
+        alerts_with_other_sources: false,
+        ..on.clone()
+    };
+    let load = refresh.settings_changed(on, at(0));
+    let round = refresh.finished(load.unwrap().run_at(now), at(0));
+    let alerts = refresh.finished(round.unwrap().run_at(now), at(1)).unwrap();
+    assert!(matches!(alerts.work, Work::Alerts));
+    assert!(refresh.settings_changed(off, at(2)).is_none());
+    let done = alerts.run_at(now);
+    assert_eq!(scenario.urls(), [forecast.as_str(), DENVER_ALERTS.0]);
+    let _ = refresh.finished(done, at(3));
+    assert!(refresh.alerts().is_none());
+    assert!(refresh.alert_error().is_none());
+    let names = file_names(&folder);
+    assert!(!names.iter().any(|n| n == ALERT_FILE), "{names:?}");
+}
+
+// Leadville is current at the default and its area is not known, while a
+// wait that the US service asked for holds back the area checks for 600 s.
+// The round that comes due after the load can ask nothing: with no model
+// and no error, with an error alone, and with a model and an error, it
+// makes no request, leaves the model, the error and the view as they were,
+// and counts as one failed round whose wait is what is left of the hold.
+#[test]
+fn a_round_that_can_ask_nothing_changes_nothing_and_waits_for_the_hold() {
+    let error = ProviderError::Service {
+        status: 503,
+        wait_seconds: None,
+    };
+    let states = [
+        (None, None),
+        (None, Some(error.clone())),
+        (Some(crate::provider::sample_model()), Some(error)),
+    ];
+    for (model, error) in states {
+        let (mut refresh, scenario) = refresh_over(&[], None);
+        let load = refresh.settings_changed(current_at(vec![leadville()], 0), at(0));
+        let done = load.unwrap().run_at(denver_now());
+        refresh.model = model.clone();
+        refresh.error = error.clone();
+        refresh.check_step(at(0), CheckEvent::AreaServiceWait(600));
+        let view = format!("{:?}", refresh.view_state());
+        let failures = refresh.failures();
+
+        let job = refresh.finished(done, at(100));
+        let label = format!("model {}, error {error:?}", model.is_some());
+        assert!(job.is_none(), "{label}: {job:?}");
+        assert!(scenario.urls().is_empty(), "{label}");
+        assert_eq!(refresh.model, model, "{label}");
+        assert_eq!(refresh.error, error, "{label}");
+        assert_eq!(format!("{:?}", refresh.view_state()), view, "{label}");
+        assert_eq!(refresh.failures(), failures + 1, "{label}");
+        let wait = refresh.schedule().wait_until();
+        assert_eq!(wait, Some(Duration::from_secs(600)), "{label}");
+    }
+}

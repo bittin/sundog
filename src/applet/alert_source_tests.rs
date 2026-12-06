@@ -625,6 +625,62 @@ fn the_checks_of_other_places_come_after_the_alerts_and_a_queued_round() {
     );
 }
 
+// Denver is current at the provider without alerts and gets the US alerts;
+// Leadville and Boulder are at the default and their areas are not known.
+// Denver's forecast answers 503 with a pause, which holds back no area
+// check, so the end of the round starts the check of Leadville. That check
+// is still running when the round of the alerts alone comes due one
+// interval later: the round abandons it, and its answer, when it comes,
+// writes no area. After that round the check of Leadville starts again;
+// when it is lost, the check of Boulder follows.
+#[test]
+fn a_round_of_the_alerts_alone_abandons_a_check_and_a_lost_check_goes_on() {
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), UNAVAILABLE),
+        (DENVER_ALERTS.0, ONE_ALERT),
+        LEADVILLE[0],
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let now = Time::from_unix(dated(UNAVAILABLE));
+    let refresh = &mut applet.refresh;
+    let others = vec![
+        entry("Leadville", 39.25, -106.29, None, Area::Unknown),
+        entry("Boulder", 40.01, -105.27, None, Area::Unknown),
+    ];
+    let settings = Settings {
+        refresh_minutes: 5,
+        ..denver(Some(OTHER), Area::Inside, true, others)
+    };
+    let load = refresh.settings_changed(settings, at(0));
+    let round = refresh.finished(load.unwrap().run_at(now), at(0));
+    let alerts = refresh.finished(round.unwrap().run_at(now), at(8));
+    let check = refresh.finished(alerts.unwrap().run_at(now), at(8));
+    let check = check.expect("the check of Leadville");
+    assert!(format!("{check:?}").contains("Check"), "{check:?}");
+    assert_eq!(scenario.urls(), [forecast.0.as_str(), DENVER_ALERTS.0]);
+    let _ = refresh.take_writes();
+
+    let alone = refresh
+        .tick(at(300))
+        .expect("the round of the alerts alone");
+    assert!(format!("{alone:?}").contains("Alerts"), "{alone:?}");
+    let answer = check.run_at(now);
+    assert_eq!(asked_after(&scenario, 2), [LEADVILLE[0].0]);
+    assert!(refresh.finished(answer, at(301)).is_none());
+    assert!(refresh.take_writes().is_empty());
+
+    let again = refresh.finished(alone.run_at(now), at(302));
+    let again = again.expect("the check of Leadville again");
+    assert!(format!("{again:?}").contains("Check"), "{again:?}");
+    assert!(format!("{again:?}").contains("39.25"), "{again:?}");
+    let next = refresh.lost(again.id(), at(303));
+    let next = next.expect("the check of Boulder");
+    assert!(format!("{next:?}").contains("Check"), "{next:?}");
+    assert!(format!("{next:?}").contains("40.01"), "{next:?}");
+    assert!(refresh.take_writes().is_empty());
+}
+
 // The start from the disk. A round of Denver at the US provider leaves its
 // files, among them its point answer and its alert file. Denver then at
 // the other provider with the switch on: the start removes the point
