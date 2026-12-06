@@ -196,7 +196,7 @@ fn the_source_line_of_the_other_provider_has_its_credit_and_link() {
         }
         assert_eq!(views.len(), 6, "{unit}");
         for (label, pressed, view) in views {
-            applet.expansions.pressed = pressed;
+            applet.pressed_day = pressed.map_or(PressedDay::NoDay, PressedDay::Day);
             let current = current_of(&applet);
             assert_eq!(
                 to_json(&current.source),

@@ -439,7 +439,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     let today = page_of(&applet);
     assert_ne!(today.daily[0].date, first, "the day is still in the row");
     assert_eq!(today.pressed, None);
-    assert_eq!(applet.expansions.pressed, None);
+    assert_eq!(applet.pressed_day, PressedDay::NoDay);
     assert!(!today.hours_back);
 
     let second = today.daily[1].date;
@@ -457,7 +457,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     let restored = page_of(&applet);
     assert!(restored.daily.is_empty(), "Restore kept a place");
     assert_eq!(restored.pressed, None);
-    assert_eq!(applet.expansions.pressed, None);
+    assert_eq!(applet.pressed_day, PressedDay::NoDay);
 }
 
 /// Runs the widget operations that `task` asks for, such as a scroll, on

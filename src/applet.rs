@@ -26,7 +26,9 @@ use crate::geocoder::{self, Geocoder};
 use crate::links;
 use crate::panel::{Anchor, Metrics, PanelInputs, TextStyle};
 use crate::places;
-use crate::popup::{self, ForecastView, Page};
+use crate::popup::{
+    self, BodyScroll, DayEvent, DayScrolls, ForecastView, Page, PressedDay, StripScroll,
+};
 use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK, WakeEvent, WakeUp};
@@ -274,7 +276,11 @@ pub struct Sundog {
     /// The pressed day of the row of days in the popup that is open now.
     /// It holds through every new computation and change of page while
     /// the row still shows it, and each opening starts with no day pressed.
-    expansions: popup::Expansions,
+    pressed_day: PressedDay,
+    /// The scrolls that the pressed day asked for during the message being
+    /// handled. They run once the page is computed again after it, since
+    /// the strip of a newly pressed day opens at a column of the new page.
+    day_scrolls: Vec<DayScrolls>,
     /// Where the body of the forecast page stands in the popup that is
     /// open now, as its scrollable last reported it. The page is built anew
     /// when it comes back from another page, and is put back here. Each
@@ -618,9 +624,6 @@ impl cosmic::Application for Sundog {
     // of a round, a change of the settings), so that no future message can
     // leave a stale page on the screen. It costs a few dozen short texts.
     fn update(&mut self, message: Message) -> Task<Message> {
-        let pressed_before = self.shown_pressed_day();
-        let page_before = self.popup.map(|open| open.page);
-        let day_press = matches!(message, Message::DayPressed(_));
         // An alert list held while the popup is open is shown to the user
         // at once, so the refresh reads its active alerts at this moment.
         let open_at = self.popup.is_some().then(|| (self.wall)());
@@ -643,56 +646,33 @@ impl cosmic::Application for Sundog {
         };
         self.blink = self.blink.step(event);
         self.forecast_page = self.popup.map(|_| self.forecast_view());
-        // The pressed day lasts only while the popup is open and while the
-        // row shows its date: once midnight has made it today, or a new
-        // forecast has no column for it, it is gone for good, and does not
-        // come back should the date be shown again.
-        self.expansions.pressed = self.shown_pressed_day();
-        // The strip of the hours moves only when the pressed day changes:
-        // to the day's first hour from 6 AM, or to the left end of the next
-        // 24 hours when no day is pressed any more. A computation that keeps
-        // the day leaves the strip where the user left it.
-        let pressed_after = self.expansions.pressed;
-        if pressed_after != pressed_before && self.forecast_page.is_some() {
-            let open_at = self
-                .forecast_page
-                .as_ref()
-                .map_or(0, |page| page.hours_open_at);
-            task = cosmic::task::batch([task, forecast::scroll_hours_to(open_at)]);
-        }
-        // A press that opens the text part under another day than before
-        // brings it into view, since it opens at the bottom of the body and
-        // can open out of sight. A press that shows no text part, a second
-        // press on the pressed day and `Back to now` leave the body where
-        // the user has it.
-        let text_opened = day_press
-            && pressed_after.is_some()
-            && pressed_after != pressed_before
-            && self
-                .forecast_page
-                .as_ref()
-                .is_some_and(|page| page.daily_text.is_some());
-        if text_opened {
-            task = cosmic::task::batch([task, body_scroll::bring_text_into_view()]);
-        }
-        // The forecast page is built anew when it comes back from another
-        // page, with its strip at the left end and its body at the top.
-        // Both are put back as the user left them: the strip of a pressed
-        // day at its first hour from 6 AM, as at the press, so that it
-        // agrees with the marked day and its open text, and the body at its
-        // offset, so that what the user had scrolled to is still in view.
-        let page_after = self.popup.map(|open| open.page);
-        let returned = page_after == Some(Page::Forecast)
-            && page_before.is_some_and(|page| page != Page::Forecast);
-        if returned {
-            if pressed_after.is_some() {
-                let open_at = self
-                    .forecast_page
-                    .as_ref()
-                    .map_or(0, |page| page.hours_open_at);
-                task = cosmic::task::batch([task, forecast::scroll_hours_to(open_at)]);
+        // The pressed day reads the row of the page just computed, after
+        // the events of the message. Once midnight has made the day today,
+        // or a new forecast has no column for it, it is gone for good, and
+        // the page is computed once more without it.
+        if let Some(row) = self.forecast_page.as_ref().map(ForecastView::row) {
+            let computed_with = self.pressed_day;
+            self.step_day(DayEvent::RowComputed, &row);
+            if self.pressed_day != computed_with {
+                self.forecast_page = Some(self.forecast_view());
             }
-            task = cosmic::task::batch([task, body_scroll::scroll_body_to(self.body_offset)]);
+        }
+        // The scrolls run in the order of the events that asked for them,
+        // each read from the page as it now stands.
+        let scrolls = std::mem::take(&mut self.day_scrolls);
+        if let Some(page) = &self.forecast_page {
+            let mut moves = vec![task];
+            for scroll in scrolls {
+                moves.extend(scroll.strip.map(|strip| match strip {
+                    StripScroll::ToDay => forecast::scroll_hours_to(page.hours_open_at),
+                    StripScroll::ToLeftEnd => forecast::scroll_hours_to(0),
+                }));
+                moves.extend(scroll.body.map(|body| match body {
+                    BodyScroll::TextIntoView => body_scroll::bring_text_into_view(),
+                    BodyScroll::ToKeptOffset => body_scroll::scroll_body_to(self.body_offset),
+                }));
+            }
+            task = cosmic::task::batch(moves);
         }
         // An alert whose card is gone, because it ended or a new list left
         // it out, is forgotten: should it come back, its card starts
@@ -893,7 +873,8 @@ impl Sundog {
             expanded_alerts: BTreeSet::new(),
             shown_place: None,
             all_alerts: false,
-            expansions: popup::Expansions::default(),
+            pressed_day: PressedDay::NoDay,
+            day_scrolls: Vec::new(),
             body_offset: 0.0,
             logged_body: None,
             viewed_store: None,
@@ -1159,6 +1140,7 @@ impl Sundog {
             }
             Message::Show(page) => {
                 if let Some(open) = self.popup.as_mut() {
+                    let returned = page == Page::Forecast && open.page != Page::Forecast;
                     open.page = page;
                     // The mark is on the forecast page alone, and its note
                     // starts closed when the user comes back to it.
@@ -1167,6 +1149,9 @@ impl Sundog {
                         self.settings_page.shown();
                     } else {
                         self.settings_page.left();
+                    }
+                    if returned {
+                        self.step_day(DayEvent::PageReturned, &self.computed_row());
                     }
                 }
             }
@@ -1190,20 +1175,12 @@ impl Sundog {
             Message::HideStatement(id) => {
                 self.expanded_alerts.remove(&id);
             }
+            // A closed popup has no page, so no press on it counts. An open
+            // one checks the press against the row of the page last
+            // computed, which drops a press on a column that is gone.
             Message::DayPressed(date) => {
-                // Only a drawn column takes a press: a closed popup has no
-                // page, and a date that the row does not show cannot be
-                // pressed. A second press on the pressed day lets it go; a
-                // press on another day moves the mark there. The strip is
-                // scrolled in `update`, where the new page is known.
-                let drawn = self.popup.is_some()
-                    && self
-                        .forecast_page
-                        .as_ref()
-                        .is_some_and(|page| page.daily.iter().any(|day| day.date == date));
-                if drawn {
-                    self.expansions.pressed =
-                        (self.expansions.pressed != Some(date)).then_some(date);
+                if self.popup.is_some() {
+                    self.step_day(DayEvent::ColumnPressed(date), &self.computed_row());
                 }
             }
             Message::BodyScrolled(offset) => {
@@ -1214,7 +1191,9 @@ impl Sundog {
                 }
             }
             Message::BackToNow => {
-                self.expansions.pressed = None;
+                if self.popup.is_some() {
+                    self.step_day(DayEvent::BackToNow, &self.computed_row());
+                }
             }
             Message::ShowAllAlerts => {
                 if self.popup.is_some() {
@@ -1279,7 +1258,7 @@ impl Sundog {
         self.popup_opened();
         self.expanded_alerts.clear();
         self.all_alerts = false;
-        self.expansions = popup::Expansions::default();
+        self.pressed_day = PressedDay::NoDay;
         self.body_offset = 0.0;
         self.settings_page.shown();
         let Some(settings) = self.popup_settings() else {
@@ -1675,10 +1654,22 @@ impl Sundog {
         })
     }
 
-    /// The pressed day of the forecast page as last computed: none while
-    /// the popup is closed, and none when the row did not show the date.
-    fn shown_pressed_day(&self) -> Option<crate::time::Date> {
-        self.forecast_page.as_ref().and_then(|page| page.pressed)
+    /// The row of days of the forecast page as last computed, which a
+    /// press is checked against; empty while the popup is closed and with
+    /// no forecast.
+    fn computed_row(&self) -> Vec<popup::RowDay> {
+        self.forecast_page
+            .as_ref()
+            .map(ForecastView::row)
+            .unwrap_or_default()
+    }
+
+    /// Moves the pressed day by `event` against `row`, and keeps the
+    /// scrolls it asks for until the page is computed again.
+    fn step_day(&mut self, event: DayEvent, row: &[popup::RowDay]) {
+        let (day, scrolls) = self.pressed_day.step(event, row);
+        self.pressed_day = day;
+        self.day_scrolls.push(scrolls);
     }
 
     /// The forecast page at the time of the wall clock, from memory only.
@@ -1713,7 +1704,9 @@ impl Sundog {
             clock: state.clock,
             decimal_mark: self.refresh.decimal_mark(),
             coordinates: state.place,
-            expansions: self.expansions,
+            expansions: popup::Expansions {
+                pressed: self.pressed_day.date(),
+            },
             alert_source: &self.refresh.alert_source(),
             // A change of the place or of its provider drops the model at
             // once, so the provider of the current place made the model.
@@ -2025,6 +2018,8 @@ mod hours_tests;
 mod mark_state_tests;
 #[cfg(test)]
 mod no_alerts_tests;
+#[cfg(test)]
+mod popup_machine_tests;
 #[cfg(test)]
 mod popup_viewed_tests;
 #[cfg(test)]
@@ -2398,16 +2393,14 @@ mod tests {
             let _ = applet.update(Message::Show(Page::Forecast));
         }
         let _ = applet.update(Message::Show(Page::About));
-        applet.expansions = popup::Expansions {
-            pressed: Some(crate::time::Date {
-                year: 2026,
-                month: 11,
-                day: 24,
-            }),
-        };
+        applet.pressed_day = PressedDay::Day(crate::time::Date {
+            year: 2026,
+            month: 11,
+            day: 24,
+        });
         assert_eq!(press(&mut applet), None);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
-        assert_eq!(applet.expansions, popup::Expansions::default());
+        assert_eq!(applet.pressed_day, PressedDay::NoDay);
         assert_eq!(applet.forecast_view().pressed, None);
         for other in [Page::About, Page::Settings] {
             let _ = applet.update(Message::Show(other));

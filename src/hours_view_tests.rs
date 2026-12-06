@@ -276,20 +276,28 @@ fn a_pressed_day_with_few_hours_or_none_keeps_its_title_and_button() {
 }
 
 // A date that the row does not show is no pressed day: today, the day
-// after the last day of the row, and a day long past each give the page
-// with no day pressed, so a day that has gone by cannot stay pressed with
-// no column to show it. With no forecast there is no row, and no day is
-// pressed either.
+// after the last day of the row, and a day long past each mark no column
+// and open no text, and the page's own row drops the day, after which the
+// page is the one with no day pressed, so a day that has gone by cannot
+// stay pressed with no column to show it. With no forecast there is no
+// row, and no day is pressed either.
 #[test]
 fn a_date_outside_the_row_is_no_pressed_day() {
+    let dropped = |file: &Value, date: &str| {
+        let page = page_of(file, Some(date_of(date)));
+        assert!(page.daily.iter().all(|day| !day.marked), "{date}");
+        assert_eq!(page.daily_text, None, "{date}");
+        let (day, _) = PressedDay::Day(date_of(date)).step(DayEvent::RowComputed, &page.row());
+        assert_eq!(day, PressedDay::NoDay, "{date}");
+        page_of(file, day.date())
+    };
     let file = file_of("denver-fahrenheit");
     let unpressed = page_of(&file, None);
     for date in ["2026-11-23", "2026-11-29", "2025-01-01"] {
-        let page = page_of(&file, Some(date_of(date)));
-        assert_eq!(page, unpressed, "{date}");
+        assert_eq!(dropped(&file, date), unpressed, "{date}");
     }
     let week_later = file_of("denver-week-later-fahrenheit");
-    let page = page_of(&week_later, Some(date_of("2026-11-24")));
+    let page = dropped(&week_later, "2026-11-24");
     assert_eq!(page.pressed, None);
     assert_eq!(page.hours_title, HOURS_TITLE);
 

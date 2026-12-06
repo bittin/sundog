@@ -243,9 +243,165 @@ pub static NO_ALERT_SOURCE: AlertSource = AlertSource {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Expansions {
     /// The date of the pressed day, whose hours the hours card then shows
-    /// in place of the next 24 hours. A date that the row no longer shows
-    /// counts as none.
+    /// in place of the next 24 hours. It is drawn as given: the applet
+    /// keeps only a date that the row shows, through `PressedDay::step`.
     pub pressed: Option<Date>,
+}
+
+/// The pressed day of the open popup, as the user left it: no day, or the
+/// day of one date of the row of days.
+///
+/// Only `step` changes it, and `step` is the one place that tests whether
+/// a date is in the row. The page is computed from the state as it is,
+/// and each scroll of the hours strip or of the body is an effect that
+/// `step` gives for its event. Worked out instead after each message, by
+/// comparing the day before and after it, the scrolls followed changes
+/// that no press made, and a day that the row stopped showing could come
+/// back pressed when a later forecast showed its date again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PressedDay {
+    /// No day is pressed: the hours card shows the next 24 hours.
+    #[default]
+    NoDay,
+    /// The day of this date is pressed: its column is marked, the hours
+    /// card shows its hours, and its text opens under the row.
+    Day(Date),
+}
+
+/// One column of the row of days, as the pressed day reads it: its date,
+/// and whether the forecast has words for that day or its night, which
+/// open under the row when the day is pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowDay {
+    pub date: Date,
+    pub has_text: bool,
+}
+
+impl ForecastView {
+    /// The row of days of this page, as the pressed day reads it; empty
+    /// with no forecast.
+    pub fn row(&self) -> Vec<RowDay> {
+        self.daily
+            .iter()
+            .map(|day| RowDay {
+                date: day.date,
+                has_text: day.has_text,
+            })
+            .collect()
+    }
+}
+
+/// What can change the pressed day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DayEvent {
+    /// The user pressed the column of this date.
+    ColumnPressed(Date),
+    /// The user pressed `Back to now`.
+    BackToNow,
+    /// The forecast page was computed again while the popup is open: at
+    /// the open, at each tick, at a new forecast or a change of the
+    /// settings, and after every other message. It comes after the other
+    /// events of the same message.
+    RowComputed,
+    /// The forecast page is shown again after another page of the popup.
+    PageReturned,
+}
+
+/// Where the strip of the hours moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StripScroll {
+    /// To the column at which the pressed day's hours open.
+    ToDay,
+    /// To its left end, the first column.
+    ToLeftEnd,
+}
+
+/// Where the body of the forecast page moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyScroll {
+    /// Far enough to bring the text under the row into view, which opens
+    /// at the bottom of the body and can open out of sight.
+    TextIntoView,
+    /// Back to the offset it had when the forecast page was left.
+    ToKeptOffset,
+}
+
+/// The scrolls that one event of the pressed day asks for, the strip's
+/// first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DayScrolls {
+    pub strip: Option<StripScroll>,
+    pub body: Option<BodyScroll>,
+}
+
+impl PressedDay {
+    /// The pressed date, if any.
+    pub fn date(self) -> Option<Date> {
+        match self {
+            PressedDay::NoDay => None,
+            PressedDay::Day(date) => Some(date),
+        }
+    }
+
+    /// The pressed day after `event`, and the scrolls it asks for. `row` is
+    /// the row of days of the page last computed, empty with no forecast;
+    /// for a press that is the page computed before the press, which may
+    /// no longer be the one the user saw.
+    ///
+    /// A press on a date that the row does not show changes nothing, since
+    /// its column is gone. A computation never presses a day, and drops one
+    /// that the row no longer shows for good, so that a later forecast
+    /// with that date again finds no day pressed. Only a change made by
+    /// the user moves the strip or the body, and the body moves only to
+    /// show text that a press opened, never at `Back to now`, at a second
+    /// press on the pressed day or at a computation, so that it does not
+    /// jump away from what the user reads.
+    pub fn step(self, event: DayEvent, row: &[RowDay]) -> (PressedDay, DayScrolls) {
+        let find = |date: Date| row.iter().find(|day| day.date == date);
+        let nothing = DayScrolls::default();
+        let to_left_end = DayScrolls {
+            strip: Some(StripScroll::ToLeftEnd),
+            body: None,
+        };
+        match (self, event) {
+            (state, DayEvent::ColumnPressed(date)) => match find(date) {
+                None => (state, nothing),
+                Some(_) if state == PressedDay::Day(date) => (PressedDay::NoDay, to_left_end),
+                Some(day) => (
+                    PressedDay::Day(date),
+                    DayScrolls {
+                        strip: Some(StripScroll::ToDay),
+                        body: day.has_text.then_some(BodyScroll::TextIntoView),
+                    },
+                ),
+            },
+            (PressedDay::Day(_), DayEvent::BackToNow) => (PressedDay::NoDay, to_left_end),
+            (PressedDay::NoDay, DayEvent::BackToNow | DayEvent::RowComputed) => {
+                (PressedDay::NoDay, nothing)
+            }
+            (PressedDay::Day(date), DayEvent::RowComputed) => match find(date) {
+                Some(_) => (self, nothing),
+                None => (PressedDay::NoDay, to_left_end),
+            },
+            // The page is built anew when it comes back, with its strip at
+            // the left end and its body at the top; both go back to where
+            // they stood, the strip of a pressed day as at its press.
+            (PressedDay::Day(_), DayEvent::PageReturned) => (
+                self,
+                DayScrolls {
+                    strip: Some(StripScroll::ToDay),
+                    body: Some(BodyScroll::ToKeptOffset),
+                },
+            ),
+            (PressedDay::NoDay, DayEvent::PageReturned) => (
+                self,
+                DayScrolls {
+                    strip: None,
+                    body: Some(BodyScroll::ToKeptOffset),
+                },
+            ),
+        }
+    }
 }
 
 /// The mark between the whole part and the decimals of an amount of snow.
@@ -308,9 +464,8 @@ pub struct ForecastView {
     pub daily_text: Option<DailyText>,
     /// With a forecast that has no day left ahead, the note that says so.
     pub daily_note: Option<&'static str>,
-    /// The date of the pressed day, or none. It is none also when the date
-    /// asked for is no longer in the row, so that a day that has gone by
-    /// cannot stay pressed with no column to show it.
+    /// The date of the pressed day, or none, as the page was asked for; it
+    /// is none with no forecast, which has no row of days.
     pub pressed: Option<Date>,
     /// Without a forecast, the text of the one card of the body: why there
     /// is none.
@@ -353,6 +508,11 @@ pub struct DayView {
     /// the day.
     #[serde(skip)]
     pub date: Date,
+    /// Whether the forecast has words for the day or its night, which a
+    /// press on the column opens under the row. The expected files leave
+    /// it out, since they hold the text part itself.
+    #[serde(skip)]
+    pub has_text: bool,
     /// The day's icon file, always the daytime one.
     pub icon: &'static str,
     /// The words shown when the pointer rests on the icon: the name of the
@@ -557,10 +717,9 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             // of Greenwich the UTC date is already tomorrow's.
             let today = date_in(inputs.now, inputs.zone);
             let days = days_ahead(model, inputs.now, today);
-            let pressed = inputs
-                .expansions
-                .pressed
-                .filter(|date| days.iter().any(|day| day.date == *date));
+            // The pressed day is taken as it is: the applet drops a date
+            // that the row does not show when it gets the row.
+            let pressed = inputs.expansions.pressed;
             let hours = hours_card(model, inputs, pressed);
             let bars = bars(&days);
             let daily = days
@@ -931,6 +1090,7 @@ fn day_view(entry: &DailyEntry, pressed: Option<Date>, unit: Unit, bar: Option<B
         day: day_name(entry.date),
         marked: pressed == Some(entry.date),
         date: entry.date,
+        has_text: entry.day_text.is_some() || entry.night_text.is_some(),
         // A day's icon is always the daytime one: the column stands for the
         // whole day, not for the hour that is under way.
         icon: icons::entry(entry.condition, true),
@@ -2287,13 +2447,18 @@ mod tests {
             ]
         );
 
-        inputs.expansions.pressed = Some(Date {
+        // A date that the row does not show has no column, so it opens no
+        // text, and the row drops it.
+        let outside = Date {
             year: 2030,
             month: 1,
             day: 1,
-        });
-        assert_eq!(forecast_view(&inputs).pressed, None);
-        assert_eq!(forecast_view(&inputs).daily_text, None);
+        };
+        inputs.expansions.pressed = Some(outside);
+        let page = forecast_view(&inputs);
+        assert_eq!(page.daily_text, None);
+        let (day, _) = PressedDay::Day(outside).step(DayEvent::RowComputed, &page.row());
+        assert_eq!(day, PressedDay::NoDay);
 
         let mut bare = model.clone();
         for entry in &mut bare.daily.entries {
