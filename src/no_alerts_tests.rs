@@ -11,6 +11,7 @@ use crate::provider::{
     AlertList, AlertSource, Area, Forecast, ProviderError, Providers, SOURCES, sample_alerts_v02,
     sample_model,
 };
+use crate::refresh::Data;
 use crate::test_provider::Silent;
 use crate::testing::{data, expected};
 use crate::time::Time;
@@ -49,9 +50,11 @@ fn state<'a>(
     no_place: bool,
 ) -> State<'a> {
     State {
-        model,
-        error,
-        no_place,
+        data: if no_place {
+            Data::NoPlace
+        } else {
+            Data::of(model, error)
+        },
         unit: Unit::Fahrenheit,
         refresh_minutes: 15,
         alerts,

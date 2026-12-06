@@ -1392,8 +1392,7 @@ fn a_round_that_can_ask_nothing_changes_nothing_and_waits_for_the_hold() {
         let (mut refresh, scenario) = refresh_over(&[], None);
         let load = refresh.settings_changed(current_at(vec![leadville()], 0), at(0));
         let done = load.unwrap().run_at(denver_now());
-        refresh.model = model.clone();
-        refresh.error = error.clone();
+        refresh.data = Data::of(model.clone(), error.clone());
         refresh.check_step(at(0), CheckEvent::AreaServiceWait(600));
         let view = format!("{:?}", refresh.view_state());
         let failures = refresh.failures();
@@ -1402,8 +1401,8 @@ fn a_round_that_can_ask_nothing_changes_nothing_and_waits_for_the_hold() {
         let label = format!("model {}, error {error:?}", model.is_some());
         assert!(job.is_none(), "{label}: {job:?}");
         assert!(scenario.urls().is_empty(), "{label}");
-        assert_eq!(refresh.model, model, "{label}");
-        assert_eq!(refresh.error, error, "{label}");
+        assert_eq!(refresh.model(), model.as_ref(), "{label}");
+        assert_eq!(refresh.error(), error.as_ref(), "{label}");
         assert_eq!(format!("{:?}", refresh.view_state()), view, "{label}");
         assert_eq!(refresh.failures(), failures + 1, "{label}");
         let wait = refresh.schedule().wait_until();

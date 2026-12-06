@@ -1370,6 +1370,7 @@ mod tests {
     use crate::provider::{
         Condition, sample_model, sample_model_with_own_words, second_sample_model,
     };
+    use crate::refresh::Data;
     use crate::testing::{close, read_tsv, to_json, v02};
     use serde_json::Value;
 
@@ -2665,9 +2666,7 @@ mod tests {
             }
             let age: i64 = row["input"].parse().unwrap();
             let state = view::State {
-                model: Some(&model),
-                error: None,
-                no_place: false,
+                data: Data::Shown(&model, None),
                 unit: Unit::Fahrenheit,
                 refresh_minutes: 15,
                 alerts: None,
@@ -2683,9 +2682,7 @@ mod tests {
         }
         assert_eq!(rows, 9);
         let state = view::State {
-            model: Some(&model),
-            error: None,
-            no_place: false,
+            data: Data::Shown(&model, None),
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
             alerts: None,
@@ -3051,9 +3048,7 @@ mod tests {
                 let words = page.current.unwrap().condition;
                 assert_eq!(words, condition.text(), "{condition:?}");
                 let state = view::State {
-                    model: Some(&model),
-                    error: None,
-                    no_place: false,
+                    data: Data::Shown(&model, None),
                     unit: Unit::Fahrenheit,
                     refresh_minutes: 15,
                     alerts: None,

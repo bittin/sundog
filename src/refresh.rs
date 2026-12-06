@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+mod data;
+pub use data::{Data, DataEffect, DataEvent};
 mod jobs;
 use jobs::{
     Abandon, CheckEffect, CheckEvent, Checks, Due, Kind, RoundEnd, Slot, SlotEffect, SlotEvent,
@@ -415,17 +417,18 @@ pub struct Refresh {
     /// The changes of the list of places that area answers made, which
     /// the applet has not taken to write yet.
     writes: Vec<PlacesWrite>,
-    /// The settings, once the first reading of them has arrived.
-    settings: Option<Settings>,
+    /// The settings as last read, or their defaults until the first
+    /// reading; `data` tells which.
+    settings: Settings,
     /// The unit, clock and decimal mark that the settings on "System
     /// settings" take.
     system: System,
-    place: Option<Place>,
     schedule: Schedule,
     /// The job in flight, or the memory cache while none runs.
     slot: Slot,
-    model: Option<Forecast>,
-    error: Option<ProviderError>,
+    /// Whether the settings were read and give a place, with the model and
+    /// the error of the last round. Only `Data::step` changes it.
+    data: Data,
     /// The alert list of the last alert answer that read, for the
     /// configured place.
     alerts: Option<AlertList>,
@@ -480,13 +483,11 @@ impl Refresh {
             disks,
             checks: Checks::default(),
             writes: Vec::new(),
-            settings: None,
+            settings: Settings::default(),
             system: System::default(),
-            place: None,
             schedule: Schedule::new(crate::config::DEFAULT_REFRESH_MINUTES),
             slot: Slot::default(),
-            model: None,
-            error: None,
+            data: Data::NotStarted,
             alerts: None,
             alert_error: None,
             alert_wait_until: None,
@@ -534,7 +535,7 @@ impl Refresh {
     /// Holds a new alert list of the configured place, and drops from the
     /// read alerts the IDs of this place that the list no longer holds.
     fn hold_list(&mut self, list: AlertList) {
-        if let Some(place) = &self.place {
+        if let Some(place) = self.place() {
             let ids: Vec<&str> = list.alerts.iter().map(|a| a.id.as_str()).collect();
             if self.viewed.list(&place.text, &ids) {
                 self.viewed_changes += 1;
@@ -564,7 +565,7 @@ impl Refresh {
     /// counts; it is then read, kept with that place. Gives whether the
     /// set changed.
     pub fn statement_opened(&mut self, id: &str, now: Time) -> bool {
-        let (Some(place), Some(list)) = (&self.place, &self.alerts) else {
+        let (Some(place), Some(list)) = (self.place(), &self.alerts) else {
             return false;
         };
         if !list.active(now).iter().any(|alert| alert.id == id) {
@@ -584,12 +585,19 @@ impl Refresh {
 
     /// The settings, once they have been read.
     pub fn settings(&self) -> Option<&Settings> {
-        self.settings.as_ref()
+        self.data.started().then_some(&self.settings)
     }
 
     /// The model to show, when there is one for the configured place.
     pub fn model(&self) -> Option<&Forecast> {
-        self.model.as_ref()
+        self.data.model()
+    }
+
+    /// Hands one event to the forecast data, and gives its effect.
+    fn data_step(&mut self, event: DataEvent) -> Option<DataEffect> {
+        let (data, effect) = std::mem::take(&mut self.data).step(event);
+        self.data = data;
+        effect
     }
 
     /// The providers that places can choose from.
@@ -625,7 +633,7 @@ impl Refresh {
     /// The index of the provider of the current place, or none with no
     /// place or while the default waits for the area.
     fn current_provider(&self) -> Option<usize> {
-        let entry = self.settings.as_ref().and_then(places::current_entry);
+        let entry = self.settings().and_then(places::current_entry);
         match entry {
             Some(entry) => self.providers.of(entry.source.as_deref(), entry.area),
             None => self.providers.of(None, Area::Unknown),
@@ -650,7 +658,7 @@ impl Refresh {
     /// none of it with no place. It follows the settings at once, so a
     /// toggle of the switch or a new area shows before any round ends.
     pub fn alert_source(&self) -> crate::provider::AlertSource {
-        if self.place.is_none() {
+        if !self.data.has_place() {
             return Default::default();
         }
         let with_others = self.setting(|s| s.alerts_with_other_sources);
@@ -682,7 +690,7 @@ impl Refresh {
 
     /// The entry of the current place in the list, as the settings hold it.
     fn current_entry(&self) -> Option<PlaceEntry> {
-        self.settings.as_ref().and_then(places::current_entry)
+        self.settings().and_then(places::current_entry)
     }
 
     /// Takes the changes of the list of places that area answers made,
@@ -704,12 +712,18 @@ impl Refresh {
 
     /// The error of the last round, when it failed.
     pub fn error(&self) -> Option<&ProviderError> {
-        self.error.as_ref()
+        self.data.error()
     }
 
-    /// The configured place, when the settings hold a usable one.
-    pub fn place(&self) -> Option<&Place> {
-        self.place.as_ref()
+    /// The configured place, when the settings have been read and hold a
+    /// usable one. It is read from the settings each time, so that it can
+    /// never differ from them.
+    pub fn place(&self) -> Option<Place> {
+        if self.data.has_place() {
+            self.settings.place()
+        } else {
+            None
+        }
     }
 
     /// Whether no job is running: a job holds the memory cache while it
@@ -745,10 +759,7 @@ impl Refresh {
     /// One value of the settings as read, or of their defaults until the
     /// first reading.
     fn setting<T>(&self, value: impl Fn(&Settings) -> T) -> T {
-        match &self.settings {
-            Some(settings) => value(settings),
-            None => value(&Settings::default()),
-        }
+        value(&self.settings)
     }
 
     /// The unit to show temperatures in.
@@ -766,30 +777,18 @@ impl Refresh {
         self.setting(|s| s.decimal_mark).applied(&self.system)
     }
 
-    /// What the panel shows, from memory only. Until the settings are read
-    /// the applet counts as waiting for the forecast, not as having no
-    /// place, since the place may be in the files not read yet. The refresh
-    /// does not know the system's zone, which the applet holds; it gives no
-    /// zone, and the applet sets it.
+    /// What the panel shows, from memory only. The refresh does not know
+    /// the system's zone, which the applet holds; it gives no zone, and the
+    /// applet sets it.
     pub fn view_state(&self) -> view::State<'_> {
         view::State {
-            model: self.model(),
-            error: self.error(),
-            no_place: self.settings.is_some() && self.place.is_none(),
+            data: self.data.as_ref(),
             unit: self.unit(),
-            refresh_minutes: self
-                .settings
-                .as_ref()
-                .map_or(crate::config::DEFAULT_REFRESH_MINUTES, |s| {
-                    s.refresh_minutes
-                }),
+            refresh_minutes: self.setting(|s| s.refresh_minutes),
             alerts: self.alerts(),
-            place: self.settings.as_ref().and_then(Settings::coordinates),
+            place: self.settings().and_then(Settings::coordinates),
             viewed: Some(&self.viewed),
-            alert_mark: self
-                .settings
-                .as_ref()
-                .map_or_else(Default::default, |s| s.alert_mark),
+            alert_mark: self.setting(|s| s.alert_mark),
             clock: self.clock(),
             system_zone: None,
         }
@@ -827,64 +826,80 @@ impl Refresh {
     /// asked at once, and a new interval applies from the next wait. A new
     /// unit only changes what the view shows.
     pub fn settings_changed(&mut self, settings: Settings, now: Clocks) -> Option<Job> {
-        let first = self.settings.is_none();
+        self.read_settings(settings, false, now)
+    }
+
+    /// Takes `settings` as read, or as restored to the defaults when
+    /// `restore` is set, and does what the forecast data says the change
+    /// needs.
+    fn read_settings(&mut self, settings: Settings, restore: bool, now: Clocks) -> Option<Job> {
+        let started = self.data.started();
+        let old_place = self.place();
         let old_provider = self.current_provider();
         let old_alert_provider = self.current_alert_provider();
-        let old = self.settings.replace(settings.clone());
-        if old.as_ref().map(|o| o.refresh_minutes) != Some(settings.refresh_minutes) {
+        let old_minutes = self.settings().map(|s| s.refresh_minutes);
+        self.settings = settings;
+        if old_minutes != Some(self.settings.refresh_minutes) {
             self.schedule
-                .step(now, Event::IntervalChanged(settings.refresh_minutes));
+                .step(now, Event::IntervalChanged(self.settings.refresh_minutes));
         }
-        let place = settings.place();
-        let place_changed = place.as_ref().map(|p| &p.text) != self.place.as_ref().map(|p| &p.text);
-        self.place = place;
-        if first {
-            let place = self.place.clone()?;
-            let effects = self.slot.step(SlotEvent::FirstSettings, &mut self.last_job);
-            return self.apply(effects, Some(place), now);
-        }
-        // A new source of the current place that gives it another
-        // provider is a new place for the refresh: nothing of the old
-        // provider's answers may make the model of the new one.
-        if place_changed || self.current_provider() != old_provider {
-            self.start_over(now);
-        } else if self.current_alert_provider() != old_alert_provider {
-            // Only the switch for the alerts of another provider changes
-            // the alert provider of the same place and forecast provider.
-            // A switch that gives the place alerts asks them at once
-            // rather than at the next interval; the forecast of that round
-            // comes from the cache while it is fresh.
-            self.alert_provider_changed();
-            let event = if self.current_alert_provider().is_some() && self.place.is_some() {
-                self.schedule.step(now, Event::Asked);
-                PauseEvent::AlertsGiven
-            } else {
-                PauseEvent::AlertProviderChanged
-            };
-            self.pause_step(now, event);
+        let place = self.settings.place();
+        let event = if restore {
+            DataEvent::Restore
+        } else {
+            // A new source of the current place that gives it another
+            // provider is a new place for the refresh: nothing of the old
+            // provider's answers may make the model of the new one. The
+            // provider is read only once the settings count as read, since
+            // before that no provider was ever asked.
+            let same_text = place.as_ref().map(|p| &p.text) == old_place.as_ref().map(|p| &p.text);
+            DataEvent::SettingsRead {
+                place: place.is_some(),
+                same: started && same_text && self.current_provider() == old_provider,
+            }
+        };
+        match self.data_step(event) {
+            Some(DataEffect::ReadFiles) => {
+                let effects = self.slot.step(SlotEvent::FirstSettings, &mut self.last_job);
+                return self.apply(effects, place, now);
+            }
+            Some(DataEffect::PlaceChanged) => self.start_over(true, now),
+            Some(DataEffect::NoPlace | DataEffect::Restore) => self.start_over(false, now),
+            // The first reading with no place, or a restore before any
+            // reading, starts nothing: no file is read and no request made.
+            None if !started => return None,
+            None if self.current_alert_provider() != old_alert_provider => {
+                // Only the switch for the alerts of another provider
+                // changes the alert provider of the same place and
+                // forecast provider. A switch that gives the place alerts
+                // asks them at once rather than at the next interval; the
+                // forecast of that round comes from the cache while it is
+                // fresh.
+                self.alert_provider_changed();
+                let event = if self.current_alert_provider().is_some() && place.is_some() {
+                    self.schedule.step(now, Event::Asked);
+                    PauseEvent::AlertsGiven
+                } else {
+                    PauseEvent::AlertProviderChanged
+                };
+                self.pause_step(now, event);
+            }
+            None => {}
         }
         self.poll(now)
     }
 
-    /// The current place, or its provider, changed: the model, the alerts,
-    /// the errors and their waits belonged to the old one, the job that
-    /// runs and the area checks are abandoned, and the new one is asked at
-    /// once.
-    fn start_over(&mut self, now: Clocks) {
-        self.forget_place(now);
-        let event = SlotEvent::PlaceChanged {
-            place: self.place.is_some(),
-        };
-        let effects = self.slot.step(event, &mut self.last_job);
-        self.apply(effects, None, now);
-    }
-
-    /// Drops the model and the error of the old place or provider, and the
-    /// plan of its rounds of the alerts alone.
-    fn forget_place(&mut self, now: Clocks) {
-        self.model = None;
-        self.error = None;
+    /// The current place, or its provider, changed, and the forecast data
+    /// has dropped the model and the error: the alerts, their waits and the
+    /// plan of the rounds of the alerts alone belonged to the old one too,
+    /// the job that runs and the area checks are abandoned, and the new
+    /// place, when `place` says there is one, is asked at once.
+    fn start_over(&mut self, place: bool, now: Clocks) {
         self.pause_step(now, PauseEvent::PlaceChanged);
+        let effects = self
+            .slot
+            .step(SlotEvent::PlaceChanged { place }, &mut self.last_job);
+        self.apply(effects, None, now);
     }
 
     /// Carries out the effects of a step of the slot of the job in flight,
@@ -955,7 +970,7 @@ impl Refresh {
     /// another provider than before; a place that had none and gets one
     /// does not count, since its round goes on with that provider.
     fn answer_area(&mut self, text: &str, area: Area) -> bool {
-        let Some(settings) = self.settings.clone() else {
+        let Some(settings) = self.settings().cloned() else {
             return false;
         };
         let before = self.current_provider();
@@ -965,7 +980,7 @@ impl Refresh {
         else {
             return false;
         };
-        self.settings = Some(write.applied_to(&settings));
+        self.settings = write.applied_to(&settings);
         self.writes.push(write);
         let after = self.current_provider();
         let changed = before.is_some() && after != before;
@@ -997,13 +1012,14 @@ impl Refresh {
     /// asked, in order: their area is not known, and the providers tell
     /// places apart by it. The current place is asked by its own rounds.
     fn area_asks(&self) -> Vec<String> {
-        let Some(settings) = self.settings.as_ref() else {
+        let Some(settings) = self.settings() else {
             return Vec::new();
         };
         if !self.providers.checks_area() {
             return Vec::new();
         }
-        let current = self.place.as_ref().map(|p| &p.text);
+        let current = self.place().map(|p| p.text);
+        let current = current.as_ref();
         places::area_asks(settings)
             .into_iter()
             .filter(|text| Some(text) != current && self.place_of(text).is_some())
@@ -1012,7 +1028,7 @@ impl Refresh {
 
     /// The place of the entry of the list with place text `text`.
     fn place_of(&self, text: &str) -> Option<Place> {
-        let settings = self.settings.as_ref()?;
+        let settings = self.settings()?;
         places::my_places(settings)
             .into_iter()
             .find_map(|e| e.place().filter(|p| p.text == text))
@@ -1062,7 +1078,7 @@ impl Refresh {
         // A round runs only for a place, and the defaults have none, so the
         // change of place abandons any round that still runs: its answers
         // never reach the emptied cache.
-        let job = self.settings_changed(defaults, now);
+        let job = self.read_settings(defaults, true, now);
         let effects = self.slot.step(SlotEvent::Restore, &mut self.last_job);
         debug_assert!(effects.is_empty());
         self.check_step(now, CheckEvent::PlaceChanged);
@@ -1084,7 +1100,7 @@ impl Refresh {
     /// Starts a round when one is due and no job holds the cache: a round
     /// of the schedule, or else a round that asks the alerts alone.
     pub fn poll(&mut self, now: Clocks) -> Option<Job> {
-        let place = self.place.clone()?;
+        let place = self.place()?;
         // Only an idle slot asks the schedule: while a job runs, its end or
         // its loss polls again.
         let idle = self.slot.is_idle();
@@ -1204,9 +1220,8 @@ impl Refresh {
                     // change of provider, so nothing starts over.
                     self.answer_area(&done.place.text, area);
                 }
-                if model.is_some() {
-                    self.model = model;
-                }
+                let effect = self.data_step(DataEvent::LoadDone(model));
+                debug_assert!(effect.is_none());
                 if let Some(list) = alerts {
                     self.hold_list(list);
                 }
@@ -1244,8 +1259,12 @@ impl Refresh {
                 };
                 if changed || answered {
                     // The new provider's round starts at the next poll, as
-                    // for a change of place.
-                    self.forget_place(now);
+                    // for a change of place. The slot hears the end of this
+                    // round as that change, so the forecast data's effect
+                    // asks nothing more here.
+                    let effect = self.data_step(DataEvent::ProviderChanged);
+                    debug_assert_eq!(effect, Some(DataEffect::PlaceChanged));
+                    self.pause_step(now, PauseEvent::PlaceChanged);
                     let event = SlotEvent::Done {
                         number: done.id,
                         cache: done.cache,
@@ -1269,7 +1288,7 @@ impl Refresh {
                     // No provider and no check that could be made: the
                     // round fails with the error that the view already
                     // shows, if any.
-                    (None, _) => Err(self.error.clone().unwrap_or(ProviderError::Network)),
+                    (None, _) => Err(self.error().cloned().unwrap_or(ProviderError::Network)),
                 };
                 // The forecast is applied now, before the alert request,
                 // and the view shows it while that request runs.
@@ -1281,8 +1300,8 @@ impl Refresh {
                 }
                 let outcome = match result {
                     Ok(model) => {
-                        self.model = Some(model);
-                        self.error = None;
+                        let effect = self.data_step(DataEvent::Succeeded(model));
+                        debug_assert!(effect.is_none());
                         Outcome::Success
                     }
                     Err(error) => {
@@ -1296,7 +1315,8 @@ impl Refresh {
                         if asked.is_some_and(|index| self.providers.answers_area(index)) {
                             self.area_failed(&error, now);
                         }
-                        self.error = Some(error);
+                        let effect = self.data_step(DataEvent::Failed(error));
+                        debug_assert!(effect.is_none());
                         Outcome::Failure { wait_seconds }
                     }
                 };

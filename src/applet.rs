@@ -1661,18 +1661,24 @@ impl Sundog {
     /// The forecast page at the time of the wall clock, from memory only.
     fn forecast_view(&self) -> ForecastView {
         let state = self.refresh.view_state();
+        let model = state.data.model().copied();
         let zone = popup::place_zone(
-            state.model.and_then(|m| m.time_zone.as_deref()),
+            model.and_then(|m| m.time_zone.as_deref()),
             self.system_zone.as_deref(),
         );
+        // The place, the model and the error all come from the one state
+        // of the forecast data, so that the page cannot show a forecast
+        // with no place. Before the settings are read there is no place
+        // text, and the page shows the one with no place.
+        let place = self.refresh.place();
         popup::forecast_view(&popup::Inputs {
-            model: state.model,
+            model,
             now: (self.wall)(),
             unit: state.unit,
             refresh_minutes: state.refresh_minutes,
             place_name: self.refresh.settings().and_then(Settings::place_name),
-            place: self.refresh.place().map(|p| p.text.as_str()),
-            error: state.error,
+            place: place.as_ref().map(|p| p.text.as_str()),
+            error: state.data.error().copied(),
             zone: &zone,
             alerts: state.alerts,
             alert_error: self.refresh.alert_error(),
@@ -3076,9 +3082,7 @@ mod tests {
             .into_iter()
             .map(|(model, error)| {
                 let state = view::State {
-                    model,
-                    error,
-                    no_place: false,
+                    data: crate::refresh::Data::of(model, error),
                     unit: Unit::Fahrenheit,
                     refresh_minutes: 15,
                     alerts: Some(&alerts),

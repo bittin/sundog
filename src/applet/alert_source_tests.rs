@@ -9,6 +9,7 @@ use crate::config::PlaceEntry;
 use crate::popup::{DecimalMark, Expansions, Inputs};
 use crate::provider::recorded::{DENVER, DENVER_ALERTS, LEADVILLE};
 use crate::provider::{AlertSource, Area, ProviderError, Providers, SOURCES};
+use crate::refresh::Data;
 use crate::refresh::tests::{at, drive};
 use crate::testing::{Scenario, data, differences, expected, recorded, scratch, to_json};
 use crate::time::parse_http_date;
@@ -141,9 +142,11 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
         }
 
         let state = |alerts| view::State {
-            model: None,
-            error: None,
-            no_place: place.is_none(),
+            data: if place.is_none() {
+                Data::NoPlace
+            } else {
+                Data::Waiting
+            },
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
             alerts,

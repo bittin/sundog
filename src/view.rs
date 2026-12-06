@@ -16,6 +16,7 @@ use crate::icons::{self, Shows};
 use crate::popup::{self, Clock};
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{AlertList, Condition, Current, Forecast, ProviderError};
+use crate::refresh::Data;
 use crate::schedule;
 use crate::sky::{self, Phase};
 use crate::time::Time;
@@ -43,12 +44,9 @@ const MIN_GRACE_SECONDS: i64 = 3600;
 /// What the view needs from the refresh.
 #[derive(Clone, Copy, Debug)]
 pub struct State<'a> {
-    /// The forecast to show, when there is one for the configured place.
-    pub model: Option<&'a Forecast>,
-    /// The error of the last round, when it failed.
-    pub error: Option<&'a ProviderError>,
-    /// Whether the settings have been read and hold no usable place.
-    pub no_place: bool,
+    /// Whether the settings were read and give a place, with the forecast
+    /// to show and the error of the last round, as the refresh holds them.
+    pub data: Data<&'a Forecast, &'a ProviderError>,
     pub unit: Unit,
     /// The configured refresh interval, before it is held to its bounds.
     pub refresh_minutes: u32,
@@ -249,29 +247,34 @@ fn alert_line(first: &Alert, more: usize) -> String {
 /// no alert line.
 fn forecast_panel(state: &State, now: Time) -> Panel {
     let unknown = no_temperature(state.unit);
-    if state.no_place {
-        return Panel {
-            icon: Icon::File(icons::UNKNOWN),
-            text: unknown,
-            mark: None,
-            tooltip: vec![NO_PLACE.to_owned()],
-        };
-    }
-    let Some(model) = state.model else {
-        return match state.error {
-            Some(error) => Panel {
-                icon: Icon::Theme(ERROR_ICON),
-                text: unknown,
-                mark: None,
-                tooltip: vec![error_message(error)],
-            },
-            None => Panel {
+    let (model, error) = match state.data {
+        // Until the settings are read the place may still be in the config
+        // being read, so the panel waits rather than saying there is none.
+        Data::NotStarted | Data::Waiting => {
+            return Panel {
                 icon: Icon::File(icons::UNKNOWN),
                 text: unknown,
                 mark: None,
                 tooltip: vec![WAITING.to_owned()],
-            },
-        };
+            };
+        }
+        Data::NoPlace => {
+            return Panel {
+                icon: Icon::File(icons::UNKNOWN),
+                text: unknown,
+                mark: None,
+                tooltip: vec![NO_PLACE.to_owned()],
+            };
+        }
+        Data::Failed(error) => {
+            return Panel {
+                icon: Icon::Theme(ERROR_ICON),
+                text: unknown,
+                mark: None,
+                tooltip: vec![error_message(error)],
+            };
+        }
+        Data::Shown(model, error) => (model, error),
     };
 
     // A failed round leaves the last forecast in place: its temperature,
@@ -310,7 +313,7 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
     if let Some(line) = next_period_line(model, now, state.unit) {
         tooltip.push(line);
     }
-    tooltip.push(match state.error {
+    tooltip.push(match error {
         Some(error) => error_message(error),
         None if age < 60 => "Updated just now".to_owned(),
         None => format!("Updated {} ago", long_age(age)),
@@ -554,9 +557,7 @@ mod tests {
 
     fn state<'a>(model: Option<&'a Forecast>, error: Option<&'a ProviderError>) -> State<'a> {
         State {
-            model,
-            error,
-            no_place: false,
+            data: Data::of(model, error),
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
             alerts: None,
@@ -775,7 +776,7 @@ mod tests {
         };
         assert_eq!(panel(&celsius, now).text, "--°C");
         let no_place = State {
-            no_place: true,
+            data: Data::NoPlace,
             place: None,
             ..state(None, None)
         };
@@ -914,7 +915,7 @@ mod tests {
             let list = read(input);
             let states = if input["place"].is_null() {
                 vec![State {
-                    no_place: true,
+                    data: Data::NoPlace,
                     ..state(None, None)
                 }]
             } else {
@@ -1277,9 +1278,11 @@ mod tests {
                     .as_str()
                     .map(|line| case_alerts(line, now));
                 let state = State {
-                    model: model.as_ref(),
-                    error: error.as_ref(),
-                    no_place: input["state"]["kind"] == "no_place",
+                    data: if input["state"]["kind"] == "no_place" {
+                        Data::NoPlace
+                    } else {
+                        Data::of(model.as_ref(), error.as_ref())
+                    },
                     unit: match input["unit"].as_str().unwrap() {
                         "fahrenheit" => Unit::Fahrenheit,
                         "celsius" => Unit::Celsius,

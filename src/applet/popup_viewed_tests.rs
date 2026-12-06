@@ -233,7 +233,7 @@ fn replay_all(first: FirstOpen) {
         }
 
         let applet = &run.applet;
-        let place = applet.refresh.place().map_or("", |p| p.text.as_str());
+        let place = applet.refresh.place().map_or(String::new(), |p| p.text);
         assert_eq!(place, row["place"], "place, {label}");
         let popup = if applet.popup.is_some() {
             "open"
