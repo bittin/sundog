@@ -180,8 +180,9 @@ fn readme_and_change_log_write_the_name_with_a_capital_s() {
 // the icon of the current conditions follows the time of day with the moon
 // in its phase at night, that all of it is computed on the device, and that
 // an active alert puts a "!" in the level's colour on the icon, blinking
-// every 2 s by default until the statement is opened, with the setting and
-// its choices.
+// every 2 s by default until the popup is opened, with the setting and its
+// choices. It no longer says that the blink lasts until the alert's full
+// statement is opened, since opening the popup is what stops it.
 #[test]
 fn readme_has_a_section_on_the_panel_icon() {
     let icon = flowed(&has_section(&readme(), "The panel icon"));
@@ -197,12 +198,14 @@ fn readme_has_a_section_on_the_panel_icon() {
         "asks no service for them",
         "a \"!\" in its corner in the colour of the alert's level",
         "by default blinks every 2 s",
-        "until the alert's full statement has been opened",
+        "and the marked one until the popup is opened",
         "\"Alert mark on the panel\"",
         "a blink every 1 to 5 s (`Blink every 2 s` is the default), `Steady (no blink)` or `Off`",
     ] {
         assert_says(&icon, part, words);
     }
+    let gone = "until the alert's full statement has been opened";
+    assert!(!icon.contains(gone), "{part} still says \"{gone}\"");
 }
 
 // The build section names both make targets, the check and the bundle.
@@ -414,10 +417,11 @@ fn readme_names_the_keys_of_0_2_and_where_the_system_values_come_from() {
 // each alert as a card whose press opens the complete statement in place,
 // on the forecast page only, with no card on the settings page or the
 // About page, so that it no longer says the cards are at the top of those
-// pages or that a statement opens there; that the blink stops once the
-// statement is
-// opened while the "!" stays, and an update blinks again; that the opened
-// alerts are kept across a restart; and that an alert stays until its end,
+// pages or that a statement opens there; that the blink stops for every
+// active alert when the popup is opened while the "!" stays, and an update
+// blinks again; that the alerts seen are kept across a restart, with no
+// word left that an opened statement stops the blink or that the opened
+// alerts are kept; and that an alert stays until its end,
 // also when no new answer arrives, or, with no end, until its message
 // expires. It no longer tells of a second icon beside the weather icon,
 // which the "!" replaced.
@@ -438,10 +442,10 @@ fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
         "A press on the card opens the complete NWS statement in place",
         "The cards show on the forecast page only",
         "the settings page and the About page show none",
-        "The blink stops for an alert once its statement has been opened",
+        "The blink stops for every active alert when the popup is opened",
         "the \"!\" stays while the alert is active",
-        "blinks again",
-        "across a restart",
+        "blinks again until the popup is opened",
+        "the alerts that were seen across a restart",
         "shown until its end, also when no new answer arrives",
         "with no end is shown until its message expires",
     ] {
@@ -454,6 +458,8 @@ fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
         "top of the settings page",
         "opens from there too",
         "shows them at its top",
+        "once its statement has been opened",
+        "the alerts that were opened",
     ] {
         assert!(!alerts.contains(gone), "{part} still says \"{gone}\"");
     }

@@ -86,7 +86,7 @@ forecast.
 
 While an alert is active, the icon carries a "!" in its corner in the colour
 of the alert's level, and by default blinks every 2 s between the plain icon
-and the marked one until the alert's full statement has been opened. The
+and the marked one until the popup is opened. The
 setting "Alert mark on the panel", on the settings page, chooses a blink
 every 1 to 5 s (`Blink every 2 s` is the default), `Steady (no blink)` or
 `Off`; the section "Alerts" below tells more.
@@ -198,10 +198,11 @@ office that issued it. The cards show on the forecast page only: the
 settings page and the About page show none, and Back returns to the cards
 as they were left, with the same statements open.
 
-The blink stops for an alert once its statement has been opened; the "!"
+The blink stops for every active alert when the popup is opened; the "!"
 stays while the alert is active. When NWS updates an alert, the update is a
-new alert and blinks again until it is opened. The applet keeps the alerts
-that were opened across a restart.
+new alert; it, and any new alert that arrives while the popup is closed,
+blinks again until the popup is opened. The applet keeps the alerts that
+were seen across a restart.
 
 An alert is shown until its end, also when no new answer arrives, for
 example when the network is down: the applet keeps the last alerts it
