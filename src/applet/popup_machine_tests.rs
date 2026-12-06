@@ -5,7 +5,9 @@
 use super::expansion_tests::{apply, open_applet};
 use super::tests::{button, page_of, set_wall};
 use super::*;
+use crate::config::PlaceEntry;
 use crate::popup::RowDay;
+use crate::settings::{Adding, Field, PageEvent};
 use crate::time::Date;
 use cosmic::Application;
 
@@ -335,15 +337,39 @@ fn events_with_no_opening(other: window::Id) -> Vec<PopupEvent> {
         PopupEvent::SurfaceClosed(other),
         PopupEvent::PageChosen(Page::Settings),
         PopupEvent::LinkPressed("https://example.org".to_owned()),
-        PopupEvent::Act(PageAct::SearchInput("Lead".to_owned())),
+        settings_act(PageEvent::Typed(Field::Search, "Lead".to_owned())),
         PopupEvent::Act(PageAct::DayPressed(date(3))),
-        PopupEvent::Part(PartEvent::SearchAnswered(
+        settings_part(PageEvent::SearchAnswered(
             1,
             "Lead".to_owned(),
             Ok(Vec::new()),
         )),
-        PopupEvent::Part(PartEvent::PlacesChanged(Vec::new())),
+        settings_part(PageEvent::PlacesChanged(Vec::new())),
     ]
+}
+
+/// A user act on the settings page.
+fn settings_act(event: PageEvent) -> PopupEvent {
+    PopupEvent::Act(PageAct::Settings(event))
+}
+
+/// An event of the settings page that no user act makes.
+fn settings_part(event: PageEvent) -> PopupEvent {
+    PopupEvent::Part(PartEvent::Settings(event))
+}
+
+/// The settings page moved from its start state by `events`, in order.
+fn page_after(events: Vec<PageEvent>) -> SettingsPage {
+    let mut page = SettingsPage::default();
+    for event in events {
+        page.step(event);
+    }
+    page
+}
+
+/// The text typed in `field`.
+fn typed(field: Field, text: &str) -> PageEvent {
+    PageEvent::Typed(field, text.to_owned())
 }
 
 // The start option opens its page with no grab once the panel window is
@@ -415,11 +441,11 @@ fn escape_closes_the_innermost_part_and_another_surface_changes_nothing() {
     assert!(!popup.opening().unwrap().note.is_open());
 
     popup.step(PopupEvent::PageChosen(Page::Settings));
-    let entry = PlaceEntry::default();
-    popup.step(PopupEvent::Act(PageAct::SourcePressed(0, entry)));
-    assert_eq!(popup.opening().unwrap().settings.source_open, Some(0));
+    let entry = Some(PlaceEntry::default());
+    popup.step(settings_act(PageEvent::ListPressed(0, entry)));
+    assert_eq!(popup.opening().unwrap().settings.open_row(), Some(0));
     assert!(popup.step(PopupEvent::Escape(id)).is_empty());
-    assert_eq!(popup.opening().unwrap().settings.source_open, None);
+    assert_eq!(popup.opening().unwrap().settings.open_row(), None);
     assert_eq!(
         popup.step(PopupEvent::Escape(id)),
         [PopupEffect::DestroySurface(id)]
@@ -462,10 +488,12 @@ fn a_new_opening_keeps_nothing_of_the_last() {
     };
     open.body_offset = 120.0;
     open.note = MarkNote::ByBoth;
-    open.settings.search_field = "Lead".to_owned();
-    open.settings.coordinates_field = "39.7".to_owned();
-    open.settings.show_full();
-    open.settings.press_source(0, &PlaceEntry::default());
+    open.settings = page_after(vec![
+        typed(Field::Search, "Lead"),
+        typed(Field::Coordinates, "39.7"),
+        PageEvent::CoordinatesAdded(Ok(Adding::Full)),
+        PageEvent::ListPressed(0, Some(PlaceEntry::default())),
+    ]);
     open.forecast = Some(super::tests::page_with_alerts(None));
     open.logged_body = Some("alerts".to_owned());
     open.page = Page::About;
@@ -503,7 +531,7 @@ fn a_press_before_the_start_opens_one_popup_and_a_closed_popup_takes_no_text() {
     let _ = applet.update(Message::Pressed(button()));
     let _ = applet.update(Message::SearchInput("Leadville".to_owned()));
     let _ = applet.update(Message::Pressed(button()));
-    assert_eq!(applet.popup.opening().unwrap().settings.search_field, "");
+    assert_eq!(applet.settings_view().search_field, "");
 }
 
 /// An open popup on the forecast page.
@@ -531,24 +559,28 @@ fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
     open.note = MarkNote::ByBoth;
     open.pressed_day = PressedDay::Day(date(3));
     open.body_offset = 80.0;
-    open.settings.search_field = "Lead".to_owned();
-    open.settings.coordinates_field = "39.7".to_owned();
-    open.settings.show_full();
-    open.settings.restore = page::Restore::Done;
-    open.settings.press_source(0, &PlaceEntry::default());
+    open.settings = page_after(vec![
+        PageEvent::RestoreAsked,
+        PageEvent::RestoreConfirmed,
+        typed(Field::Search, "Lead"),
+        typed(Field::Coordinates, "39.7"),
+        PageEvent::CoordinatesAdded(Ok(Adding::Full)),
+        PageEvent::ListPressed(0, Some(PlaceEntry::default())),
+    ]);
+    assert_eq!(open.settings.restore(), page::Restore::Done);
     assert!(
         popup
             .step(PopupEvent::PageChosen(Page::Settings))
             .is_empty()
     );
-    let mut shown = SettingsPage::default();
-    shown.search_field = "Lead".to_owned();
+    let shown = page_after(vec![typed(Field::Search, "Lead")]);
     let open = opening(&mut popup);
     assert_eq!((open.page, open.note), (Page::Settings, MarkNote::START));
     assert_eq!(open.settings, shown);
 
-    open.settings.coordinates_field = "39.7".to_owned();
-    open.settings.show_full();
+    open.settings.step(typed(Field::Coordinates, "39.7"));
+    open.settings
+        .step(PageEvent::CoordinatesAdded(Ok(Adding::Full)));
     let kept = popup.clone();
     assert!(
         popup
@@ -558,11 +590,16 @@ fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
     assert_eq!(popup, kept);
 
     let open = opening(&mut popup);
-    open.settings.restore = page::Restore::Question;
-    open.settings.press_source(1, &PlaceEntry::default());
-    let mut left = open.settings.clone();
-    left.restore = page::Restore::Row;
-    left.close_source();
+    open.settings.step(PageEvent::RestoreAsked);
+    open.settings
+        .step(PageEvent::ListPressed(1, Some(PlaceEntry::default())));
+    assert_eq!(open.settings.restore(), page::Restore::Question);
+    assert_eq!(open.settings.open_row(), Some(1));
+    let left = page_after(vec![
+        typed(Field::Search, "Lead"),
+        typed(Field::Coordinates, "39.7"),
+        PageEvent::CoordinatesAdded(Ok(Adding::Full)),
+    ]);
     assert!(popup.step(PopupEvent::PageChosen(Page::About)).is_empty());
     let open = opening(&mut popup);
     assert_eq!(open.page, Page::About);
@@ -589,8 +626,8 @@ fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
 // statement once and a second press closes it, while a press on a hidden
 // card does nothing; the line of the others, the mark, the note, the body,
 // the typed texts, the source lists and the question of the defaults each
-// change their own part. The body and the question are taken only on their
-// own page.
+// change their own part. The body, and every act of the settings page, are
+// taken only on their own page.
 #[test]
 fn each_act_on_a_page_changes_its_part_alone() {
     let denver = open_applet()
@@ -660,17 +697,15 @@ fn each_act_on_a_page_changes_its_part_alone() {
     // A press opens the note, a press outside closes it, and the focus
     // that then comes to the mark opens it again.
     wanted.note = MarkNote::ByFocus;
-    wanted.settings.search_field = "Lead".to_owned();
-    wanted.settings.coordinates_field = "39.7".to_owned();
     for act in [
         PageAct::ShowAllAlerts,
         PageAct::BodyScrolled(42.0),
         PageAct::MarkPressed,
         PageAct::OutsideNote,
         PageAct::MarkFocused(true),
-        PageAct::SearchInput("Lead".to_owned()),
-        PageAct::CoordinatesInput("39.7".to_owned()),
-        PageAct::RestoreAsked,
+        PageAct::Settings(typed(Field::Search, "Lead")),
+        PageAct::Settings(typed(Field::Coordinates, "39.7")),
+        PageAct::Settings(PageEvent::RestoreAsked),
     ] {
         assert!(
             popup.step(PopupEvent::Act(act.clone())).is_empty(),
@@ -683,18 +718,23 @@ fn each_act_on_a_page_changes_its_part_alone() {
     let before = popup.clone();
     popup.step(PopupEvent::Act(PageAct::BodyScrolled(7.0)));
     assert_eq!(popup, before);
-    popup.step(PopupEvent::Act(PageAct::RestoreAsked));
+    popup.step(settings_act(PageEvent::RestoreAsked));
     assert_eq!(
-        opening(&mut popup).settings.restore,
+        opening(&mut popup).settings.restore(),
         page::Restore::Question
     );
-    popup.step(PopupEvent::Act(PageAct::RestoreCancelled));
+    popup.step(settings_act(PageEvent::RestoreCancelled));
     assert_eq!(popup, before);
-    let entry = PlaceEntry::default();
-    popup.step(PopupEvent::Act(PageAct::SourcePressed(1, entry)));
-    assert_eq!(opening(&mut popup).settings.source_open, Some(1));
-    popup.step(PopupEvent::Act(PageAct::SourceClosed));
+    let entry = Some(PlaceEntry::default());
+    popup.step(settings_act(PageEvent::ListPressed(1, entry)));
+    assert_eq!(opening(&mut popup).settings.open_row(), Some(1));
+    popup.step(settings_act(PageEvent::ListDismissed));
     assert_eq!(popup, before);
+    popup.step(settings_act(typed(Field::Search, "Lead")));
+    assert_eq!(
+        opening(&mut popup).settings,
+        page_after(vec![typed(Field::Search, "Lead")])
+    );
 }
 
 // In an open popup, each event that no user act makes changes its own
@@ -751,40 +791,42 @@ fn each_part_event_changes_its_part_alone() {
     );
     assert_eq!(opening(&mut popup).note, MarkNote::Closed { focused: true });
 
-    let open = opening(&mut popup);
-    open.settings.search_field = "Leadville".to_owned();
-    let _ = open.settings.begin_search(2);
-    let mut answered = open.settings.clone();
+    let running = vec![
+        typed(Field::Search, "Leadville"),
+        PageEvent::SearchSent { last: 1 },
+    ];
+    opening(&mut popup).settings = page_after(running.clone());
     let before = popup.clone();
-    let early = PartEvent::SearchAnswered(1, "Leadville".to_owned(), Ok(Vec::new()));
-    assert!(popup.step(PopupEvent::Part(early)).is_empty());
+    let early = PageEvent::SearchAnswered(1, "Leadville".to_owned(), Ok(Vec::new()));
+    assert!(popup.step(settings_part(early)).is_empty());
     assert_eq!(popup, before);
-    let last = PartEvent::SearchAnswered(2, "Leadville".to_owned(), Ok(Vec::new()));
-    assert!(popup.step(PopupEvent::Part(last)).is_empty());
-    answered.found(2, "Leadville", Ok(Vec::new()));
+    let last = PageEvent::SearchAnswered(2, "Leadville".to_owned(), Ok(Vec::new()));
+    assert!(popup.step(settings_part(last.clone())).is_empty());
+    let answered = page_after(running.into_iter().chain([last]).collect());
     assert_ne!(answered, before.opening().unwrap().settings);
     assert_eq!(opening(&mut popup).settings, answered);
 
     let place = PlaceEntry::default();
     let mut other = place.clone();
     other.latitude = 39.74;
-    opening(&mut popup).settings.press_source(0, &place);
-    popup.step(PopupEvent::Part(PartEvent::PlacesChanged(vec![place])));
-    assert_eq!(opening(&mut popup).settings.source_open, Some(0));
-    popup.step(PopupEvent::Part(PartEvent::PlacesChanged(vec![other])));
-    assert_eq!(opening(&mut popup).settings.source_open, None);
+    opening(&mut popup)
+        .settings
+        .step(PageEvent::ListPressed(0, Some(place.clone())));
+    popup.step(settings_part(PageEvent::PlacesChanged(vec![place])));
+    assert_eq!(opening(&mut popup).settings.open_row(), Some(0));
+    popup.step(settings_part(PageEvent::PlacesChanged(vec![other])));
+    assert_eq!(opening(&mut popup).settings.open_row(), None);
 
     for (from, to) in [
-        (page::Restore::Done, page::Restore::Row),
-        (page::Restore::Question, page::Restore::Question),
+        (
+            vec![PageEvent::RestoreAsked, PageEvent::RestoreConfirmed],
+            page::Restore::Row,
+        ),
+        (vec![PageEvent::RestoreAsked], page::Restore::Question),
     ] {
-        opening(&mut popup).settings.restore = from;
-        assert!(
-            popup
-                .step(PopupEvent::Part(PartEvent::LineShown))
-                .is_empty()
-        );
-        assert_eq!(opening(&mut popup).settings.restore, to);
+        opening(&mut popup).settings = page_after(from);
+        assert!(popup.step(settings_part(PageEvent::LineShown)).is_empty());
+        assert_eq!(opening(&mut popup).settings.restore(), to);
     }
 }
 

@@ -19,8 +19,8 @@ use cosmic::{Element, theme};
 
 use crate::about;
 use crate::config::{
-    AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlaceEntry, PlacesWrite,
-    Settings, UnitSetting, WriteOrder,
+    AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlacesWrite, Settings,
+    UnitSetting, WriteOrder,
 };
 use crate::disk_cache;
 use crate::geocoder::{self, Geocoder};
@@ -220,14 +220,8 @@ enum PageAct {
     /// A press outside the open note of the mark.
     OutsideNote,
     BodyScrolled(f32),
-    SearchInput(String),
-    CoordinatesInput(String),
-    /// The source of the row of My places at this index was pressed; the
-    /// entry is the place that the row holds now.
-    SourcePressed(usize, PlaceEntry),
-    SourceClosed,
-    RestoreAsked,
-    RestoreCancelled,
+    /// An act on the settings page.
+    Settings(page::PageEvent),
 }
 
 /// What changes one part of the opening without a user act.
@@ -240,12 +234,9 @@ enum PartEvent {
     AlertsListed(Vec<String>),
     /// The current place is another one than at the last message.
     PlaceChanged,
-    /// The search with this number was answered.
-    SearchAnswered(u64, String, geocoder::Outcome),
-    /// The list of My places changed, from anywhere.
-    PlacesChanged(Vec<PlaceEntry>),
-    /// The line after a restore was shown long enough.
-    LineShown,
+    /// An answer of a search, a change of My places or the timer of the
+    /// line after a restore, which the settings page takes on any page.
+    Settings(page::PageEvent),
 }
 
 /// What the applet does after a step of the popup, in the order given.
@@ -273,6 +264,9 @@ enum PopupEffect {
     /// The page was computed with a pressed day that is now gone, and is
     /// computed once more without it.
     ComputeAgain,
+    /// What the settings page asks for after an act on it, which the
+    /// handler of that act runs.
+    Settings(page::PageEffect),
 }
 
 impl Popup {
@@ -302,17 +296,6 @@ impl Popup {
             page: open.page,
             grab: open.grab,
         })
-    }
-
-    /// The settings page of the open popup. The writes of the places
-    /// change it in the middle of their work; like every other change of a
-    /// part, it reaches the page only while a popup is open, and with none
-    /// it is dropped.
-    fn settings_mut(&mut self) -> Option<&mut SettingsPage> {
-        match self {
-            Popup::Open(opening) => Some(&mut opening.settings),
-            Popup::Starting(_) | Popup::Closed => None,
-        }
     }
 
     /// Moves the popup by `event`, and gives what the applet does then.
@@ -409,8 +392,8 @@ impl Popup {
     /// Escape in the open popup: one match on its page.
     fn escape(mut opening: Box<Opening>) -> (Popup, Vec<PopupEffect>) {
         match opening.page {
-            Page::Settings if opening.settings.source_open.is_some() => {
-                opening.settings.close_source();
+            Page::Settings if opening.settings.open_row().is_some() => {
+                opening.settings.step(page::PageEvent::Escape);
             }
             Page::Forecast if opening.note.is_open() => {
                 opening.note = opening.note.step(NoteEvent::Escape);
@@ -438,11 +421,11 @@ impl Opening {
         // page and starts anew when the user comes back to it.
         self.note = MarkNote::START;
         if left == Page::Settings {
-            self.settings.left();
+            self.settings.step(page::PageEvent::Left);
         }
         match page {
             Page::Settings => {
-                self.settings.shown();
+                self.settings.step(page::PageEvent::Shown);
                 Vec::new()
             }
             Page::Forecast => self.step_day(DayEvent::PageReturned),
@@ -502,20 +485,25 @@ impl Opening {
                     self.body_offset = offset;
                 }
             }
-            PageAct::SearchInput(text) => self.settings.search_field = text,
-            PageAct::CoordinatesInput(text) => self.settings.coordinates_field = text,
-            PageAct::SourcePressed(index, entry) => self.settings.press_source(index, &entry),
-            PageAct::SourceClosed => self.settings.close_source(),
-            // The question is asked only on the settings page, the only
-            // place its row is drawn.
-            PageAct::RestoreAsked => {
+            // Only the settings page draws its widgets, so an act of it
+            // that arrives while another page is shown was sent before the
+            // change of page, and changes nothing: no field, no part and no
+            // setting.
+            PageAct::Settings(event) => {
                 if self.page == Page::Settings {
-                    self.settings.restore = page::Restore::Question;
+                    return self.step_settings(event);
                 }
             }
-            PageAct::RestoreCancelled => self.settings.restore = page::Restore::Row,
         }
         Vec::new()
+    }
+
+    fn step_settings(&mut self, event: page::PageEvent) -> Vec<PopupEffect> {
+        self.settings
+            .step(event)
+            .into_iter()
+            .map(PopupEffect::Settings)
+            .collect()
     }
 
     fn part(&mut self, part: PartEvent) -> Vec<PopupEffect> {
@@ -529,15 +517,10 @@ impl Opening {
             // The words of the note belong to the place they were opened
             // on, and the new place's note opens only when the user asks.
             PartEvent::PlaceChanged => self.note = self.note.step(NoteEvent::PlaceChanged),
-            PartEvent::SearchAnswered(id, text, outcome) => self.settings.found(id, &text, outcome),
-            // An open source list belongs to the place its row held, so it
-            // closes when a change from anywhere alters or removes that row.
-            PartEvent::PlacesChanged(list) => self.settings.follow_list(&list),
-            PartEvent::LineShown => {
-                if self.settings.restore == page::Restore::Done {
-                    self.settings.restore = page::Restore::Row;
-                }
-            }
+            // On any page, so that the settings page shows the last search
+            // and an open source list follows its row when the page comes
+            // back.
+            PartEvent::Settings(event) => return self.step_settings(event),
         }
         Vec::new()
     }
@@ -1230,7 +1213,7 @@ impl cosmic::Application for Sundog {
         if self
             .popup
             .opening()
-            .is_some_and(|open| open.settings.restore == page::Restore::Done)
+            .is_some_and(|open| open.settings.restore() == page::Restore::Done)
         {
             subscriptions.push(
                 cosmic::iced::time::every(page::RESTORED_FOR).map(|_| Message::RestoredShown),
@@ -1413,13 +1396,12 @@ impl Sundog {
                 }
             }
             Message::SearchInput(text) => {
-                return self.step_popup(PopupEvent::Act(PageAct::SearchInput(text)));
+                self.settings_act(page::PageEvent::Typed(page::Field::Search, text));
             }
             Message::CoordinatesInput(text) => {
-                return self.step_popup(PopupEvent::Act(PageAct::CoordinatesInput(text)));
+                self.settings_act(page::PageEvent::Typed(page::Field::Coordinates, text));
             }
             Message::Search => {
-                self.clear_page_message();
                 if let Some(search) = self.search() {
                     // A search whose thread the runtime shut down ends as
                     // one that got no answer, so that the page does not
@@ -1443,9 +1425,8 @@ impl Sundog {
                 if id == self.last_search {
                     self.search_answer = Some(((self.wall)(), outcome.as_ref().err().cloned()));
                 }
-                return self.step_popup(PopupEvent::Part(PartEvent::SearchAnswered(
-                    id, text, outcome,
-                )));
+                let answered = page::PageEvent::SearchAnswered(id, text, outcome);
+                return self.step_popup(PopupEvent::Part(PartEvent::Settings(answered)));
             }
             Message::Choose(index) => {
                 let applied = self.add_result(index);
@@ -1475,46 +1456,51 @@ impl Sundog {
             }
             Message::SourcePressed(index) => {
                 let list = places::my_places(&self.changed(|_| {}));
-                if let Some(entry) = list.get(index) {
-                    let act = PageAct::SourcePressed(index, entry.clone());
-                    return self.step_popup(PopupEvent::Act(act));
-                }
+                let entry = list.get(index).cloned();
+                self.settings_act(page::PageEvent::ListPressed(index, entry));
             }
             Message::SourceClosed => {
-                return self.step_popup(PopupEvent::Act(PageAct::SourceClosed));
+                self.settings_act(page::PageEvent::ListDismissed);
             }
             Message::SetSource(index, source) => {
                 let applied = self.set_source(index, source);
                 return self.write_places(applied);
             }
             Message::NewPlaceSource(source) => {
-                self.clear_page_message();
-                // The source already chosen is not written again.
-                if let places::Outcome::Key(write) =
-                    self.places_outcome(places::Action::SetNewPlaceSource(source))
+                // The source already chosen is not written again, though
+                // the choice still counts as an action on the page.
+                let outcome = self.places_outcome(places::Action::SetNewPlaceSource(source));
+                if self.chosen()
+                    && let places::Outcome::Key(write) = outcome
                 {
-                    return self.choose_key(write);
+                    return self.write_key(write);
                 }
             }
-            // The question is asked only on the settings page of an open
-            // popup, which is the only place its row is drawn.
+            // The row of `Defaults` is drawn on the settings page alone, and
+            // each of its buttons counts only in the state that draws it.
             Message::RestoreAsked => {
-                return self.step_popup(PopupEvent::Act(PageAct::RestoreAsked));
+                self.settings_act(page::PageEvent::RestoreAsked);
             }
             Message::RestoreCancelled => {
-                return self.step_popup(PopupEvent::Act(PageAct::RestoreCancelled));
+                self.settings_act(page::PageEvent::RestoreCancelled);
             }
+            // A `Restore` that arrives with no question shown, such as a
+            // second press, is no answer to a question and resets nothing.
             Message::Restore => {
                 if self
                     .popup
                     .opening()
-                    .is_some_and(|open| open.settings.restore == page::Restore::Question)
+                    .is_some_and(|open| open.settings.restore() == page::Restore::Question)
+                    && self
+                        .settings_act(page::PageEvent::RestoreConfirmed)
+                        .contains(&page::PageEffect::Restore)
                 {
                     return self.restore_defaults();
                 }
             }
             Message::RestoredShown => {
-                return self.step_popup(PopupEvent::Part(PartEvent::LineShown));
+                let shown = page::PageEvent::LineShown;
+                return self.step_popup(PopupEvent::Part(PartEvent::Settings(shown)));
             }
             Message::PanelClock(PanelClock(clock)) => {
                 let system = System {
@@ -1528,7 +1514,7 @@ impl Sundog {
                 let job = self.refresh.finished(*done, (self.clocks)());
                 // An answer of a place's area changes the list, which is
                 // written as any change of it; the refresh has applied it.
-                let mut areas: Vec<Task<Message>> = self
+                let areas: Vec<Task<Message>> = self
                     .refresh
                     .take_writes()
                     .into_iter()
@@ -1538,12 +1524,9 @@ impl Sundog {
                 // list closes as it does for a change from any other
                 // writer; left open in the page's state, the next Escape
                 // or press on that row would only close a list that is no
-                // longer shown.
-                if !areas.is_empty()
-                    && let Some(list) = self.refresh.settings().map(places::my_places)
-                {
-                    areas.push(self.step_popup(PopupEvent::Part(PartEvent::PlacesChanged(list))));
-                }
+                // longer shown. The list is handed after every end of a
+                // job, so that no change the refresh applied is missed.
+                self.places_changed();
                 let named = self.name_from_nearby();
                 let named =
                     cosmic::task::batch(areas.into_iter().chain([self.write_places(named)]));
@@ -1701,6 +1684,9 @@ impl Sundog {
                 // Only the update's pass after each message asks for it,
                 // and computes the page again itself.
                 PopupEffect::ComputeAgain => {}
+                // The handler of the act runs these, since only it knows
+                // what the act would write.
+                PopupEffect::Settings(_) => {}
             }
         }
         cosmic::task::batch(tasks)
@@ -1724,11 +1710,47 @@ impl Sundog {
     /// Applies settings read from the files or chosen on the settings page,
     /// as one change. The fields of the settings page are left as typed.
     fn apply_settings(&mut self, settings: Settings) -> Option<Job> {
-        // A change of the list asks for nothing outside the page.
-        let list = places::my_places(&settings);
+        let job = self.refresh.settings_changed(settings, (self.clocks)());
+        self.places_changed();
+        job
+    }
+
+    /// Hands the list of My places to the settings page after each change
+    /// of the settings that the applet applies, so that an open source
+    /// list closes when its row no longer holds the place it opened for.
+    /// The list is handed whether or not it changed, so that no way of
+    /// changing it can skip the check.
+    fn places_changed(&mut self) {
+        let list = places::my_places(&self.changed(|_| {}));
+        let changed = page::PageEvent::PlacesChanged(list);
         self.popup
-            .step(PopupEvent::Part(PartEvent::PlacesChanged(list)));
-        self.refresh.settings_changed(settings, (self.clocks)())
+            .step(PopupEvent::Part(PartEvent::Settings(changed)));
+    }
+
+    /// Hands a user act to the settings page and gives what the page asks
+    /// the applet to do. With no popup open, or with another page shown,
+    /// the act is dropped and asks for nothing.
+    fn settings_act(&mut self, event: page::PageEvent) -> Vec<page::PageEffect> {
+        self.popup
+            .step(PopupEvent::Act(PageAct::Settings(event)))
+            .into_iter()
+            .filter_map(|effect| match effect {
+                PopupEffect::Settings(effect) => Some(effect),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Hands a press on a place or a choice of a value to the settings page,
+    /// and gives whether the choice is to be applied.
+    fn chosen_act(&mut self, event: page::PageEvent) -> bool {
+        self.settings_act(event).contains(&page::PageEffect::Choice)
+    }
+
+    /// Hands the choice of a value to the settings page, and gives whether
+    /// it is to be applied.
+    fn chosen(&mut self) -> bool {
+        self.chosen_act(page::PageEvent::ValueChosen)
     }
 
     /// What the panel button shows at `now`, with the system's zone for a
@@ -1842,8 +1864,8 @@ impl Sundog {
 
     /// Applies the outcome of an action on My places at once, as one
     /// change, and hands back what it writes, with the job of the round of
-    /// a new place. An outcome that changes no key gives nothing to write;
-    /// a full list shows its message instead.
+    /// a new place. An outcome that changes no key gives nothing to write,
+    /// and neither does a full list, whose message the page shows.
     fn apply_places(&mut self, outcome: places::Outcome) -> Option<Applied> {
         match outcome {
             places::Outcome::Write(write) => {
@@ -1854,13 +1876,7 @@ impl Sundog {
             // The choice of the source of new places writes its one key
             // through `choose_key`, as the other single keys do; no action
             // of the list gives it here.
-            places::Outcome::Key(_) | places::Outcome::Nothing => None,
-            places::Outcome::Full => {
-                if let Some(page) = self.popup.settings_mut() {
-                    page.show_full();
-                }
-                None
-            }
+            places::Outcome::Key(_) | places::Outcome::Nothing | places::Outcome::Full => None,
         }
     }
 
@@ -1876,16 +1892,10 @@ impl Sundog {
     /// of places is full, where the results stay to be pressed again once
     /// a place is removed.
     fn add_result(&mut self, index: usize) -> Option<Applied> {
-        let page = self.popup.settings_mut()?;
-        let entry = page.result(index)?;
-        page.clear_message();
+        let entry = self.popup.opening()?.settings.result(index)?;
         let outcome = self.places_outcome(places::Action::Add(entry));
-        if outcome != places::Outcome::Full
-            && let Some(page) = self.popup.settings_mut()
-        {
-            page.clear_search();
-        }
-        self.apply_places(outcome)
+        let event = page::PageEvent::ResultUsed(index, adding(&outcome));
+        self.add_with(event, outcome)
     }
 
     /// Enter or `Add` on the coordinates field: a text that reads adds its
@@ -1894,21 +1904,35 @@ impl Sundog {
     /// text that could not be added since the list is full stays in the
     /// field.
     fn add_coordinates(&mut self) -> Option<Applied> {
-        let page = self.popup.settings_mut()?;
-        page.clear_message();
-        let entry = page.typed_place()?;
-        let outcome = self.places_outcome(places::Action::Add(entry));
-        if outcome != places::Outcome::Full
-            && let Some(page) = self.popup.settings_mut()
-        {
-            page.coordinates_field.clear();
+        let typed = self.popup.opening()?.settings.coordinates_field();
+        match page::typed_place(typed) {
+            Err(message) => {
+                self.settings_act(page::PageEvent::CoordinatesAdded(Err(message)));
+                None
+            }
+            Ok(entry) => {
+                let outcome = self.places_outcome(places::Action::Add(entry));
+                let event = page::PageEvent::CoordinatesAdded(Ok(adding(&outcome)));
+                self.add_with(event, outcome)
+            }
         }
-        self.apply_places(outcome)
+    }
+
+    /// Hands an add to the settings page, and applies `outcome` when the
+    /// page asks for it.
+    fn add_with(&mut self, event: page::PageEvent, outcome: places::Outcome) -> Option<Applied> {
+        if self.settings_act(event).contains(&page::PageEffect::Add) {
+            self.apply_places(outcome)
+        } else {
+            None
+        }
     }
 
     /// A press on the row at `index` of My places makes its place current.
     fn choose_place(&mut self, index: usize) -> Option<Applied> {
-        self.clear_page_message();
+        if !self.chosen_act(page::PageEvent::PlaceChosen(index)) {
+            return None;
+        }
         self.act_on_places(places::Action::Choose(index))
     }
 
@@ -1919,21 +1943,33 @@ impl Sundog {
     /// it is not the place's own already; a change that gives the current
     /// place another provider starts its forecast over.
     fn set_source(&mut self, index: usize, source: Option<&'static str>) -> Option<Applied> {
+        // With no row at `index` there is no place to serve, so the press
+        // is taken as one on a greyed entry.
         let list = places::my_places(&self.changed(|_| {}));
-        let entry = list.get(index)?;
-        if source.is_some_and(|s| !crate::provider::allowed(s, entry.area)) {
-            return None;
-        }
-        if let Some(page) = self.popup.settings_mut() {
-            page.close_source();
-            page.clear_message();
-        }
-        self.act_on_places(places::Action::SetSource(index, source))
+        let serves = list
+            .get(index)
+            .is_some_and(|entry| source.is_none_or(|s| crate::provider::allowed(s, entry.area)));
+        let event = page::PageEvent::SourceChosen {
+            row: index,
+            source,
+            serves,
+        };
+        let set = self
+            .settings_act(event)
+            .into_iter()
+            .find_map(|effect| match effect {
+                page::PageEffect::SetSource(row, source) => Some((row, source)),
+                _ => None,
+            });
+        let (row, source) = set?;
+        self.act_on_places(places::Action::SetSource(row, source))
     }
 
     /// A press on the delete button of the row at `index` removes it.
     fn remove_place(&mut self, index: usize) -> Option<Applied> {
-        self.clear_page_message();
+        if !self.chosen_act(page::PageEvent::PlaceRemoved(index)) {
+            return None;
+        }
         self.act_on_places(places::Action::Remove(index))
     }
 
@@ -1974,9 +2010,7 @@ impl Sundog {
         // The empty set is not written: its file is removed instead, after
         // the cache files, on the same thread.
         let viewed = self.refresh.take_viewed_effects();
-        if let Some(page) = self.popup.settings_mut() {
-            page.restored();
-        }
+        self.places_changed();
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
         let written = self.write(move |folder| order.defaults(ticket, folder));
         let removals = self.refresh.removals();
@@ -2001,7 +2035,15 @@ impl Sundog {
     /// Applies a setting chosen on the settings page and gives the task
     /// that writes its key, with the job that the change starts, if any.
     fn choose_key(&mut self, write: KeyWrite) -> Task<Message> {
-        self.clear_page_message();
+        if !self.chosen() {
+            return Task::none();
+        }
+        self.write_key(write)
+    }
+
+    /// Applies a setting and gives the task that writes its key, with the
+    /// job that the change starts, if any.
+    fn write_key(&mut self, write: KeyWrite) -> Task<Message> {
         let (write, job) = self.set_key(write);
         self.keep_in_watched(|watched| write.applied_to(watched));
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
@@ -2024,24 +2066,22 @@ impl Sundog {
     /// it then would drop the answer of the search still under way from
     /// the About page.
     fn search(&mut self) -> Option<SearchJob> {
-        let text = self
-            .popup
-            .settings_mut()?
-            .begin_search(self.last_search + 1)?;
-        self.last_search += 1;
+        let sent = page::PageEvent::SearchSent {
+            last: self.last_search,
+        };
+        let (id, text) = self
+            .settings_act(sent)
+            .into_iter()
+            .find_map(|effect| match effect {
+                page::PageEffect::Send(id, text) => Some((id, text)),
+                _ => None,
+            })?;
+        self.last_search = id;
         Some(SearchJob {
-            id: self.last_search,
+            id,
             text,
             geocoder: self.geocoder.clone(),
         })
-    }
-
-    /// Empties the message under the coordinates field, at the next action
-    /// on the settings page.
-    fn clear_page_message(&mut self) {
-        if let Some(page) = self.popup.settings_mut() {
-            page.clear_message();
-        }
     }
 
     /// The settings page as it is drawn now, from memory only; with no
@@ -2422,6 +2462,17 @@ mod forecast;
 mod settings_ui;
 mod spacing;
 use settings_ui::settings_page;
+
+/// Whether an add to My places took place, as the settings page reads it:
+/// a place listed already is made current, which counts as added.
+fn adding(outcome: &places::Outcome) -> page::Adding {
+    match outcome {
+        places::Outcome::Full => page::Adding::Full,
+        places::Outcome::Write(_) | places::Outcome::Key(_) | places::Outcome::Nothing => {
+            page::Adding::Added
+        }
+    }
+}
 
 #[cfg(test)]
 mod about_tests;

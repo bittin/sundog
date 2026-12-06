@@ -51,6 +51,21 @@ fn applet_showing(model: crate::provider::Forecast, settings: Settings) -> Sundo
     applet
 }
 
+/// Lists `results` on the open settings page as the answer of a search, as
+/// a test needs to press a result of its own. The search is sent as `Search`
+/// sends it, for the text in the field, or for the first result's label when
+/// the field holds too little to search; its answer arrives as the task of
+/// the search would bring it.
+pub(super) fn show_results(applet: &mut Sundog, results: Vec<geocoder::GeoResult>) {
+    let mut text = applet.settings_view().search_field;
+    if page::search_text(&text).is_err() {
+        text = results.first().map(|r| r.label.clone()).unwrap_or_default();
+        let _ = applet.update(Message::SearchInput(text.clone()));
+    }
+    let _ = applet.update(Message::Search);
+    let _ = applet.update(Message::Found(applet.last_search, text, Ok(results)));
+}
+
 /// Presses the panel button and shows the settings page.
 fn open_settings(applet: &mut Sundog) {
     let _ = applet.update(Message::Pressed(Rectangle::new(
@@ -1175,6 +1190,8 @@ fn the_sunrise_time_of_the_tooltip_follows_the_clock_setting() {
     let (model, settings) = clear_denver();
     let mut applet = applet_showing(model, settings);
     applet.wall = super::tests::test_wall;
+    // The choices are made where the user makes them.
+    open_settings(&mut applet);
     let lines = |name: &str| -> Vec<String> {
         let case = tooltip_case(name);
         let lines = case["lines"].as_array().unwrap();
@@ -1333,6 +1350,15 @@ fn ocean_shores_applet(clock: ClockSetting) -> (Sundog, serde_json::Value) {
 
 /// Whether the alert block of the open popup equals the alert block of
 /// the view case `name`, field by field; the differences otherwise.
+/// Sends `choice` as the user makes it, on the settings page, which is the
+/// only page that takes it, and goes back to the page shown before.
+fn choose_on_settings(applet: &mut Sundog, choice: Message) {
+    let shown = applet.popup.surface().expect("the popup is open").page;
+    let _ = applet.update(Message::Show(Page::Settings));
+    let _ = applet.update(choice);
+    let _ = applet.update(Message::Show(shown));
+}
+
 fn alert_block_differences(applet: &Sundog, name: &str) -> Vec<String> {
     let case = crate::testing::v02::expected(&format!("expected/alerts/view/{name}.json"));
     let got = crate::testing::to_json(&super::tests::page_of(applet).alerts);
@@ -1356,12 +1382,12 @@ fn the_alert_times_follow_the_clock_setting() {
         alert_block_differences(&applet, "several-24-hour"),
         Vec::<String>::new()
     );
-    let _ = applet.update(Message::Clock(ClockSetting::TwelveHour));
+    choose_on_settings(&mut applet, Message::Clock(ClockSetting::TwelveHour));
     assert_eq!(
         alert_block_differences(&applet, "several"),
         Vec::<String>::new()
     );
-    let _ = applet.update(Message::Clock(ClockSetting::TwentyFourHour));
+    choose_on_settings(&mut applet, Message::Clock(ClockSetting::TwentyFourHour));
     assert_eq!(
         alert_block_differences(&applet, "several-24-hour"),
         Vec::<String>::new()
@@ -1843,11 +1869,7 @@ fn step_task(applet: &mut Sundog, step: &serde_json::Value) -> Task<Message> {
                 label,
                 place: String::new(),
             };
-            applet
-                .popup
-                .settings_mut()
-                .expect("the popup is open")
-                .show_results(vec![result]);
+            show_results(applet, vec![result]);
             applet.update(Message::Choose(0))
         }
         "add_typed" => {
@@ -2399,7 +2421,7 @@ fn escape_closes_an_open_source_list_before_the_popup() {
         applet
             .popup
             .opening()
-            .and_then(|open| open.settings.source_open)
+            .and_then(|open| open.settings.open_row())
     };
     assert_eq!(source_open(&applet), Some(0));
     let id = applet.popup.surface().unwrap().id;

@@ -1,8 +1,9 @@
 //! The settings page of the popup, worked out without the toolkit.
 //!
 //! The page holds what the user is doing on it: the text of its two
-//! fields, the state of the last place search and the message under the
-//! coordinates field. `SettingsView` is the plain value the page is drawn
+//! fields, the state of the last place search, the message under the
+//! coordinates field, the row of `Defaults` and the open source list, each
+//! changed by its own `step`. `SettingsView` is the plain value the page is drawn
 //! from, so that the tests can compare its texts without drawing it. The
 //! page's state lives only while the popup is open; a closed popup forgets
 //! the typed texts, the results and the messages.
@@ -687,9 +688,105 @@ pub fn refresh_choices(refresh_minutes: u32) -> (Vec<u32>, u32) {
     (choices, shown)
 }
 
-/// The state of the last search.
+/// Which of the two fields of the page a text was typed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Search,
+    Coordinates,
+}
+
+/// Whether a place could be added to My places, worked out by the applet
+/// before it hands the press to the page. `Added` also stands for a place
+/// listed already, which is made current instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Adding {
+    Added,
+    /// The list holds as many places as it may.
+    Full,
+}
+
+/// Everything that can change the settings page while the popup is open.
+/// The page hands each event to each of its four parts, the search, the
+/// message under the coordinates field, the row of `Defaults` and the open
+/// source list, and each part changes only as its own `step` says.
+///
+/// The applet makes a user act only while the page is shown, and works out
+/// before it what the page cannot know: whether a place can be added and
+/// whether a source can serve a place.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageEvent {
+    /// The page came into view from another page of the popup.
+    Shown,
+    /// The page was left for another page of the popup.
+    Left,
+    Typed(Field, String),
+    /// Enter in the search field or `Search`. `last` is the number of the
+    /// last search sent, which the applet keeps for the whole run, so
+    /// that an answer never meets a later search with its number.
+    SearchSent {
+        last: u64,
+    },
+    /// The search with this number, of this text, ended with this outcome.
+    SearchAnswered(u64, String, Outcome),
+    /// A press on the result at this index, which exists.
+    ResultUsed(usize, Adding),
+    /// Enter in the coordinates field or `Add`: the text was refused with
+    /// this message, or its place could be added or not.
+    CoordinatesAdded(Result<Adding, &'static str>),
+    /// A press on the row of My places at this index, or on its delete
+    /// button.
+    PlaceChosen(usize),
+    PlaceRemoved(usize),
+    /// A press on the source of the row at this index, with the place
+    /// that the row holds now, or none when the list has no such row.
+    ListPressed(usize, Option<PlaceEntry>),
+    /// A press outside the open source list.
+    ListDismissed,
+    /// The key Escape, which reaches the page only while a list is open.
+    Escape,
+    /// A press on an entry of the open source list of a row. `serves` says
+    /// whether the source can serve the place of that row; an entry that
+    /// cannot is drawn greyed.
+    SourceChosen {
+        row: usize,
+        source: Option<&'static str>,
+        serves: bool,
+    },
+    /// An entry of one of the lists of values, or the switch of the alerts.
+    ValueChosen,
+    /// `Restore…`, `Cancel` and `Restore` of the row of `Defaults`. The
+    /// applet makes the last one only while the question is shown.
+    RestoreAsked,
+    RestoreCancelled,
+    RestoreConfirmed,
+    /// The line after a restore has been shown long enough.
+    LineShown,
+    /// The list of My places after the applet applied a change of the
+    /// settings, from the page or from anywhere else.
+    PlacesChanged(Vec<PlaceEntry>),
+}
+
+/// What the applet does after a step of the page. Each event asks for at
+/// most one of them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageEffect {
+    /// The search with this number runs in the background for this text.
+    Send(u64, String),
+    /// The place of the used result or of the typed coordinates is added,
+    /// or made current when it is listed already.
+    Add,
+    /// The place chosen or removed, or the value chosen, is applied.
+    Choice,
+    /// The row at this index takes this source, unless it has it already.
+    SetSource(usize, Option<&'static str>),
+    /// Every setting goes back to its default.
+    Restore,
+}
+
+/// The state of the last search. It holds through a change of page and a
+/// change of the settings, and starts at `None` with each opening.
 #[derive(Clone, Debug, Default, PartialEq)]
-enum Search {
+pub enum Search {
     /// No search since the popup opened, or the list was used.
     #[default]
     None,
@@ -702,59 +799,278 @@ enum Search {
     Results(Vec<GeoResult>),
 }
 
-/// The settings page's own state while the popup is open.
+/// What a step of the search asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SearchEffect {
+    None,
+    /// The search with this number, one above the last one sent, runs for
+    /// this text.
+    Send(u64, String),
+    /// A result was used: the search field is emptied, and its place is
+    /// added or made current.
+    Used,
+}
+
+impl Search {
+    /// The search after `event`, with `field` the text of the search field.
+    /// A text too short to search sends nothing and leaves the number as
+    /// it is, so that the answer of a search still under way is not taken
+    /// for an older one. A result pressed while the list is full keeps the
+    /// results, to be pressed again once a place is removed.
+    pub fn step(self, event: &PageEvent, field: &str) -> (Search, SearchEffect) {
+        match (self, event) {
+            (_, PageEvent::SearchSent { last }) => match search_text(field) {
+                Ok(text) => {
+                    let id = last + 1;
+                    (Search::Running(id), SearchEffect::Send(id, text))
+                }
+                Err(message) => (Search::Message(message.to_owned()), SearchEffect::None),
+            },
+            (Search::Running(n), PageEvent::SearchAnswered(id, text, outcome)) if n == *id => {
+                let next = match geocoder::message(text, outcome) {
+                    Some(message) => Search::Message(message),
+                    None => Search::Results(outcome.clone().unwrap_or_default()),
+                };
+                (next, SearchEffect::None)
+            }
+            (Search::Results(_), PageEvent::ResultUsed(_, Adding::Added)) => {
+                (Search::None, SearchEffect::Used)
+            }
+            (state, _) => (state, SearchEffect::None),
+        }
+    }
+}
+
+/// The message under the coordinates field. It stays until the next
+/// action on the page: a press or a choice that the page acts on. Typing,
+/// a source list opened or closed, Escape, `Restore…` and `Cancel` leave
+/// it, and so does a change made by another program.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FieldMessage {
+    #[default]
+    None,
+    /// The typed text did not read as coordinates, for this reason.
+    Refused(&'static str),
+    /// A place could not be added since the list is full.
+    Full,
+}
+
+/// What a step of the message asks for, besides the effects that the
+/// other parts of the page give for the same event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageEffect {
+    None,
+    /// The typed coordinates are added: the field is emptied and their
+    /// place added or made current.
+    Added,
+    /// The place chosen or removed, or the value chosen, is applied.
+    Choice,
+    /// The coordinates field is emptied, as the page comes into view.
+    Emptied,
+}
+
+impl FieldMessage {
+    /// The message after `event`. A text that is refused, or that could
+    /// not be added, stays in the field, so that the user can correct it.
+    pub fn step(self, event: &PageEvent) -> (FieldMessage, MessageEffect) {
+        use PageEvent as E;
+        match event {
+            E::CoordinatesAdded(Err(message)) => {
+                (FieldMessage::Refused(message), MessageEffect::None)
+            }
+            E::CoordinatesAdded(Ok(Adding::Added)) => (FieldMessage::None, MessageEffect::Added),
+            E::CoordinatesAdded(Ok(Adding::Full)) | E::ResultUsed(_, Adding::Full) => {
+                (FieldMessage::Full, MessageEffect::None)
+            }
+            E::ResultUsed(_, Adding::Added) | E::SearchSent { .. } | E::RestoreConfirmed => {
+                (FieldMessage::None, MessageEffect::None)
+            }
+            E::SourceChosen { serves: true, .. } => (FieldMessage::None, MessageEffect::None),
+            E::PlaceChosen(_) | E::PlaceRemoved(_) | E::ValueChosen => {
+                (FieldMessage::None, MessageEffect::Choice)
+            }
+            E::Shown => (FieldMessage::None, MessageEffect::Emptied),
+            E::Left
+            | E::Typed(..)
+            | E::ListPressed(..)
+            | E::ListDismissed
+            | E::Escape
+            | E::SourceChosen { serves: false, .. }
+            | E::RestoreAsked
+            | E::RestoreCancelled
+            | E::LineShown
+            | E::SearchAnswered(..)
+            | E::PlacesChanged(_) => (self, MessageEffect::None),
+        }
+    }
+}
+
+/// What a step of the row of `Defaults` asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreEffect {
+    None,
+    /// Every setting goes back to its default, and the line that says so
+    /// is shown for `RESTORED_FOR`.
+    Defaults,
+}
+
+impl Restore {
+    /// The row after `event`. Each button counts only in the state that
+    /// draws it: a late `Restore…` would ask again while the line is shown,
+    /// a late `Cancel` would cut the line short, and a `Restore` with no
+    /// question shown would reset everything unasked. Leaving the page
+    /// drops a question unanswered, and with the line its timer.
+    pub fn step(self, event: &PageEvent) -> (Restore, RestoreEffect) {
+        match (self, event) {
+            (Restore::Row, PageEvent::RestoreAsked) => (Restore::Question, RestoreEffect::None),
+            (Restore::Question, PageEvent::RestoreCancelled) => (Restore::Row, RestoreEffect::None),
+            (Restore::Question, PageEvent::RestoreConfirmed) => {
+                (Restore::Done, RestoreEffect::Defaults)
+            }
+            (Restore::Done, PageEvent::LineShown)
+            | (_, PageEvent::Left)
+            | (_, PageEvent::Shown) => (Restore::Row, RestoreEffect::None),
+            (state, _) => (state, RestoreEffect::None),
+        }
+    }
+}
+
+/// Which source list of the rows of My places is open: one at a time.
+/// The view, Escape and a choice in the list all read this one state.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum OpenList {
+    #[default]
+    Closed,
+    /// The list of the row at this index is open, for the place that the
+    /// row held when it opened. The list belongs to that place, so it
+    /// closes when the row comes to hold another place, or the same place
+    /// with another source or area.
+    Open(usize, PlaceEntry),
+}
+
+/// What a step of the open source list asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListEffect {
+    None,
+    /// The row at this index takes this source, unless it has it already.
+    SetSource(usize, Option<&'static str>),
+}
+
+impl OpenList {
+    /// The open list after `event`. A press on the list that is open
+    /// closes it, and a press on another row's opens that one instead. A
+    /// greyed entry does nothing and leaves its list open. A change of
+    /// page, or a restore, which empties My places, closes the list.
+    pub fn step(self, event: &PageEvent) -> (OpenList, ListEffect) {
+        use PageEvent as E;
+        match (self, event) {
+            (OpenList::Open(open, _), E::ListPressed(row, _)) if open == *row => {
+                (OpenList::Closed, ListEffect::None)
+            }
+            (_, E::ListPressed(row, Some(entry))) => {
+                (OpenList::Open(*row, entry.clone()), ListEffect::None)
+            }
+            (
+                _,
+                E::SourceChosen {
+                    row,
+                    source,
+                    serves: true,
+                },
+            ) => (OpenList::Closed, ListEffect::SetSource(*row, *source)),
+            (OpenList::Open(row, entry), E::PlacesChanged(list)) => {
+                if list.get(row) == Some(&entry) {
+                    (OpenList::Open(row, entry), ListEffect::None)
+                } else {
+                    (OpenList::Closed, ListEffect::None)
+                }
+            }
+            (_, E::ListDismissed | E::Escape | E::Shown | E::Left | E::RestoreConfirmed) => {
+                (OpenList::Closed, ListEffect::None)
+            }
+            (state, _) => (state, ListEffect::None),
+        }
+    }
+}
+
+/// The settings page's own state while the popup is open: the texts of
+/// its two fields and its four parts. The page is changed only by `step`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsPage {
     /// The text of the search field, as typed.
-    pub search_field: String,
+    search_field: String,
     /// The text of the coordinates field, as typed. It is never filled
     /// from the settings, so that nothing but the user changes it.
-    pub coordinates_field: String,
-    /// The message under the coordinates field, until the next action on
-    /// the page: why typed coordinates were refused, or why a place could
-    /// not be added.
-    message: Option<&'static str>,
+    coordinates_field: String,
     search: Search,
-    /// What the row of `Defaults` shows.
-    pub restore: Restore,
-    /// The row of My places whose source list is open, if any: one list is
-    /// open at a time.
-    pub source_open: Option<usize>,
-    /// The place of that row as it was when its list opened. The list
-    /// belongs to that place, so it closes when the row comes to hold
-    /// another place or another source, as after a change made elsewhere.
-    open_entry: Option<PlaceEntry>,
+    message: FieldMessage,
+    restore: Restore,
+    list: OpenList,
 }
 
 impl SettingsPage {
-    /// A search of the field's text with the number `id`, which a new
-    /// search clears the list and the message of the last one for. Gives
-    /// the text to send, or nothing when the text is too short, which
-    /// shows its message.
-    pub fn begin_search(&mut self, id: u64) -> Option<String> {
-        match search_text(&self.search_field) {
-            Ok(text) => {
-                self.search = Search::Running(id);
-                Some(text)
-            }
-            Err(message) => {
-                self.search = Search::Message(message.to_owned());
-                None
+    /// Hands `event` to the four parts of the page and to its fields, and
+    /// gives what the applet does then. No part reads another's state, so
+    /// the order in which they take the event changes nothing.
+    pub fn step(&mut self, event: PageEvent) -> Vec<PageEffect> {
+        let (search, searched) = std::mem::take(&mut self.search).step(&event, &self.search_field);
+        let (message, told) = self.message.step(&event);
+        let (restore, restored) = self.restore.step(&event);
+        let (list, listed) = std::mem::take(&mut self.list).step(&event);
+        self.search = search;
+        self.message = message;
+        self.restore = restore;
+        self.list = list;
+        if let PageEvent::Typed(field, text) = event {
+            match field {
+                Field::Search => self.search_field = text,
+                Field::Coordinates => self.coordinates_field = text,
             }
         }
+        let mut effects = Vec::new();
+        match searched {
+            SearchEffect::None => {}
+            SearchEffect::Send(id, text) => effects.push(PageEffect::Send(id, text)),
+            SearchEffect::Used => {
+                self.search_field.clear();
+                effects.push(PageEffect::Add);
+            }
+        }
+        match told {
+            MessageEffect::None => {}
+            MessageEffect::Added => {
+                self.coordinates_field.clear();
+                effects.push(PageEffect::Add);
+            }
+            MessageEffect::Choice => effects.push(PageEffect::Choice),
+            MessageEffect::Emptied => self.coordinates_field.clear(),
+        }
+        if restored == RestoreEffect::Defaults {
+            effects.push(PageEffect::Restore);
+        }
+        if let ListEffect::SetSource(row, source) = listed {
+            effects.push(PageEffect::SetSource(row, source));
+        }
+        effects
     }
 
-    /// The answer of search `id` for `text` arrived. It is shown only when
-    /// that search is the last one sent and the page has not been reset
-    /// since; any other answer is dropped.
-    pub fn found(&mut self, id: u64, text: &str, outcome: Outcome) {
-        if self.search != Search::Running(id) {
-            return;
+    /// The text of the coordinates field, which the applet reads before it
+    /// tries to add its place.
+    pub fn coordinates_field(&self) -> &str {
+        &self.coordinates_field
+    }
+
+    /// What the row of `Defaults` shows.
+    pub fn restore(&self) -> Restore {
+        self.restore
+    }
+
+    /// The row of My places whose source list is open, if any.
+    pub fn open_row(&self) -> Option<usize> {
+        match self.list {
+            OpenList::Open(row, _) => Some(row),
+            OpenList::Closed => None,
         }
-        self.search = match geocoder::message(text, &outcome) {
-            Some(message) => Search::Message(message),
-            None => Search::Results(outcome.unwrap_or_default()),
-        };
     }
 
     /// The place of the result at `index` of the list, when there is one,
@@ -771,104 +1087,18 @@ impl SettingsPage {
             ..PlaceEntry::default()
         })
     }
+}
 
-    /// Clears the list, the message of the search and the search field,
-    /// once a result has been used.
-    pub fn clear_search(&mut self) {
-        self.search = Search::None;
-        self.search_field.clear();
-    }
-
-    /// The place of the text of the coordinates field, with no name, when
-    /// it reads; a text that does not read shows its message and gives
-    /// nothing.
-    pub fn typed_place(&mut self) -> Option<PlaceEntry> {
-        match read_coordinates(&self.coordinates_field) {
-            Err(message) => {
-                self.message = Some(message);
-                None
-            }
-            Ok((latitude, longitude)) => Some(PlaceEntry {
-                name: None,
-                latitude,
-                longitude,
-                ..PlaceEntry::default()
-            }),
-        }
-    }
-
-    /// Drops the message under the coordinates field, as the next action
-    /// on the page does.
-    pub fn clear_message(&mut self) {
-        self.message = None;
-    }
-
-    /// Shows that the list of places is full under the coordinates field.
-    pub fn show_full(&mut self) {
-        self.message = Some(places::FULL);
-    }
-
-    /// The page is shown again: the coordinates field starts empty, since
-    /// it adds a place rather than showing the current one, and with it
-    /// goes the message about its earlier text.
-    pub fn shown(&mut self) {
-        self.coordinates_field.clear();
-        self.message = None;
-        self.restore = Restore::Row;
-        self.close_source();
-    }
-
-    /// The page is left for another: a question left open is dropped
-    /// unanswered, the line after a restore has been seen long enough, and
-    /// an open source list closes.
-    pub fn left(&mut self) {
-        self.restore = Restore::Row;
-        self.close_source();
-    }
-
-    /// The settings went back to their defaults: the row says so, and the
-    /// message about a full list goes, since the list is now empty. The
-    /// typed texts and the results stay, as they are no settings.
-    pub fn restored(&mut self) {
-        self.restore = Restore::Done;
-        self.message = None;
-        self.close_source();
-    }
-
-    /// A press on the closed source list of the row at `index`, which holds
-    /// `entry`: it opens that list, and closes any other, or closes it when
-    /// it is the one open.
-    pub fn press_source(&mut self, index: usize, entry: &PlaceEntry) {
-        if self.source_open == Some(index) {
-            self.close_source();
-        } else {
-            self.source_open = Some(index);
-            self.open_entry = Some(entry.clone());
-        }
-    }
-
-    /// Closes the open source list, if any.
-    pub fn close_source(&mut self) {
-        self.source_open = None;
-        self.open_entry = None;
-    }
-
-    /// Closes the open source list when its row of `list` no longer holds
-    /// the place it opened for: the row has changed or gone.
-    pub fn follow_list(&mut self, list: &[PlaceEntry]) {
-        if let Some(index) = self.source_open
-            && list.get(index) != self.open_entry.as_ref()
-        {
-            self.close_source();
-        }
-    }
-
-    /// Lists `results` as the answer of the last search, as a test needs
-    /// to press a result of its own.
-    #[cfg(test)]
-    pub fn show_results(&mut self, results: Vec<GeoResult>) {
-        self.search = Search::Results(results);
-    }
+/// The place of a text typed in the coordinates field, with no name, or
+/// the message that tells why the text does not read.
+pub fn typed_place(typed: &str) -> Result<PlaceEntry, &'static str> {
+    let (latitude, longitude) = read_coordinates(typed)?;
+    Ok(PlaceEntry {
+        name: None,
+        latitude,
+        longitude,
+        ..PlaceEntry::default()
+    })
 }
 
 /// The settings page as it is drawn.
@@ -937,10 +1167,7 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
     let sources = list
         .iter()
         .enumerate()
-        .map(|(index, entry)| {
-            let open = page.source_open == Some(index) && page.open_entry.as_ref() == Some(entry);
-            source_list(entry, with_others, open)
-        })
+        .map(|(index, entry)| source_list(entry, with_others, page.open_row() == Some(index)))
         .collect();
     let alert_mark_item = alert_mark_item(&list, &rows, with_others);
     let (search_message, results) = match &page.search {
@@ -966,7 +1193,11 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
         results,
         attribution: inputs.attribution,
         coordinates_field: page.coordinates_field.clone(),
-        coordinates_message: page.message,
+        coordinates_message: match page.message {
+            FieldMessage::None => None,
+            FieldMessage::Refused(message) => Some(message),
+            FieldMessage::Full => Some(places::FULL),
+        },
         unit: unit_choice(settings.unit, inputs.system),
         clock: clock_choice(settings.clock, inputs.system),
         decimal_mark: decimal_mark_choice(settings.decimal_mark, inputs.system),

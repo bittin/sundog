@@ -39,7 +39,8 @@ fn blink_timers(applet: &Sundog) -> Vec<i64> {
 
 /// The Denver applet with the Dallas Freeze Warning active and not read
 /// from `start` on, with the alert mark `mark` applied as the settings
-/// page applies a choice.
+/// page applies a choice. The key is applied with no popup open, since an
+/// open popup counts the alerts as read and stops the blink.
 fn blinking_applet(mark: AlertMark, start: Time) -> Sundog {
     blinking_from(mark, start.unix() * 1000)
 }
@@ -50,7 +51,7 @@ fn blinking_from(mark: AlertMark, millis: i64) -> Sundog {
     let (mut applet, _) = denver_applet();
     set_wall_millis(millis);
     let start = Time::from_unix(millis.div_euclid(1000));
-    let _ = applet.update(Message::AlertMark(mark));
+    let _ = applet.write_key(KeyWrite::AlertMark(mark));
     let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", start);
     applet.refresh.hold_alerts(Some(alerts), None);
     let _ = applet.update(Message::Blink);
@@ -188,7 +189,9 @@ fn a_new_period_starts_the_blink_again_from_the_badged_frame() {
     assert_eq!(frame_at(&mut applet, start, 3), Frame::Plain);
 
     set_wall(start.plus(3));
-    let _ = applet.update(Message::AlertMark(AlertMark::Blink(4)));
+    let _ = applet.write_key(KeyWrite::AlertMark(AlertMark::Blink(4)));
+    // The blink follows the settings in the pass after each message.
+    let _ = applet.update(Message::Blink);
     assert_eq!(drawn_frame(&applet), Frame::Badged);
     assert_eq!(blink_timers(&applet), [4]);
     assert_eq!(frame_at(&mut applet, start, 6), Frame::Badged);
