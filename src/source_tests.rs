@@ -1409,3 +1409,148 @@ fn a_round_that_can_ask_nothing_changes_nothing_and_waits_for_the_hold() {
         assert_eq!(wait, Some(Duration::from_secs(600)), "{label}");
     }
 }
+
+// Denver at the provider without alerts gets the US alerts, and a round
+// leaves the alert file of the US service with one alert in it. At the
+// next start the switch is turned off after the read of the cache files
+// ended and before the refresh heard of it: the list of that read belongs
+// to the US service, which no longer gives the place its alerts, so it is
+// not held and the place shows that it has no alerts. Turned off and on
+// again in that time, the switch has started over, and the list read
+// before is dropped as well: the place waits for its next alert answer.
+// The same start with the switch left on shows the list of the file.
+#[test]
+fn a_change_of_the_switch_during_the_read_of_the_files_drops_its_list() {
+    let folder = scratch("alerts-switch-during-load");
+    let (forecast, file) = other_answer(OTHER_DENVER);
+    let pairs = [(forecast.as_str(), file), (DENVER_ALERTS.0, ONE_ALERT)];
+    let wall = dated(ONE_ALERT);
+    let on = denver_with_us_alerts();
+    let off = Settings {
+        alerts_with_other_sources: false,
+        ..on.clone()
+    };
+    let (mut first, _) = refresh_over(&pairs, Some(folder.clone()));
+    let load = first.settings_changed(on.clone(), at(0));
+    drive_at(&mut first, load, at(0), wall);
+    assert!(folder.join(ALERT_FILE).exists());
+
+    let changes: [&[&Settings]; 3] = [&[], &[&off], &[&off, &on]];
+    for change in changes {
+        let (mut refresh, _) = refresh_over(&pairs, Some(folder.clone()));
+        let load = refresh.settings_changed(on.clone(), at(0)).unwrap();
+        let done = load.run_at(Time::from_unix(wall + 60));
+        for settings in change {
+            let _ = refresh.settings_changed((*settings).clone(), at(1));
+        }
+        let _ = refresh.finished(done, at(2));
+        let label = change.len();
+        assert_eq!(refresh.alerts().is_some(), change.is_empty(), "{label}");
+        let unsupported = matches!(refresh.place_alerts(), PlaceAlerts::NotSupported(_));
+        assert_eq!(unsupported, change.len() == 1, "{label}");
+    }
+}
+
+// Denver inside the US area holds an alert list and an alert error. Each
+// way the alerts start over drops both and raises the number that every
+// alert job carries, so that an answer of a job started before it is
+// dropped: a restore of the defaults, the reading of settings with no
+// place, a change of place, and the switch for the alerts of another
+// provider turned off.
+#[test]
+fn each_start_over_of_the_alerts_drops_them_and_raises_their_number() {
+    let (mut refresh, _) = refresh_over(&[], None);
+    let denver_us = listing(vec![denver(None, Area::Inside)]);
+    let lent_off = Settings {
+        alerts_with_other_sources: false,
+        ..denver_with_us_alerts()
+    };
+    let steps: [(&str, Option<Settings>); 5] = [
+        ("restore", None),
+        ("no place", Some(Settings::default())),
+        ("change of place", Some(listing(vec![leadville()]))),
+        ("another provider", Some(denver_with_us_alerts())),
+        ("switch off", Some(lent_off)),
+    ];
+    let _ = refresh.settings_changed(denver_us.clone(), at(0));
+    for (label, settings) in steps {
+        if label != "switch off" {
+            let _ = refresh.settings_changed(denver_us.clone(), at(0));
+        }
+        let list = AlertList {
+            fetched_at: Time::from_unix(0),
+            fresh_until: Time::from_unix(600),
+            source: "test",
+            alerts: Vec::new(),
+        };
+        refresh.hold_alerts(Some(list), Some(ProviderError::Data("bad".to_owned())));
+        assert!(refresh.alert_error().is_some(), "{label}");
+        let before = refresh.alerts_number;
+        match settings {
+            None => {
+                let _ = refresh.restore(Settings::default(), at(1));
+            }
+            Some(settings) => {
+                let _ = refresh.settings_changed(settings, at(1));
+            }
+        }
+        assert!(refresh.alerts_number > before, "{label}");
+        assert!(refresh.alerts().is_none(), "{label}");
+        assert!(refresh.alert_error().is_none(), "{label}");
+    }
+}
+
+/// Runs one round of Denver at the default, inside the US service's area,
+/// whose alert answer holds one alert, at the time of that answer, with
+/// the cache files in a new folder named `name`. Gives the folder and the
+/// ID of the alert.
+fn denver_alert_files(name: &str) -> (std::path::PathBuf, String) {
+    let folder = scratch(name);
+    let mut pairs = DENVER.to_vec();
+    pairs.push((DENVER_ALERTS.0, ONE_ALERT));
+    let (mut refresh, _) = refresh_over(&pairs, Some(folder.clone()));
+    let load = refresh.settings_changed(listing(vec![denver(None, Area::Inside)]), at(0));
+    drive_at(&mut refresh, load, at(0), dated(ONE_ALERT));
+    let id = refresh.alerts().expect("the alert list").alerts[0]
+        .id
+        .clone();
+    assert!(folder.join(POINT_FILE).exists());
+    assert!(folder.join(ALERT_FILE).exists());
+    (folder, id)
+}
+
+// At start, the alert file of the US service holds one alert of Denver,
+// and the set of read alerts holds that alert and one more of Denver that
+// the file no longer holds. Denver at the default, with its area inside,
+// and with its area not known but a usable point file, shows the alert of
+// the file as soon as the read of the cache files ends, before any
+// request; the set then forgets the alert that is gone and keeps the other.
+#[test]
+fn the_alert_file_at_start_shows_its_alerts_and_updates_the_read_ones() {
+    for (name, area) in [
+        ("alerts-start-inside", Area::Inside),
+        ("alerts-start-not-known", Area::Unknown),
+    ] {
+        let (folder, id) = denver_alert_files(name);
+        let mut pairs = DENVER.to_vec();
+        pairs.push((DENVER_ALERTS.0, ONE_ALERT));
+        let (mut refresh, scenario) = refresh_over(&pairs, Some(folder));
+        let mut viewed = Viewed::default();
+        viewed.open(&id, "39.74,-104.99");
+        viewed.open("gone", "39.74,-104.99");
+        refresh.start_viewed(viewed);
+        let now = Time::from_unix(dated(ONE_ALERT) + 60);
+        let load = refresh.settings_changed(listing(vec![denver(None, area)]), at(0));
+        let _ = refresh.finished(load.unwrap().run_at(now), at(0));
+        assert!(scenario.urls().is_empty(), "{name}");
+        let active: Vec<String> = refresh
+            .active_alerts(now)
+            .into_iter()
+            .map(|a| a.id.clone())
+            .collect();
+        assert_eq!(active, std::slice::from_ref(&id), "{name}");
+        assert!(refresh.viewed().contains(&id), "{name}");
+        assert!(!refresh.viewed().contains("gone"), "{name}");
+        assert_eq!(refresh.viewed_changes(), 1, "{name}");
+    }
+}
