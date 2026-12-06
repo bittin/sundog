@@ -456,8 +456,10 @@ fn a_new_opening_keeps_nothing_of_the_last() {
     popup.step(PopupEvent::ButtonPressed);
     let open = popup.opening_mut().unwrap();
     open.pressed_day = PressedDay::Day(date(3));
-    open.expanded_alerts.insert("alert".to_owned());
-    open.all_alerts = true;
+    open.cards = popup::AlertCards {
+        block: popup::CardBlock::AllShown,
+        cards: vec![("alert".to_owned(), popup::CardState::Expanded)],
+    };
     open.body_offset = 120.0;
     open.note = MarkNote::ByBoth;
     open.settings.search_field = "Lead".to_owned();
@@ -475,8 +477,7 @@ fn a_new_opening_keeps_nothing_of_the_last() {
     assert_eq!((open.page, open.grab), (Page::Forecast, true));
     assert!(!open.note.is_open());
     assert_eq!(open.settings, SettingsPage::default());
-    assert!(open.expanded_alerts.is_empty());
-    assert!(!open.all_alerts);
+    assert_eq!(open.cards, popup::AlertCards::START);
     assert_eq!(open.pressed_day, PressedDay::NoDay);
     assert_eq!(open.body_offset, 0.0);
     assert_eq!(open.forecast, None);
@@ -619,6 +620,13 @@ fn each_act_on_a_page_changes_its_part_alone() {
     let drawn = cards.alerts.cards.iter().find(|card| !card.hidden).unwrap();
     let hidden = cards.alerts.cards.iter().find(|card| card.hidden).unwrap();
     let (drawn, hidden) = (drawn.id.clone(), hidden.id.clone());
+    let ids = cards
+        .alerts
+        .cards
+        .iter()
+        .map(|card| card.id.clone())
+        .collect();
+    popup.step(PopupEvent::Part(PartEvent::AlertsListed(ids)));
     popup.step(PopupEvent::Part(PartEvent::PageComputed(Box::new(cards))));
     let before = popup.clone();
     assert!(
@@ -631,7 +639,10 @@ fn each_act_on_a_page_changes_its_part_alone() {
         popup.step(PopupEvent::Act(PageAct::CardPressed(drawn.clone()))),
         [PopupEffect::StatementOpened(drawn.clone())]
     );
-    assert!(opening(&mut popup).expanded_alerts.contains(&drawn));
+    assert_eq!(
+        opening(&mut popup).cards.state(&drawn),
+        Some(popup::CardState::Expanded)
+    );
     assert!(
         popup
             .step(PopupEvent::Act(PageAct::CardPressed(drawn.clone())))
@@ -644,7 +655,7 @@ fn each_act_on_a_page_changes_its_part_alone() {
 
     let mut want = before.clone();
     let wanted = opening(&mut want);
-    wanted.all_alerts = true;
+    wanted.cards = wanted.cards.step(popup::CardsEvent::LinePressed).0;
     wanted.body_offset = 42.0;
     // A press opens the note, a press outside closes it, and the focus
     // that then comes to the mark opens it again.
@@ -689,8 +700,8 @@ fn each_act_on_a_page_changes_its_part_alone() {
 // In an open popup, each event that no user act makes changes its own
 // part alone. A computed page whose body order is new logs it once; one
 // that no longer shows the pressed day drops it, scrolls the strip to its
-// left end and asks for the page once more; one with no card of an
-// expanded alert forgets it, and one with no mark closes the note. A
+// left end and asks for the page once more. A list without an expanded
+// alert forgets it, and a page with no mark closes the note. A
 // change of place closes the note. The answer of the last search shows,
 // and that of an earlier one is dropped. A change of the list that alters
 // the row of an open source list closes it, and one that keeps the row
@@ -714,14 +725,22 @@ fn each_part_event_changes_its_part_alone() {
     );
     assert_eq!(opening(&mut popup).pressed_day, PressedDay::NoDay);
 
+    let ids = cards
+        .alerts
+        .cards
+        .iter()
+        .map(|card| card.id.clone())
+        .collect();
+    popup.step(PopupEvent::Part(PartEvent::AlertsListed(ids)));
     popup.step(PopupEvent::Act(PageAct::CardPressed(drawn.clone())));
     opening(&mut popup).note = MarkNote::ByBoth;
     let mut bare = cards;
     bare.alerts.cards.clear();
     bare.alerts.unsupported = None;
+    popup.step(PopupEvent::Part(PartEvent::AlertsListed(Vec::new())));
     popup.step(PopupEvent::Part(PartEvent::PageComputed(Box::new(bare))));
     let open = opening(&mut popup);
-    assert!(!open.expanded_alerts.contains(&drawn));
+    assert_eq!(open.cards.state(&drawn), None);
     assert_eq!(open.note, MarkNote::START);
 
     open.note = MarkNote::ByBoth;

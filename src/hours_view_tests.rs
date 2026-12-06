@@ -164,7 +164,6 @@ fn todays_values_take_no_part_in_the_scale_of_the_bars() {
         .find(|entry| entry.date == today)
         .unwrap();
     entry.temp_high_c = Some(40.0);
-    let none = BTreeSet::new();
     let inputs = Inputs {
         model: Some(&model),
         now: model_now(&file),
@@ -176,8 +175,7 @@ fn todays_values_take_no_part_in_the_scale_of_the_bars() {
         zone: &zone,
         alerts: None,
         alert_error: None,
-        expanded: &none,
-        all_alerts: false,
+        cards: &AlertCards::START,
         clock: Clock::Twelve,
         decimal_mark: DecimalMark::Point,
         coordinates: Some((39.74, -104.99)),
@@ -302,7 +300,6 @@ fn a_date_outside_the_row_is_no_pressed_day() {
     assert_eq!(page.hours_title, HOURS_TITLE);
 
     let zone = TimeZone::UTC;
-    let none = BTreeSet::new();
     let without = forecast_view(&Inputs {
         model: None,
         now: model_now(&file),
@@ -314,8 +311,7 @@ fn a_date_outside_the_row_is_no_pressed_day() {
         zone: &zone,
         alerts: None,
         alert_error: None,
-        expanded: &none,
-        all_alerts: false,
+        cards: &AlertCards::START,
         clock: Clock::Twelve,
         decimal_mark: DecimalMark::Point,
         coordinates: None,
@@ -358,7 +354,6 @@ fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
             ..day.clone()
         })
         .collect();
-    let none = BTreeSet::new();
     let page = forecast_view(&Inputs {
         model: Some(&model),
         now: time_of("2026-10-31T18:00:00Z"),
@@ -370,8 +365,7 @@ fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
         zone: &zone,
         alerts: None,
         alert_error: None,
-        expanded: &none,
-        all_alerts: false,
+        cards: &AlertCards::START,
         clock: Clock::Twelve,
         decimal_mark: DecimalMark::Point,
         coordinates: None,

@@ -42,9 +42,16 @@ pub(super) fn cards_of(input: &Value) -> Vec<AlertCard> {
         crate::provider::sample_alerts_v02(file, at(input["fetched_at"].as_str().unwrap()))
     });
     let zone = popup::place_zone(input["time_zone"].as_str(), None);
+    let now = at(input["now"].as_str().unwrap());
+    let listed = popup::listed_ids(alerts.as_ref(), input["place"].as_str(), now);
+    let cards = popup::AlertCards::START
+        .step(popup::CardsEvent::LinePressed)
+        .0
+        .step(popup::CardsEvent::ListComputed(listed))
+        .0;
     popup::forecast_view(&Inputs {
         model: None,
-        now: at(input["now"].as_str().unwrap()),
+        now,
         unit: Unit::Fahrenheit,
         refresh_minutes: 15,
         place_name: None,
@@ -53,8 +60,7 @@ pub(super) fn cards_of(input: &Value) -> Vec<AlertCard> {
         zone: &zone,
         alerts: alerts.as_ref(),
         alert_error: None,
-        expanded: &BTreeSet::new(),
-        all_alerts: true,
+        cards: &cards,
         clock: popup::Clock::Twelve,
         decimal_mark: DecimalMark::Point,
         coordinates: None,

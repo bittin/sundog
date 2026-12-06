@@ -19,7 +19,6 @@ use cosmic::Application;
 use cosmic::iced::core::widget::{Id as WidgetId, Operation, operation};
 use cosmic::iced::core::{Background, Font, Pixels, Point, clipboard, mouse};
 use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
-use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// The provider that has a forecast everywhere and no alerts.
@@ -87,9 +86,14 @@ fn case_page(name: &str) -> (ForecastView, serde_json::Value) {
     });
     let error = error_of(&input["last_error"]);
     let zone = popup::place_zone(input["time_zone"].as_str(), None);
+    let now = time_of(input["now"].as_str().unwrap());
+    let listed = popup::listed_ids(alerts.as_ref(), place, now);
+    let cards = popup::AlertCards::START
+        .step(popup::CardsEvent::ListComputed(listed))
+        .0;
     let page = popup::forecast_view(&Inputs {
         model: None,
-        now: time_of(input["now"].as_str().unwrap()),
+        now,
         unit: Unit::Fahrenheit,
         refresh_minutes: 15,
         place_name: None,
@@ -98,8 +102,7 @@ fn case_page(name: &str) -> (ForecastView, serde_json::Value) {
         zone: &zone,
         alerts: alerts.as_ref(),
         alert_error: error.as_ref(),
-        expanded: &BTreeSet::new(),
-        all_alerts: false,
+        cards: &cards,
         clock: popup::Clock::Twelve,
         decimal_mark: DecimalMark::Point,
         coordinates: None,

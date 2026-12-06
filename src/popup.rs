@@ -10,7 +10,6 @@
 //! files, and keeps the work of drawing small enough that it never makes
 //! the panel wait.
 
-use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use jiff::Timestamp;
@@ -203,12 +202,9 @@ pub struct Inputs<'a> {
     /// The error of the last alert request, when it failed. It is apart
     /// from `error`, since the forecast and the alerts fail on their own.
     pub alert_error: Option<&'a ProviderError>,
-    /// The IDs of the alerts whose full statement the user has opened while
-    /// the popup is open.
-    pub expanded: &'a BTreeSet<String>,
-    /// Whether the user pressed the line that stands for the alerts after
-    /// the first two, which then shows every card, while the popup is open.
-    pub all_alerts: bool,
+    /// The alert cards of the open popup, which say for each active alert
+    /// whether its card is hidden, collapsed or expanded.
+    pub cards: &'a AlertCards,
     /// The clock that the times of the page are written on.
     pub clock: Clock,
     /// The mark between the whole part and the decimals of a snow amount.
@@ -779,10 +775,164 @@ fn no_forecast_message(inputs: &Inputs) -> String {
     }
 }
 
-/// The alert block: a card for each alert active at `now`, the line that
-/// stands for the cards after the first two, and then the line of a failed
-/// alert request. With an error and no active alert, the block is that line
-/// alone; with neither, there is no block.
+/// Whether the line that stands for the alert cards after the second was
+/// pressed in this opening of the popup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardBlock {
+    /// Not pressed: with three active alerts or more, the cards after the
+    /// second are hidden behind the line.
+    Stands,
+    /// Pressed: every card is shown and there is no line, whatever the
+    /// count, until the popup closes.
+    AllShown,
+}
+
+/// How the card of one active alert is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardState {
+    /// Behind the line of the others; not drawn at all.
+    Hidden,
+    /// Drawn without its full statement.
+    Collapsed,
+    /// Drawn with its full statement in place.
+    Expanded,
+}
+
+/// The alert cards of one opening of the popup: whether the line of the
+/// others was pressed, and the state of the card of each active alert, by
+/// its ID and in the order in which the cards are shown.
+///
+/// This is the one place that decides whether a card is hidden or
+/// expanded; the view only reads it. When the view, the handler of a press
+/// and the computation of the page each decided it, a card that a new list
+/// had moved behind the line could come back expanded after a press on
+/// the line, with a statement the user never opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlertCards {
+    pub block: CardBlock,
+    /// One card for each active alert of the last list computed. An alert
+    /// that is not in that list has no card, so its state is forgotten.
+    pub cards: Vec<(String, CardState)>,
+}
+
+/// What can change the alert cards.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardsEvent {
+    /// A press on the collapsed card of this alert, or on the top line of
+    /// its expanded card.
+    CardPressed(String),
+    /// A press on `Hide full statement` of the card of this alert.
+    HidePressed(String),
+    /// A press on the line that stands for the hidden cards.
+    LinePressed,
+    /// The forecast page is about to be computed: the IDs of the alerts
+    /// active at its time, in the order of their cards, none with no place
+    /// or no alert list.
+    ListComputed(Vec<String>),
+}
+
+impl AlertCards {
+    /// The cards at each new opening: the line not pressed and no card,
+    /// until the first list is computed.
+    pub const START: AlertCards = AlertCards {
+        block: CardBlock::Stands,
+        cards: Vec::new(),
+    };
+
+    /// The state of the card of this alert, none when it has no card.
+    pub fn state(&self, id: &str) -> Option<CardState> {
+        self.cards
+            .iter()
+            .find(|(card, _)| card == id)
+            .map(|&(_, state)| state)
+    }
+
+    /// The cards after `event`, and the ID of the alert whose full
+    /// statement the user has just opened, if any. Only a press that
+    /// expands a collapsed card opens one: the line, a collapse or the
+    /// clock never count as reading an alert.
+    pub fn step(&self, event: CardsEvent) -> (AlertCards, Option<String>) {
+        let mut next = self.clone();
+        match event {
+            CardsEvent::CardPressed(id) => {
+                // A hidden card or an alert that ended is not on screen, so
+                // a press that arrives late changes nothing.
+                match next.card_mut(&id) {
+                    Some(state @ CardState::Collapsed) => {
+                        *state = CardState::Expanded;
+                        return (next, Some(id));
+                    }
+                    Some(state @ CardState::Expanded) => *state = CardState::Collapsed,
+                    Some(CardState::Hidden) | None => {}
+                }
+            }
+            CardsEvent::HidePressed(id) => {
+                if let Some(state @ CardState::Expanded) = next.card_mut(&id) {
+                    *state = CardState::Collapsed;
+                }
+            }
+            CardsEvent::LinePressed => {
+                // The cards it shows come up collapsed, so that the line
+                // never opens a statement.
+                next.block = CardBlock::AllShown;
+                for (_, state) in &mut next.cards {
+                    if *state == CardState::Hidden {
+                        *state = CardState::Collapsed;
+                    }
+                }
+            }
+            CardsEvent::ListComputed(ids) => {
+                // A card keeps its state by its ID while it stays shown, so
+                // the statement the user reads stays open through the tick
+                // of the clock. A card that goes behind the line forgets
+                // that it was expanded, and a new or uncovered one starts
+                // collapsed.
+                next.cards = ids
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, id)| {
+                        let state = if next.block == CardBlock::Stands && index >= CARDS_BEFORE_MORE
+                        {
+                            CardState::Hidden
+                        } else {
+                            match self.state(&id) {
+                                Some(CardState::Expanded) => CardState::Expanded,
+                                _ => CardState::Collapsed,
+                            }
+                        };
+                        (id, state)
+                    })
+                    .collect();
+            }
+        }
+        (next, None)
+    }
+
+    fn card_mut(&mut self, id: &str) -> Option<&mut CardState> {
+        self.cards
+            .iter_mut()
+            .find(|(card, _)| card == id)
+            .map(|(_, state)| state)
+    }
+}
+
+/// The IDs of the alerts whose cards the forecast page shows at `now`, in
+/// order: none with no place, as the page then shows no alert block.
+pub fn listed_ids(alerts: Option<&AlertList>, place: Option<&str>, now: Time) -> Vec<String> {
+    match (alerts, place) {
+        (Some(list), Some(_)) => list
+            .active(now)
+            .into_iter()
+            .map(|alert| alert.id.clone())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The alert block: a card for each alert that the cards' state holds,
+/// drawn as that state says, the line that stands for the hidden cards,
+/// and then the line of a failed alert request. With an error and no card,
+/// the block is that line alone; with neither, there is no block.
 fn alerts_view(inputs: &Inputs) -> AlertsView {
     if inputs.place.is_none() {
         return AlertsView::default();
@@ -790,10 +940,22 @@ fn alerts_view(inputs: &Inputs) -> AlertsView {
     let active = inputs
         .alerts
         .map_or_else(Vec::new, |list| list.active(inputs.now));
+    // The cards follow the state, which the applet computed from the same
+    // list at the same time; an alert of the state that is no longer
+    // active has nothing left to draw.
+    let cards: Vec<(&Alert, CardState)> = inputs
+        .cards
+        .cards
+        .iter()
+        .filter_map(|(id, state)| {
+            let alert = active.iter().find(|alert| alert.id == *id)?;
+            Some((*alert, *state))
+        })
+        .collect();
     let error = inputs
         .alert_error
         .map(|error| alert_error_line(error, inputs));
-    if active.is_empty() && error.is_none() {
+    if cards.is_empty() && error.is_none() {
         let unsupported = inputs.alert_source.unsupported.as_ref();
         return AlertsView {
             unsupported: unsupported.map(|statement| Unsupported {
@@ -804,20 +966,18 @@ fn alerts_view(inputs: &Inputs) -> AlertsView {
         };
     }
     let source = inputs.alerts.map_or("", |list| list.source);
-    let others = active.len().saturating_sub(CARDS_BEFORE_MORE);
-    let hiding = others > 0 && !inputs.all_alerts;
-    let cards = active
+    let others = cards
+        .iter()
+        .filter(|(_, state)| *state == CardState::Hidden)
+        .count();
+    let cards = cards
         .into_iter()
-        .enumerate()
-        .map(|(index, alert)| {
-            let hidden = hiding && index >= CARDS_BEFORE_MORE;
-            alert_card(alert, source, hidden, inputs)
-        })
+        .map(|(alert, state)| alert_card(alert, source, state, inputs))
         .collect();
     AlertsView {
         shown: true,
         cards,
-        more: hiding.then(|| more_line(others)),
+        more: (others > 0).then(|| more_line(others)),
         error,
         unsupported: None,
     }
@@ -843,10 +1003,9 @@ fn alert_error_line(error: &ProviderError, inputs: &Inputs) -> String {
     )
 }
 
-/// The card of an active alert, from the service named `source`. A hidden
-/// card is never expanded, so that showing the hidden cards never opens a
-/// statement at once.
-fn alert_card(alert: &Alert, source: &str, hidden: bool, inputs: &Inputs) -> AlertCard {
+/// The card of an active alert, from the service named `source`, drawn as
+/// its state in the alert cards says.
+fn alert_card(alert: &Alert, source: &str, state: CardState, inputs: &Inputs) -> AlertCard {
     let time = |at: Time| alert_time(at, inputs.zone, inputs.clock);
     let until = alert.end.map_or_else(|| FURTHER_NOTICE.to_owned(), time);
     // The start is shown only before the alert starts: once it is under
@@ -857,7 +1016,8 @@ fn alert_card(alert: &Alert, source: &str, hidden: bool, inputs: &Inputs) -> Ale
         }
         _ => format!("Until {until}"),
     };
-    let expanded = !hidden && inputs.expanded.contains(&alert.id);
+    let expanded = state == CardState::Expanded;
+    let hidden = state == CardState::Hidden;
     let mut times = Vec::with_capacity(3);
     times.extend(alert.start.map(|start| ("From", time(start))));
     times.push(("Until", until));
@@ -1533,6 +1693,7 @@ mod tests {
     use crate::refresh::Data;
     use crate::testing::{close, read_tsv, to_json, v02};
     use serde_json::Value;
+    use std::collections::BTreeSet;
 
     /// The model that an expected popup file names, from the same recorded
     /// answers as the expected model files.
@@ -1653,8 +1814,7 @@ mod tests {
             zone: &zone,
             alerts: None,
             alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
+            cards: &AlertCards::START,
             clock: match input["clock"].as_str().unwrap() {
                 "24" => Clock::TwentyFour,
                 _ => Clock::Twelve,
@@ -1881,7 +2041,7 @@ mod tests {
         let denver = sample_model();
         for (name, case) in alert_cases() {
             for model in [None, Some(&denver)] {
-                let page = alert_page(&case["input"], model, &BTreeSet::new(), false);
+                let page = alert_page(&case["input"], model, &[]);
                 let page = to_json(&page);
                 let mut out = Vec::new();
                 crate::testing::differences(&page["alerts"], &case["alerts"], "$", &mut out);
@@ -1903,14 +2063,13 @@ mod tests {
         out
     }
 
+    /// The alert cards of a new opening before any list, which the inputs
+    /// below borrow for as long as they live.
+    static NO_CARDS: AlertCards = AlertCards::START;
+
     /// The inputs of the forecast page of `model` at `now` in Fahrenheit on
     /// the 12-hour clock, with nothing else set.
-    fn inputs_of<'a>(
-        model: &'a Forecast,
-        now: Time,
-        zone: &'a TimeZone,
-        none: &'a BTreeSet<String>,
-    ) -> Inputs<'a> {
+    fn inputs_of<'a>(model: &'a Forecast, now: Time, zone: &'a TimeZone) -> Inputs<'a> {
         Inputs {
             model: Some(model),
             now,
@@ -1922,8 +2081,7 @@ mod tests {
             zone,
             alerts: None,
             alert_error: None,
-            expanded: none,
-            all_alerts: false,
+            cards: &NO_CARDS,
             clock: Clock::Twelve,
             decimal_mark: DecimalMark::Point,
             coordinates: None,
@@ -1964,8 +2122,7 @@ mod tests {
         let now = first.end;
         model.hourly.entries.reverse();
         let zone = place_zone(model.time_zone.as_deref(), None);
-        let none = BTreeSet::new();
-        let columns = hourly_columns(&model, &inputs_of(&model, now, &zone, &none));
+        let columns = hourly_columns(&model, &inputs_of(&model, now, &zone));
         assert_eq!(columns.len(), 24);
         assert_eq!(columns[0].time, "Now");
         assert!(columns[1..].iter().all(|column| column.time != "Now"));
@@ -2046,8 +2203,7 @@ mod tests {
         let now = first.end;
         model.daily.entries.reverse();
         let zone = place_zone(model.time_zone.as_deref(), None);
-        let none = BTreeSet::new();
-        let shown = forecast_view(&inputs_of(&model, now, &zone, &none));
+        let shown = forecast_view(&inputs_of(&model, now, &zone));
         assert_eq!(date_in(now, &zone), Some(second.date));
         let days: Vec<&str> = shown.daily.iter().map(|day| day.day.as_str()).collect();
         assert_eq!(days.len(), 5);
@@ -2420,8 +2576,7 @@ mod tests {
     fn the_text_part_holds_the_forecasts_own_words_of_the_pressed_day() {
         let model = sample_model();
         let zone = place_zone(model.time_zone.as_deref(), None);
-        let none = BTreeSet::new();
-        let mut inputs = inputs_of(&model, model.now, &zone, &none);
+        let mut inputs = inputs_of(&model, model.now, &zone);
         let shown = forecast_view(&inputs);
         let third = shown.daily[2].date;
         let entry = model
@@ -2465,7 +2620,7 @@ mod tests {
             entry.day_text = None;
             entry.night_text = None;
         }
-        let mut inputs = inputs_of(&bare, bare.now, &zone, &none);
+        let mut inputs = inputs_of(&bare, bare.now, &zone);
         inputs.expansions.pressed = Some(third);
         let page = forecast_view(&inputs);
         assert_eq!(page.pressed, Some(third));
@@ -2556,7 +2711,6 @@ mod tests {
         assert_eq!(pages, 30 + 26 * 5);
 
         let zone = TimeZone::UTC;
-        let none = BTreeSet::new();
         for condition in Condition::ALL {
             let mut model = sample_model();
             let now = model.now;
@@ -2567,7 +2721,7 @@ mod tests {
                 entry.condition = condition;
             }
             let name = condition.name();
-            let shown = forecast_view(&inputs_of(&model, now, &zone, &none));
+            let shown = forecast_view(&inputs_of(&model, now, &zone));
             for (column, entry) in shown.hourly.iter().zip(&model.hourly.entries) {
                 assert_eq!(column.icon, file_of(name, entry.is_day), "{name}");
             }
@@ -2592,8 +2746,7 @@ mod tests {
             zone: &zone,
             alerts: None,
             alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
+            cards: &AlertCards::START,
             clock: Clock::Twelve,
             decimal_mark: DecimalMark::Point,
             coordinates: None,
@@ -2727,13 +2880,12 @@ mod tests {
         let model = sample_model();
         let fetched = model.fetched_at();
         let zone = place_zone(Some("America/Denver"), None);
-        let none = BTreeSet::new();
         let now = fetched.plus(10 * 60);
         let service = ProviderError::Service {
             status: 503,
             wait_seconds: None,
         };
-        let mut inputs = inputs_of(&model, now, &zone, &none);
+        let mut inputs = inputs_of(&model, now, &zone);
         inputs.error = Some(&service);
         assert_eq!(
             forecast_view(&inputs).header.warning.as_deref(),
@@ -2793,8 +2945,7 @@ mod tests {
                 zone: &zone,
                 alerts: None,
                 alert_error: None,
-                expanded: &BTreeSet::new(),
-                all_alerts: false,
+                cards: &AlertCards::START,
                 clock: Clock::Twelve,
                 decimal_mark: DecimalMark::Point,
                 coordinates: None,
@@ -2877,8 +3028,7 @@ mod tests {
             zone: &zone,
             alerts: None,
             alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
+            cards: &AlertCards::START,
             clock: Clock::Twelve,
             decimal_mark: DecimalMark::Point,
             coordinates: None,
@@ -2912,8 +3062,7 @@ mod tests {
             zone: &zone,
             alerts: None,
             alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
+            cards: &AlertCards::START,
             clock: Clock::Twelve,
             decimal_mark: DecimalMark::Point,
             coordinates: None,
@@ -3146,8 +3295,7 @@ mod tests {
             zone: &zone,
             alerts: None,
             alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
+            cards: &AlertCards::START,
             clock: Clock::Twelve,
             decimal_mark: DecimalMark::Comma,
             coordinates: Some((39.74, -104.99)),
@@ -3201,8 +3349,7 @@ mod tests {
                     zone: &zone,
                     alerts: None,
                     alert_error: None,
-                    expanded: &BTreeSet::new(),
-                    all_alerts: false,
+                    cards: &AlertCards::START,
                     clock: Clock::Twelve,
                     decimal_mark: DecimalMark::Point,
                     coordinates: Some((39.74, -104.99)),
@@ -3262,18 +3409,38 @@ mod tests {
         }
     }
 
+    /// The alert list of an alert case, if it has an answer.
+    fn case_alerts(input: &Value) -> Option<AlertList> {
+        input["answer"].as_str().map(|file| {
+            crate::provider::sample_alerts_v02(file, time_of(input["fetched_at"].as_str().unwrap()))
+        })
+    }
+
     /// The forecast page of an alert case, with the forecast `model` or
-    /// none, the cards of `expanded` open, and every card shown when
-    /// `all_alerts` is set.
-    fn alert_page(
+    /// none, after the user's `presses` on the cards of a new opening, each
+    /// followed by the list that the applet computes after every message.
+    fn alert_page(input: &Value, model: Option<&Forecast>, presses: &[CardsEvent]) -> ForecastView {
+        let ids = listed_ids(
+            case_alerts(input).as_ref(),
+            input["place"].as_str(),
+            time_of(input["now"].as_str().unwrap()),
+        );
+        let listed = CardsEvent::ListComputed(ids);
+        let mut cards = AlertCards::START.step(listed.clone()).0;
+        for press in presses {
+            cards = cards.step(press.clone()).0.step(listed.clone()).0;
+        }
+        alert_page_with(input, model, &cards)
+    }
+
+    /// The forecast page of an alert case with these alert cards, which
+    /// the view draws as they are.
+    fn alert_page_with(
         input: &Value,
         model: Option<&Forecast>,
-        expanded: &BTreeSet<String>,
-        all_alerts: bool,
+        cards: &AlertCards,
     ) -> ForecastView {
-        let alerts = input["answer"].as_str().map(|file| {
-            crate::provider::sample_alerts_v02(file, time_of(input["fetched_at"].as_str().unwrap()))
-        });
+        let alerts = case_alerts(input);
         let alert_error = error_of(&input["last_error"]);
         let zone = place_zone(input["time_zone"].as_str(), None);
         forecast_view(&Inputs {
@@ -3287,8 +3454,7 @@ mod tests {
             zone: &zone,
             alerts: alerts.as_ref(),
             alert_error: alert_error.as_ref(),
-            expanded,
-            all_alerts,
+            cards,
             clock: clock_of(input),
             decimal_mark: DecimalMark::Point,
             coordinates: None,
@@ -3314,7 +3480,7 @@ mod tests {
         for (name, case) in alert_cases() {
             let input = &case["input"];
             for model in [None, Some(&denver)] {
-                let page = alert_page(input, model, &BTreeSet::new(), false);
+                let page = alert_page(input, model, &[]);
                 let got = to_json(&page.alerts);
                 let mut out = Vec::new();
                 crate::testing::differences(&got, &case["alerts"], "$", &mut out);
@@ -3346,8 +3512,7 @@ mod tests {
                     zone: &place_zone(input["time_zone"].as_str(), None),
                     alerts: None,
                     alert_error: None,
-                    expanded: &BTreeSet::new(),
-                    all_alerts: false,
+                    cards: &AlertCards::START,
                     clock: clock_of(input),
                     decimal_mark: DecimalMark::Point,
                     coordinates: None,
@@ -3379,7 +3544,7 @@ mod tests {
     fn each_card_of_each_case_has_the_tint_of_its_level() {
         let mut seen = BTreeSet::new();
         for (name, case) in alert_cases() {
-            let page = alert_page(&case["input"], None, &BTreeSet::new(), false);
+            let page = alert_page(&case["input"], None, &[]);
             let expected = case["alerts"]["cards"].as_array().unwrap();
             assert_eq!(page.alerts.cards.len(), expected.len(), "{name}");
             for (card, want) in page.alerts.cards.iter().zip(expected) {
@@ -3404,7 +3569,7 @@ mod tests {
     fn each_case_has_its_line_of_the_others_and_its_hidden_cards() {
         let mut with_line = 0;
         for (name, case) in alert_cases() {
-            let page = alert_page(&case["input"], None, &BTreeSet::new(), false);
+            let page = alert_page(&case["input"], None, &[]);
             assert_eq!(to_json(&page.alerts.more), case["alerts"]["more"], "{name}");
             let hidden: Vec<bool> = page.alerts.cards.iter().map(|card| card.hidden).collect();
             let want: Vec<bool> = case["alerts"]["cards"]
@@ -3436,51 +3601,66 @@ mod tests {
             .collect()
     }
 
-    // A card is expanded exactly when its alert's ID is in the set of open
-    // cards and the card is not hidden: with the second and the fourth
-    // card of the Ocean Shores case open, only the second says so and has
-    // the button that hides the statement; the fourth waits hidden behind
-    // the line of the others, and an ID of no shown alert opens nothing.
+    // The view draws each card as the cards' state says and decides
+    // nothing itself. Given the five cards of the Ocean Shores case as
+    // collapsed, expanded, hidden, expanded and hidden, it draws the second
+    // and the fourth with the button that hides the statement and their
+    // statement, the third and the fifth hidden with the line counting
+    // two, and no card for an ID that has no alert.
     #[test]
-    fn only_shown_cards_in_the_open_set_are_expanded() {
+    fn the_view_draws_each_card_as_its_state_says() {
+        use CardState::{Collapsed, Expanded, Hidden};
         let case = v02::expected("expected/alerts/view/several.json");
         let ids = card_ids(&case);
         assert_eq!(ids.len(), 5);
-        let open = BTreeSet::from([
-            ids[1].clone(),
-            ids[3].clone(),
-            "urn:oid:no-such-alert".to_owned(),
-        ]);
-        let page = alert_page(&case["input"], None, &open, false);
-        let state: Vec<(bool, bool, &str)> = page
+        let mut cards = AlertCards {
+            block: CardBlock::Stands,
+            cards: ids
+                .iter()
+                .cloned()
+                .zip([Collapsed, Expanded, Hidden, Expanded, Hidden])
+                .collect(),
+        };
+        cards
+            .cards
+            .push(("urn:oid:no-such-alert".to_owned(), Expanded));
+        let page = alert_page_with(&case["input"], None, &cards);
+        let state: Vec<(&str, bool, bool, &str)> = page
             .alerts
             .cards
             .iter()
-            .map(|card| (card.expanded, card.hidden, card.button.as_str()))
+            .map(|card| {
+                let id = card.id.as_str();
+                (id, card.expanded, card.hidden, card.button.as_str())
+            })
             .collect();
         let show = case["alerts"]["cards"][0]["button"].as_str().unwrap();
-        let shut = (false, false, show);
-        let hidden = (false, true, show);
         assert_eq!(
             state,
-            [shut, (true, false, HIDE_STATEMENT), hidden, hidden, hidden]
+            [
+                (ids[0].as_str(), false, false, show),
+                (ids[1].as_str(), true, false, HIDE_STATEMENT),
+                (ids[2].as_str(), false, true, show),
+                (ids[3].as_str(), true, false, HIDE_STATEMENT),
+                (ids[4].as_str(), false, true, show),
+            ]
         );
+        assert_eq!(page.alerts.more.as_deref(), Some("and 2 more alerts"));
     }
 
-    // A card behind the line of the others is not expanded, even when its
-    // id is among the open ones. With the line pressed, every card of the
-    // Ocean Shores case is shown in the same order and the line goes. With
-    // two active alerts or fewer the line is never shown, and with three it
-    // counts one alert.
+    // A press on a card behind the line of the others leaves it hidden and
+    // collapsed. With the line pressed, every card of the Ocean Shores case
+    // is shown in the same order and the line goes. With two active alerts
+    // or fewer the line is never shown, and with three it counts one alert.
     #[test]
     fn the_line_of_the_others_hides_every_card_after_the_second() {
         let case = v02::expected("expected/alerts/view/several.json");
         let ids = card_ids(&case);
-        let open = BTreeSet::from([ids[3].clone()]);
-        let page = alert_page(&case["input"], None, &open, false);
+        let press = CardsEvent::CardPressed(ids[3].clone());
+        let page = alert_page(&case["input"], None, &[press]);
         assert!(page.alerts.cards[3].hidden);
         assert!(!page.alerts.cards[3].expanded);
-        let page = alert_page(&case["input"], None, &BTreeSet::new(), true);
+        let page = alert_page(&case["input"], None, &[CardsEvent::LinePressed]);
         let got: Vec<&str> = page.alerts.cards.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(got, ids);
         assert!(page.alerts.cards.iter().all(|card| !card.hidden));
@@ -3488,7 +3668,7 @@ mod tests {
 
         for (name, case) in alert_cases() {
             let cards = card_ids(&case).len();
-            let page = alert_page(&case["input"], None, &BTreeSet::new(), false);
+            let page = alert_page(&case["input"], None, &[]);
             assert_eq!(page.alerts.more.is_some(), cards > 2, "{name}");
         }
         assert_eq!(more_line(1), "and 1 more alert");
@@ -3534,11 +3714,14 @@ mod tests {
             input["answer"].as_str().unwrap(),
             time_of(input["fetched_at"].as_str().unwrap()),
         );
+        let now = time_of(input["now"].as_str().unwrap());
+        let ids = listed_ids(Some(&alerts), input["place"].as_str(), now);
+        let cards = AlertCards::START.step(CardsEvent::ListComputed(ids)).0;
         let when = |system: Option<&str>| {
             let zone = place_zone(None, system);
             let page = forecast_view(&Inputs {
                 model: None,
-                now: time_of(input["now"].as_str().unwrap()),
+                now,
                 unit: Unit::Fahrenheit,
                 refresh_minutes: 15,
                 place_name: None,
@@ -3547,8 +3730,7 @@ mod tests {
                 zone: &zone,
                 alerts: Some(&alerts),
                 alert_error: None,
-                expanded: &BTreeSet::new(),
-                all_alerts: false,
+                cards: &cards,
                 clock: Clock::Twelve,
                 decimal_mark: DecimalMark::Point,
                 coordinates: None,

@@ -14,7 +14,6 @@ use crate::refresh::tests::{at, drive};
 use crate::testing::{Scenario, data, differences, expected, recorded, scratch, to_json};
 use crate::time::parse_http_date;
 use crate::units::Unit;
-use std::collections::BTreeSet;
 
 /// The provider that has alerts and a forecast for US places alone.
 const US: &str = SOURCES[0];
@@ -111,6 +110,10 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
         });
         let error = error_of(&input["last_error"]);
         let zone = popup::place_zone(input["time_zone"].as_str(), None);
+        let listed = popup::listed_ids(alerts.as_ref(), place, now);
+        let cards = popup::AlertCards::START
+            .step(popup::CardsEvent::ListComputed(listed))
+            .0;
         let page = popup::forecast_view(&Inputs {
             model: None,
             now,
@@ -122,8 +125,7 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
             zone: &zone,
             alerts: alerts.as_ref(),
             alert_error: error.as_ref(),
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
+            cards: &cards,
             clock: popup::Clock::Twelve,
             decimal_mark: DecimalMark::Point,
             coordinates: None,
@@ -191,8 +193,7 @@ fn the_card_with_no_forecast_after_a_network_failure_has_no_time() {
         zone: &zone,
         alerts: None,
         alert_error: Some(&ProviderError::Network),
-        expanded: &BTreeSet::new(),
-        all_alerts: false,
+        cards: &popup::AlertCards::START,
         clock: popup::Clock::Twelve,
         decimal_mark: DecimalMark::Point,
         coordinates: None,

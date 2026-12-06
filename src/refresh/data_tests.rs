@@ -13,7 +13,6 @@ use crate::units::Unit;
 use crate::view::{self, Icon, Panel};
 use DataEffect as Fx;
 use jiff::tz::TimeZone;
-use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 /// The recorded Denver forecast.
@@ -274,8 +273,7 @@ fn page(data: Data<&Forecast, &ProviderError>, now: Time) -> ForecastView {
         zone: &zone,
         alerts: None,
         alert_error: None,
-        expanded: &BTreeSet::new(),
-        all_alerts: false,
+        cards: &popup::AlertCards::START,
         clock: Clock::Twelve,
         decimal_mark: DecimalMark::Point,
         coordinates: None,

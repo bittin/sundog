@@ -1,5 +1,6 @@
 //! The panel button: the libcosmic application that the panel embeds.
 
+#[cfg(test)]
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
@@ -121,13 +122,10 @@ struct Opening {
     /// The settings page's typed texts, last search and open list. They
     /// stay through a change of page within the opening.
     settings: SettingsPage,
-    /// The IDs of the alerts whose card the user expanded, to show its full
-    /// statement. Only alerts whose card is still drawn are kept.
-    expanded_alerts: BTreeSet<String>,
-    /// Whether the line that stands for the alert cards after the second
-    /// was pressed. It holds through every new computation and change of
-    /// page.
-    all_alerts: bool,
+    /// Whether the line of the hidden alert cards was pressed, and which
+    /// card is hidden, collapsed or expanded. It holds through a change of
+    /// page and ends with the opening.
+    cards: popup::AlertCards,
     /// The pressed day of the row of days.
     pressed_day: PressedDay,
     /// Where the body of the forecast page stands, as its scrollable last
@@ -157,8 +155,7 @@ impl Opening {
             page,
             note: MarkNote::START,
             settings: SettingsPage::default(),
-            expanded_alerts: BTreeSet::new(),
-            all_alerts: false,
+            cards: popup::AlertCards::START,
             pressed_day: PressedDay::NoDay,
             body_offset: 0.0,
             forecast: None,
@@ -238,6 +235,9 @@ enum PageAct {
 enum PartEvent {
     /// The forecast page was computed again, after a message.
     PageComputed(Box<ForecastView>),
+    /// The alerts active just before the page is computed, by ID and in
+    /// the order of their cards.
+    AlertsListed(Vec<String>),
     /// The current place is another one than at the last message.
     PlaceChanged,
     /// The search with this number was answered.
@@ -464,15 +464,19 @@ impl Opening {
         }
     }
 
-    /// Whether the card of this alert is drawn: a hidden card is never
-    /// expanded, and the card of an alert that has just ended is gone.
-    fn card_drawn(&self, id: &str) -> bool {
-        self.forecast.as_ref().is_some_and(|page| {
-            page.alerts
-                .cards
-                .iter()
-                .any(|card| card.id == id && !card.hidden)
-        })
+    /// Moves the alert cards by a press of the user, which counts only
+    /// while the forecast page, the one that draws the cards, is shown. A
+    /// press that expands a card opens its alert's statement.
+    fn step_cards(&mut self, event: popup::CardsEvent) -> Vec<PopupEffect> {
+        if self.page != Page::Forecast {
+            return Vec::new();
+        }
+        let (cards, opened) = self.cards.step(event);
+        self.cards = cards;
+        opened
+            .map(PopupEffect::StatementOpened)
+            .into_iter()
+            .collect()
     }
 
     fn act(&mut self, act: PageAct) -> Vec<PopupEffect> {
@@ -481,16 +485,11 @@ impl Opening {
             // computed, which drops a press on a column that is gone.
             PageAct::DayPressed(date) => return self.step_day(DayEvent::ColumnPressed(date)),
             PageAct::BackToNow => return self.step_day(DayEvent::BackToNow),
-            PageAct::CardPressed(id) => {
-                if !self.expanded_alerts.remove(&id) && self.card_drawn(&id) {
-                    self.expanded_alerts.insert(id.clone());
-                    return vec![PopupEffect::StatementOpened(id)];
-                }
-            }
+            PageAct::CardPressed(id) => return self.step_cards(popup::CardsEvent::CardPressed(id)),
             PageAct::HideStatement(id) => {
-                self.expanded_alerts.remove(&id);
+                return self.step_cards(popup::CardsEvent::HidePressed(id));
             }
-            PageAct::ShowAllAlerts => self.all_alerts = true,
+            PageAct::ShowAllAlerts => return self.step_cards(popup::CardsEvent::LinePressed),
             // The mark is drawn on the forecast page alone, so a late
             // message from it while another page is shown changes nothing.
             PageAct::MarkPressed => self.step_note(NoteEvent::Pressed),
@@ -522,6 +521,11 @@ impl Opening {
     fn part(&mut self, part: PartEvent) -> Vec<PopupEffect> {
         match part {
             PartEvent::PageComputed(page) => return self.computed(page),
+            // On any page, so that the cards the forecast page shows when it
+            // comes back are those of the alerts still active.
+            PartEvent::AlertsListed(ids) => {
+                self.cards = self.cards.step(popup::CardsEvent::ListComputed(ids)).0;
+            }
             // The words of the note belong to the place they were opened
             // on, and the new place's note opens only when the user asks.
             PartEvent::PlaceChanged => self.note = self.note.step(NoteEvent::PlaceChanged),
@@ -553,16 +557,6 @@ impl Opening {
         let Some(page) = &self.forecast else {
             return Vec::new();
         };
-        // An alert whose card is gone, because it ended or a new list left
-        // it out, is forgotten: should it come back, its card starts
-        // collapsed. So is one whose card a new list moved behind the line
-        // of the others, since a hidden card is never expanded.
-        self.expanded_alerts.retain(|id| {
-            page.alerts
-                .cards
-                .iter()
-                .any(|card| card.id == *id && !card.hidden)
-        });
         // A note whose mark is gone, because the place now gets alerts,
         // closes, so that a later mark does not come back with its note
         // already open.
@@ -1153,11 +1147,18 @@ impl cosmic::Application for Sundog {
         }
         // The open popup's forecast page is computed again after each
         // message, which its parts then read.
+        // The alert cards follow the list first, so that the page never
+        // shows a card in a state that the new list has changed.
         if self.popup.opening().is_some() {
-            let page = Box::new(self.forecast_view());
+            let ids = self.listed_alerts((self.wall)());
             let mut effects = self
                 .popup
-                .step(PopupEvent::Part(PartEvent::PageComputed(page)));
+                .step(PopupEvent::Part(PartEvent::AlertsListed(ids)));
+            let page = Box::new(self.forecast_view());
+            effects.extend(
+                self.popup
+                    .step(PopupEvent::Part(PartEvent::PageComputed(page))),
+            );
             if effects.contains(&PopupEffect::ComputeAgain) {
                 let page = Box::new(self.forecast_view());
                 effects.extend(
@@ -2093,6 +2094,15 @@ impl Sundog {
     fn forecast_view(&self) -> ForecastView {
         let start = Opening::new(Page::Forecast, false);
         let open = self.popup.opening().unwrap_or(&start);
+        let now = (self.wall)();
+        // The cards as the list of this moment leaves them. After a message
+        // the opening's cards already follow it and this changes nothing;
+        // a page computed at another time, or with no popup open, gets the
+        // same cards that a list computed then would give.
+        let cards = open
+            .cards
+            .step(popup::CardsEvent::ListComputed(self.listed_alerts(now)))
+            .0;
         let state = self.refresh.view_state();
         let model = state.data.model().copied();
         let zone = popup::place_zone(
@@ -2109,7 +2119,7 @@ impl Sundog {
         let place = self.refresh.place();
         popup::forecast_view(&popup::Inputs {
             model,
-            now: (self.wall)(),
+            now,
             unit: state.unit,
             refresh_minutes: state.refresh_minutes,
             place_name: self.refresh.settings().and_then(Settings::place_name),
@@ -2118,8 +2128,7 @@ impl Sundog {
             zone: &zone,
             alerts: state.alerts.list().copied(),
             alert_error: state.alerts.error().copied(),
-            expanded: &open.expanded_alerts,
-            all_alerts: open.all_alerts,
+            cards: &cards,
             clock: state.clock,
             decimal_mark: self.refresh.decimal_mark(),
             coordinates: state.place,
@@ -2131,6 +2140,17 @@ impl Sundog {
             // once, so the provider of the current place made the model.
             forecast_provider: self.refresh.settings().and_then(places::provider),
         })
+    }
+
+    /// The IDs of the alerts whose cards the forecast page shows at `now`,
+    /// in order, from the one state of the alerts.
+    fn listed_alerts(&self, now: Time) -> Vec<String> {
+        let place = self.refresh.place();
+        popup::listed_ids(
+            self.refresh.view_state().alerts.list().copied(),
+            place.as_ref().map(|p| p.text.as_str()),
+            now,
+        )
     }
 
     /// The page that the popup shows, without its frame.
@@ -3475,8 +3495,7 @@ mod tests {
             zone: &zone,
             alerts: None,
             alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
+            cards: &popup::AlertCards::START,
             clock: popup::Clock::Twelve,
             decimal_mark: popup::DecimalMark::Point,
             coordinates: None,
@@ -3950,19 +3969,23 @@ mod tests {
         let alerts =
             crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched);
         let zone = popup::place_zone(Some("America/Los_Angeles"), None);
+        let place = Some("46.97,-124.16");
+        let listed = popup::listed_ids(Some(&alerts), place, fetched);
+        let cards = popup::AlertCards::START
+            .step(popup::CardsEvent::ListComputed(listed))
+            .0;
         popup::forecast_view(&popup::Inputs {
             model,
             now: fetched,
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
             place_name: None,
-            place: Some("46.97,-124.16"),
+            place,
             error: None,
             zone: &zone,
             alerts: Some(&alerts),
             alert_error: None,
-            expanded: &BTreeSet::new(),
-            all_alerts: false,
+            cards: &cards,
             clock: popup::Clock::Twelve,
             decimal_mark: popup::DecimalMark::Point,
             coordinates: None,
@@ -4145,14 +4168,7 @@ mod tests {
         assert_eq!(ids.len(), 4);
         assert!(!ids.contains(&warning));
         assert_eq!(opened(&applet), std::slice::from_ref(&last));
-        assert!(
-            !applet
-                .popup
-                .opening()
-                .unwrap()
-                .expanded_alerts
-                .contains(&warning)
-        );
+        assert_eq!(applet.popup.opening().unwrap().cards.state(&warning), None);
 
         let dallas = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         applet.refresh.hold_alerts(Some(dallas), None);

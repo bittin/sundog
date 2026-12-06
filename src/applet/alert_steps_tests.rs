@@ -433,7 +433,12 @@ fn the_line_of_the_others_shows_every_card_until_the_popup_closes() {
     let last = steps.last().unwrap();
     assert_eq!((last.event.as_str(), last.more), ("open", true));
     assert_eq!(drawn_cards(&applet).len(), 2);
-    assert!(applet.popup.opening().is_none_or(|open| !open.all_alerts));
+    assert!(
+        applet
+            .popup
+            .opening()
+            .is_none_or(|open| open.cards.block == popup::CardBlock::Stands)
+    );
 }
 
 /// The IDs of the alerts that are active now, in the order the popup
@@ -562,9 +567,10 @@ fn with_an_alert_error_the_settings_and_about_pages_show_no_error_line() {
 }
 
 // A card that was expanded and that a new list then moved behind the line
-// of the others: the test sets up that state by marking the first hidden
-// card as expanded. The next update forgets it, and the press on the line
-// then shows that card collapsed and opens no statement.
+// of the others: the test sets up the cards as an earlier list would have
+// left them, with the first hidden card second and expanded. The next
+// update moves it behind the line and forgets that it was expanded, and
+// the press on the line then shows it collapsed and opens no statement.
 #[test]
 fn a_card_moved_behind_the_line_shows_collapsed_with_the_others() {
     let mut applet = applet_with_case("several", "moved-behind-the-line");
@@ -577,11 +583,20 @@ fn a_card_moved_behind_the_line_shows_collapsed_with_the_others() {
         .expect("the case has hidden cards")
         .id;
     let open = applet.popup.opening_mut().expect("the popup is open");
-    open.expanded_alerts.insert(hidden.clone());
+    let at = open
+        .cards
+        .cards
+        .iter()
+        .position(|(id, _)| *id == hidden)
+        .expect("the hidden card has a state");
+    let card = open.cards.cards.remove(at);
+    open.cards
+        .cards
+        .insert(1, (card.0, popup::CardState::Expanded));
 
     assert!(send(&mut applet, Message::Tick).is_empty());
     let open = applet.popup.opening().expect("the popup is open");
-    assert!(!open.expanded_alerts.contains(&hidden));
+    assert_eq!(open.cards.state(&hidden), Some(popup::CardState::Hidden));
     let opened = send(&mut applet, Message::ShowAllAlerts);
     let card = drawn_cards(&applet)
         .into_iter()
@@ -589,4 +604,71 @@ fn a_card_moved_behind_the_line_shows_collapsed_with_the_others() {
         .expect("the line shows every card");
     assert!(!card.expanded);
     assert!(opened.is_empty());
+}
+
+// A press on a card, on `Hide full statement` or on the line of the others
+// that arrives while the settings page is shown, after the user left the
+// forecast page, changes no card and opens no statement. Back on the
+// forecast page the first card is still collapsed and the line still
+// stands.
+#[test]
+fn a_press_on_the_cards_while_another_page_is_shown_changes_nothing() {
+    let mut applet = applet_with_case("several", "late-press");
+    let _ = send(&mut applet, Message::Pressed(button()));
+    let first = active_ids(&applet)[0].clone();
+    let before = applet
+        .popup
+        .opening()
+        .expect("the popup is open")
+        .cards
+        .clone();
+    let _ = send(&mut applet, Message::Show(Page::Settings));
+    for message in [
+        Message::CardPressed(first.clone()),
+        Message::HideStatement(first.clone()),
+        Message::ShowAllAlerts,
+    ] {
+        assert!(send(&mut applet, message).is_empty());
+    }
+    let open = applet.popup.opening().expect("the popup is open");
+    assert_eq!(open.cards, before);
+    let _ = send(&mut applet, Message::Show(Page::Forecast));
+    assert!(!drawn_cards(&applet)[0].expanded);
+    assert!(page_of(&applet).alerts.more.is_some());
+}
+
+// With four active alerts, the second card expanded and the line of the
+// others pressed, the end of the first alert moves the expanded card to
+// the top, still expanded, and the line does not come back for the three
+// cards that are left.
+#[test]
+fn the_end_of_the_first_alert_keeps_the_expanded_card_and_the_pressed_line() {
+    let mut applet = applet_with_case("several", "first-ends");
+    let fetched = at("2026-11-24T20:36:49Z");
+    let mut alerts =
+        crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched);
+    let last = active_ids(&applet).pop().expect("the case has alerts");
+    alerts.alerts.retain(|alert| alert.id != last);
+    applet.refresh.hold_alerts(Some(alerts), None);
+    let _ = send(&mut applet, Message::Pressed(button()));
+    let ids = active_ids(&applet);
+    assert_eq!(ids.len(), 4);
+    let second = ids[1].clone();
+    assert_eq!(
+        send(&mut applet, Message::CardPressed(second.clone())),
+        std::slice::from_ref(&second)
+    );
+    assert!(send(&mut applet, Message::ShowAllAlerts).is_empty());
+
+    // The first alert, a Coastal Flood Warning, ends at 23:00 UTC.
+    set_wall(at("2026-11-24T23:00:30Z"));
+    let _ = send(&mut applet, Message::Tick);
+    assert!(!active_ids(&applet).contains(&ids[0]));
+    let drawn = drawn_cards(&applet);
+    assert_eq!(drawn.len(), 3);
+    assert_eq!(
+        (drawn[0].id.as_str(), drawn[0].expanded),
+        (second.as_str(), true)
+    );
+    assert_eq!(page_of(&applet).alerts.more, None);
 }
