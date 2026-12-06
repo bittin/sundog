@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cache::{Cached, DiskChange, MemoryCache};
+use crate::cache::{Cached, DiskChange, Event, MemoryCache};
 use crate::provider::{
     AlertList, AlertProvider, Forecast, Place, Provider, ProviderError, fetch, fetch_alerts,
 };
@@ -392,8 +392,9 @@ pub fn load_keeping(
     cache.set_place(&place.text);
     let disk = disk?;
     let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
-    for cached in disk.load_leaving(&place.text, now, &reads_as, kept) {
-        cache.insert(cached);
+    for answer in disk.load_leaving(&place.text, now, &reads_as, kept) {
+        let place = &place.text;
+        cache.step(Event::FileLoaded { place, answer });
     }
     provider.cached_model(place, now, cache)
 }
@@ -412,8 +413,12 @@ pub fn lent_alerts_at_start(
 ) -> Option<AlertList> {
     let alerts = provider.alerts()?;
     let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
-    if let Some(cached) = disk?.load_kind(alerts.alert_kind(), &place.text, now, &reads_as) {
-        cache.insert(cached);
+    // The place is named before the file is loaded, since a cache bound to
+    // no place keeps nothing.
+    cache.set_place(&place.text);
+    if let Some(answer) = disk?.load_kind(alerts.alert_kind(), &place.text, now, &reads_as) {
+        let place = &place.text;
+        cache.step(Event::FileLoaded { place, answer });
     }
     alerts.cached_alerts(place, cache)
 }
@@ -433,7 +438,7 @@ pub fn round(
     abandoned: &AtomicBool,
 ) -> Result<Forecast, ProviderError> {
     let result = fetch(provider, place, now, cache);
-    write_changes(disk, place, cache, abandoned);
+    end_requests(disk, cache, abandoned);
     result
 }
 
@@ -461,21 +466,19 @@ pub fn alerts_round(
     abandoned: &AtomicBool,
 ) -> Result<AlertList, ProviderError> {
     let result = fetch_alerts(alerts, place, now, cache);
-    write_changes(disk, place, cache, abandoned);
+    end_requests(disk, cache, abandoned);
     result
 }
 
-fn write_changes(
-    disk: Option<&DiskCache>,
-    place: &Place,
-    cache: &mut MemoryCache,
-    abandoned: &AtomicBool,
-) {
-    let changes = cache.take_disk_changes();
-    if let Some(disk) = disk {
+/// Ends the requests of a job: what the disk owes for them is taken from
+/// the cache, with the place the cache is bound to, so that nothing passes
+/// to the next job, and written unless the job was abandoned.
+pub fn end_requests(disk: Option<&DiskCache>, cache: &mut MemoryCache, abandoned: &AtomicBool) {
+    let journal = cache.end_requests();
+    if let (Some(disk), Some(journal)) = (disk, journal) {
         let _queue = disk.queue.lock().unwrap_or_else(|e| e.into_inner());
         if !abandoned.load(Ordering::SeqCst) {
-            disk.apply(&place.text, &changes);
+            disk.apply(&journal.place, &journal.changes);
         }
     }
 }

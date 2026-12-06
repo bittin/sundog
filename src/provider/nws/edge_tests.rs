@@ -37,7 +37,10 @@ fn a_max_age_that_is_not_digits_leaves_the_lifetime_to_expires() {
         "nws/derived/forecast-max-age-negative",
     ] {
         let scenario = Scenario::new(&[(FORECAST, file)]);
+        // Bound to a place, as a job binds it: an unbound cache keeps
+        // nothing.
         let mut cache = MemoryCache::new();
+        cache.set_place("39.74,-104.99");
         let mut requests = Requests {
             transport: Some(&scenario),
             cache: &mut cache,

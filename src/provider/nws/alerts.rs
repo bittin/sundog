@@ -9,7 +9,7 @@
 //! never hides a warning.
 
 use super::request::{Kind, ORIGIN, Requests};
-use crate::cache::MemoryCache;
+use crate::cache::{MemoryCache, Moment, Use};
 use crate::http::Transport;
 use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{Answer, Place, ProviderError};
@@ -31,6 +31,10 @@ pub fn fetch(
     place: &Place,
     now: Time,
 ) -> Result<AlertList, ProviderError> {
+    // The cache keeps an answer only for the place it is bound to; the job
+    // has named it already, and naming the same place again changes
+    // nothing.
+    cache.set_place(&place.text);
     let mut requests = Requests {
         transport: Some(transport),
         cache,
@@ -42,8 +46,10 @@ pub fn fetch(
 
 /// The alert list of the kept answer of a place, fresh or not.
 pub fn cached(cache: &MemoryCache, place: &Place) -> Option<AlertList> {
-    let kept = cache.get(&alerts_url(place))?;
-    read(&kept.answer()).ok()
+    match cache.use_of(&alerts_url(place), Moment::Start) {
+        Use::Kept(answer) => read(&answer).ok(),
+        Use::Ask | Use::Missing => None,
+    }
 }
 
 /// Checks that a body reads as an alert answer: a JSON object with a list

@@ -2,7 +2,7 @@
 //! answer stays fresh, and what its status means.
 
 use super::model::check;
-use crate::cache::MemoryCache;
+use crate::cache::{Event, MemoryCache, Moment, Use};
 use crate::http::{Response, Transport, TransportError, USER_AGENT};
 use crate::provider::{Answer, ProviderError};
 use crate::time::{Time, parse_http_date};
@@ -199,15 +199,29 @@ impl Requests<'_> {
     /// that a failed round could still show. Every new answer but an
     /// observation goes to disk; the round decides which observation does.
     pub fn get(&mut self, kind: Kind, url: &str) -> Result<Answer, ProviderError> {
-        let Some(transport) = self.transport else {
-            return match self.cache.get(url) {
-                Some(cached) => Ok(cached.answer()),
-                None => Err(ProviderError::Network),
-            };
+        let moment = match self.transport {
+            Some(_) => Moment::Job(self.now),
+            None => Moment::Start,
         };
-        if let Some(cached) = self.cache.get(url).filter(|c| c.is_fresh(self.now)) {
-            return Ok(cached.answer());
+        match (self.cache.use_of(url, moment), self.transport) {
+            (Use::Kept(answer), _) => Ok(answer),
+            (Use::Ask, Some(transport)) => {
+                let asked = self.ask(transport, kind, url);
+                if asked.is_err() {
+                    self.cache.step(Event::AnswerNotKept);
+                }
+                asked
+            }
+            (Use::Ask | Use::Missing, _) => Err(ProviderError::Network),
         }
+    }
+
+    fn ask(
+        &mut self,
+        transport: &dyn Transport,
+        kind: Kind,
+        url: &str,
+    ) -> Result<Answer, ProviderError> {
         let response = follow(transport, kind, url)?;
         match response.status {
             200 => {

@@ -192,7 +192,10 @@ pub(super) mod tests {
         parse_http_date(&recorded("nws/denver/observation-kapa").meta["date"]).unwrap()
     }
 
+    /// A Denver round, in a cache bound to Denver as a job binds it before
+    /// its first request: a cache bound to no place keeps nothing.
     fn run(scenario: &Scenario, cache: &mut MemoryCache) -> Result<Forecast, ProviderError> {
+        cache.set_place(&denver().text);
         round(scenario, cache, &denver(), denver_now())
     }
 
@@ -208,6 +211,7 @@ pub(super) mod tests {
         let now =
             parse_http_date(&v02::recorded("nws/denver/observation-kapa").meta["date"]).unwrap();
         let mut cache = MemoryCache::new();
+        cache.set_place(&denver().text);
         let scenario = v02::scenario(&DENVER);
         let model = round(&scenario, &mut cache, &denver(), now).unwrap();
         assert_eq!(

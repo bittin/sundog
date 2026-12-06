@@ -26,7 +26,7 @@ use jobs::{
     Start,
 };
 
-use crate::cache::MemoryCache;
+use crate::cache::{self, MemoryCache};
 use crate::config::Settings;
 use crate::config::{PlaceEntry, PlacesWrite};
 use crate::disk_cache::{self, DiskCache};
@@ -335,7 +335,7 @@ fn load_area_not_known(
     if let Some(files) = files {
         files.remove_kinds(provider.kinds());
     }
-    *cache = MemoryCache::new();
+    cache.step(cache::Event::Emptied);
     nothing
 }
 
@@ -389,6 +389,12 @@ fn round(
                 }
             }
             Err(_) if through_round => {
+                // The failed check ends the requests of this round; what
+                // they owe the disk goes to the files of the provider whose
+                // point request the check was, so none passes to the next
+                // job.
+                let checker = providers.of(None, Area::Inside).and_then(disk);
+                disk_cache::end_requests(checker.as_ref(), cache, abandoned);
                 return Given::Round {
                     area: Some(answer),
                     forecast: None,

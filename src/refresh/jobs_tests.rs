@@ -4,8 +4,6 @@
 //! state and the effects it gives.
 
 use super::*;
-use crate::cache::Cached;
-use crate::time::Time;
 
 /// The outcome that an alert request holds for its round in these tests:
 /// a failure with a wait, so that it is never mistaken for a default.
@@ -21,28 +19,21 @@ const JOB_KINDS: [Kind; 4] = [
 ];
 
 /// A memory cache marked with `tag`, so that a test can tell which cache
-/// a state or a job holds.
+/// a state or a job holds: the tag is the place the cache is bound to.
 fn marked(tag: &str) -> MemoryCache {
     let mut cache = MemoryCache::new();
-    cache.insert(Cached {
-        url: format!("mark:{tag}"),
-        kind: "mark".to_owned(),
-        status: 200,
-        headers: Vec::new(),
-        body: Vec::new(),
-        fetched_at: Time::from_unix(0),
-        fresh_until: Time::from_unix(0),
-    });
+    cache.set_place(tag);
     cache
 }
 
 /// The mark of a cache: `c` for the refresh's, `job` for the one a job
-/// gave back, `empty` for a new one.
+/// gave back, `empty` for a new one, which is bound to no place.
 fn tag(cache: &MemoryCache) -> &'static str {
-    ["c", "job"]
-        .into_iter()
-        .find(|t| cache.get(&format!("mark:{t}")).is_some())
-        .unwrap_or("empty")
+    match cache.place() {
+        Some("c") => "c",
+        Some("job") => "job",
+        _ => "empty",
+    }
 }
 
 fn idle() -> Slot {

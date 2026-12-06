@@ -2,7 +2,7 @@
 //! its answer stays fresh, and what the status of its answer means.
 
 use super::answer::{self, Body};
-use crate::cache::MemoryCache;
+use crate::cache::{Event, MemoryCache, Moment, Use};
 use crate::http::{Response, Transport, TransportError, USER_AGENT};
 use crate::provider::{Answer, Place, ProviderError};
 use crate::time::Time;
@@ -104,16 +104,33 @@ pub fn get(
     now: Time,
 ) -> Result<(Answer, Body), ProviderError> {
     let url = url(place);
-    let kept = cache.get(&url);
-    if let Some(cached) = kept.filter(|c| transport.is_none() || c.is_fresh(now)) {
-        let answer = cached.answer();
-        let body = answer::read(&answer.body).map_err(ProviderError::Data)?;
-        return Ok((answer, body));
-    }
-    let Some(transport) = transport else {
-        return Err(ProviderError::Network);
+    let moment = match transport {
+        Some(_) => Moment::Job(now),
+        None => Moment::Start,
     };
-    let response = transport.get(&url, &HEADERS).map_err(|e| match e {
+    match (cache.use_of(&url, moment), transport) {
+        (Use::Kept(answer), _) => {
+            let body = answer::read(&answer.body).map_err(ProviderError::Data)?;
+            Ok((answer, body))
+        }
+        (Use::Ask, Some(transport)) => {
+            let asked = ask(transport, cache, &url);
+            if asked.is_err() {
+                cache.step(Event::AnswerNotKept);
+            }
+            asked
+        }
+        (Use::Ask | Use::Missing, _) => Err(ProviderError::Network),
+    }
+}
+
+/// Asks the service for the answer of `url`, and keeps it when it reads.
+fn ask(
+    transport: &dyn Transport,
+    cache: &mut MemoryCache,
+    url: &str,
+) -> Result<(Answer, Body), ProviderError> {
+    let response = transport.get(url, &HEADERS).map_err(|e| match e {
         TransportError::Network(_) => ProviderError::Network,
         TransportError::TooLarge => ProviderError::Data(format!("{KIND}: too large")),
     })?;
@@ -127,8 +144,8 @@ pub fn get(
         });
     }
     let body = answer::read(&response.body).map_err(ProviderError::Data)?;
-    let answer = cache.add(&url, KIND, &response, LIFETIME_SECONDS);
-    cache.keep_on_disk(&url);
+    let answer = cache.add(url, KIND, &response, LIFETIME_SECONDS);
+    cache.keep_on_disk(url);
     Ok((answer, body))
 }
 

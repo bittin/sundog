@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use crate::cache::MemoryCache;
+use crate::cache::{Event, MemoryCache, Moment, Use};
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{
@@ -68,8 +68,8 @@ impl Almanac {
     }
 
     /// The answer of one kind: the kept one while it is fresh, else a new
-    /// one, which goes to the cache with the kind's lifetime and to disk.
-    /// Says whether the answer is new.
+    /// one, which goes to the cache with the kind's lifetime and to disk
+    /// when its body reads as its kind. Says whether the answer is new.
     fn answer(
         &self,
         place: &Place,
@@ -77,11 +77,22 @@ impl Almanac {
         cache: &mut MemoryCache,
         (kind, url, lifetime): (&str, &str, i64),
     ) -> Result<(Answer, bool), ProviderError> {
-        if let Some(kept) = cache.get(url)
-            && kept.is_fresh(now)
-        {
-            return Ok((kept.answer(), false));
+        if let Use::Kept(answer) = cache.use_of(url, Moment::Job(now)) {
+            return Ok((answer, false));
         }
+        let asked = self.ask(place, cache, (kind, url, lifetime));
+        if asked.is_err() {
+            cache.step(Event::AnswerNotKept);
+        }
+        asked.map(|answer| (answer, true))
+    }
+
+    fn ask(
+        &self,
+        place: &Place,
+        cache: &mut MemoryCache,
+        (kind, url, lifetime): (&str, &str, i64),
+    ) -> Result<Answer, ProviderError> {
         let response = self
             .transport
             .get(url, &[("x-place", &place.text)])
@@ -92,9 +103,32 @@ impl Almanac {
                 wait_seconds: None,
             });
         }
+        // A body that does not read is not kept, so that it cannot replace
+        // the answer that a failed round is still shown from.
+        if !self.reads_as(kind, &response.body) {
+            return Err(unreadable(kind));
+        }
         let answer = cache.add(url, kind, &response, lifetime);
         cache.keep_on_disk(url);
-        Ok((answer, true))
+        Ok(answer)
+    }
+}
+
+/// The error of an answer whose body does not read as its kind.
+fn unreadable(kind: &str) -> ProviderError {
+    let what = if kind == WARNINGS.0 {
+        "warnings"
+    } else {
+        "body"
+    };
+    ProviderError::Data(format!("unreadable {what}"))
+}
+
+/// The kept answer of `url` at start, whatever its age.
+fn at_start(cache: &MemoryCache, url: &str) -> Option<Answer> {
+    match cache.use_of(url, Moment::Start) {
+        Use::Kept(answer) => Some(answer),
+        Use::Ask | Use::Missing => None,
     }
 }
 
@@ -244,8 +278,8 @@ impl Provider for Almanac {
     }
 
     fn cached_model(&self, _place: &Place, now: Time, cache: &mut MemoryCache) -> Option<Forecast> {
-        let hourly = cache.get(HOURLY_URL)?.answer();
-        let outlook = cache.get(OUTLOOK_URL)?.answer();
+        let hourly = at_start(cache, HOURLY_URL)?;
+        let outlook = at_start(cache, OUTLOOK_URL)?;
         model(now, &hourly, &outlook)
     }
 
@@ -270,7 +304,7 @@ impl AlertProvider for Almanac {
     }
 
     fn cached_alerts(&self, _place: &Place, cache: &MemoryCache) -> Option<AlertList> {
-        read_warnings(&cache.get(WARNINGS_URL)?.answer())
+        read_warnings(&at_start(cache, WARNINGS_URL)?)
     }
 }
 
@@ -866,5 +900,38 @@ mod tests {
             assert!(refresh.tick(at(second)).is_none());
         }
         assert_eq!(transport.asked().len(), 4);
+    }
+
+    // A 200 answer whose body does not read is a data error and is not
+    // kept: with nothing kept the cache stays empty, and over a good answer
+    // that is no longer fresh the good answer stays, for a failed round to
+    // be shown from.
+    #[test]
+    fn the_test_provider_keeps_no_body_that_does_not_read() {
+        let transport = Canned::new();
+        let almanac = Almanac::with_warnings(transport.clone());
+        let place = Place::new(39.74, -104.99);
+        let mut cache = MemoryCache::new();
+        transport.set_clock(Time::from_unix(START));
+        transport.answer(HOURLY_URL, HERE, "not a reading");
+        transport.answer(WARNINGS_URL, HERE, "gale");
+        let now = Time::from_unix(START);
+        let fetched = crate::provider::fetch(&almanac, &place, now, &mut cache);
+        assert_eq!(fetched.unwrap_err(), unreadable("hourly"));
+        let warned = crate::provider::fetch_alerts(&almanac, &place, now, &mut cache);
+        assert_eq!(warned.unwrap_err(), unreadable("warnings"));
+        assert_eq!(cache.get(HOURLY_URL), None);
+        assert_eq!(cache.get(WARNINGS_URL), None);
+
+        transport.answer(HOURLY_URL, HERE, "21.5 rain");
+        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        crate::provider::fetch(&almanac, &place, now, &mut cache).unwrap();
+        let good = cache.get(HOURLY_URL).unwrap().clone();
+        transport.answer(HOURLY_URL, HERE, "not a reading");
+        let later = now.plus(HOURLY_LIFETIME);
+        transport.set_clock(later);
+        let fetched = crate::provider::fetch(&almanac, &place, later, &mut cache);
+        assert_eq!(fetched.unwrap_err(), unreadable("hourly"));
+        assert_eq!(cache.get(HOURLY_URL), Some(&good));
     }
 }
