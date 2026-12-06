@@ -441,7 +441,8 @@ fn escape_closes_the_innermost_part_and_another_surface_changes_nothing() {
 
 // A new opening after a close keeps nothing of the last one: not the
 // pressed day, an expanded card, the line of the others, the body offset,
-// a typed text, an open note, nor the page it was closed on.
+// a typed text, a message, an open list, an open note, the page computed
+// or logged, nor the page it was closed on.
 #[test]
 fn a_new_opening_keeps_nothing_of_the_last() {
     let mut popup = Popup::Closed;
@@ -453,15 +454,26 @@ fn a_new_opening_keeps_nothing_of_the_last() {
     open.body_offset = 120.0;
     open.note.press();
     open.settings.search_field = "Lead".to_owned();
-    popup.step(PopupEvent::PageChosen(Page::About));
+    open.settings.coordinates_field = "39.7".to_owned();
+    open.settings.show_full();
+    open.settings.press_source(0, &PlaceEntry::default());
+    open.forecast = Some(super::tests::page_with_alerts(None));
+    open.logged_body = Some("alerts".to_owned());
+    open.page = Page::About;
+    let last = open.id;
     popup.step(PopupEvent::ButtonPressed);
     popup.step(PopupEvent::ButtonPressed);
     let open = popup.opening().unwrap();
-    let start = Opening {
-        id: open.id,
-        ..Opening::new(Page::Forecast, true)
-    };
-    assert_eq!(*open, start);
+    assert_ne!(open.id, last);
+    assert_eq!((open.page, open.grab), (Page::Forecast, true));
+    assert!(!open.note.is_open());
+    assert_eq!(open.settings, SettingsPage::default());
+    assert!(open.expanded_alerts.is_empty());
+    assert!(!open.all_alerts);
+    assert_eq!(open.pressed_day, PressedDay::NoDay);
+    assert_eq!(open.body_offset, 0.0);
+    assert_eq!(open.forecast, None);
+    assert_eq!(open.logged_body, None);
 }
 
 // Through the applet: with the start option waiting, a press before the
