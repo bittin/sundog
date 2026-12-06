@@ -549,11 +549,12 @@ fn a_restore_keeps_a_held_answer_and_an_older_write_out_of_the_cache_folder() {
     let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
     let id = alerts.alerts[0].id.clone();
     applet.refresh.hold_alerts(Some(alerts), None);
-    open_settings(&mut applet);
-    // The update hands the write of the read alert back as its task, which
-    // the toolkit would run later; it is held here until after the restore.
+    // Opening the popup reads the alert, and the update hands its write
+    // back as its task, which the toolkit would run later; it is held here
+    // until after the restore.
     let changes = applet.refresh.viewed_changes();
-    let older_write = applet.update(Message::StatementOpened(id.clone()));
+    let older_write = applet.update(Message::Pressed(button()));
+    let _ = applet.update(Message::Show(Page::Settings));
     assert!(applet.refresh.viewed().contains(&id));
     assert_eq!(applet.viewed_sent, changes + 1);
     std::fs::create_dir_all(&cache).unwrap();

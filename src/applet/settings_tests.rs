@@ -1240,10 +1240,11 @@ fn the_sunrise_time_of_the_tooltip_follows_the_clock_setting() {
 }
 
 // Each entry of the list `Alert mark on the panel`, with a severe alert
-// that is active and not read: the choice writes the key `alert_mark` as
-// the name of its value, never the words of the entry, reads back as that
-// value, shows as chosen, and the panel's frames are at once those of the
-// table of marks for that setting, with no round.
+// that is active: the choice writes the key `alert_mark` as the name of
+// its value, never the words of the entry, reads back as that value, shows
+// as chosen, and with no round. Since the open popup reads the alerts, the
+// popup then closes and the alerts come again updated, not read: the
+// panel's frames are those of the table of marks for that setting.
 #[test]
 fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
     let mut applet = applet_with(denver_settings(), &[]);
@@ -1252,7 +1253,7 @@ fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
     super::tests::set_wall(fetched);
     let alerts =
         crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched);
-    applet.refresh.hold_alerts(Some(alerts), None);
+    applet.refresh.hold_alerts(Some(alerts.clone()), None);
     open_settings(&mut applet);
     let files = write_denver(&applet);
     let marks = crate::testing::v02::read_tsv("expected/panel/mark.tsv");
@@ -1283,11 +1284,24 @@ fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
         let shown = applet.settings_view().alert_mark;
         assert_eq!(shown.entries.len(), 7);
         assert_eq!(shown.shown, index, "{case}");
+        // The open popup read every alert it held, so the frames are those
+        // of the same alerts updated after the popup closed, which no one
+        // has read yet.
+        let _ = applet.update(Message::Pressed(Rectangle::new(
+            cosmic::iced::Point::new(0.0, 0.0),
+            Size::new(40.0, 30.0),
+        )));
+        let mut updated = alerts.clone();
+        for alert in &mut updated.alerts {
+            alert.id = format!("{}.{case}", alert.id);
+        }
+        applet.refresh.hold_alerts(Some(updated), None);
         let mark: serde_json::Value = serde_json::from_str(&row["mark"]).unwrap();
         let frames = applet
             .mark_frames(fetched)
             .expect("a severe alert is active");
         assert_eq!(frames.name(), mark["frames"], "{case}");
+        open_settings(&mut applet);
     }
 }
 

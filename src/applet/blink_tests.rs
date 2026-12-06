@@ -199,10 +199,11 @@ fn a_new_period_starts_the_blink_again_from_the_badged_frame() {
 // The list `Alert mark on the panel` has its seven entries in order. It
 // shows `Blink every 2 s` with no file, for `Blink(2)` and for the
 // `SlowBlink` of the older version, and `Steady (no blink)` for
-// `Blink(0)`. Each entry, chosen with an alert unread, writes the name of
-// its value to the key file, shows as chosen, and gives the frames of the
-// table of marks: a blink at the period of the entry, the steady badge, or
-// the plain icon.
+// `Blink(0)`. Each entry, chosen on the settings page, writes the name of
+// its value to the key file and shows as chosen. Once the popup has closed
+// and an update of the alert has come, not read, the mark has the frames
+// of the table of marks: a blink at the period of the entry from the
+// moment the update came, the steady badge, or the plain icon.
 #[test]
 fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period() {
     let start = at("2026-11-24T20:36:49Z");
@@ -256,12 +257,25 @@ fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period()
     for (index, (entry, text, frames)) in table.into_iter().enumerate() {
         let chosen_at = start.plus(100 * (index as i64 + 1));
         set_wall(chosen_at);
+        if applet.popup.is_none() {
+            let _ = applet.update(Message::Pressed(super::tests::button()));
+            let _ = applet.update(Message::Show(Page::Settings));
+        }
         let value = page::ALERT_MARKS[index];
         run_task(applet.update(Message::AlertMark(value)));
         let written = std::fs::read_to_string(files.join("alert_mark")).unwrap();
         assert_eq!(written, text, "{entry}");
         let choice = applet.settings_view().alert_mark;
         assert_eq!(choice.entries[choice.shown], entry);
+        // The open popup read the alert it held. An update of the alert
+        // that comes after the popup closed is not read, so the mark shows
+        // the chosen frames from that moment.
+        let _ = applet.update(Message::Pressed(super::tests::button()));
+        let mut updated =
+            crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", chosen_at);
+        updated.alerts[0].id = format!("{}.{index}", updated.alerts[0].id);
+        applet.refresh.hold_alerts(Some(updated), None);
+        let _ = applet.update(Message::Blink);
         let shown = applet.mark_frames(chosen_at).expect("an alert is active");
         assert_eq!(shown.name(), frames, "{entry}");
 

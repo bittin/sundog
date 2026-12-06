@@ -1,9 +1,14 @@
 //! The alerts that the user has read, so that the panel's alert mark stops
 //! blinking for them, also after a restart.
 //!
-//! An alert counts as read once the user opened its full statement, and
-//! only then: a glance at the popup or the tooltip must not silence a
-//! warning. The set holds the IDs that the weather service gives its
+//! An alert counts as read once the user has had the popup open while it
+//! was active, since the popup is where the alerts are shown: opening the
+//! popup reads every active alert of the current place, and so does a new
+//! alert list of that place that arrives while the popup is open. Opening
+//! an alert's full statement reads it too, though the popup is open then
+//! and it is read already. The tooltip reads nothing, so that a glance at
+//! the panel does not silence a warning. The set holds the IDs that the
+//! weather service gives its
 //! alerts. An update of an alert comes with a new ID, so it is not read and
 //! blinks again. Each ID is kept with the place of the alert list that last
 //! held it, written as the requests write it (`39.74,-104.99`), so that a
@@ -76,9 +81,10 @@ impl Viewed {
         self.entries.iter().any(|entry| entry.id == id)
     }
 
-    /// The full statement of the alert `id`, of the alert list of `place`,
-    /// was opened. A new ID goes last, and past the bound the oldest are
-    /// dropped. Gives whether the set changed.
+    /// The alert `id`, of the alert list of `place`, was read: the popup
+    /// showed it, or its full statement was opened. A new ID goes last, and
+    /// past the bound the oldest are dropped. Gives whether the set
+    /// changed.
     pub fn open(&mut self, id: &str, place: &str) -> bool {
         if self.contains(id) {
             return false;

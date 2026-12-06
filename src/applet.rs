@@ -428,10 +428,11 @@ pub enum Message {
     /// A press outside the open note of that mark, which closes it.
     NoAlertsNoteClosed,
     /// The user opened the full statement of the alert with this ID. The
-    /// press that expands a card sends it, once per press, and it is the
-    /// only thing that makes an alert count as read and stops its blink:
-    /// opening the popup, showing the tooltip, closing a card or showing
-    /// the hidden cards do not, so that a glance silences no warning.
+    /// press that expands a card sends it, once per press, and it makes the
+    /// alert count as read. The popup is open then, and opening it read
+    /// every active alert already, so the set does not change; the message
+    /// stays because the press is still the moment the user read the
+    /// statement itself.
     StatementOpened(String),
     /// A link of the About page was pressed, with its address.
     OpenLink(String),
@@ -976,6 +977,14 @@ impl Sundog {
             Message::Done(done) => {
                 let from_disk = done.is_load();
                 let job = self.refresh.finished(*done, Clocks::read());
+                // The end of a job is the only way a new alert list is held.
+                // One that comes while the popup is open is shown to the
+                // user at once, so its alerts are read now; else an alert
+                // that arrived under the user's eyes would blink after the
+                // popup closes.
+                if self.popup.is_some() {
+                    self.read_shown_alerts();
+                }
                 // An answer of a place's area changes the list, which is
                 // written as any change of it; the refresh has applied it.
                 let areas: Vec<Task<Message>> = self
@@ -1033,8 +1042,9 @@ impl Sundog {
                 return self.after(job);
             }
             Message::Bounds(bound) => self.bound = bound,
-            // The popup's messages touch neither the refresh nor the disk:
-            // opening, closing and changing its page start no round.
+            // Opening, closing and changing the popup's page start no round.
+            // Opening it reads the active alerts, which may write the set of
+            // read alerts; nothing else here touches the refresh or the disk.
             Message::Pressed(button) => {
                 self.button = button;
                 return match self.popup {
@@ -1199,6 +1209,7 @@ impl Sundog {
             grab,
             no_alerts_note: MarkNote::default(),
         });
+        self.popup_opened();
         self.expanded_alerts.clear();
         self.all_alerts = false;
         self.expansions = popup::Expansions::default();
@@ -1216,6 +1227,38 @@ impl Sundog {
             surface_task(cosmic::surface::action::destroy_popup(*TOOLTIP_WINDOW)),
             surface_task(open),
         ])
+    }
+
+    /// The popup has just been opened, whichever way: the panel button, the
+    /// start option, or any other. Every active alert of the current place
+    /// counts as read from this moment, also the ones behind the line that
+    /// shows the rest, and the panel's mark stops blinking. It is the open
+    /// that counts and not the first draw of the popup, so that a popup the
+    /// compositor never shows still silences the alerts the user asked to
+    /// see. Closing the popup and the tooltip read nothing.
+    fn popup_opened(&mut self) {
+        self.read_shown_alerts();
+    }
+
+    /// Makes every active alert of the current place's list read, in the
+    /// order the popup shows them, each kept with that place. The ones read
+    /// already keep their place in the set. Each one added counts as a
+    /// change, but the set is handed to the store once, after the message.
+    fn read_shown_alerts(&mut self) {
+        let now = (self.wall)();
+        let ids: Vec<String> = self
+            .refresh
+            .alerts()
+            .map_or(Vec::new(), |list| list.active(now))
+            .into_iter()
+            .map(|alert| alert.id.clone())
+            .collect();
+        // Reading an alert the popup shows is the same change of the set as
+        // opening its statement: an active alert of the current place's list
+        // goes in last, with that list's place.
+        for id in ids {
+            self.refresh.statement_opened(&id, now);
+        }
     }
 
     /// Closes the popup. It opens on the forecast page the next time,
@@ -3277,6 +3320,23 @@ mod tests {
         applet.shown_frame.get().expect("the view sets the frame")
     }
 
+    /// Shows the panel button's tooltip as its widget does once the
+    /// pointer has rested on the button: the view draws the button, and
+    /// the widget hands the applet the action that opens the tooltip's
+    /// popup. Gives the tooltip's text.
+    pub(super) fn show_tooltip(applet: &mut Sundog) -> String {
+        let _ = applet.view();
+        let anchor = applet.panel.anchor;
+        let parent = applet.core.main_window_id().unwrap();
+        let open = cosmic::surface::action::app_popup::<Sundog>(
+            |_| cosmic::surface::action::LiveSettings::default(),
+            move |_| applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button()),
+            None,
+        );
+        let _ = applet.update(Message::Surface(open));
+        applet.shown_tooltip.borrow().clone()
+    }
+
     // With the Dallas Freeze Warning active and the clear Denver forecast,
     // the badged frame is made once from the icon file, the level and the
     // theme's background, and not again over 30 s of blinking frames. It
@@ -3343,10 +3403,10 @@ mod tests {
     // the button shows the badged frame from the moment the alert comes,
     // the plain one 2 s later and the badged one 4 s later, on a test
     // clock, with the timer of the blink as one more subscription. A new
-    // level keeps the cycle where it is. Opening the popup and a press on
-    // the warning's `Hide full statement` leave it unread and blinking;
-    // the event of its opened
-    // statement makes it read, and the badge then stays with no timer. An
+    // level keeps the cycle where it is. Opening the popup at a moment of
+    // the plain frame makes the warning read: the badge shows at once and
+    // stays, with no timer, through the event of its opened statement and
+    // the close. An
     // update of the warning, with a new ID, blinks again from the badged
     // frame; the settings `Steady` and `Off`, applied with no restart, show
     // the badge alone or the plain icon, with no timer.
@@ -3384,16 +3444,17 @@ mod tests {
         assert_eq!(drawn_frame(&applet), Frame::Plain);
         assert_eq!(at_second(&mut applet, 20), Frame::Badged);
 
-        let _ = applet.update(Message::Pressed(button()));
-        let _ = applet.update(Message::HideStatement(id.clone()));
+        assert_eq!(at_second(&mut applet, 24), Frame::Badged);
         assert_eq!(at_second(&mut applet, 26), Frame::Plain);
-        assert_eq!(subscriptions(&applet), without + 1);
-        let _ = applet.update(Message::StatementOpened(id.clone()));
+        let _ = applet.update(Message::Pressed(button()));
         assert!(applet.refresh.viewed().contains(&id));
         assert_eq!(subscriptions(&applet), without);
+        assert_eq!(drawn_frame(&applet), Frame::Badged);
         assert_eq!(at_second(&mut applet, 27), Frame::Badged);
-        assert_eq!(at_second(&mut applet, 31), Frame::Badged);
+        let _ = applet.update(Message::StatementOpened(id.clone()));
+        assert_eq!(at_second(&mut applet, 30), Frame::Badged);
         let _ = applet.update(Message::Pressed(button()));
+        assert_eq!(at_second(&mut applet, 31), Frame::Badged);
 
         let mut update = moderate;
         update.alerts[0].id = format!("{id}.update");
@@ -3697,15 +3758,16 @@ mod tests {
         (applet, provider)
     }
 
-    // With the Dallas Freeze Warning held at the Denver place, opening the
-    // popup, a press on the line of the others and on `Hide full statement`
-    // of the warning, and closing the popup leave the read alerts empty, so
-    // a glance silences nothing. The event of its
-    // opened statement makes the warning read, kept with the place, and
-    // hands one write to the store; a second event changes nothing, and
-    // neither does the event of an alert that is not in the list.
+    // With the Dallas Freeze Warning held at the Denver place, the tooltip
+    // leaves the read alerts empty, so a glance at the panel silences
+    // nothing. Opening the popup makes the warning read, kept with the
+    // place, and hands one write to the store. A press on the line of the
+    // others, on `Hide full statement`, the event of the warning's opened
+    // statement, the event of an alert that is not in the list, closing
+    // the popup and opening it again change nothing more and hand no
+    // other write.
     #[test]
-    fn only_the_event_of_an_opened_statement_makes_an_alert_read() {
+    fn opening_the_popup_makes_the_alerts_read_and_nothing_after_it_does() {
         let (mut applet, _) = denver_applet();
         let fetched = at("2026-11-24T20:36:49Z");
         set_wall(fetched);
@@ -3717,28 +3779,29 @@ mod tests {
         ));
         let changes = applet.refresh.viewed_changes();
 
-        let _ = applet.update(Message::Pressed(button()));
-        let _ = applet.update(Message::ShowAllAlerts);
-        let _ = applet.update(Message::HideStatement(id.clone()));
-        let _ = applet.update(Message::Pressed(button()));
-        let _ = applet.view();
+        assert!(!show_tooltip(&mut applet).is_empty());
         assert_eq!(applet.refresh.viewed(), &Viewed::default());
         assert_eq!(applet.refresh.viewed_changes(), changes);
-        assert!(applet.write_viewed().is_none());
 
-        let _ = applet.update(Message::StatementOpened(id.clone()));
+        let _ = applet.update(Message::Pressed(button()));
         assert!(applet.refresh.viewed().contains(&id));
         assert_eq!(applet.refresh.viewed().entries()[0].place, "39.74,-104.99");
         assert_eq!(applet.viewed_sent, changes + 1);
+
+        let _ = applet.update(Message::ShowAllAlerts);
+        let _ = applet.update(Message::HideStatement(id.clone()));
         let _ = applet.update(Message::StatementOpened(id.clone()));
         let _ = applet.update(Message::StatementOpened("urn:oid:no-such-alert".to_owned()));
+        let _ = applet.update(Message::Pressed(button()));
+        let _ = applet.update(Message::Pressed(button()));
+        let _ = applet.view();
         assert_eq!(applet.refresh.viewed().entries().len(), 1);
+        assert_eq!(applet.refresh.viewed_changes(), changes + 1);
         assert_eq!(applet.viewed_sent, changes + 1);
     }
 
-    // With no cache folder the applet has no store: the event of an opened
-    // statement still makes the alert read in memory, but hands no write
-    // to the disk.
+    // With no cache folder the applet has no store: opening the popup
+    // still makes the alert read in memory, but hands no write to the disk.
     #[test]
     fn with_no_cache_folder_a_read_alert_starts_no_write() {
         let (mut applet, _) = denver_applet();
@@ -3750,10 +3813,9 @@ mod tests {
         applet.viewed_store = None;
         let changes = applet.refresh.viewed_changes();
 
-        let _ = applet.update(Message::Pressed(button()));
         // `handle` rather than `update`, which would hand the change to the
         // write itself before the test could look.
-        let _ = applet.handle(Message::StatementOpened(id.clone()));
+        let _ = applet.handle(Message::Pressed(button()));
         assert!(applet.refresh.viewed().contains(&id));
         assert_eq!(applet.refresh.viewed_changes(), changes + 1);
         assert!(applet.write_viewed().is_none());

@@ -8,7 +8,7 @@ use super::*;
 
 use super::tests::{
     CONTENT_WIDTH, at, button, denver_applet, layout_in, leaves, page_of, run_task, set_wall,
-    sizes_in, test_wall,
+    show_tooltip, sizes_in, test_wall,
 };
 use crate::provider::ProviderError;
 use cosmic::Application;
@@ -430,62 +430,79 @@ fn the_line_of_the_others_shows_every_card_until_the_popup_closes() {
     assert!(!applet.all_alerts);
 }
 
+/// The IDs of the alerts that are active now, in the order the popup
+/// shows them.
+fn active_ids(applet: &Sundog) -> Vec<String> {
+    applet
+        .refresh
+        .alerts()
+        .map_or(Vec::new(), |list| list.active(test_wall()))
+        .iter()
+        .map(|alert| alert.id.clone())
+        .collect()
+}
+
 // In the three sequences, each step whose press turns a card from
 // collapsed to expanded gives the event of an opened statement with that
 // card's ID, once, on the forecast page; no other step gives one: not the
 // opening, not a collapse, not the line of the others, not a change of
-// page or of the clock. After such a press the ID is in
-// the read alerts, kept in the store, and the panel's mark no longer
-// counts the alert as unread; the Dallas alert, the only one, stops its
-// blink, and a second opening of its statement in a later popup changes
-// nothing more.
+// page or of the clock. The store is empty at the start, and the tooltip
+// shown before the first opening leaves it empty. Each opening makes every
+// active alert read, also the ones behind the line of the others, and the
+// panel's mark then counts none as unread, before any press; a press finds
+// its ID read already. No other step changes the read alerts, neither the
+// close nor a step while the popup is closed. The Dallas alert, the only
+// one, stops its blink at the first opening.
 #[test]
-fn only_a_press_that_expands_a_card_opens_its_statement() {
-    for (name, case, until) in [
-        ("forecast-page", "several", None),
-        ("settings-page", "several", Some("about")),
-        ("one-alert", "one", None),
-    ] {
+fn opening_the_popup_reads_every_active_alert_and_a_press_still_opens_its_statement() {
+    for name in ["forecast-page", "settings-page", "one-alert"] {
+        let case = if name == "one-alert" {
+            "one"
+        } else {
+            "several"
+        };
         let mut applet = applet_with_case(case, &format!("press-{name}"));
+        assert!(applet.refresh.viewed().entries().is_empty(), "{name}");
+        show_tooltip(&mut applet);
+        assert!(applet.refresh.viewed().entries().is_empty(), "{name}");
+        let blinks = view::panel(&applet.refresh.view_state(), test_wall()).mark;
+        assert!(
+            blinks.is_some_and(|mark| !mark.unviewed.is_empty()),
+            "{name}"
+        );
+
         let mut total = 0;
+        let mut behind_the_line = 0;
         for step in steps(name) {
-            if until.is_some_and(|event| step.event == event) {
-                break;
-            }
-            let before = view::panel(&applet.refresh.view_state(), test_wall());
+            let before = applet.refresh.viewed().clone();
             let opened = play(&mut applet, &step);
             assert_step(&applet, &step, &opened);
-            let mark = view::panel(&applet.refresh.view_state(), test_wall())
-                .mark
-                .expect("an alert is active");
+            let label = format!("{name} step {}", step.step);
             for id in &opened {
-                assert!(step.event.starts_with("press"), "{name} step {}", step.step);
-                assert!(applet.refresh.viewed().contains(id), "{name} {id}");
-                assert!(!mark.unviewed.contains(id), "{name} {id}");
+                assert!(step.event.starts_with("press"), "{label}");
+                assert!(before.contains(id), "{label} {id}");
             }
-            if opened.is_empty() {
-                let unviewed = before.mark.map(|mark| mark.unviewed);
-                if !step.event.starts_with("now") {
-                    assert_eq!(
-                        unviewed,
-                        Some(mark.unviewed.clone()),
-                        "{name} {}",
-                        step.step
-                    );
+            if step.event == "open" {
+                let drawn: Vec<String> = drawn_cards(&applet).into_iter().map(|c| c.id).collect();
+                for id in active_ids(&applet) {
+                    assert!(applet.refresh.viewed().contains(&id), "{label} {id}");
+                    behind_the_line += usize::from(!drawn.contains(&id));
                 }
+                let mark = view::panel(&applet.refresh.view_state(), test_wall()).mark;
+                let mark = mark.expect("an alert is active");
+                assert!(mark.unviewed.is_empty(), "{label}");
+                assert_eq!(mark.frames, view::Frames::Steady, "{label}");
+            } else {
+                assert_eq!(applet.refresh.viewed(), &before, "{label}");
             }
             total += opened.len();
         }
-        let viewed = applet.refresh.viewed().entries().len();
-        match name {
-            "forecast-page" => assert_eq!((total, viewed), (4, 3)),
-            "settings-page" => assert_eq!((total, viewed), (1, 1)),
-            _ => {
-                assert_eq!((total, viewed), (2, 1));
-                let mark = view::panel(&applet.refresh.view_state(), test_wall()).mark;
-                assert_eq!(mark.map(|mark| mark.frames), Some(view::Frames::Steady));
-            }
-        }
+        let expected = match name {
+            "forecast-page" => (4, true),
+            "settings-page" => (2, true),
+            _ => (2, false),
+        };
+        assert_eq!((total, behind_the_line > 0), expected, "{name}");
         // The store was handed each change: a write of the read alerts
         // follows the last change.
         assert!(applet.write_viewed().is_none(), "{name}");
