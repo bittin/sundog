@@ -551,11 +551,6 @@ impl Refresh {
         }
     }
 
-    /// The state of the alerts of the current place.
-    pub fn place_alerts(&self) -> &PlaceAlerts {
-        &self.alerts
-    }
-
     /// Hands one event to the state of the alerts, and gives its effect. A
     /// new list makes the read alerts drop the IDs of this place that the
     /// list no longer holds.
@@ -638,7 +633,9 @@ impl Refresh {
         changed
     }
 
-    /// The error of the last alert request, when it failed.
+    /// The error of the last alert request, when it failed. The views read
+    /// it from the view state, with the rest of the state of the alerts.
+    #[cfg(test)]
     pub fn alert_error(&self) -> Option<&ProviderError> {
         self.alerts.error()
     }
@@ -851,7 +848,7 @@ impl Refresh {
             data: self.data.as_ref(),
             unit: self.unit(),
             refresh_minutes: self.setting(|s| s.refresh_minutes),
-            alerts: self.alerts(),
+            alerts: self.alerts.as_ref(),
             place: self.settings().and_then(Settings::coordinates),
             viewed: Some(&self.viewed),
             alert_mark: self.setting(|s| s.alert_mark),

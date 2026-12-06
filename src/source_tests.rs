@@ -1446,7 +1446,7 @@ fn a_change_of_the_switch_during_the_read_of_the_files_drops_its_list() {
         let _ = refresh.finished(done, at(2));
         let label = change.len();
         assert_eq!(refresh.alerts().is_some(), change.is_empty(), "{label}");
-        let unsupported = matches!(refresh.place_alerts(), PlaceAlerts::NotSupported(_));
+        let unsupported = matches!(refresh.alerts, PlaceAlerts::NotSupported(_));
         assert_eq!(unsupported, change.len() == 1, "{label}");
     }
 }

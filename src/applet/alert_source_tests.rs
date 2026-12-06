@@ -156,8 +156,8 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
             clock: popup::Clock::Twelve,
             system_zone: None,
         };
-        let shown = view::panel(&state(alerts.as_ref()), now);
-        let without = view::panel(&state(None), now);
+        let shown = view::panel(&state(view::listed(alerts.as_ref())), now);
+        let without = view::panel(&state(view::listed(None)), now);
         let level = shown.mark.as_ref().map(|m| m.level.name());
         assert_eq!(level, case["panel"]["mark_level"].as_str(), "{name}");
         // The panel's line of a place with no alerts is the panel's own
@@ -559,6 +559,91 @@ fn the_panel_of_a_place_without_alerts_ends_with_the_line_and_never_blinks() {
     let shown = applet.panel_view(now);
     assert!(shown.mark.is_some());
     assert_eq!(shown.tooltip.last().unwrap(), "Freeze Warning");
+}
+
+/// What the panel and the popup of `applet` show of the alerts at `now`:
+/// whether the icon has a mark, the line of the alerts that ends the
+/// tooltip (the title of an alert, or the line of a place without
+/// alerts), and of the popup's alert block whether it shows, its number of
+/// cards, whether it has an error line and whether it has the statement of
+/// a place without alerts.
+fn alert_views(applet: &Sundog, now: Time) -> (bool, Option<String>, bool, usize, bool, bool) {
+    let panel = applet.panel_view(now);
+    let without = crate::provider::unsupported_line(OTHER);
+    let line = panel
+        .tooltip
+        .last()
+        .filter(|l| *l == "Freeze Warning" || **l == without)
+        .cloned();
+    let page = applet.forecast_view().alerts;
+    let mark = panel.mark.is_some();
+    assert_eq!(applet.mark_frames(now).is_some(), mark);
+    (
+        mark,
+        line,
+        page.shown,
+        page.cards.len(),
+        page.error.is_some(),
+        page.unsupported.is_some(),
+    )
+}
+
+// The panel and the popup read the one state of the alerts. Denver with no
+// forecast goes through each state: no place; the default with the area
+// not known; the provider without alerts; the US service before any alert
+// answer; a list with one active alert; that list after a failed request;
+// and a failed request with no list. Only a list gives the badge and the
+// alert's title, and the card in the popup; a failed request adds the
+// error line, alone with no list; only the place without alerts ends its
+// tooltip with its line and has the popup's statement; the other states
+// show nothing of the alerts.
+#[test]
+fn each_state_of_the_alerts_has_its_panel_and_its_popup() {
+    let (mut applet, _) = applet_over(&[], None);
+    let now = alert_time();
+    let line = Some(crate::provider::unsupported_line(OTHER));
+    let title = Some("Freeze Warning".to_owned());
+    let list = || crate::provider::sample_alerts_v02(&format!("{ONE_ALERT}.json"), now);
+    let nothing = (false, None, false, 0, false, false);
+    assert_eq!(alert_views(&applet, now), nothing, "no place");
+
+    let _ = applet
+        .refresh
+        .settings_changed(denver(None, Area::Unknown, false, vec![]), at(0));
+    assert_eq!(alert_views(&applet, now), nothing, "no alert provider");
+
+    let _ = applet
+        .refresh
+        .settings_changed(denver(Some(OTHER), Area::Inside, false, vec![]), at(1));
+    let unsupported = (false, line.clone(), false, 0, false, true);
+    assert_eq!(alert_views(&applet, now), unsupported, "not supported");
+
+    let _ = applet
+        .refresh
+        .settings_changed(denver(None, Area::Inside, false, vec![]), at(2));
+    assert_eq!(alert_views(&applet, now), nothing, "not asked");
+
+    applet.refresh.hold_alerts(Some(list()), None);
+    let listed = (true, title.clone(), true, 1, false, false);
+    assert_eq!(alert_views(&applet, now), listed, "listed");
+
+    applet
+        .refresh
+        .hold_alerts(None, Some(ProviderError::Network));
+    let failed = (true, title, true, 1, true, false);
+    assert_eq!(alert_views(&applet, now), failed, "failed with a list");
+
+    let _ = applet
+        .refresh
+        .settings_changed(denver(None, Area::Outside, false, vec![]), at(3));
+    let _ = applet
+        .refresh
+        .settings_changed(denver(None, Area::Inside, false, vec![]), at(4));
+    applet
+        .refresh
+        .hold_alerts(None, Some(ProviderError::Network));
+    let alone = (false, None, true, 0, true, false);
+    assert_eq!(alert_views(&applet, now), alone, "failed with no list");
 }
 
 // Denver at the other provider with its area not known and the switch on:

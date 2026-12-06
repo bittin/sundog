@@ -16,7 +16,7 @@ use crate::icons::{self, Shows};
 use crate::popup::{self, Clock};
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{AlertList, Condition, Current, Forecast, ProviderError};
-use crate::refresh::Data;
+use crate::refresh::{Data, PlaceAlerts, Unsupported};
 use crate::schedule;
 use crate::sky::{self, Phase};
 use crate::time::Time;
@@ -53,11 +53,13 @@ pub struct State<'a> {
     /// The latitude and longitude of the configured place, in degrees, as
     /// the settings hold them, for where the sun and the moon stand there.
     pub place: Option<(f64, f64)>,
-    /// The alerts of the configured place, ended or not, once an alert
-    /// answer has been read for it. Which of them are active is worked out
-    /// at each view, so that an alert leaves the panel when it ends even
-    /// though no new answer came.
-    pub alerts: Option<&'a AlertList>,
+    /// The alerts of the configured place as the refresh holds them: their
+    /// list, ended alerts or not, once an alert answer has been read; the
+    /// error of the last alert request; or, for a place that gets alerts
+    /// from no provider, what it shows instead. Which alerts are active is
+    /// worked out at each view, so that an alert leaves the panel when it
+    /// ends even though no new answer came.
+    pub alerts: PlaceAlerts<&'a AlertList, &'a ProviderError, &'a Unsupported>,
     /// The alerts whose full statement the user opened; none counts as
     /// none read.
     pub viewed: Option<&'a Viewed>,
@@ -158,27 +160,17 @@ impl Frames {
 /// the weather icon and the text stay as they are, and the mark is a badge
 /// on that icon, not a second icon.
 ///
-/// This is the panel of a place that gets its alerts from a provider. The
-/// applet itself always goes through `panel_of`, since it knows whether
-/// the place gets alerts; the tests of the forecast part use this.
-#[cfg(test)]
+/// A place that gets alerts from no provider at all holds no list, so its
+/// icon has no badge; its tooltip ends with the line that says it gets no
+/// alerts, after the lines of the forecast part even when the last round
+/// failed.
 pub fn panel(state: &State, now: Time) -> Panel {
-    panel_of(state, None, now)
-}
-
-/// The content of the panel button at `now` for a place that may get
-/// alerts from no provider at all. For such a place `unsupported` is the
-/// line that says so: the tooltip ends with it, after the lines of the
-/// forecast part even when the last round failed, and the icon has no
-/// badge, so that the panel never looks as if an alert were active. With
-/// none, the panel is that of `panel`.
-pub fn panel_of(state: &State, unsupported: Option<&str>, now: Time) -> Panel {
     let mut shown = forecast_panel(state, now);
-    if let Some(line) = unsupported {
-        shown.tooltip.push(line.to_owned());
+    if let Some(unsupported) = state.alerts.unsupported() {
+        shown.tooltip.push(unsupported.tooltip_line.clone());
         return shown;
     }
-    let active = state.alerts.map_or_else(Vec::new, |list| list.active(now));
+    let active = active_alerts(state, now);
     shown.mark = mark(state, &active);
     if let Some(first) = active.first() {
         shown.tooltip.push(alert_line(first, active.len() - 1));
@@ -186,16 +178,28 @@ pub fn panel_of(state: &State, unsupported: Option<&str>, now: Time) -> Panel {
     shown
 }
 
-/// The mark that the panel shows at `now`: that of the active alerts, or
-/// none for a place that gets alerts from no provider (`unsupported`),
-/// even while alerts of an earlier provider are still held, so that its
-/// icon never blinks.
-pub fn mark_at(state: &State, unsupported: bool, now: Time) -> Option<Mark> {
-    if unsupported {
-        return None;
-    }
-    let active = state.alerts.map_or_else(Vec::new, |list| list.active(now));
-    mark(state, &active)
+/// The mark that the panel shows at `now`: that of the active alerts,
+/// none when the place holds no alert list.
+pub fn mark_at(state: &State, now: Time) -> Option<Mark> {
+    mark(state, &active_alerts(state, now))
+}
+
+/// The alerts of a place that gets alerts, as the view reads them: with
+/// `list`, that list read; with none, no answer yet. Tests that care only
+/// about the list build their state with this.
+#[cfg(test)]
+pub fn listed(list: Option<&AlertList>) -> PlaceAlerts<&AlertList, &ProviderError, &Unsupported> {
+    list.map_or(PlaceAlerts::NotAsked, PlaceAlerts::Listed)
+}
+
+/// The alerts of the held list that are active at `now`, in the order in
+/// which they are shown; none without a list.
+fn active_alerts<'a>(state: &State<'a>, now: Time) -> Vec<&'a Alert> {
+    state
+        .alerts
+        .list()
+        .copied()
+        .map_or_else(Vec::new, |list| list.active(now))
 }
 
 /// The mark of the alerts `active` at the moment, in the order they are
@@ -560,7 +564,7 @@ mod tests {
             data: Data::of(model, error),
             unit: Unit::Fahrenheit,
             refresh_minutes: 15,
-            alerts: None,
+            alerts: PlaceAlerts::NotAsked,
             place: Some(DENVER),
             viewed: None,
             alert_mark: AlertMark::Blink(2),
@@ -928,7 +932,7 @@ mod tests {
             };
             for plain in states {
                 let with = State {
-                    alerts: list.as_ref(),
+                    alerts: listed(list.as_ref()),
                     ..plain
                 };
                 let shown = panel(&with, now);
@@ -1036,7 +1040,7 @@ mod tests {
             }
             let alert_mark = ron::from_str(&row["setting"]).unwrap();
             let state = State {
-                alerts: Some(&list),
+                alerts: PlaceAlerts::Listed(&list),
                 viewed: Some(&viewed),
                 alert_mark,
                 ..state(Some(&model), None)
@@ -1293,7 +1297,7 @@ mod tests {
                         input["latitude"].as_f64().unwrap(),
                         input["longitude"].as_f64().unwrap(),
                     )),
-                    alerts: alerts.as_ref(),
+                    alerts: listed(alerts.as_ref()),
                     viewed: None,
                     alert_mark: AlertMark::Blink(2),
                     clock: match input["clock"].as_str().unwrap() {

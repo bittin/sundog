@@ -1311,16 +1311,15 @@ impl Sundog {
             system_zone: self.system_zone.as_deref(),
             ..self.refresh.view_state()
         };
-        let source = self.refresh.alert_source();
-        view::panel_of(&state, source.tooltip_line.as_deref(), now)
+        view::panel(&state, now)
     }
 
     /// Which frames the alert mark shows at `now`; none with no active
-    /// alert, and none for a place that gets alerts from no provider.
+    /// alert, and none for a place that gets alerts from no provider, which
+    /// holds no list.
     fn mark_frames(&self, now: Time) -> Option<Frames> {
         let state = self.refresh.view_state();
-        let unsupported = self.refresh.alert_source().tooltip_line.is_some();
-        view::mark_at(&state, unsupported, now).map(|mark| mark.frames)
+        view::mark_at(&state, now).map(|mark| mark.frames)
     }
 
     /// The frame that the button shows now for `mark`. While it blinks,
@@ -1669,7 +1668,10 @@ impl Sundog {
         // The place, the model and the error all come from the one state
         // of the forecast data, so that the page cannot show a forecast
         // with no place. Before the settings are read there is no place
-        // text, and the page shows the one with no place.
+        // text, and the page shows the one with no place. The alert list,
+        // the alert error and the statement of a place without alerts come
+        // from the one state of the alerts in the same way, so that the
+        // page and the panel never decide differently.
         let place = self.refresh.place();
         popup::forecast_view(&popup::Inputs {
             model,
@@ -1680,8 +1682,8 @@ impl Sundog {
             place: place.as_ref().map(|p| p.text.as_str()),
             error: state.data.error().copied(),
             zone: &zone,
-            alerts: state.alerts,
-            alert_error: self.refresh.alert_error(),
+            alerts: state.alerts.list().copied(),
+            alert_error: state.alerts.error().copied(),
             expanded: &self.expanded_alerts,
             all_alerts: self.all_alerts,
             clock: state.clock,
@@ -3085,7 +3087,7 @@ mod tests {
                     data: crate::refresh::Data::of(model, error),
                     unit: Unit::Fahrenheit,
                     refresh_minutes: 15,
-                    alerts: Some(&alerts),
+                    alerts: crate::refresh::PlaceAlerts::Listed(&alerts),
                     place: Some((39.74, -104.99)),
                     viewed: None,
                     alert_mark: crate::config::AlertMark::Blink(2),

@@ -250,7 +250,7 @@ fn panel_state<'a>(data: Data<&'a Forecast, &'a ProviderError>) -> view::State<'
         data,
         unit: Unit::Fahrenheit,
         refresh_minutes: 15,
-        alerts: None,
+        alerts: view::listed(None),
         place: None,
         viewed: None,
         alert_mark: Default::default(),
@@ -333,11 +333,7 @@ fn each_state_draws_its_panel_and_its_page() {
     ];
     for ((data, panel, place), card) in no_model.into_iter().zip(cards) {
         let label = format!("{data:?}");
-        assert_eq!(
-            view::panel_of(&panel_state(data), None, now),
-            panel,
-            "{label}"
-        );
+        assert_eq!(view::panel(&panel_state(data), now), panel, "{label}");
         let page = page(data, now);
         assert_eq!(page.header.place, place, "{label}");
         assert_eq!(page.header.warning, None, "{label}");
@@ -345,7 +341,7 @@ fn each_state_draws_its_panel_and_its_page() {
         assert!(page.current.is_none(), "{label}");
     }
 
-    let shown = view::panel_of(&panel_state(Data::Shown(&model, None)), None, now);
+    let shown = view::panel(&panel_state(Data::Shown(&model, None)), now);
     assert_eq!(shown.text, "28°F");
     assert_eq!(shown.tooltip.last().unwrap(), "Updated just now");
     let page_shown = page(Data::Shown(&model, None), now);
@@ -354,7 +350,7 @@ fn each_state_draws_its_panel_and_its_page() {
     assert_eq!(page_shown.header.warning, None);
 
     let failed = Data::Shown(&model, Some(&error));
-    let shown = view::panel_of(&panel_state(failed), None, now);
+    let shown = view::panel(&panel_state(failed), now);
     assert_eq!(shown.text, "28°F");
     assert_eq!(shown.tooltip.last(), Some(&message));
     let page_failed = page(failed, now);
@@ -375,9 +371,9 @@ fn the_same_state_is_marked_old_by_the_clock_alone() {
     let before = Time::from_unix(limit - 60);
     let after = Time::from_unix(limit + 60);
 
-    let fresh = view::panel_of(&panel_state(data), None, before);
+    let fresh = view::panel(&panel_state(data), before);
     assert!(!fresh.text.contains('\u{b7}'), "{}", fresh.text);
-    let old = view::panel_of(&panel_state(data), None, after);
+    let old = view::panel(&panel_state(data), after);
     assert!(old.text.contains('\u{b7}'), "{}", old.text);
 
     let fresh = page(data, before).header.warning;

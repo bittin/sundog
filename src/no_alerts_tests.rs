@@ -11,7 +11,7 @@ use crate::provider::{
     AlertList, AlertSource, Area, Forecast, ProviderError, Providers, SOURCES, sample_alerts_v02,
     sample_model,
 };
-use crate::refresh::Data;
+use crate::refresh::{Data, PlaceAlerts, Unsupported};
 use crate::test_provider::Silent;
 use crate::testing::{data, expected};
 use crate::time::Time;
@@ -40,17 +40,20 @@ fn area(text: &str) -> Area {
     }
 }
 
+/// The state of the alerts as the panel reads it.
+type Alerts<'a> = PlaceAlerts<&'a AlertList, &'a ProviderError, &'a Unsupported>;
+
 /// What the panel is given in these tests: the forecast and the error of
-/// the last round, the alerts held, and a mark that blinks while an alert
-/// is not read, so that any badge would show.
+/// the last round, the state of the alerts, and a mark that blinks while
+/// an alert is not read, so that any badge would show. The state with no
+/// place has no forecast data either.
 fn state<'a>(
     model: Option<&'a Forecast>,
     error: Option<&'a ProviderError>,
-    alerts: Option<&'a AlertList>,
-    no_place: bool,
+    alerts: Alerts<'a>,
 ) -> State<'a> {
     State {
-        data: if no_place {
+        data: if matches!(alerts, PlaceAlerts::NoPlace) {
             Data::NoPlace
         } else {
             Data::of(model, error)
@@ -66,12 +69,23 @@ fn state<'a>(
     }
 }
 
-/// The line of a place outside the US area whose forecast comes from the
-/// provider without alerts, as the providers give it.
-fn outside_line() -> String {
+/// What a place without alerts shows instead, by the alert source that
+/// the providers give it; none for a place that gets alerts.
+fn unsupported_of(source: &AlertSource) -> Option<Unsupported> {
+    let statement = source.unsupported.clone()?;
+    let tooltip_line = source.tooltip_line.clone()?;
+    Some(Unsupported {
+        statement,
+        tooltip_line,
+    })
+}
+
+/// What a place outside the US area whose forecast comes from the
+/// provider without alerts shows instead, as the providers give it.
+fn outside() -> Unsupported {
     let providers = Providers::over(Box::new(Silent), Box::new(Silent));
     let source = providers.alert_source(Some(OTHER), Area::Outside, true);
-    source.tooltip_line.unwrap()
+    unsupported_of(&source).unwrap()
 }
 
 // Each expected case of where the alerts come from sets the forecast
@@ -110,9 +124,21 @@ fn each_case_of_a_place_without_alerts_ends_its_tooltip_with_the_line() {
             let fetched = time_of(input["fetched_at"].as_str().unwrap());
             sample_alerts_v02(file, fetched)
         });
-        let held = state(None, None, alerts.as_ref(), place.is_none());
-        let shown = view::panel_of(&held, source.tooltip_line.as_deref(), now);
-        let forecast_part = view::panel_of(&state(None, None, None, place.is_none()), None, now);
+        let unsupported = unsupported_of(&source);
+        let held = match (place, &unsupported) {
+            (None, _) => PlaceAlerts::NoPlace,
+            (Some(_), Some(unsupported)) => PlaceAlerts::NotSupported(unsupported),
+            (Some(_), None) => view::listed(alerts.as_ref()),
+        };
+        let held = state(None, None, held);
+        let shown = view::panel(&held, now);
+        let forecast_part = view::panel(
+            &State {
+                alerts: PlaceAlerts::NotAsked,
+                ..held
+            },
+            now,
+        );
         let line = case["panel"]["tooltip_line"].as_str();
 
         let level = shown.mark.as_ref().map(|m| m.level.name());
@@ -122,7 +148,7 @@ fn each_case_of_a_place_without_alerts_ends_its_tooltip_with_the_line() {
         if without_alerts {
             assert_eq!(source.tooltip_line.as_deref(), line, "{name}");
             assert!(shown.mark.is_none(), "{name}");
-            assert!(view::mark_at(&held, true, now).is_none(), "{name}");
+            assert!(view::mark_at(&held, now).is_none(), "{name}");
             lines.insert(name.clone(), line.unwrap().to_owned());
         }
         let mut tooltip = forecast_part.tooltip;
@@ -152,12 +178,17 @@ fn each_case_of_a_place_without_alerts_ends_its_tooltip_with_the_line() {
 fn the_line_comes_last_also_after_a_failed_round() {
     let model = sample_model();
     let error = ProviderError::Network;
-    let line = outside_line();
+    let unsupported = outside();
+    let line = unsupported.tooltip_line.clone();
     let now = time_of(ONE_ALERT_AT);
     for model in [None, Some(&model)] {
-        let failed = state(model, Some(&error), None, false);
-        let plain = view::panel_of(&failed, None, now);
-        let shown = view::panel_of(&failed, Some(&line), now);
+        let failed = state(model, Some(&error), PlaceAlerts::NotAsked);
+        let plain = view::panel(&failed, now);
+        let without = State {
+            alerts: PlaceAlerts::NotSupported(&unsupported),
+            ..failed
+        };
+        let shown = view::panel(&without, now);
         if model.is_none() {
             assert!(
                 plain.tooltip.contains(&view::NO_NETWORK.to_owned()),
@@ -172,30 +203,34 @@ fn the_line_comes_last_also_after_a_failed_round() {
     }
 }
 
-// Alerts of an earlier provider still held while the place gets alerts
-// from no provider: the icon has no badge and does not blink, and the
-// tooltip ends with the line of the place without alerts, not with the
-// title of the held alert. The same alerts for a place with an alert
-// provider give the blinking badge and the alert's title.
+// A place with an alert provider and one active alert in its list has the
+// blinking badge and the alert's title last in its tooltip. The same
+// place once it gets alerts from no provider holds no list: the icon has
+// no badge and does not blink, and the tooltip ends with the line of the
+// place without alerts, not with the title of the alert.
 #[test]
-fn held_alerts_give_no_badge_to_a_place_without_alerts() {
+fn a_place_without_alerts_has_no_badge_where_its_list_had_one() {
     let fetched = time_of(ONE_ALERT_AT);
     let alerts = sample_alerts_v02(ONE_ALERT, fetched);
     let model = sample_model();
-    let line = outside_line();
-    let held = state(Some(&model), None, Some(&alerts), false);
+    let unsupported = outside();
+    let held = state(Some(&model), None, PlaceAlerts::Listed(&alerts));
 
-    let with_provider = view::panel_of(&held, None, fetched);
+    let with_provider = view::panel(&held, fetched);
     let mark = with_provider.mark.as_ref().unwrap();
     assert_eq!(mark.frames, Frames::Blink);
     let title = with_provider.tooltip.last().unwrap().clone();
-    assert!(view::mark_at(&held, false, fetched).is_some());
+    assert!(view::mark_at(&held, fetched).is_some());
 
-    let without = view::panel_of(&held, Some(&line), fetched);
-    assert!(without.mark.is_none());
-    assert!(view::mark_at(&held, true, fetched).is_none());
-    assert_eq!(without.tooltip.last(), Some(&line));
-    assert!(!without.tooltip.contains(&title), "{:?}", without.tooltip);
+    let without = State {
+        alerts: PlaceAlerts::NotSupported(&unsupported),
+        ..held
+    };
+    let shown = view::panel(&without, fetched);
+    assert!(shown.mark.is_none());
+    assert!(view::mark_at(&without, fetched).is_none());
+    assert_eq!(shown.tooltip.last(), Some(&unsupported.tooltip_line));
+    assert!(!shown.tooltip.contains(&title), "{:?}", shown.tooltip);
 }
 
 // The glyph that the popup names for the mark of a place without alerts
