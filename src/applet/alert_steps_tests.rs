@@ -50,12 +50,12 @@ pub(super) fn middle(part: &Rectangle) -> Point {
 }
 
 /// The parts of `card` as drawn at the width of the popup's content.
-fn card_parts(card: &popup::AlertCard) -> Vec<Rectangle> {
+pub(super) fn card_parts(card: &popup::AlertCard) -> Vec<Rectangle> {
     leaves(&layout_in(alerts::alert_card(card), CONTENT_WIDTH))
 }
 
 /// What a click at `point` on `card` sends.
-fn click_card(card: &popup::AlertCard, point: Point) -> Vec<Message> {
+pub(super) fn click_card(card: &popup::AlertCard, point: Point) -> Vec<Message> {
     click(alerts::alert_card(card), point)
 }
 
@@ -215,7 +215,7 @@ fn applet_with_case(case: &str, test: &str) -> Sundog {
 /// The cards drawn now, in order. Only the forecast page draws cards; that
 /// the settings and the About page draw none is checked on the drawn page
 /// by `assert_no_alert_block`.
-fn drawn_cards(applet: &Sundog) -> Vec<popup::AlertCard> {
+pub(super) fn drawn_cards(applet: &Sundog) -> Vec<popup::AlertCard> {
     match applet.popup {
         Some(open) if open.page == Page::Forecast => page_of(applet)
             .alerts

@@ -1989,6 +1989,8 @@ mod hours_tests;
 #[cfg(test)]
 mod no_alerts_tests;
 #[cfg(test)]
+mod popup_viewed_tests;
+#[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
 mod settings_tests;
