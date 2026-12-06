@@ -337,7 +337,7 @@ fn what_is_no_event_of_the_read_alerts_changes_nothing() {
         assert!(applet.refresh.take_viewed_effects().is_empty(), "{what}");
     };
     let _ = applet.handle(Message::Pressed(button()));
-    assert!(applet.popup.is_none());
+    assert!(applet.popup.opening().is_none());
     unchanged(&mut applet, "the close");
     assert!(!show_tooltip(&mut applet).is_empty());
     unchanged(&mut applet, "the tooltip");

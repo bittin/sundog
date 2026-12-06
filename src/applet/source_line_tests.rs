@@ -195,8 +195,10 @@ fn the_source_line_of_the_other_provider_has_its_credit_and_link() {
             views.push((date.to_owned(), Some(date_of(date)), press["view"].clone()));
         }
         assert_eq!(views.len(), 6, "{unit}");
+        applet.popup = Popup::Open(Box::new(Opening::new(Page::Forecast, false)));
         for (label, pressed, view) in views {
-            applet.pressed_day = pressed.map_or(PressedDay::NoDay, PressedDay::Day);
+            applet.popup.opening_mut().unwrap().pressed_day =
+                pressed.map_or(PressedDay::NoDay, PressedDay::Day);
             let current = current_of(&applet);
             assert_eq!(
                 to_json(&current.source),
@@ -385,7 +387,7 @@ fn press_source_link(
     let mut applet = london_applet(&expected, None);
     applet.opener = opener;
     let _ = applet.update(Message::Pressed(button()));
-    assert!(applet.popup.is_some(), "the popup is open");
+    assert!(applet.popup.opening().is_some(), "the popup is open");
     let (_, address) = expected_link(&expected);
     let current = current_of(&applet);
     assert_eq!(
@@ -415,7 +417,7 @@ fn press_source_link(
 #[test]
 fn a_press_on_the_source_link_closes_the_popup_and_opens_it_in_the_background() {
     let (applet, address, before, after, logged) = press_source_link(accepting_opener);
-    assert!(applet.popup.is_none(), "the popup is closed");
+    assert!(applet.popup.opening().is_none(), "the popup is closed");
     assert!(before.is_empty(), "{before:?}");
     assert_eq!(after, [address]);
     assert!(logged.is_empty(), "{logged:?}");
@@ -427,7 +429,7 @@ fn a_press_on_the_source_link_closes_the_popup_and_opens_it_in_the_background() 
 #[test]
 fn a_failed_opener_of_the_source_link_logs_one_line_and_the_popup_still_closes() {
     let (applet, address, _, after, logged) = press_source_link(refusing_opener);
-    assert!(applet.popup.is_none(), "the popup is closed");
+    assert!(applet.popup.opening().is_none(), "the popup is closed");
     assert_eq!(after, std::slice::from_ref(&address));
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(logged[0].contains(&address), "{logged:?}");

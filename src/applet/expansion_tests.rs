@@ -157,7 +157,7 @@ fn conditions(shown: &ForecastView) -> Element<'static, Message> {
 pub(super) fn open_applet() -> Sundog {
     let (mut applet, _) = denver_applet();
     let _ = applet.update(Message::Pressed(button()));
-    assert!(applet.popup.is_some());
+    assert!(applet.popup.opening().is_some());
     applet
 }
 
@@ -412,7 +412,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     assert!(kept(&applet), "a change of page let the day go");
 
     apply(&mut applet, &[Message::Pressed(button())]);
-    assert_eq!(applet.popup, None);
+    assert_eq!(applet.popup, Popup::Closed);
     apply(&mut applet, &[Message::DayPressed(third)]);
     apply(&mut applet, &[Message::Pressed(button())]);
     assert_eq!(page_of(&applet).pressed, None);
@@ -439,7 +439,10 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     let today = page_of(&applet);
     assert_ne!(today.daily[0].date, first, "the day is still in the row");
     assert_eq!(today.pressed, None);
-    assert_eq!(applet.pressed_day, PressedDay::NoDay);
+    assert_eq!(
+        applet.popup.opening().unwrap().pressed_day,
+        PressedDay::NoDay
+    );
     assert!(!today.hours_back);
 
     let second = today.daily[1].date;
@@ -457,7 +460,10 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     let restored = page_of(&applet);
     assert!(restored.daily.is_empty(), "Restore kept a place");
     assert_eq!(restored.pressed, None);
-    assert_eq!(applet.pressed_day, PressedDay::NoDay);
+    assert_eq!(
+        applet.popup.opening().unwrap().pressed_day,
+        PressedDay::NoDay
+    );
 }
 
 /// Runs the widget operations that `task` asks for, such as a scroll, on

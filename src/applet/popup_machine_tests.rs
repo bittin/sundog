@@ -1,11 +1,13 @@
-//! Tests of the pressed day of the popup: its transition function through
-//! each event, and the applet that keeps it.
+//! Tests of the two states of the popup, whether it is open with what one
+//! opening holds, and its pressed day: each transition function through
+//! its events, and the applet that keeps them.
 
 use super::expansion_tests::{apply, open_applet};
 use super::tests::{button, page_of, set_wall};
 use super::*;
 use crate::popup::RowDay;
 use crate::time::Date;
+use cosmic::Application;
 
 const NO_SCROLL: DayScrolls = DayScrolls {
     strip: None,
@@ -34,6 +36,15 @@ fn to_day(has_text: bool) -> DayScrolls {
         strip: Some(StripScroll::ToDay),
         body: has_text.then_some(BodyScroll::TextIntoView),
     }
+}
+
+/// The pressed day of the open popup.
+fn day_of(applet: &Sundog) -> PressedDay {
+    applet
+        .popup
+        .opening()
+        .expect("the popup is open")
+        .pressed_day
 }
 
 fn date(day: u32) -> Date {
@@ -215,10 +226,10 @@ fn each_opening_starts_with_no_day_pressed() {
     let mut applet = open_applet();
     let third = page_of(&applet).daily[2].date;
     apply(&mut applet, &[Message::DayPressed(third)]);
-    assert_eq!(applet.pressed_day, PressedDay::Day(third));
+    assert_eq!(day_of(&applet), PressedDay::Day(third));
     let press = Message::Pressed(button());
     apply(&mut applet, &[press.clone(), press]);
-    assert_eq!(applet.pressed_day, PressedDay::NoDay);
+    assert_eq!(day_of(&applet), PressedDay::NoDay);
     assert_eq!(page_of(&applet).pressed, None);
 }
 
@@ -229,7 +240,7 @@ fn each_opening_starts_with_no_day_pressed() {
 fn the_page_draws_the_pressed_day_as_given() {
     let mut applet = open_applet();
     let fourth = page_of(&applet).daily[3].date;
-    applet.pressed_day = PressedDay::Day(fourth);
+    applet.popup.opening_mut().unwrap().pressed_day = PressedDay::Day(fourth);
     let page = applet.forecast_view();
     let marked: Vec<Date> = page
         .daily
@@ -247,7 +258,7 @@ fn the_page_draws_the_pressed_day_as_given() {
         month: 1,
         day: 1,
     };
-    applet.pressed_day = PressedDay::Day(outside);
+    applet.popup.opening_mut().unwrap().pressed_day = PressedDay::Day(outside);
     let page = applet.forecast_view();
     assert_eq!(page.pressed, Some(outside));
     assert!(page.daily.iter().all(|day| !day.marked));
@@ -273,7 +284,7 @@ fn a_day_that_left_the_row_is_not_pressed_when_the_row_shows_it_again() {
         "the row still shows the day"
     );
     assert_eq!(later.pressed, None);
-    assert_eq!(applet.pressed_day, PressedDay::NoDay);
+    assert_eq!(day_of(&applet), PressedDay::NoDay);
 
     set_wall(now);
     apply(&mut applet, &[Message::Tick]);
@@ -283,7 +294,7 @@ fn a_day_that_left_the_row_is_not_pressed_when_the_row_shows_it_again() {
         "the row lacks the day"
     );
     assert_eq!(again.pressed, None);
-    assert_eq!(applet.pressed_day, PressedDay::NoDay);
+    assert_eq!(day_of(&applet), PressedDay::NoDay);
 }
 
 // With no day pressed and a page computed whose row lacks the fourth day,
@@ -299,8 +310,178 @@ fn a_press_on_a_column_that_the_last_page_lacks_presses_nothing() {
     assert!(page_of(&applet).daily.iter().all(|day| day.date != fourth));
 
     let _ = applet.handle(Message::DayPressed(fourth));
-    assert_eq!(applet.pressed_day, PressedDay::NoDay);
+    assert_eq!(day_of(&applet), PressedDay::NoDay);
     assert_eq!(applet.day_scrolls, vec![NO_SCROLL]);
     apply(&mut applet, &[Message::DayPressed(fourth)]);
     assert_eq!(page_of(&applet).pressed, None);
+}
+
+/// What each way of opening asks for.
+const OPENED: [PopupEffect; 3] = [
+    PopupEffect::TooltipGone,
+    PopupEffect::OpenSurface,
+    PopupEffect::PopupOpened,
+];
+
+fn surface_of(popup: &Popup) -> Surface {
+    popup.surface().expect("the popup is open")
+}
+
+/// Every event that changes nothing with no popup open.
+fn events_with_no_opening(other: window::Id) -> Vec<PopupEvent> {
+    vec![
+        PopupEvent::SurfaceShown(other),
+        PopupEvent::Escape(other),
+        PopupEvent::SurfaceClosed(other),
+        PopupEvent::PageChosen(Page::Settings),
+        PopupEvent::LinkPressed("https://example.org".to_owned()),
+        PopupEvent::Act(PageAct::SearchInput("Lead".to_owned())),
+        PopupEvent::Act(PageAct::DayPressed(date(3))),
+        PopupEvent::Part(PartEvent::SearchAnswered(
+            1,
+            "Lead".to_owned(),
+            Ok(Vec::new()),
+        )),
+        PopupEvent::Part(PartEvent::PlacesChanged(Vec::new())),
+    ]
+}
+
+// The start option opens its page with no grab once the panel window is
+// shown, and no page leaves the popup closed. A press before the window is
+// shown opens the forecast page with the grab, drops the start page, and
+// the window shown then opens nothing. A press with the popup closed opens
+// the forecast page with the grab. Each opening reads the alerts. Every
+// other event, before the start or with the popup closed, changes nothing.
+#[test]
+fn the_popup_opens_once_from_the_start_and_from_a_press() {
+    let mut popup = Popup::Starting(Some(Page::Settings));
+    assert_eq!(popup.step(PopupEvent::MainWindowShown), OPENED);
+    let shown = surface_of(&popup);
+    assert_eq!((shown.page, shown.grab), (Page::Settings, false));
+
+    let mut popup = Popup::Starting(None);
+    assert!(popup.step(PopupEvent::MainWindowShown).is_empty());
+    assert_eq!(popup, Popup::Closed);
+
+    let mut popup = Popup::Starting(Some(Page::About));
+    assert_eq!(popup.step(PopupEvent::ButtonPressed), OPENED);
+    let pressed = surface_of(&popup);
+    assert_eq!((pressed.page, pressed.grab), (Page::Forecast, true));
+    assert!(popup.step(PopupEvent::MainWindowShown).is_empty());
+    assert_eq!(surface_of(&popup), pressed);
+
+    let mut popup = Popup::Closed;
+    assert_eq!(popup.step(PopupEvent::ButtonPressed), OPENED);
+    let pressed = surface_of(&popup);
+    assert_eq!((pressed.page, pressed.grab), (Page::Forecast, true));
+
+    for state in [Popup::Starting(Some(Page::About)), Popup::Closed] {
+        for event in events_with_no_opening(pressed.id) {
+            let mut popup = state.clone();
+            assert!(popup.step(event.clone()).is_empty(), "{event:?}");
+            assert_eq!(popup, state, "{event:?}");
+        }
+    }
+}
+
+// In an open popup: Escape closes an open source list on the settings
+// page, then the note on the forecast page, and only then the popup. A
+// press, a link and the compositor's close close it; a close, an Escape or
+// a first showing of another surface, and the panel window shown, change
+// nothing. Its own first showing logs its page.
+#[test]
+fn escape_closes_the_innermost_part_and_another_surface_changes_nothing() {
+    let mut popup = Popup::Closed;
+    popup.step(PopupEvent::ButtonPressed);
+    let id = surface_of(&popup).id;
+    let other = window::Id::unique();
+    let kept = popup.clone();
+    for event in [
+        PopupEvent::Escape(other),
+        PopupEvent::SurfaceClosed(other),
+        PopupEvent::SurfaceShown(other),
+        PopupEvent::MainWindowShown,
+    ] {
+        assert!(popup.step(event.clone()).is_empty(), "{event:?}");
+        assert_eq!(popup, kept, "{event:?}");
+    }
+    assert_eq!(
+        popup.step(PopupEvent::SurfaceShown(id)),
+        [PopupEffect::LogShown(Page::Forecast)]
+    );
+
+    popup.step(PopupEvent::Act(PageAct::MarkPressed));
+    assert!(popup.step(PopupEvent::Escape(id)).is_empty());
+    assert!(!popup.opening().unwrap().note.is_open());
+
+    popup.step(PopupEvent::PageChosen(Page::Settings));
+    let entry = PlaceEntry::default();
+    popup.step(PopupEvent::Act(PageAct::SourcePressed(0, entry)));
+    assert_eq!(popup.opening().unwrap().settings.source_open, Some(0));
+    assert!(popup.step(PopupEvent::Escape(id)).is_empty());
+    assert_eq!(popup.opening().unwrap().settings.source_open, None);
+    assert_eq!(
+        popup.step(PopupEvent::Escape(id)),
+        [PopupEffect::DestroySurface(id)]
+    );
+    assert_eq!(popup, Popup::Closed);
+
+    popup.step(PopupEvent::ButtonPressed);
+    let id = surface_of(&popup).id;
+    let link = "https://example.org".to_owned();
+    assert_eq!(
+        popup.step(PopupEvent::LinkPressed(link.clone())),
+        [PopupEffect::DestroySurface(id), PopupEffect::OpenLink(link)]
+    );
+    popup.step(PopupEvent::ButtonPressed);
+    let id = surface_of(&popup).id;
+    assert!(popup.step(PopupEvent::SurfaceClosed(id)).is_empty());
+    assert_eq!(popup, Popup::Closed);
+}
+
+// A new opening after a close keeps nothing of the last one: not the
+// pressed day, an expanded card, the line of the others, the body offset,
+// a typed text, an open note, nor the page it was closed on.
+#[test]
+fn a_new_opening_keeps_nothing_of_the_last() {
+    let mut popup = Popup::Closed;
+    popup.step(PopupEvent::ButtonPressed);
+    let open = popup.opening_mut().unwrap();
+    open.pressed_day = PressedDay::Day(date(3));
+    open.expanded_alerts.insert("alert".to_owned());
+    open.all_alerts = true;
+    open.body_offset = 120.0;
+    open.note.press();
+    open.settings.search_field = "Lead".to_owned();
+    popup.step(PopupEvent::PageChosen(Page::About));
+    popup.step(PopupEvent::ButtonPressed);
+    popup.step(PopupEvent::ButtonPressed);
+    let open = popup.opening().unwrap();
+    let start = Opening {
+        id: open.id,
+        ..Opening::new(Page::Forecast, true)
+    };
+    assert_eq!(*open, start);
+}
+
+// Through the applet: with the start option waiting, a press before the
+// panel window is shown opens one popup on the forecast page with the
+// grab, and the window shown then opens none. A search typed with the
+// popup closed is not in the field of the next opening.
+#[test]
+fn a_press_before_the_start_opens_one_popup_and_a_closed_popup_takes_no_text() {
+    let mut applet = open_applet();
+    let _ = applet.update(Message::Pressed(button()));
+    applet.popup = Popup::Starting(Some(Page::Settings));
+    let _ = applet.update(Message::Pressed(button()));
+    let pressed = surface_of(&applet.popup);
+    assert_eq!((pressed.page, pressed.grab), (Page::Forecast, true));
+    let main = applet.core.main_window_id().unwrap();
+    let _ = applet.update(Message::Opened(main, cosmic::iced::Size::new(40.0, 30.0)));
+    assert_eq!(surface_of(&applet.popup), pressed);
+
+    let _ = applet.update(Message::Pressed(button()));
+    let _ = applet.update(Message::SearchInput("Leadville".to_owned()));
+    let _ = applet.update(Message::Pressed(button()));
+    assert_eq!(applet.popup.opening().unwrap().settings.search_field, "");
 }

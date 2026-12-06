@@ -216,7 +216,7 @@ fn applet_with_case(case: &str, test: &str) -> Sundog {
 /// the settings and the About page draw none is checked on the drawn page
 /// by `assert_no_alert_block`.
 pub(super) fn drawn_cards(applet: &Sundog) -> Vec<popup::AlertCard> {
-    match applet.popup {
+    match applet.popup.surface() {
         Some(open) if open.page == Page::Forecast => page_of(applet)
             .alerts
             .cards
@@ -259,11 +259,11 @@ fn play(applet: &mut Sundog, step: &Step) -> Vec<String> {
     let job = applet.refresh.running_job();
     match event {
         "open" => {
-            assert!(applet.popup.is_none(), "step {}", step.step);
+            assert!(applet.popup.opening().is_none(), "step {}", step.step);
             send(applet, Message::Pressed(button()))
         }
         "close" => {
-            assert!(applet.popup.is_some(), "step {}", step.step);
+            assert!(applet.popup.opening().is_some(), "step {}", step.step);
             send(applet, Message::Pressed(button()))
         }
         "press" | "hide" => {
@@ -311,14 +311,17 @@ fn play(applet: &mut Sundog, step: &Step) -> Vec<String> {
 /// settings and the About page the drawn page must hold no part of the
 /// alert block.
 fn assert_step(applet: &Sundog, step: &Step, opened: &[String]) {
-    let page = applet.popup.map_or("closed", |open| open.page.name());
+    let page = applet
+        .popup
+        .surface()
+        .map_or("closed", |open| open.page.name());
     assert_eq!(page, step.page, "step {}", step.step);
     let visible: Vec<String> = drawn_cards(applet)
         .iter()
         .map(|card| card.id.clone())
         .collect();
     assert_eq!(visible, step.visible, "visible, step {}", step.step);
-    let kept = match applet.popup {
+    let kept = match applet.popup.surface() {
         Some(_) => page_of(applet).alerts.cards,
         None => Vec::new(),
     };
@@ -328,11 +331,14 @@ fn assert_step(applet: &Sundog, step: &Step, opened: &[String]) {
         .map(|card| card.id.clone())
         .collect();
     assert_eq!(expanded, step.expanded, "expanded, step {}", step.step);
-    let on_forecast = applet.popup.is_some_and(|open| open.page == Page::Forecast);
+    let on_forecast = applet
+        .popup
+        .surface()
+        .is_some_and(|open| open.page == Page::Forecast);
     let more = on_forecast && page_of(applet).alerts.more.is_some();
     assert_eq!(more, step.more, "more, step {}", step.step);
     assert_eq!(opened, step.opened, "opened, step {}", step.step);
-    if let Some(open) = applet.popup.filter(|_| !on_forecast) {
+    if let Some(open) = applet.popup.surface().filter(|_| !on_forecast) {
         assert_no_alert_block(applet, open.page, &format!("step {}", step.step));
     }
 }
@@ -427,7 +433,7 @@ fn the_line_of_the_others_shows_every_card_until_the_popup_closes() {
     let last = steps.last().unwrap();
     assert_eq!((last.event.as_str(), last.more), ("open", true));
     assert_eq!(drawn_cards(&applet).len(), 2);
-    assert!(!applet.all_alerts);
+    assert!(applet.popup.opening().is_none_or(|open| !open.all_alerts));
 }
 
 /// The IDs of the alerts that are active now, in the order the popup
@@ -570,10 +576,12 @@ fn a_card_moved_behind_the_line_shows_collapsed_with_the_others() {
         .find(|card| card.hidden)
         .expect("the case has hidden cards")
         .id;
-    applet.expanded_alerts.insert(hidden.clone());
+    let open = applet.popup.opening_mut().expect("the popup is open");
+    open.expanded_alerts.insert(hidden.clone());
 
     assert!(send(&mut applet, Message::Tick).is_empty());
-    assert!(!applet.expanded_alerts.contains(&hidden));
+    let open = applet.popup.opening().expect("the popup is open");
+    assert!(!open.expanded_alerts.contains(&hidden));
     let opened = send(&mut applet, Message::ShowAllAlerts);
     let card = drawn_cards(&applet)
         .into_iter()

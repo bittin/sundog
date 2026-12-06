@@ -18,8 +18,8 @@ use cosmic::{Element, theme};
 
 use crate::about;
 use crate::config::{
-    AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlacesWrite, Settings,
-    UnitSetting, WriteOrder,
+    AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlaceEntry, PlacesWrite,
+    Settings, UnitSetting, WriteOrder,
 };
 use crate::disk_cache;
 use crate::geocoder::{self, Geocoder};
@@ -87,17 +87,483 @@ pub struct Start {
     pub system: System,
 }
 
-/// The popup while it is open: its surface and the page it shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct OpenPopup {
+/// Whether the popup is open, and what lives for one opening of it.
+///
+/// Only `step` changes it. Everything that belongs to one opening is held
+/// by `Open` alone, so that a close drops it whole and the next opening
+/// starts from nothing kept. Kept in separate fields instead, each reset
+/// in part at an open or a close, a text typed while no popup was open
+/// showed in the next one, and a press before the panel window was shown
+/// opened a second popup over the first.
+#[derive(Clone, Debug, PartialEq)]
+enum Popup {
+    /// The panel window is not shown yet. The page is the one that the
+    /// start option asks for, which opens once the window is shown.
+    Starting(Option<Page>),
+    /// No popup is open.
+    Closed,
+    /// One popup is open.
+    Open(Box<Opening>),
+}
+
+/// One opening of the popup: its surface, its page and what the user did
+/// on its pages since it opened.
+#[derive(Clone, Debug, PartialEq)]
+struct Opening {
     id: window::Id,
-    page: Page,
     /// Whether it took the pointer grab, which only a press can give.
     grab: bool,
+    page: Page,
     /// The note under the mark of a place that gets no alerts, which opens
     /// after a press on the mark or while the mark has the keyboard focus,
     /// for a user who cannot hover to see its tooltip.
-    no_alerts_note: MarkNote,
+    note: MarkNote,
+    /// The settings page's typed texts, last search and open list. They
+    /// stay through a change of page within the opening.
+    settings: SettingsPage,
+    /// The IDs of the alerts whose card the user expanded, to show its full
+    /// statement. Only alerts whose card is still drawn are kept.
+    expanded_alerts: BTreeSet<String>,
+    /// Whether the line that stands for the alert cards after the second
+    /// was pressed. It holds through every new computation and change of
+    /// page.
+    all_alerts: bool,
+    /// The pressed day of the row of days.
+    pressed_day: PressedDay,
+    /// Where the body of the forecast page stands, as its scrollable last
+    /// reported it. The page is built anew when it comes back from another
+    /// page, and is put back here.
+    body_offset: f32,
+    /// The forecast page, computed when the popup opens and again after
+    /// each message, so that its age, its `Now` row and the hours that
+    /// ended follow the clock, the forecast and the settings without a
+    /// reopening. None until the first computation.
+    forecast: Option<ForecastView>,
+    /// The order of the forecast page's body as last logged, so that each
+    /// change is logged once.
+    logged_body: Option<String>,
+}
+
+impl Opening {
+    /// A new opening on `page`, with every part in its start state: the
+    /// note closed, the settings page empty, every card collapsed with the
+    /// line of the others in place, no day pressed and the body at its
+    /// top. Its forecast page is computed from the inputs of the moment,
+    /// never kept from an earlier opening.
+    fn new(page: Page, grab: bool) -> Opening {
+        Opening {
+            id: window::Id::unique(),
+            grab,
+            page,
+            note: MarkNote::default(),
+            settings: SettingsPage::default(),
+            expanded_alerts: BTreeSet::new(),
+            all_alerts: false,
+            pressed_day: PressedDay::NoDay,
+            body_offset: 0.0,
+            forecast: None,
+            logged_body: None,
+        }
+    }
+
+    /// The row of days of the forecast page as last computed, which a
+    /// press is checked against; empty before the first computation and
+    /// with no forecast.
+    fn row(&self) -> Vec<popup::RowDay> {
+        self.forecast
+            .as_ref()
+            .map(ForecastView::row)
+            .unwrap_or_default()
+    }
+}
+
+/// The surface of an open popup, its page and whether it took the grab.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Surface {
+    id: window::Id,
+    page: Page,
+    grab: bool,
+}
+
+/// What can change the popup.
+#[derive(Clone, Debug)]
+enum PopupEvent {
+    /// The panel window was shown for the first time.
+    MainWindowShown,
+    /// The panel button was pressed.
+    ButtonPressed,
+    /// The compositor showed the surface with this ID for the first time.
+    SurfaceShown(window::Id),
+    /// Escape was pressed in the window with this ID.
+    Escape(window::Id),
+    /// The window with this ID was closed, by the applet or by the
+    /// compositor after a click outside it.
+    SurfaceClosed(window::Id),
+    /// A menu entry or `Back` asks for this page.
+    PageChosen(Page),
+    /// A link with this address was pressed.
+    LinkPressed(String),
+    /// The user did something on a page of the popup.
+    Act(PageAct),
+    /// Something that no user act makes changed one part of the opening.
+    Part(PartEvent),
+}
+
+/// What the user does on a page of the popup.
+#[derive(Clone, Debug)]
+enum PageAct {
+    DayPressed(crate::time::Date),
+    BackToNow,
+    CardPressed(String),
+    HideStatement(String),
+    ShowAllAlerts,
+    MarkPressed,
+    MarkFocused(bool),
+    /// A press outside the open note of the mark.
+    OutsideNote,
+    BodyScrolled(f32),
+    SearchInput(String),
+    CoordinatesInput(String),
+    /// The source of the row of My places at this index was pressed; the
+    /// entry is the place that the row holds now.
+    SourcePressed(usize, PlaceEntry),
+    SourceClosed,
+    RestoreAsked,
+    RestoreCancelled,
+}
+
+/// What changes one part of the opening without a user act.
+#[derive(Clone, Debug)]
+enum PartEvent {
+    /// The forecast page was computed again, after a message.
+    PageComputed(Box<ForecastView>),
+    /// The current place is another one than at the last message.
+    PlaceChanged,
+    /// The search with this number was answered.
+    SearchAnswered(u64, String, geocoder::Outcome),
+    /// The list of My places changed, from anywhere.
+    PlacesChanged(Vec<PlaceEntry>),
+    /// The line after a restore was shown long enough.
+    LineShown,
+}
+
+/// What the applet does after a step of the popup, in the order given.
+#[derive(Clone, Debug, PartialEq)]
+enum PopupEffect {
+    /// The tooltip goes, so that it never covers the popup.
+    TooltipGone,
+    /// The surface of the new opening opens, with the pointer grab or
+    /// without it.
+    OpenSurface,
+    /// The popup opened, whichever way, which reads the active alerts.
+    PopupOpened,
+    /// The surface with this ID is destroyed.
+    DestroySurface(window::Id),
+    /// The line that tells that the popup reached the screen.
+    LogShown(Page),
+    /// The line that tells the order of the forecast page's body.
+    LogBody(String),
+    /// The address opens, as a task of its own.
+    OpenLink(String),
+    /// The pressed day asks for these scrolls of the page.
+    Scrolls(DayScrolls),
+    /// The user opened the full statement of the alert with this ID.
+    StatementOpened(String),
+    /// The page was computed with a pressed day that is now gone, and is
+    /// computed once more without it.
+    ComputeAgain,
+}
+
+impl Popup {
+    /// The opening, while a popup is open.
+    fn opening(&self) -> Option<&Opening> {
+        match self {
+            Popup::Open(opening) => Some(opening),
+            Popup::Starting(_) | Popup::Closed => None,
+        }
+    }
+
+    /// The opening, to change one part of it straight away in a test.
+    #[cfg(test)]
+    fn opening_mut(&mut self) -> Option<&mut Opening> {
+        match self {
+            Popup::Open(opening) => Some(opening),
+            Popup::Starting(_) | Popup::Closed => None,
+        }
+    }
+
+    /// The surface of the open popup, which the tests compare across
+    /// presses and closes.
+    #[cfg(test)]
+    fn surface(&self) -> Option<Surface> {
+        self.opening().map(|open| Surface {
+            id: open.id,
+            page: open.page,
+            grab: open.grab,
+        })
+    }
+
+    /// The settings page of the open popup. The writes of the places
+    /// change it in the middle of their work; like every other change of a
+    /// part, it reaches the page only while a popup is open, and with none
+    /// it is dropped.
+    fn settings_mut(&mut self) -> Option<&mut SettingsPage> {
+        match self {
+            Popup::Open(opening) => Some(&mut opening.settings),
+            Popup::Starting(_) | Popup::Closed => None,
+        }
+    }
+
+    /// Moves the popup by `event`, and gives what the applet does then.
+    ///
+    /// An opening never meets one already open: a press or the panel
+    /// window shown while a popup is open opens no second one. Escape
+    /// closes the innermost thing open: a source list on the settings
+    /// page, the note on the forecast page, and the popup only when
+    /// neither is. A close or an Escape of another surface, such as the
+    /// late close of an earlier popup, changes nothing. A change of a part
+    /// is applied only while a popup is open; with none it is dropped, so
+    /// that nothing done then shows in the next opening.
+    fn step(&mut self, event: PopupEvent) -> Vec<PopupEffect> {
+        let state = std::mem::replace(self, Popup::Closed);
+        let (next, effects) = match (state, event) {
+            (Popup::Starting(Some(page)), PopupEvent::MainWindowShown) => Popup::open(page, false),
+            (Popup::Starting(None), PopupEvent::MainWindowShown) => (Popup::Closed, Vec::new()),
+            // A press before the panel window is shown opens the popup, and
+            // the page of the start option is dropped: at most one popup is
+            // open.
+            (Popup::Starting(_) | Popup::Closed, PopupEvent::ButtonPressed) => {
+                Popup::open(Page::Forecast, true)
+            }
+            (Popup::Open(opening), PopupEvent::ButtonPressed) => {
+                (Popup::Closed, vec![PopupEffect::DestroySurface(opening.id)])
+            }
+            (Popup::Open(opening), PopupEvent::Escape(id)) if id == opening.id => {
+                Popup::escape(opening)
+            }
+            (Popup::Open(opening), PopupEvent::SurfaceClosed(id)) if id == opening.id => {
+                (Popup::Closed, Vec::new())
+            }
+            (Popup::Open(opening), PopupEvent::SurfaceShown(id)) if id == opening.id => {
+                let page = opening.page;
+                (Popup::Open(opening), vec![PopupEffect::LogShown(page)])
+            }
+            (Popup::Open(mut opening), PopupEvent::PageChosen(page)) => {
+                let effects = opening.choose(page);
+                (Popup::Open(opening), effects)
+            }
+            (Popup::Open(opening), PopupEvent::LinkPressed(address)) => (
+                Popup::Closed,
+                vec![
+                    PopupEffect::DestroySurface(opening.id),
+                    PopupEffect::OpenLink(address),
+                ],
+            ),
+            (Popup::Open(mut opening), PopupEvent::Act(act)) => {
+                let effects = opening.act(act);
+                (Popup::Open(opening), effects)
+            }
+            (Popup::Open(mut opening), PopupEvent::Part(part)) => {
+                let effects = opening.part(part);
+                (Popup::Open(opening), effects)
+            }
+            // The panel window shown again, and a surface shown, closed or
+            // escaped that is not the open one's, change nothing.
+            (
+                state @ Popup::Open(_),
+                PopupEvent::MainWindowShown
+                | PopupEvent::SurfaceShown(_)
+                | PopupEvent::Escape(_)
+                | PopupEvent::SurfaceClosed(_),
+            ) => (state, Vec::new()),
+            // With no opening there is no part to change.
+            (
+                state @ (Popup::Starting(_) | Popup::Closed),
+                PopupEvent::SurfaceShown(_)
+                | PopupEvent::Escape(_)
+                | PopupEvent::SurfaceClosed(_)
+                | PopupEvent::PageChosen(_)
+                | PopupEvent::LinkPressed(_)
+                | PopupEvent::Act(_)
+                | PopupEvent::Part(_),
+            ) => (state, Vec::new()),
+            (Popup::Closed, PopupEvent::MainWindowShown) => (Popup::Closed, Vec::new()),
+        };
+        *self = next;
+        effects
+    }
+
+    /// A new opening on `page`. Each way of opening reads the alerts.
+    fn open(page: Page, grab: bool) -> (Popup, Vec<PopupEffect>) {
+        (
+            Popup::Open(Box::new(Opening::new(page, grab))),
+            vec![
+                PopupEffect::TooltipGone,
+                PopupEffect::OpenSurface,
+                PopupEffect::PopupOpened,
+            ],
+        )
+    }
+
+    /// Escape in the open popup: one match on its page.
+    fn escape(mut opening: Box<Opening>) -> (Popup, Vec<PopupEffect>) {
+        match opening.page {
+            Page::Settings if opening.settings.source_open.is_some() => {
+                opening.settings.close_source();
+            }
+            Page::Forecast if opening.note.is_open() => opening.note.close(),
+            Page::Forecast | Page::Settings | Page::About => {
+                return (Popup::Closed, vec![PopupEffect::DestroySurface(opening.id)]);
+            }
+        }
+        (Popup::Open(opening), Vec::new())
+    }
+}
+
+impl Opening {
+    /// The page `page` is chosen. Leaving the settings page drops what was
+    /// left open there; coming to it empties the coordinates field and its
+    /// message; coming back to the forecast page puts its scrolls back.
+    fn choose(&mut self, page: Page) -> Vec<PopupEffect> {
+        if page == self.page {
+            // No page has a button for itself, so this is a late message,
+            // which must not empty the coordinates field.
+            return Vec::new();
+        }
+        let left = std::mem::replace(&mut self.page, page);
+        // The mark is on the forecast page alone, and its note starts
+        // closed when the user comes back to it.
+        self.note.close();
+        if left == Page::Settings {
+            self.settings.left();
+        }
+        match page {
+            Page::Settings => {
+                self.settings.shown();
+                Vec::new()
+            }
+            Page::Forecast => self.step_day(DayEvent::PageReturned),
+            Page::About => Vec::new(),
+        }
+    }
+
+    fn step_day(&mut self, event: DayEvent) -> Vec<PopupEffect> {
+        let (day, scrolls) = self.pressed_day.step(event, &self.row());
+        self.pressed_day = day;
+        vec![PopupEffect::Scrolls(scrolls)]
+    }
+
+    /// Whether the card of this alert is drawn: a hidden card is never
+    /// expanded, and the card of an alert that has just ended is gone.
+    fn card_drawn(&self, id: &str) -> bool {
+        self.forecast.as_ref().is_some_and(|page| {
+            page.alerts
+                .cards
+                .iter()
+                .any(|card| card.id == id && !card.hidden)
+        })
+    }
+
+    fn act(&mut self, act: PageAct) -> Vec<PopupEffect> {
+        match act {
+            // A press is checked against the row of the page last
+            // computed, which drops a press on a column that is gone.
+            PageAct::DayPressed(date) => return self.step_day(DayEvent::ColumnPressed(date)),
+            PageAct::BackToNow => return self.step_day(DayEvent::BackToNow),
+            PageAct::CardPressed(id) => {
+                if !self.expanded_alerts.remove(&id) && self.card_drawn(&id) {
+                    self.expanded_alerts.insert(id.clone());
+                    return vec![PopupEffect::StatementOpened(id)];
+                }
+            }
+            PageAct::HideStatement(id) => {
+                self.expanded_alerts.remove(&id);
+            }
+            PageAct::ShowAllAlerts => self.all_alerts = true,
+            PageAct::MarkPressed => self.note.press(),
+            PageAct::MarkFocused(focused) => self.note.focus(focused),
+            PageAct::OutsideNote => self.note.close(),
+            // Only the forecast page's body reports, and only while it is
+            // shown.
+            PageAct::BodyScrolled(offset) => {
+                if self.page == Page::Forecast {
+                    self.body_offset = offset;
+                }
+            }
+            PageAct::SearchInput(text) => self.settings.search_field = text,
+            PageAct::CoordinatesInput(text) => self.settings.coordinates_field = text,
+            PageAct::SourcePressed(index, entry) => self.settings.press_source(index, &entry),
+            PageAct::SourceClosed => self.settings.close_source(),
+            // The question is asked only on the settings page, the only
+            // place its row is drawn.
+            PageAct::RestoreAsked => {
+                if self.page == Page::Settings {
+                    self.settings.restore = page::Restore::Question;
+                }
+            }
+            PageAct::RestoreCancelled => self.settings.restore = page::Restore::Row,
+        }
+        Vec::new()
+    }
+
+    fn part(&mut self, part: PartEvent) -> Vec<PopupEffect> {
+        match part {
+            PartEvent::PageComputed(page) => return self.computed(page),
+            // The words of the note belong to the place they were opened
+            // on, and the new place's note opens only when the user asks.
+            PartEvent::PlaceChanged => self.note.close(),
+            PartEvent::SearchAnswered(id, text, outcome) => self.settings.found(id, &text, outcome),
+            // An open source list belongs to the place its row held, so it
+            // closes when a change from anywhere alters or removes that row.
+            PartEvent::PlacesChanged(list) => self.settings.follow_list(&list),
+            PartEvent::LineShown => {
+                if self.settings.restore == page::Restore::Done {
+                    self.settings.restore = page::Restore::Row;
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    /// The forecast page was computed again. The pressed day reads its row
+    /// first: once midnight has made the day today, or a new forecast has
+    /// no column for it, it is gone for good, and the page is computed once
+    /// more without it before anything else reads it.
+    fn computed(&mut self, page: Box<ForecastView>) -> Vec<PopupEffect> {
+        let row = page.row();
+        self.forecast = Some(*page);
+        let (day, scrolls) = self.pressed_day.step(DayEvent::RowComputed, &row);
+        if day != self.pressed_day {
+            self.pressed_day = day;
+            return vec![PopupEffect::Scrolls(scrolls), PopupEffect::ComputeAgain];
+        }
+        let Some(page) = &self.forecast else {
+            return Vec::new();
+        };
+        // An alert whose card is gone, because it ended or a new list left
+        // it out, is forgotten: should it come back, its card starts
+        // collapsed. So is one whose card a new list moved behind the line
+        // of the others, since a hidden card is never expanded.
+        self.expanded_alerts.retain(|id| {
+            page.alerts
+                .cards
+                .iter()
+                .any(|card| card.id == *id && !card.hidden)
+        });
+        // A note whose mark is gone, because the place now gets alerts,
+        // closes, so that a later mark does not come back with its note
+        // already open.
+        if page.alerts.unsupported.is_none() {
+            self.note.close();
+        }
+        let body = forecast::body_line(page);
+        if self.logged_body.as_ref() == Some(&body) {
+            return Vec::new();
+        }
+        self.logged_body = Some(body.clone());
+        vec![PopupEffect::LogBody(body)]
+    }
 }
 
 /// Why the note under the mark of a place that gets no alerts is open.
@@ -205,13 +671,9 @@ pub struct Sundog {
     /// The boot and monotonic clocks that the refresh and the wake-up read;
     /// the tests set clocks of their own, to put a due time in the past.
     clocks: fn() -> Clocks,
-    /// The popup, while it is open. There is at most one.
-    popup: Option<OpenPopup>,
-    /// The forecast page of the open popup, computed when it opens and again
-    /// after each message while it stays open, so that its age, its `Now`
-    /// row and the hours that ended follow the clock, the forecast and the
-    /// settings without a reopening. It is dropped when the popup closes.
-    forecast_page: Option<ForecastView>,
+    /// The popup, with what lives for one opening of it. There is at most
+    /// one.
+    popup: Popup,
     /// The wall clock that the panel and the forecast page are computed at;
     /// the tests set a clock of their own to move time past the end of an
     /// hour or across a sunrise.
@@ -223,9 +685,6 @@ pub struct Sundog {
     /// The weather icon that the panel showed last, so that the log tells
     /// of each change once.
     shown_icon: std::cell::Cell<Option<view::Icon>>,
-    /// The page that the start option asks for, until the panel window is
-    /// shown and the popup can open from it.
-    open_at_start: Option<Page>,
     /// The panel button's rectangle in the window, as last seen, which the
     /// popup is placed against.
     button: Rectangle,
@@ -233,9 +692,6 @@ pub struct Sundog {
     system_zone: Option<String>,
     /// The place search that the settings page uses.
     geocoder: Arc<dyn Geocoder>,
-    /// The settings page's typed texts and last search, while the popup is
-    /// open.
-    settings_page: SettingsPage,
     /// The number of the last search sent, which tells its answer from
     /// those of earlier searches.
     last_search: u64,
@@ -259,36 +715,14 @@ pub struct Sundog {
     watched: Option<Settings>,
     /// The number of the last change that the watch saw.
     last_watched: u64,
-    /// The IDs of the alerts whose card the user expanded, to show its full
-    /// statement, in the popup that is open now. Only alerts whose card is
-    /// still drawn are kept, and the set is emptied when the popup opens,
-    /// so that each opening starts with every card collapsed.
-    expanded_alerts: BTreeSet<String>,
     /// The coordinates of the current place as the last update left them,
     /// so that the next update sees a change of place, whichever message
     /// made it.
     shown_place: Option<String>,
-    /// Whether the line that stands for the alert cards after the second
-    /// was pressed in the popup that is open now. It holds through every
-    /// new computation and change of page, and the popup opens again with
-    /// the line in place.
-    all_alerts: bool,
-    /// The pressed day of the row of days in the popup that is open now.
-    /// It holds through every new computation and change of page while
-    /// the row still shows it, and each opening starts with no day pressed.
-    pressed_day: PressedDay,
     /// The scrolls that the pressed day asked for during the message being
     /// handled. They run once the page is computed again after it, since
     /// the strip of a newly pressed day opens at a column of the new page.
     day_scrolls: Vec<DayScrolls>,
-    /// Where the body of the forecast page stands in the popup that is
-    /// open now, as its scrollable last reported it. The page is built anew
-    /// when it comes back from another page, and is put back here. Each
-    /// opening starts at the top.
-    body_offset: f32,
-    /// The order of the forecast page's body as last logged, while the
-    /// popup is open, so that each change is logged once.
-    logged_body: Option<String>,
     /// Where the alerts that the user has read are kept across a restart;
     /// none with no cache folder, and then they live in memory only.
     viewed_store: Option<viewed::Store>,
@@ -594,7 +1028,7 @@ impl cosmic::Application for Sundog {
         }
         let refresh = Refresh::with_providers(crate::provider::Providers::real(), folder.clone());
         let (mut applet, resizable) = Self::new(core, start.panel, refresh);
-        applet.open_at_start = start.open;
+        applet.popup = Popup::Starting(start.open);
         applet.system_zone = start.system_zone;
         applet.refresh.set_system(start.system);
         applet.viewed_store = folder.map(viewed::Store::new);
@@ -626,7 +1060,7 @@ impl cosmic::Application for Sundog {
     fn update(&mut self, message: Message) -> Task<Message> {
         // An alert list held while the popup is open is shown to the user
         // at once, so the refresh reads its active alerts at this moment.
-        let open_at = self.popup.is_some().then(|| (self.wall)());
+        let open_at = self.popup.opening().is_some().then(|| (self.wall)());
         self.refresh.set_popup_open_at(open_at);
         let mut task = self.handle(message);
         self.refresh.set_popup_open_at(None);
@@ -645,22 +1079,36 @@ impl cosmic::Application for Sundog {
             _ => BlinkEvent::DoesNotBlink,
         };
         self.blink = self.blink.step(event);
-        self.forecast_page = self.popup.map(|_| self.forecast_view());
-        // The pressed day reads the row of the page just computed, after
-        // the events of the message. Once midnight has made the day today,
-        // or a new forecast has no column for it, it is gone for good, and
-        // the page is computed once more without it.
-        if let Some(row) = self.forecast_page.as_ref().map(ForecastView::row) {
-            let computed_with = self.pressed_day;
-            self.step_day(DayEvent::RowComputed, &row);
-            if self.pressed_day != computed_with {
-                self.forecast_page = Some(self.forecast_view());
+        let place = self.refresh.place().map(|place| place.text.clone());
+        if place != self.shown_place {
+            self.shown_place = place;
+            task = cosmic::task::batch([
+                task,
+                self.step_popup(PopupEvent::Part(PartEvent::PlaceChanged)),
+            ]);
+        }
+        // The open popup's forecast page is computed again after each
+        // message, which its parts then read.
+        if self.popup.opening().is_some() {
+            let page = Box::new(self.forecast_view());
+            let mut effects = self
+                .popup
+                .step(PopupEvent::Part(PartEvent::PageComputed(page)));
+            if effects.contains(&PopupEffect::ComputeAgain) {
+                let page = Box::new(self.forecast_view());
+                effects.extend(
+                    self.popup
+                        .step(PopupEvent::Part(PartEvent::PageComputed(page))),
+                );
             }
+            task = cosmic::task::batch([task, self.run_popup_effects(effects)]);
         }
         // The scrolls run in the order of the events that asked for them,
         // each read from the page as it now stands.
         let scrolls = std::mem::take(&mut self.day_scrolls);
-        if let Some(page) = &self.forecast_page {
+        if let Some(open) = self.popup.opening()
+            && let Some(page) = &open.forecast
+        {
             let mut moves = vec![task];
             for scroll in scrolls {
                 moves.extend(scroll.strip.map(|strip| match strip {
@@ -669,42 +1117,11 @@ impl cosmic::Application for Sundog {
                 }));
                 moves.extend(scroll.body.map(|body| match body {
                     BodyScroll::TextIntoView => body_scroll::bring_text_into_view(),
-                    BodyScroll::ToKeptOffset => body_scroll::scroll_body_to(self.body_offset),
+                    BodyScroll::ToKeptOffset => body_scroll::scroll_body_to(open.body_offset),
                 }));
             }
             task = cosmic::task::batch(moves);
         }
-        // An alert whose card is gone, because it ended or a new list left
-        // it out, is forgotten: should it come back, its card starts
-        // collapsed. So is one whose card a new list moved behind the line
-        // of the others, since a hidden card is never expanded: a press on
-        // the line then shows it collapsed, and opens no statement.
-        match &self.forecast_page {
-            Some(page) => self.expanded_alerts.retain(|id| {
-                page.alerts
-                    .cards
-                    .iter()
-                    .any(|card| card.id == *id && !card.hidden)
-            }),
-            None => self.expanded_alerts.clear(),
-        }
-        // A note whose mark is gone, because the place now gets alerts or
-        // another place is current, closes, so that a later mark does not
-        // come back with its note already open. A change of place closes it
-        // also when the new place has a mark as well: the words belong to
-        // the place they were opened on, and the new place's note opens
-        // only when the user asks for it.
-        let marked = self
-            .forecast_page
-            .as_ref()
-            .is_some_and(|page| page.alerts.unsupported.is_some());
-        let place = self.refresh.place().map(|place| place.text.clone());
-        let moved = place != self.shown_place;
-        self.shown_place = place;
-        if let Some(open) = self.popup.as_mut().filter(|_| !marked || moved) {
-            open.no_alerts_note.close();
-        }
-        self.log_body();
         task
     }
 
@@ -715,7 +1132,7 @@ impl cosmic::Application for Sundog {
     }
 
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
-        match self.popup.filter(|p| p.id == id) {
+        match self.popup.opening().filter(|open| open.id == id) {
             Some(open) => self.popup_view(open.page),
             None => widget::text::body("").into(),
         }
@@ -745,7 +1162,11 @@ impl cosmic::Application for Sundog {
         // The line after a restore has a timer only while it is shown; its
         // first tick ends it, and leaving the page or closing the popup
         // ends it earlier, along with the timer.
-        if self.settings_page.restore == page::Restore::Done {
+        if self
+            .popup
+            .opening()
+            .is_some_and(|open| open.settings.restore == page::Restore::Done)
+        {
             subscriptions.push(
                 cosmic::iced::time::every(page::RESTORED_FOR).map(|_| Message::RestoredShown),
             );
@@ -788,9 +1209,13 @@ impl cosmic::Application for Sundog {
         self.shown_tooltip.replace(text.clone());
         // While the popup is open the tooltip has no settings, which keeps
         // it from showing over the popup.
-        let tooltip_settings = self.popup.is_none().then_some(move |button: Rectangle| {
-            applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button)
-        });
+        let tooltip_settings =
+            self.popup
+                .opening()
+                .is_none()
+                .then_some(move |button: Rectangle| {
+                    applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button)
+                });
         let tooltip = Tooltip::new(
             button,
             tooltip_settings,
@@ -837,11 +1262,9 @@ impl Sundog {
             refresh,
             wake: WakeUp::default(),
             clocks: Clocks::read,
-            popup: None,
-            open_at_start: None,
+            popup: Popup::Starting(None),
             button: Rectangle::default(),
             system_zone: None,
-            forecast_page: None,
             wall: Time::now,
             #[cfg(not(test))]
             wall_millis: crate::time::now_millis,
@@ -851,7 +1274,6 @@ impl Sundog {
             wall_millis: tests::test_wall_millis,
             shown_icon: std::cell::Cell::new(None),
             geocoder: geocoder::geocoder(),
-            settings_page: SettingsPage::default(),
             last_search: 0,
             search_answer: None,
             build: Build::THIS,
@@ -870,13 +1292,8 @@ impl Sundog {
             write_order: WriteOrder::default(),
             watched: None,
             last_watched: 0,
-            expanded_alerts: BTreeSet::new(),
             shown_place: None,
-            all_alerts: false,
-            pressed_day: PressedDay::NoDay,
             day_scrolls: Vec::new(),
-            body_offset: 0.0,
-            logged_body: None,
             viewed_store: None,
             blink: BlinkCycle::Off,
             badged: std::cell::RefCell::new(None),
@@ -930,10 +1347,14 @@ impl Sundog {
                     return self.after(job);
                 }
             }
-            Message::SearchInput(text) => self.settings_page.search_field = text,
-            Message::CoordinatesInput(text) => self.settings_page.coordinates_field = text,
+            Message::SearchInput(text) => {
+                return self.step_popup(PopupEvent::Act(PageAct::SearchInput(text)));
+            }
+            Message::CoordinatesInput(text) => {
+                return self.step_popup(PopupEvent::Act(PageAct::CoordinatesInput(text)));
+            }
             Message::Search => {
-                self.settings_page.clear_message();
+                self.clear_page_message();
                 if let Some(search) = self.search() {
                     // A search whose thread the runtime shut down ends as
                     // one that got no answer, so that the page does not
@@ -957,7 +1378,9 @@ impl Sundog {
                 if id == self.last_search {
                     self.search_answer = Some(((self.wall)(), outcome.as_ref().err().cloned()));
                 }
-                self.settings_page.found(id, &text, outcome);
+                return self.step_popup(PopupEvent::Part(PartEvent::SearchAnswered(
+                    id, text, outcome,
+                )));
             }
             Message::Choose(index) => {
                 let applied = self.add_result(index);
@@ -988,16 +1411,19 @@ impl Sundog {
             Message::SourcePressed(index) => {
                 let list = places::my_places(&self.changed(|_| {}));
                 if let Some(entry) = list.get(index) {
-                    self.settings_page.press_source(index, entry);
+                    let act = PageAct::SourcePressed(index, entry.clone());
+                    return self.step_popup(PopupEvent::Act(act));
                 }
             }
-            Message::SourceClosed => self.settings_page.close_source(),
+            Message::SourceClosed => {
+                return self.step_popup(PopupEvent::Act(PageAct::SourceClosed));
+            }
             Message::SetSource(index, source) => {
                 let applied = self.set_source(index, source);
                 return self.write_places(applied);
             }
             Message::NewPlaceSource(source) => {
-                self.settings_page.clear_message();
+                self.clear_page_message();
                 // The source already chosen is not written again.
                 if let places::Outcome::Key(write) =
                     self.places_outcome(places::Action::SetNewPlaceSource(source))
@@ -1008,20 +1434,22 @@ impl Sundog {
             // The question is asked only on the settings page of an open
             // popup, which is the only place its row is drawn.
             Message::RestoreAsked => {
-                if self.popup.is_some_and(|p| p.page == Page::Settings) {
-                    self.settings_page.restore = page::Restore::Question;
-                }
+                return self.step_popup(PopupEvent::Act(PageAct::RestoreAsked));
             }
-            Message::RestoreCancelled => self.settings_page.restore = page::Restore::Row,
+            Message::RestoreCancelled => {
+                return self.step_popup(PopupEvent::Act(PageAct::RestoreCancelled));
+            }
             Message::Restore => {
-                if self.settings_page.restore == page::Restore::Question {
+                if self
+                    .popup
+                    .opening()
+                    .is_some_and(|open| open.settings.restore == page::Restore::Question)
+                {
                     return self.restore_defaults();
                 }
             }
             Message::RestoredShown => {
-                if self.settings_page.restore == page::Restore::Done {
-                    self.settings_page.restore = page::Restore::Row;
-                }
+                return self.step_popup(PopupEvent::Part(PartEvent::LineShown));
             }
             Message::PanelClock(PanelClock(clock)) => {
                 let system = System {
@@ -1035,7 +1463,7 @@ impl Sundog {
                 let job = self.refresh.finished(*done, (self.clocks)());
                 // An answer of a place's area changes the list, which is
                 // written as any change of it; the refresh has applied it.
-                let areas: Vec<Task<Message>> = self
+                let mut areas: Vec<Task<Message>> = self
                     .refresh
                     .take_writes()
                     .into_iter()
@@ -1047,9 +1475,9 @@ impl Sundog {
                 // or press on that row would only close a list that is no
                 // longer shown.
                 if !areas.is_empty()
-                    && let Some(settings) = self.refresh.settings()
+                    && let Some(list) = self.refresh.settings().map(places::my_places)
                 {
-                    self.settings_page.follow_list(&places::my_places(settings));
+                    areas.push(self.step_popup(PopupEvent::Part(PartEvent::PlacesChanged(list))));
                 }
                 let named = self.name_from_nearby();
                 let named =
@@ -1095,10 +1523,7 @@ impl Sundog {
             // read alerts; nothing else here touches the refresh or the disk.
             Message::Pressed(button) => {
                 self.button = button;
-                return match self.popup {
-                    Some(_) => self.close_popup(),
-                    None => self.open_popup(Page::Forecast, true),
-                };
+                return self.step_popup(PopupEvent::ButtonPressed);
             }
             Message::Opened(id, size) => {
                 if Some(id) == self.core.main_window_id() {
@@ -1107,130 +1532,28 @@ impl Sundog {
                     if self.button.width <= 0.0 {
                         self.button = Rectangle::with_size(size);
                     }
-                    if let Some(page) = self.open_at_start.take() {
-                        return self.open_popup(page, false);
-                    }
-                } else if let Some(open) = self.popup.filter(|p| p.id == id) {
-                    // The sway check reads this line to see that the popup
-                    // reached the screen, since sway's tree lists no popups.
-                    crate::log(&format!("popup shown: {}", open.page.name()));
+                    return self.step_popup(PopupEvent::MainWindowShown);
                 }
+                return self.step_popup(PopupEvent::SurfaceShown(id));
             }
-            Message::Escape(id) => {
-                if let Some(open) = self.popup.as_mut().filter(|p| p.id == id) {
-                    // Escape closes the innermost thing open: an open
-                    // source list or note first, and the popup only after
-                    // it.
-                    if self.settings_page.source_open.is_some() {
-                        self.settings_page.close_source();
-                    } else if open.no_alerts_note.is_open() {
-                        open.no_alerts_note.close();
-                    } else {
-                        return self.close_popup();
-                    }
-                }
-            }
-            Message::Closed(id) => {
-                // A close of an earlier popup, which can arrive after a new
-                // one opened, leaves the new one open.
-                if self.popup.is_some_and(|p| p.id == id) {
-                    self.popup = None;
-                    self.settings_page = SettingsPage::default();
-                }
-            }
-            Message::Show(page) => {
-                if let Some(open) = self.popup.as_mut() {
-                    let returned = page == Page::Forecast && open.page != Page::Forecast;
-                    open.page = page;
-                    // The mark is on the forecast page alone, and its note
-                    // starts closed when the user comes back to it.
-                    open.no_alerts_note.close();
-                    if page == Page::Settings {
-                        self.settings_page.shown();
-                    } else {
-                        self.settings_page.left();
-                    }
-                    if returned {
-                        self.step_day(DayEvent::PageReturned, &self.computed_row());
-                    }
-                }
-            }
-            Message::CardPressed(id) => {
-                // A card that is not drawn takes no press: a hidden card is
-                // never expanded, and the press of a card whose alert has
-                // just ended opens nothing.
-                let drawn = self.forecast_page.as_ref().is_some_and(|page| {
-                    page.alerts
-                        .cards
-                        .iter()
-                        .any(|card| card.id == id && !card.hidden)
-                });
-                if !self.expanded_alerts.remove(&id) && drawn {
-                    self.expanded_alerts.insert(id.clone());
-                    return cosmic::task::message(cosmic::Action::App(Message::StatementOpened(
-                        id,
-                    )));
-                }
-            }
-            Message::HideStatement(id) => {
-                self.expanded_alerts.remove(&id);
-            }
-            // A closed popup has no page, so no press on it counts. An open
-            // one checks the press against the row of the page last
-            // computed, which drops a press on a column that is gone.
-            Message::DayPressed(date) => {
-                if self.popup.is_some() {
-                    self.step_day(DayEvent::ColumnPressed(date), &self.computed_row());
-                }
-            }
-            Message::BodyScrolled(offset) => {
-                // Only the forecast page's body reports, and only while it
-                // is shown.
-                if self.popup.is_some_and(|open| open.page == Page::Forecast) {
-                    self.body_offset = offset;
-                }
-            }
-            Message::BackToNow => {
-                if self.popup.is_some() {
-                    self.step_day(DayEvent::BackToNow, &self.computed_row());
-                }
-            }
-            Message::ShowAllAlerts => {
-                if self.popup.is_some() {
-                    self.all_alerts = true;
-                }
-            }
-            Message::NoAlertsMarkPressed => {
-                if let Some(open) = self.popup.as_mut() {
-                    open.no_alerts_note.press();
-                }
-            }
+            Message::Escape(id) => return self.step_popup(PopupEvent::Escape(id)),
+            Message::Closed(id) => return self.step_popup(PopupEvent::SurfaceClosed(id)),
+            Message::Show(page) => return self.step_popup(PopupEvent::PageChosen(page)),
+            Message::CardPressed(id) => return self.page_act(PageAct::CardPressed(id)),
+            Message::HideStatement(id) => return self.page_act(PageAct::HideStatement(id)),
+            Message::DayPressed(date) => return self.page_act(PageAct::DayPressed(date)),
+            Message::BodyScrolled(offset) => return self.page_act(PageAct::BodyScrolled(offset)),
+            Message::BackToNow => return self.page_act(PageAct::BackToNow),
+            Message::ShowAllAlerts => return self.page_act(PageAct::ShowAllAlerts),
+            Message::NoAlertsMarkPressed => return self.page_act(PageAct::MarkPressed),
             Message::NoAlertsMarkFocused(focused) => {
-                if let Some(open) = self.popup.as_mut() {
-                    open.no_alerts_note.focus(focused);
-                }
+                return self.page_act(PageAct::MarkFocused(focused));
             }
-            Message::NoAlertsNoteClosed => {
-                if let Some(open) = self.popup.as_mut() {
-                    open.no_alerts_note.close();
-                }
-            }
+            Message::NoAlertsNoteClosed => return self.page_act(PageAct::OutsideNote),
             Message::StatementOpened(id) => {
                 self.refresh.statement_opened(&id, (self.wall)());
             }
-            Message::OpenLink(address) => {
-                // The popup closes at once, whatever the opener does, so
-                // that the browser it opens is not covered; the call runs
-                // as a task of its own, since the portal can be slow.
-                let opener = self.opener;
-                let open = cosmic::task::future(async move {
-                    match opener(address.clone()).await {
-                        Ok(()) => Message::LinkOpened,
-                        Err(error) => Message::LinkFailed(address, error),
-                    }
-                });
-                return cosmic::task::batch([self.close_popup(), open]);
-            }
+            Message::OpenLink(address) => return self.step_popup(PopupEvent::LinkPressed(address)),
             Message::LinkOpened => {}
             Message::LinkFailed(address, error) => {
                 crate::log(&format!("could not open {address}: {error}"));
@@ -1246,61 +1569,83 @@ impl Sundog {
         Task::none()
     }
 
-    /// Opens the popup on `page`, with the pointer grab when a press opened
-    /// it. The tooltip goes away first, so that it never covers the popup.
-    fn open_popup(&mut self, page: Page, grab: bool) -> Task<Message> {
-        self.popup = Some(OpenPopup {
-            id: window::Id::unique(),
-            page,
-            grab,
-            no_alerts_note: MarkNote::default(),
-        });
-        self.popup_opened();
-        self.expanded_alerts.clear();
-        self.all_alerts = false;
-        self.pressed_day = PressedDay::NoDay;
-        self.body_offset = 0.0;
-        self.settings_page.shown();
-        let Some(settings) = self.popup_settings() else {
-            return Task::none();
-        };
-        let open = cosmic::surface::action::app_popup::<Sundog>(
-            |_| cosmic::surface::action::LiveSettings::default(),
-            move |_| settings.clone(),
-            None,
-        );
-        cosmic::task::batch([
-            surface_task(cosmic::surface::action::destroy_popup(*TOOLTIP_WINDOW)),
-            surface_task(open),
-        ])
+    /// Moves the popup by `event` and runs what that asks for.
+    fn step_popup(&mut self, event: PopupEvent) -> Task<Message> {
+        let effects = self.popup.step(event);
+        self.run_popup_effects(effects)
     }
 
-    /// The popup has just been opened, whichever way: the panel button, the
-    /// start option, or any other. Every active alert of the current place
-    /// counts as read from this moment, also the ones behind the line that
-    /// shows the rest, and the panel's mark stops blinking. It is the open
-    /// that counts and not the first draw of the popup, so that a popup the
-    /// compositor never shows still silences the alerts the user asked to
-    /// see. Closing the popup and the tooltip read nothing.
-    fn popup_opened(&mut self) {
-        self.refresh.popup_opened((self.wall)());
+    /// A user act on a page of the popup. A closed popup has no page, so
+    /// no act on it counts.
+    fn page_act(&mut self, act: PageAct) -> Task<Message> {
+        self.step_popup(PopupEvent::Act(act))
     }
 
-    /// Closes the popup. It opens on the forecast page the next time,
-    /// whatever page it showed.
-    fn close_popup(&mut self) -> Task<Message> {
-        self.settings_page = SettingsPage::default();
-        match self.popup.take() {
-            Some(open) => surface_task(cosmic::surface::action::destroy_popup(open.id)),
-            None => Task::none(),
+    /// Runs the effects of a step of the popup, in their order.
+    fn run_popup_effects(&mut self, effects: Vec<PopupEffect>) -> Task<Message> {
+        let mut tasks = Vec::new();
+        for effect in effects {
+            match effect {
+                PopupEffect::TooltipGone => tasks.push(surface_task(
+                    cosmic::surface::action::destroy_popup(*TOOLTIP_WINDOW),
+                )),
+                PopupEffect::OpenSurface => {
+                    if let Some(settings) = self.popup_settings() {
+                        tasks.push(surface_task(cosmic::surface::action::app_popup::<Sundog>(
+                            |_| cosmic::surface::action::LiveSettings::default(),
+                            move |_| settings.clone(),
+                            None,
+                        )));
+                    }
+                }
+                // Every active alert of the current place counts as read
+                // from the open, also the ones behind the line that shows
+                // the rest, and the panel's mark stops blinking. It is the
+                // open that counts and not the first draw of the popup, so
+                // that a popup the compositor never shows still silences
+                // the alerts the user asked to see. Closing the popup and
+                // the tooltip read nothing.
+                PopupEffect::PopupOpened => self.refresh.popup_opened((self.wall)()),
+                PopupEffect::DestroySurface(id) => {
+                    tasks.push(surface_task(cosmic::surface::action::destroy_popup(id)));
+                }
+                // The sway check reads this line to see that the popup
+                // reached the screen, since sway's tree lists no popups.
+                PopupEffect::LogShown(page) => {
+                    crate::log(&format!("popup shown: {}", page.name()));
+                }
+                // The sway check reads these lines to see that the alert
+                // section comes first, since it cannot look into the popup.
+                PopupEffect::LogBody(line) => crate::log(&format!("popup body: {line}")),
+                // The popup is closed already, whatever the opener does, so
+                // that the browser it opens is not covered; the call runs
+                // as a task of its own, since the portal can be slow.
+                PopupEffect::OpenLink(address) => {
+                    let opener = self.opener;
+                    tasks.push(cosmic::task::future(async move {
+                        match opener(address.clone()).await {
+                            Ok(()) => Message::LinkOpened,
+                            Err(error) => Message::LinkFailed(address, error),
+                        }
+                    }));
+                }
+                PopupEffect::Scrolls(scrolls) => self.day_scrolls.push(scrolls),
+                PopupEffect::StatementOpened(id) => tasks.push(cosmic::task::message(
+                    cosmic::Action::App(Message::StatementOpened(id)),
+                )),
+                // Only the update's pass after each message asks for it,
+                // and computes the page again itself.
+                PopupEffect::ComputeAgain => {}
+            }
         }
+        cosmic::task::batch(tasks)
     }
 
     /// The settings of the open popup's surface: placed against the button
     /// on the side away from the panel, and as wide and as tall as the
     /// popup may be.
     fn popup_settings(&self) -> Option<SctkPopupSettings> {
-        let open = self.popup?;
+        let open = self.popup.opening()?;
         let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
         Some(applet_window::forecast_popup_settings(
             self.panel.anchor,
@@ -1314,10 +1659,10 @@ impl Sundog {
     /// Applies settings read from the files or chosen on the settings page,
     /// as one change. The fields of the settings page are left as typed.
     fn apply_settings(&mut self, settings: Settings) -> Option<Job> {
-        // An open source list belongs to the place its row held, so it
-        // closes when a change from anywhere alters or removes that row.
-        self.settings_page
-            .follow_list(&places::my_places(&settings));
+        // A change of the list asks for nothing outside the page.
+        let list = places::my_places(&settings);
+        self.popup
+            .step(PopupEvent::Part(PartEvent::PlacesChanged(list)));
         self.refresh.settings_changed(settings, (self.clocks)())
     }
 
@@ -1446,7 +1791,9 @@ impl Sundog {
             // of the list gives it here.
             places::Outcome::Key(_) | places::Outcome::Nothing => None,
             places::Outcome::Full => {
-                self.settings_page.show_full();
+                if let Some(page) = self.popup.settings_mut() {
+                    page.show_full();
+                }
                 None
             }
         }
@@ -1464,11 +1811,14 @@ impl Sundog {
     /// of places is full, where the results stay to be pressed again once
     /// a place is removed.
     fn add_result(&mut self, index: usize) -> Option<Applied> {
-        let entry = self.settings_page.result(index)?;
-        self.settings_page.clear_message();
+        let page = self.popup.settings_mut()?;
+        let entry = page.result(index)?;
+        page.clear_message();
         let outcome = self.places_outcome(places::Action::Add(entry));
-        if outcome != places::Outcome::Full {
-            self.settings_page.clear_search();
+        if outcome != places::Outcome::Full
+            && let Some(page) = self.popup.settings_mut()
+        {
+            page.clear_search();
         }
         self.apply_places(outcome)
     }
@@ -1479,18 +1829,21 @@ impl Sundog {
     /// text that could not be added since the list is full stays in the
     /// field.
     fn add_coordinates(&mut self) -> Option<Applied> {
-        self.settings_page.clear_message();
-        let entry = self.settings_page.typed_place()?;
+        let page = self.popup.settings_mut()?;
+        page.clear_message();
+        let entry = page.typed_place()?;
         let outcome = self.places_outcome(places::Action::Add(entry));
-        if outcome != places::Outcome::Full {
-            self.settings_page.coordinates_field.clear();
+        if outcome != places::Outcome::Full
+            && let Some(page) = self.popup.settings_mut()
+        {
+            page.coordinates_field.clear();
         }
         self.apply_places(outcome)
     }
 
     /// A press on the row at `index` of My places makes its place current.
     fn choose_place(&mut self, index: usize) -> Option<Applied> {
-        self.settings_page.clear_message();
+        self.clear_page_message();
         self.act_on_places(places::Action::Choose(index))
     }
 
@@ -1506,14 +1859,16 @@ impl Sundog {
         if source.is_some_and(|s| !crate::provider::allowed(s, entry.area)) {
             return None;
         }
-        self.settings_page.close_source();
-        self.settings_page.clear_message();
+        if let Some(page) = self.popup.settings_mut() {
+            page.close_source();
+            page.clear_message();
+        }
         self.act_on_places(places::Action::SetSource(index, source))
     }
 
     /// A press on the delete button of the row at `index` removes it.
     fn remove_place(&mut self, index: usize) -> Option<Applied> {
-        self.settings_page.clear_message();
+        self.clear_page_message();
         self.act_on_places(places::Action::Remove(index))
     }
 
@@ -1554,7 +1909,9 @@ impl Sundog {
         // The empty set is not written: its file is removed instead, after
         // the cache files, on the same thread.
         let viewed = self.refresh.take_viewed_effects();
-        self.settings_page.restored();
+        if let Some(page) = self.popup.settings_mut() {
+            page.restored();
+        }
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
         let written = self.write(move |folder| order.defaults(ticket, folder));
         let removals = self.refresh.removals();
@@ -1579,7 +1936,7 @@ impl Sundog {
     /// Applies a setting chosen on the settings page and gives the task
     /// that writes its key, with the job that the change starts, if any.
     fn choose_key(&mut self, write: KeyWrite) -> Task<Message> {
-        self.settings_page.clear_message();
+        self.clear_page_message();
         let (write, job) = self.set_key(write);
         self.keep_in_watched(|watched| write.applied_to(watched));
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
@@ -1602,8 +1959,10 @@ impl Sundog {
     /// it then would drop the answer of the search still under way from
     /// the About page.
     fn search(&mut self) -> Option<SearchJob> {
-        self.popup?;
-        let text = self.settings_page.begin_search(self.last_search + 1)?;
+        let text = self
+            .popup
+            .settings_mut()?
+            .begin_search(self.last_search + 1)?;
         self.last_search += 1;
         Some(SearchJob {
             id: self.last_search,
@@ -1612,10 +1971,20 @@ impl Sundog {
         })
     }
 
-    /// The settings page as it is drawn now, from memory only.
+    /// Empties the message under the coordinates field, at the next action
+    /// on the settings page.
+    fn clear_page_message(&mut self) {
+        if let Some(page) = self.popup.settings_mut() {
+            page.clear_message();
+        }
+    }
+
+    /// The settings page as it is drawn now, from memory only; with no
+    /// popup open, as a new opening shows it.
     fn settings_view(&self) -> SettingsView {
+        let start = SettingsPage::default();
         page::settings_view(
-            &self.settings_page,
+            self.popup.opening().map_or(&start, |open| &open.settings),
             page::Inputs {
                 attribution: self.geocoder.attribution(),
                 settings: &self.changed(|_| {}),
@@ -1654,26 +2023,12 @@ impl Sundog {
         })
     }
 
-    /// The row of days of the forecast page as last computed, which a
-    /// press is checked against; empty while the popup is closed and with
-    /// no forecast.
-    fn computed_row(&self) -> Vec<popup::RowDay> {
-        self.forecast_page
-            .as_ref()
-            .map(ForecastView::row)
-            .unwrap_or_default()
-    }
-
-    /// Moves the pressed day by `event` against `row`, and keeps the
-    /// scrolls it asks for until the page is computed again.
-    fn step_day(&mut self, event: DayEvent, row: &[popup::RowDay]) {
-        let (day, scrolls) = self.pressed_day.step(event, row);
-        self.pressed_day = day;
-        self.day_scrolls.push(scrolls);
-    }
-
-    /// The forecast page at the time of the wall clock, from memory only.
+    /// The forecast page at the time of the wall clock, from memory only,
+    /// with what the user opened in the open popup; with none open, as a
+    /// new opening shows it.
     fn forecast_view(&self) -> ForecastView {
+        let start = Opening::new(Page::Forecast, false);
+        let open = self.popup.opening().unwrap_or(&start);
         let state = self.refresh.view_state();
         let model = state.data.model().copied();
         let zone = popup::place_zone(
@@ -1699,13 +2054,13 @@ impl Sundog {
             zone: &zone,
             alerts: state.alerts.list().copied(),
             alert_error: state.alerts.error().copied(),
-            expanded: &self.expanded_alerts,
-            all_alerts: self.all_alerts,
+            expanded: &open.expanded_alerts,
+            all_alerts: open.all_alerts,
             clock: state.clock,
             decimal_mark: self.refresh.decimal_mark(),
             coordinates: state.place,
             expansions: popup::Expansions {
-                pressed: self.pressed_day.date(),
+                pressed: open.pressed_day.date(),
             },
             alert_source: &self.refresh.alert_source(),
             // A change of the place or of its provider drops the model at
@@ -1714,31 +2069,17 @@ impl Sundog {
         })
     }
 
-    /// Logs the order of the forecast page's body when the popup opens and
-    /// each time the order changes while it is open. The sway check reads
-    /// these lines to see that the alert section comes first, since it
-    /// cannot look into the popup.
-    fn log_body(&mut self) {
-        let body = self.forecast_page.as_ref().map(forecast::body_line);
-        if body != self.logged_body {
-            if let Some(line) = &body {
-                crate::log(&format!("popup body: {line}"));
-            }
-            self.logged_body = body;
-        }
-    }
-
     /// The page that the popup shows, without its frame.
     fn popup_content(&self, page: Page) -> Element<'_, Message> {
         // The settings page and the About page show no alert, so only the
         // forecast page needs the forecast.
         match page {
             Page::Forecast => {
-                let forecast = self
-                    .forecast_page
-                    .clone()
+                let open = self.popup.opening();
+                let forecast = open
+                    .and_then(|open| open.forecast.clone())
                     .unwrap_or_else(|| self.forecast_view());
-                let note = self.popup.is_some_and(|open| open.no_alerts_note.is_open());
+                let note = open.is_some_and(|open| open.note.is_open());
                 forecast::forecast_page_with(forecast, note)
             }
             Page::Settings => settings_page(self.settings_view()),
@@ -2211,10 +2552,13 @@ mod tests {
             (Page::About, "popup shown: about"),
         ] {
             let mut started = idle_applet(Anchor::Top);
-            started.open_at_start = Some(page);
+            started.popup = Popup::Starting(Some(page));
             let main = started.core.main_window_id().unwrap();
             let _ = started.update(Message::Opened(main, Size::new(40.0, 36.0)));
-            let open = started.popup.expect("the start option opens the popup");
+            let open = started
+                .popup
+                .surface()
+                .expect("the start option opens the popup");
             assert_eq!(open.page, page);
             let _ = crate::take_logged();
             let _ = started.update(Message::Opened(open.id, Size::new(480.0, 400.0)));
@@ -2333,7 +2677,7 @@ mod tests {
         let due = applet.refresh.due(Clocks::read());
         let press = |applet: &mut Sundog| {
             let _ = applet.update(Message::Pressed(button()));
-            applet.popup
+            applet.popup.surface()
         };
 
         let first = press(&mut applet).expect("a press opens the popup");
@@ -2344,30 +2688,30 @@ mod tests {
         let second = press(&mut applet).unwrap();
         assert_ne!(second.id, first.id);
         close_surface(&mut applet, first.id);
-        assert_eq!(applet.popup, Some(second));
+        assert_eq!(applet.popup.surface(), Some(second));
         close_surface(&mut applet, second.id);
-        assert_eq!(applet.popup, None);
+        assert_eq!(applet.popup.surface(), None);
 
         let third = press(&mut applet).unwrap();
         let main = applet.core.main_window_id().unwrap();
         key_press(&mut applet, Named::Tab, third.id);
-        assert_eq!(applet.popup, Some(third));
+        assert_eq!(applet.popup.surface(), Some(third));
         key_press(&mut applet, Named::Escape, main);
-        assert_eq!(applet.popup, Some(third));
+        assert_eq!(applet.popup.surface(), Some(third));
         key_press(&mut applet, Named::Escape, third.id);
-        assert_eq!(applet.popup, None);
+        assert_eq!(applet.popup.surface(), None);
 
         press(&mut applet).unwrap();
         let _ = applet.update(Message::Show(Page::Settings));
-        assert_eq!(applet.popup.unwrap().page, Page::Settings);
+        assert_eq!(applet.popup.surface().unwrap().page, Page::Settings);
         assert_eq!(press(&mut applet), None);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
         let _ = applet.update(Message::Show(Page::Settings));
-        let fourth = applet.popup.unwrap();
+        let fourth = applet.popup.surface().unwrap();
         close_surface(&mut applet, fourth.id);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
         let _ = applet.update(Message::Show(Page::Forecast));
-        assert_eq!(applet.popup.unwrap().page, Page::Forecast);
+        assert_eq!(applet.popup.surface().unwrap().page, Page::Forecast);
 
         assert!(applet.refresh.idle(), "a popup action started a round");
         assert_eq!(applet.refresh.due(Clocks::read()), due);
@@ -2384,27 +2728,30 @@ mod tests {
         let mut applet = idle_applet(Anchor::Top);
         let press = |applet: &mut Sundog| {
             let _ = applet.update(Message::Pressed(button()));
-            applet.popup
+            applet.popup.surface()
         };
         press(&mut applet).unwrap();
         for (label, _, page) in popup::MENU {
             let _ = applet.update(Message::Show(page));
-            assert_eq!(applet.popup.unwrap().page, page, "{label}");
+            assert_eq!(applet.popup.surface().unwrap().page, page, "{label}");
             let _ = applet.update(Message::Show(Page::Forecast));
         }
         let _ = applet.update(Message::Show(Page::About));
-        applet.pressed_day = PressedDay::Day(crate::time::Date {
+        applet.popup.opening_mut().unwrap().pressed_day = PressedDay::Day(crate::time::Date {
             year: 2026,
             month: 11,
             day: 24,
         });
         assert_eq!(press(&mut applet), None);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
-        assert_eq!(applet.pressed_day, PressedDay::NoDay);
+        assert_eq!(
+            applet.popup.opening().unwrap().pressed_day,
+            PressedDay::NoDay
+        );
         assert_eq!(applet.forecast_view().pressed, None);
         for other in [Page::About, Page::Settings] {
             let _ = applet.update(Message::Show(other));
-            let open = applet.popup.unwrap();
+            let open = applet.popup.surface().unwrap();
             close_surface(&mut applet, open.id);
             assert_eq!(
                 press(&mut applet).unwrap().page,
@@ -2428,7 +2775,7 @@ mod tests {
             let mut step = |applet: &mut Sundog, message: Message| {
                 let start = Instant::now();
                 let _ = applet.update(message);
-                if let Some(open) = applet.popup {
+                if let Some(open) = applet.popup.surface() {
                     let _ = applet.view_window(open.id);
                 }
                 let _ = applet.view();
@@ -2473,8 +2820,9 @@ mod tests {
     /// The forecast page of the open popup, as it would be drawn now.
     pub(super) fn page_of(applet: &Sundog) -> ForecastView {
         applet
-            .forecast_page
-            .clone()
+            .popup
+            .opening()
+            .and_then(|open| open.forecast.clone())
             .expect("the open popup has a forecast page")
     }
 
@@ -2570,7 +2918,7 @@ mod tests {
             .finished(load.run_at(model.now), Clocks::read())
             .expect("the first round follows the read of the disk");
         let _ = applet.update(Message::Pressed(button()));
-        let open = applet.popup.expect("a press opens the popup");
+        let open = applet.popup.surface().expect("a press opens the popup");
         let waiting = page_of(&applet);
         assert_eq!(waiting.message.as_deref(), Some(view::WAITING));
         assert!(waiting.hourly.is_empty());
@@ -2625,7 +2973,7 @@ mod tests {
         );
         assert_eq!(in_celsius.hourly[0].time, pressed.hourly[0].time);
         assert_ne!(in_celsius.daily[0].high, after.daily[0].high);
-        assert_eq!(applet.popup, Some(open), "the popup was reopened");
+        assert_eq!(applet.popup.surface(), Some(open), "the popup was reopened");
 
         // The next round, an hour later by the clocks of the schedule,
         // brings a forecast of other weather.
@@ -2648,12 +2996,12 @@ mod tests {
             Some(third),
             "a new forecast let the day go"
         );
-        assert_eq!(applet.popup, Some(open), "the popup was reopened");
+        assert_eq!(applet.popup.surface(), Some(open), "the popup was reopened");
 
         // Closed, the popup keeps no page; opened again a day later, its
         // page is computed at that time, with no day pressed.
         let _ = applet.update(Message::Pressed(button()));
-        assert_eq!(applet.forecast_page, None);
+        assert_eq!(applet.popup, Popup::Closed);
         set_wall(first.end.plus(86_400));
         let _ = applet.update(Message::Pressed(button()));
         let reopened = page_of(&applet);
@@ -2676,7 +3024,7 @@ mod tests {
         for (anchor, edge, gravity, offset) in cases {
             let mut applet = idle_applet(anchor);
             let _ = applet.update(Message::Pressed(button()));
-            let open = applet.popup.unwrap();
+            let open = applet.popup.surface().unwrap();
             let settings = applet.popup_settings().unwrap();
             assert_eq!(settings.id, open.id);
             assert_eq!(settings.parent, applet.core.main_window_id().unwrap());
@@ -2700,13 +3048,16 @@ mod tests {
             assert_eq!(positioner.size_limits.max().width, 480.0);
             assert_eq!(positioner.size_limits.max().height, 816.0);
             close_surface(&mut applet, open.id);
-            assert_eq!(applet.popup, None);
+            assert_eq!(applet.popup.surface(), None);
 
             let mut started = idle_applet(anchor);
-            started.open_at_start = Some(Page::Settings);
+            started.popup = Popup::Starting(Some(Page::Settings));
             let main = started.core.main_window_id().unwrap();
             let _ = started.update(Message::Opened(main, Size::new(40.0, 36.0)));
-            let open = started.popup.expect("the start option opens the popup");
+            let open = started
+                .popup
+                .surface()
+                .expect("the start option opens the popup");
             assert_eq!(open.page, Page::Settings);
             assert!(!open.grab);
             let settings = started.popup_settings().unwrap();
@@ -2724,7 +3075,7 @@ mod tests {
             // The option opens the popup once only, not at each showing.
             close_surface(&mut started, open.id);
             let _ = started.update(Message::Opened(main, Size::new(40.0, 36.0)));
-            assert_eq!(started.popup, None);
+            assert_eq!(started.popup, Popup::Closed);
         }
     }
 
@@ -3675,7 +4026,7 @@ mod tests {
             .refresh
             .hold_alerts(Some(ocean_shores(fetched)), None);
         let _ = applet.update(Message::Pressed(button()));
-        let open = applet.popup.expect("a press opens the popup");
+        let open = applet.popup.surface().expect("a press opens the popup");
 
         let rows = |applet: &Sundog| -> Vec<(String, bool)> {
             page_of(applet)
@@ -3728,7 +4079,14 @@ mod tests {
         assert_eq!(ids.len(), 4);
         assert!(!ids.contains(&warning));
         assert_eq!(opened(&applet), std::slice::from_ref(&last));
-        assert!(!applet.expanded_alerts.contains(&warning));
+        assert!(
+            !applet
+                .popup
+                .opening()
+                .unwrap()
+                .expanded_alerts
+                .contains(&warning)
+        );
 
         let dallas = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         applet.refresh.hold_alerts(Some(dallas), None);
@@ -3746,10 +4104,10 @@ mod tests {
         press(&mut applet, &last);
         assert!(opened(&applet).is_empty());
         press(&mut applet, &last);
-        assert_eq!(applet.popup, Some(open), "the popup was reopened");
+        assert_eq!(applet.popup.surface(), Some(open), "the popup was reopened");
 
         let _ = applet.update(Message::Pressed(button()));
-        assert_eq!(applet.forecast_page, None);
+        assert_eq!(applet.popup, Popup::Closed);
         let _ = applet.update(Message::Pressed(button()));
         assert!(rows(&applet).iter().all(|(_, expanded)| !expanded));
         assert_eq!(rows(&applet).len(), 4);

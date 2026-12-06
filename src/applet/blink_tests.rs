@@ -257,7 +257,7 @@ fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period()
     for (index, (entry, text, frames)) in table.into_iter().enumerate() {
         let chosen_at = start.plus(100 * (index as i64 + 1));
         set_wall(chosen_at);
-        if applet.popup.is_none() {
+        if applet.popup.opening().is_none() {
             let _ = applet.update(Message::Pressed(super::tests::button()));
             let _ = applet.update(Message::Show(Page::Settings));
         }

@@ -58,7 +58,7 @@ fn open_settings(applet: &mut Sundog) {
         Size::new(40.0, 30.0),
     )));
     let _ = applet.update(Message::Show(Page::Settings));
-    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+    assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
 }
 
 /// Sends a search of `typed` and gives the job that runs it.
@@ -109,7 +109,7 @@ fn the_settings_page_shows_its_groups_and_marks_the_current_place() {
     assert_eq!(shown.search_message, None);
 
     let _ = applet.update(Message::Show(Page::Forecast));
-    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Forecast));
+    assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Forecast));
 
     // A list whose places are all elsewhere marks none of them.
     let listed = Settings {
@@ -148,7 +148,7 @@ fn the_settings_page_shows_its_groups_and_marks_the_current_place() {
             Some(page::TOO_SHORT)
         );
         close.apply(&mut applet);
-        assert!(applet.popup.is_none(), "{close:?}");
+        assert!(applet.popup.opening().is_none(), "{close:?}");
         open_settings(&mut applet);
         let shown = applet.settings_view();
         assert_eq!(shown.search_field, "", "{close:?}");
@@ -170,7 +170,7 @@ impl Close {
 
     /// Closes the open popup this way.
     fn apply(self, applet: &mut Sundog) {
-        let id = applet.popup.expect("the popup is open").id;
+        let id = applet.popup.surface().expect("the popup is open").id;
         match self {
             Close::Escape => {
                 let _ = applet.update(Message::Escape(id));
@@ -363,7 +363,7 @@ fn sending_a_search_never_waits() {
         let _ = applet.update(Message::SearchInput("Denver".to_owned()));
         let start = Instant::now();
         let _ = applet.update(Message::Search);
-        let _ = applet.view_window(applet.popup.unwrap().id);
+        let _ = applet.view_window(applet.popup.surface().unwrap().id);
         let took = start.elapsed();
         sender
             .send((took, applet.settings_view().search_message))
@@ -817,7 +817,7 @@ fn a_change_of_the_unit_elsewhere_keeps_the_typed_coordinates() {
     assert_eq!(shown.coordinates_field, "39.5, -106");
     assert_eq!(shown.search_field, "Denver");
     assert_eq!(shown.results.len(), 10);
-    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+    assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
 }
 
 // While the settings page is shown with a typed search, its results, a
@@ -898,7 +898,7 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
     assert_eq!(shown.results, before.results);
     assert_eq!(shown.coordinates_field, "48.26N 113.91W");
     assert_eq!(shown.coordinates_message, Some(crate::places::FULL));
-    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+    assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
 }
 
 /// Denver as an entry of My places, with the name the search gives it.
@@ -926,7 +926,7 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
     open_settings(&mut applet);
     let answer = search_for(&mut applet, "Denver").run();
     let _ = applet.update(answer);
-    let _ = applet.view_window(applet.popup.unwrap().id);
+    let _ = applet.view_window(applet.popup.surface().unwrap().id);
     let shown = applet.settings_view();
     assert_eq!(shown.results.len(), 10);
 
@@ -1843,7 +1843,11 @@ fn step_task(applet: &mut Sundog, step: &serde_json::Value) -> Task<Message> {
                 label,
                 place: String::new(),
             };
-            applet.settings_page.show_results(vec![result]);
+            applet
+                .popup
+                .settings_mut()
+                .expect("the popup is open")
+                .show_results(vec![result]);
             applet.update(Message::Choose(0))
         }
         "add_typed" => {
@@ -2380,4 +2384,32 @@ fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
         "the open page does not scroll"
     );
     assert_eq!(content.width, body.width - room);
+}
+
+// On the settings page with the source list of the first row open, Escape
+// closes the list alone and the popup stays open on the settings page; a
+// second Escape closes the popup. Escape in the panel window touches
+// neither.
+#[test]
+fn escape_closes_an_open_source_list_before_the_popup() {
+    let mut applet = applet_with(named_denver(), &[]);
+    open_settings(&mut applet);
+    let _ = applet.update(Message::SourcePressed(0));
+    let source_open = |applet: &Sundog| {
+        applet
+            .popup
+            .opening()
+            .and_then(|open| open.settings.source_open)
+    };
+    assert_eq!(source_open(&applet), Some(0));
+    let id = applet.popup.surface().unwrap().id;
+    let main = applet.core.main_window_id().unwrap();
+
+    let _ = applet.update(Message::Escape(main));
+    assert_eq!(source_open(&applet), Some(0));
+    let _ = applet.update(Message::Escape(id));
+    assert_eq!(source_open(&applet), None);
+    assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
+    let _ = applet.update(Message::Escape(id));
+    assert_eq!(applet.popup, Popup::Closed);
 }

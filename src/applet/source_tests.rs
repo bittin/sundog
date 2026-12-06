@@ -257,7 +257,11 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
                 label,
                 place: String::new(),
             };
-            applet.settings_page.show_results(vec![result]);
+            applet
+                .popup
+                .settings_mut()
+                .expect("the popup is open")
+                .show_results(vec![result]);
             applet.update(Message::Choose(0))
         }
         "add_typed" => {
@@ -499,7 +503,7 @@ fn an_area_answer_from_a_round_closes_the_list_of_its_row() {
         Area::Inside
     );
     assert!(open_rows(&applet).is_empty());
-    assert_eq!(applet.settings_page.source_open, None);
+    assert_eq!(applet.popup.opening().unwrap().settings.source_open, None);
     let _ = applet.update(Message::SourcePressed(0));
     assert_eq!(open_rows(&applet), vec![0]);
 }

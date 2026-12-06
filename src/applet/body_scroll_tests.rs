@@ -105,7 +105,7 @@ impl Popup {
     }
 
     fn page(&self) -> Page {
-        self.applet.popup.expect("the popup is open").page
+        self.applet.popup.surface().expect("the popup is open").page
     }
 
     /// Lays out the shown page, runs the widget operations of `task` on it,

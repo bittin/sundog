@@ -181,7 +181,10 @@ fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
         .find(|(label, _, _)| *label == "About Sundog")
         .unwrap();
     let _ = applet.update(Message::Show(entry.2));
-    assert_eq!(applet.popup.map(|open| open.page), Some(Page::About));
+    assert_eq!(
+        applet.popup.surface().map(|open| open.page),
+        Some(Page::About)
+    );
 
     let about = leaves(&layout_in(applet.popup_content(Page::About), CONTENT_WIDTH));
     let settings = leaves(&layout_in(
@@ -200,7 +203,10 @@ fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
         "{sent:?}"
     );
     let _ = applet.update(sent.into_iter().next().unwrap());
-    assert_eq!(applet.popup.map(|open| open.page), Some(Page::Forecast));
+    assert_eq!(
+        applet.popup.surface().map(|open| open.page),
+        Some(Page::Forecast)
+    );
 }
 
 // Each recorded case is set up on an applet with the applet's own
@@ -485,7 +491,10 @@ fn a_press_on_a_credit_link_closes_the_popup_and_opens_it_in_the_background() {
         let (text, address) = (link[0].as_str().unwrap(), link[1].as_str().unwrap());
         let (applet, before, after, logged) =
             press_credit_link("sources-mock", address, accepting_opener);
-        assert!(applet.popup.is_none(), "{text}: the popup is closed");
+        assert!(
+            applet.popup.opening().is_none(),
+            "{text}: the popup is closed"
+        );
         assert!(before.is_empty(), "{text}: {before:?}");
         assert_eq!(after, [address], "{text}");
         assert!(logged.is_empty(), "{text}: {logged:?}");
@@ -513,7 +522,7 @@ fn a_failed_opener_of_a_credit_link_logs_one_line_and_the_popup_still_closes() {
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(logged[0].contains(address), "{logged:?}");
     assert!(logged[0].contains("no portal in the tests"), "{logged:?}");
-    assert!(applet.popup.is_none());
+    assert!(applet.popup.opening().is_none());
 }
 
 // The notices link of each case points at `THIRD-PARTY.md`, the file of
@@ -539,7 +548,10 @@ fn press_link(applet: &mut Sundog, address: &str) -> (Vec<String>, Vec<String>, 
     let _ = applet.update(Message::Show(Page::About));
     OPENED.with(|opened| opened.borrow_mut().clear());
     let task = applet.update(Message::OpenLink(address.to_owned()));
-    assert!(applet.popup.is_none(), "the popup is closed by the press");
+    assert!(
+        applet.popup.opening().is_none(),
+        "the popup is closed by the press"
+    );
     let before = OPENED.with(|opened| opened.borrow().clone());
     let messages = run_task(task);
     let after = OPENED.with(|opened| opened.borrow().clone());
@@ -563,7 +575,7 @@ fn a_press_on_a_link_closes_the_popup_and_opens_it_in_the_background() {
     assert!(before.is_empty(), "{before:?}");
     assert_eq!(after, [address]);
     assert!(logged.is_empty(), "{logged:?}");
-    assert!(applet.popup.is_none());
+    assert!(applet.popup.opening().is_none());
 }
 
 // An opener that fails, as with no portal, gives one line in the log with
@@ -578,7 +590,7 @@ fn a_failed_opener_logs_one_line_and_the_popup_still_closes() {
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(logged[0].contains(address), "{logged:?}");
     assert!(logged[0].contains("no portal in the tests"), "{logged:?}");
-    assert!(applet.popup.is_none());
+    assert!(applet.popup.opening().is_none());
 }
 
 // A press on `Copy details`, in each recorded case, writes the copied text
@@ -602,7 +614,7 @@ fn copy_details_writes_the_text_of_each_case_to_the_clipboard() {
         let task = applet.update(Message::CopyDetails);
         let wanted = expected_view(case)["copy"].as_str().unwrap().to_owned();
         assert_eq!(clipboard_writes(task), [wanted], "{case}");
-        assert!(applet.popup.is_some(), "{case}");
+        assert!(applet.popup.opening().is_some(), "{case}");
     }
 }
 

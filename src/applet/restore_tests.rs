@@ -134,7 +134,7 @@ fn applet_with_both(cache: &Path) -> (Sundog, Arc<Mutex<Vec<String>>>) {
 fn open_settings(applet: &mut Sundog) {
     let _ = applet.update(Message::Pressed(button()));
     let _ = applet.update(Message::Show(Page::Settings));
-    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+    assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
 }
 
 /// The value of the settings key `key`, as the expected results write it.
@@ -304,9 +304,9 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
     assert_eq!(state(&applet), page::Restore::Row);
 
     send(&mut applet, Message::RestoreAsked);
-    let id = applet.popup.unwrap().id;
+    let id = applet.popup.surface().unwrap().id;
     close_surface(&mut applet, id);
-    assert_eq!(applet.popup, None);
+    assert_eq!(applet.popup.surface(), None);
     open_settings(&mut applet);
     assert_eq!(state(&applet), page::Restore::Row);
     // `Restore` counts only as the answer of a question that is shown.
@@ -319,27 +319,26 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
     // Texts typed, a result list and the message of a full list.
     let _ = applet.update(Message::SearchInput("Leadville".to_owned()));
     let _ = applet.update(Message::CoordinatesInput("39.25, -106.29".to_owned()));
-    applet
-        .settings_page
-        .show_results(vec![crate::geocoder::GeoResult {
-            id: None,
-            name: "Leadville".to_owned(),
-            latitude: 39.25,
-            longitude: -106.29,
-            admin1: None,
-            country: None,
-            country_code: None,
-            timezone: None,
-            label: "Leadville, Colorado, United States".to_owned(),
-            place: String::new(),
-        }]);
-    applet.settings_page.show_full();
+    let shown = applet.popup.settings_mut().expect("the popup is open");
+    shown.show_results(vec![crate::geocoder::GeoResult {
+        id: None,
+        name: "Leadville".to_owned(),
+        latitude: 39.25,
+        longitude: -106.29,
+        admin1: None,
+        country: None,
+        country_code: None,
+        timezone: None,
+        label: "Leadville, Colorado, United States".to_owned(),
+        place: String::new(),
+    }]);
+    shown.show_full();
     let before = applet.settings_view();
     assert_eq!(before.coordinates_message, Some(places::FULL));
 
     let _ = applet.update(Message::RestoreAsked);
     let task = applet.update(Message::Restore);
-    assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+    assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
     let after = applet.settings_view();
     assert_eq!(after.restore.state, page::Restore::Done);
     assert_eq!(after.search_field, before.search_field);
@@ -512,7 +511,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
             serde_json::to_value(view.restore.state).unwrap(),
             after["restore"]
         );
-        assert_eq!(applet.popup.map(|p| p.page), Some(Page::Settings));
+        assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
     }
 }
 

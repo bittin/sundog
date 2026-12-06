@@ -569,7 +569,10 @@ fn london_applet() -> Sundog {
         .refresh
         .settings_changed(settings, crate::refresh::tests::at(0));
     let _ = applet.update(Message::Pressed(super::tests::button()));
-    assert_eq!(applet.popup.map(|open| open.page), Some(Page::Forecast));
+    assert_eq!(
+        applet.popup.surface().map(|open| open.page),
+        Some(Page::Forecast)
+    );
     applet
 }
 
@@ -578,8 +581,9 @@ fn london_applet() -> Sundog {
 fn mark_and_note(applet: &Sundog) -> (Rectangle, bool) {
     let drawn = seen(applet.popup_content(Page::Forecast));
     let statement = applet
-        .forecast_page
-        .as_ref()
+        .popup
+        .opening()
+        .and_then(|open| open.forecast.as_ref())
         .unwrap()
         .alerts
         .unsupported
@@ -618,12 +622,12 @@ fn a_press_opens_the_note_and_each_way_out_closes_it() {
     assert!(!mark_and_note(&applet).1);
 
     press_mark(&mut applet);
-    let id = applet.popup.unwrap().id;
+    let id = applet.popup.surface().unwrap().id;
     let _ = applet.update(Message::Escape(id));
-    assert!(applet.popup.is_some());
+    assert!(applet.popup.opening().is_some());
     assert!(!mark_and_note(&applet).1);
     let _ = applet.update(Message::Escape(id));
-    assert!(applet.popup.is_none());
+    assert!(applet.popup.opening().is_none());
 
     let _ = applet.update(Message::Pressed(super::tests::button()));
     press_mark(&mut applet);
@@ -740,14 +744,15 @@ fn the_note_closes_when_the_mark_goes() {
     let _ = applet.update(Message::Tick);
     assert!(
         applet
-            .forecast_page
-            .as_ref()
+            .popup
+            .opening()
+            .and_then(|open| open.forecast.as_ref())
             .unwrap()
             .alerts
             .unsupported
             .is_none()
     );
-    assert!(!applet.popup.unwrap().no_alerts_note.is_open());
+    assert!(!applet.popup.opening().unwrap().note.is_open());
     let _ = applet
         .refresh
         .settings_changed(back, crate::refresh::tests::at(20));
@@ -766,7 +771,7 @@ fn a_press_on_another_button_closes_the_note_and_works_at_once() {
     let (mark, _) = mark_and_note(&applet);
     let drawn = seen(applet.popup_content(Page::Forecast));
     press_mark(&mut applet);
-    assert!(applet.popup.unwrap().no_alerts_note.is_open());
+    assert!(applet.popup.opening().unwrap().note.is_open());
 
     let mut shown = None;
     for (bounds, _) in drawn.focusables.iter().filter(|(b, _)| *b != mark) {
@@ -781,8 +786,8 @@ fn a_press_on_another_button_closes_the_note_and_works_at_once() {
     for message in sent {
         let _ = applet.update(message);
     }
-    assert_eq!(applet.popup.map(|open| open.page), Some(page));
-    assert!(!applet.popup.unwrap().no_alerts_note.is_open());
+    assert_eq!(applet.popup.surface().map(|open| open.page), Some(page));
+    assert!(!applet.popup.opening().unwrap().note.is_open());
     let _ = applet.update(Message::Show(Page::Forecast));
     assert!(!mark_and_note(&applet).1);
 }
@@ -808,8 +813,9 @@ fn move_to(applet: &mut Sundog, place: PlaceEntry, us_alerts: bool, seconds: u64
 /// without alerts.
 fn has_mark(applet: &Sundog) -> bool {
     applet
-        .forecast_page
-        .as_ref()
+        .popup
+        .opening()
+        .and_then(|open| open.forecast.as_ref())
         .is_some_and(|page| page.alerts.unsupported.is_some())
 }
 
@@ -855,7 +861,7 @@ fn the_note_closes_at_every_change_of_place() {
     };
     move_to(&mut applet, us, true, 30);
     assert!(!has_mark(&applet));
-    assert!(!applet.popup.unwrap().no_alerts_note.is_open());
+    assert!(!applet.popup.opening().unwrap().note.is_open());
     let _ = applet.update(Message::Tick);
-    assert!(!applet.popup.unwrap().no_alerts_note.is_open());
+    assert!(!applet.popup.opening().unwrap().note.is_open());
 }

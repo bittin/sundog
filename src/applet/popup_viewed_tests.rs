@@ -209,20 +209,20 @@ fn replay_all(first: FirstOpen) {
             "start" => {}
             "list" => run.hold_list(&row["place"], &argument),
             "popup" => {
-                assert!(run.applet.popup.is_none(), "{label}");
+                assert!(run.applet.popup.opening().is_none(), "{label}");
                 match first {
                     FirstOpen::StartOption if !opened_once => {
-                        run.applet.open_at_start = Some(Page::Forecast);
+                        run.applet.popup = Popup::Starting(Some(Page::Forecast));
                         let main = run.applet.core.main_window_id().unwrap();
                         run.deliver(Message::Opened(main, Size::new(40.0, 36.0)));
                     }
                     _ => run.deliver(Message::Pressed(button())),
                 }
-                assert!(run.applet.popup.is_some(), "{label}");
+                assert!(run.applet.popup.opening().is_some(), "{label}");
                 opened_once = true;
             }
             "close" => {
-                assert!(run.applet.popup.is_some(), "{label}");
+                assert!(run.applet.popup.opening().is_some(), "{label}");
                 run.deliver(Message::Pressed(button()));
             }
             "tooltip" => {
@@ -235,7 +235,7 @@ fn replay_all(first: FirstOpen) {
         let applet = &run.applet;
         let place = applet.refresh.place().map_or(String::new(), |p| p.text);
         assert_eq!(place, row["place"], "place, {label}");
-        let popup = if applet.popup.is_some() {
+        let popup = if applet.popup.opening().is_some() {
             "open"
         } else {
             "closed"
