@@ -194,7 +194,7 @@ fn key_files(applet: &Sundog) -> Vec<(String, String)> {
 }
 
 /// A hash of each subscription the applet holds now.
-fn subscription_hashes(applet: &Sundog) -> Vec<u64> {
+pub(super) fn subscription_hashes(applet: &Sundog) -> Vec<u64> {
     use std::hash::Hasher as _;
     cosmic::iced::advanced::subscription::into_recipes(applet.subscription())
         .iter()
@@ -209,7 +209,10 @@ fn subscription_hashes(applet: &Sundog) -> Vec<u64> {
 /// Runs the one subscription that the applet holds now and did not hold
 /// when it held `before`, on a paused clock, and gives the time at which
 /// it sends its first message, with that message.
-fn first_message_of_new_subscription(applet: &Sundog, before: &[u64]) -> (Duration, Message) {
+pub(super) fn first_message_of_new_subscription(
+    applet: &Sundog,
+    before: &[u64],
+) -> (Duration, Message) {
     use cosmic::iced::futures::StreamExt;
     use std::hash::Hasher as _;
 

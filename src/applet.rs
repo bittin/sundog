@@ -2503,6 +2503,8 @@ mod popup_viewed_tests;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
+mod settings_machine_tests;
+#[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
 mod source_line_tests;

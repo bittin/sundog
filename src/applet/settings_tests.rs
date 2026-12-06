@@ -804,7 +804,7 @@ fn a_refresh_choice_is_written_and_shown() {
 
 /// Applies `settings` as a reading of the watch after its quiet time, as
 /// a change by another writer arrives.
-fn watched(applet: &mut Sundog, settings: Settings) {
+pub(super) fn watched(applet: &mut Sundog, settings: Settings) {
     let _ = applet.update(Message::Watched(settings));
     let _ = applet.update(Message::Settled(applet.last_watched));
 }

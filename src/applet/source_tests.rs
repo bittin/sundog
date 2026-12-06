@@ -45,7 +45,7 @@ fn case(name: &str) -> Value {
 
 /// The applet with `settings` applied and no job running, whose rounds
 /// give the sample forecast, with its settings page open.
-fn applet_with(settings: Settings) -> Sundog {
+pub(super) fn applet_with(settings: Settings) -> Sundog {
     let model = crate::provider::sample_model();
     let provider = Arc::new(Counting {
         rounds: std::sync::Mutex::new(0),
