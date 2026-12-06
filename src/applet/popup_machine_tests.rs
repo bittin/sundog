@@ -437,6 +437,13 @@ fn escape_closes_the_innermost_part_and_another_surface_changes_nothing() {
     let id = surface_of(&popup).id;
     assert!(popup.step(PopupEvent::SurfaceClosed(id)).is_empty());
     assert_eq!(popup, Popup::Closed);
+    popup.step(PopupEvent::ButtonPressed);
+    let id = surface_of(&popup).id;
+    assert_eq!(
+        popup.step(PopupEvent::ButtonPressed),
+        [PopupEffect::DestroySurface(id)]
+    );
+    assert_eq!(popup, Popup::Closed);
 }
 
 // A new opening after a close keeps nothing of the last one: not the
