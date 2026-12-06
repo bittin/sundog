@@ -869,28 +869,37 @@ fn after_a_lost_check_the_next_place_is_asked() {
 }
 
 // Only the wait that the area's service asked for sets the hold, and only a
-// change of place ends it: every other event leaves it as it was, also one
-// after the hold has ended in time.
+// change of place ends it: every other event, with check 5 running and
+// with no check running, leaves it as it was, also one after the hold has
+// ended in time. With no check running, a failure of check 5 is dropped
+// and sets no hold.
 #[test]
 fn only_the_area_service_sets_the_hold_and_only_a_change_of_place_ends_it() {
     for hold in [ENDED, RUNS] {
-        let events = other_check_events()
-            .into_iter()
-            .chain([after_job(&["A"]), after_check(&["A"])]);
-        for event in events {
-            let mut numbers = 5;
-            let state = checking("A", &[]).0;
-            let (_, next, _) = check_transition(state, hold, NOW, event.clone(), &mut numbers);
-            let expected = match &event {
-                CheckEvent::PlaceChanged => None,
-                CheckEvent::AreaServiceWait(_)
-                | CheckEvent::Failed {
-                    number: 5,
-                    wait_seconds: Some(_),
-                } => Some(NOW + Duration::from_secs(300)),
-                _ => hold,
-            };
-            assert_eq!(next, expected, "{event:?} from {hold:?}");
+        for running in [true, false] {
+            let events = other_check_events()
+                .into_iter()
+                .chain([after_job(&["A"]), after_check(&["A"])]);
+            for event in events {
+                let mut numbers = 5;
+                let state = if running {
+                    checking("A", &[]).0
+                } else {
+                    waiting(&["A"])
+                };
+                let (_, next, _) = check_transition(state, hold, NOW, event.clone(), &mut numbers);
+                let expected = match &event {
+                    CheckEvent::PlaceChanged => None,
+                    CheckEvent::AreaServiceWait(_) => Some(NOW + Duration::from_secs(300)),
+                    CheckEvent::Failed {
+                        number: 5,
+                        wait_seconds: Some(_),
+                    } if running => Some(NOW + Duration::from_secs(300)),
+                    _ => hold,
+                };
+                let label = format!("{event:?} from {hold:?}, running {running}");
+                assert_eq!(next, expected, "{label}");
+            }
         }
     }
 }
