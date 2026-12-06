@@ -620,8 +620,15 @@ pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
             for hour in &shown.hourly {
                 row = row.push(hour_column(hour));
             }
+            // The bar gets a row of its own under the columns, as the body's
+            // bar gets a strip of its own at its side. libcosmic draws the
+            // bar over the content by default, and it then covered the
+            // bottom of the columns, where each hour's chance stands. A
+            // strip that fits the card, which only the last hours of a
+            // forecast give, has no bar and takes no room for it.
             widget::scrollable::horizontal(row)
                 .id(HOURS_STRIP.clone())
+                .spacing(SCROLLBAR_GAP)
                 .width(Length::Fill)
                 .into()
         }

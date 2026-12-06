@@ -2,7 +2,8 @@
 //! that the body holds the conditions, the hours and the days in that
 //! order, that the hours are drawn in their own card and nowhere else, that
 //! the first hour of a new day is marked in the accent colour with a line
-//! at its left edge, and that the popup's largest height lets the page with
+//! at its left edge, that the strip's scroll bar has a row of its own under
+//! the hours, and that the popup's largest height lets the page with
 //! no alert fit while a page with an alert card stops there and scrolls.
 
 use super::expansion_tests::{card_room, click, drag, middle_of, send, texts_at, words};
@@ -298,6 +299,45 @@ fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
     let weight = |hour: &HourView| texts_in(hour_column(hour), 1000.0)[0].font.weight;
     assert_eq!(weight(&marked), Weight::Bold);
     assert_eq!(weight(&plain), Weight::Normal);
+}
+
+// The strip of the hours as the card lays it out at the width of the
+// popup's content: the scrollable's node, the columns inside it, and the
+// whole card's height.
+fn strip_layout(shown: &ForecastView) -> (Size, Size, f32) {
+    let card = layout_in(hours_card(shown), CONTENT_WIDTH);
+    let column = &card.children()[0];
+    let strip = &column.children()[1];
+    let columns = &strip.children()[0];
+    (strip.size(), columns.size(), card.size().height)
+}
+
+// The 24 hours of the recorded Denver forecast are wider than the card, so
+// the strip scrolls and its bar takes a row of its own under the columns:
+// the scrollable is 111 px tall, the columns 99 px, and the 12 px between
+// are the gap of 4 px and the bar's 8 px, so the bar never covers the
+// chance line at the bottom of the columns. The card is then 172 px tall.
+// The last 7 hours of a forecast fit the card, so that strip has no bar
+// and takes no room for one: the scrollable is as tall as its columns and
+// the card is 12 px shorter.
+#[test]
+fn the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours() {
+    let shown = page_of_case("denver-fahrenheit");
+    assert!(shown.hourly.len() >= 24, "{}", shown.hourly.len());
+    let (strip, columns, card) = strip_layout(&shown);
+    assert!(columns.width > CONTENT_WIDTH, "{columns:?}");
+    assert_eq!(columns.height, 99.0);
+    assert_eq!(strip.height, 111.0);
+    assert_eq!(strip.height - columns.height, forecast::SCROLLBAR_GAP + 8.0);
+    assert_eq!(card, 172.0);
+
+    let mut short = shown.clone();
+    short.hourly.truncate(7);
+    let (strip, columns, card) = strip_layout(&short);
+    assert!(columns.width <= CONTENT_WIDTH, "{columns:?}");
+    assert_eq!(strip.height, columns.height);
+    assert_eq!(strip.height, 99.0);
+    assert_eq!(card, 160.0);
 }
 
 // The popup is at most 808 px tall. The recorded Denver page with no
