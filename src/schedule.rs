@@ -101,7 +101,9 @@ pub fn backoff(failures: u32, interval: Duration) -> Duration {
     Duration::from_secs(seconds).min(interval)
 }
 
-/// How a round ended, as the schedule needs to know it.
+/// How a round ended, as the schedule needs to know it. A round that was
+/// abandoned and a round that asks the alerts alone have no result, and
+/// the schedule never hears of their end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Success,
@@ -110,26 +112,65 @@ pub enum Outcome {
     Failure {
         wait_seconds: Option<i64>,
     },
-    /// The round was for a place that is no longer the configured one; its
-    /// result says nothing about the new place.
-    Discarded,
 }
 
-/// The state of the refresh between rounds.
+/// Whether a round of the current place is due, and whether one runs.
+/// Every time is a boot time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// No round is due and none runs: before the first round, while the
+    /// disk cache loads, and with no place.
+    Idle,
+    /// A round is due at this time, which is never before the end of the
+    /// wait of an error.
+    Due(Duration),
+    /// A round runs since `since`. `queued` says that a reason to start one
+    /// more came while it ran; that round starts when this one ends.
+    Running { since: Duration, queued: bool },
+}
+
+/// What the schedule hears of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// A round is wanted at once: the disk cache was loaded at start, the
+    /// place was given alerts, or a job was lost while no round ran.
+    Asked,
+    /// The current place, or its forecast provider, changed.
+    PlaceChanged,
+    /// The settings have no usable place.
+    NoPlace,
+    /// `refresh_minutes` changed to this value.
+    IntervalChanged(u32),
+    /// The clocks were read at the tick every `TICK`.
+    Tick,
+    /// A message tries to start what is due.
+    Poll,
+    /// The running round ended.
+    Ended(Outcome),
+}
+
+/// What the refresh does for a step of the schedule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Start the round that came due.
+    Start,
+    /// Drop the round that runs: its result counts for nothing, and a round
+    /// queued after it goes with it.
+    Abandon,
+}
+
+/// The schedule of the rounds: its state, and the data that its events
+/// read and set.
 #[derive(Debug)]
 pub struct Schedule {
+    state: State,
     interval: Duration,
     /// Failed rounds in a row.
     failures: u32,
-    /// The boot time at which the running round started, while one runs.
-    running_since: Option<Duration>,
-    /// The boot time at which the next round is due, when one is.
-    due: Option<Duration>,
-    /// The boot time until which no round starts, because an error asked
-    /// for that wait.
-    error_wait_until: Option<Duration>,
-    /// A reason to start a round came while one was running.
-    queued: bool,
+    /// The boot time at which the wait that an error asked for ends, while
+    /// one was asked for. This is the only copy of that wait: the rounds of
+    /// the alerts alone read it here.
+    wait_until: Option<Duration>,
     /// The clocks at the last tick, to compare the next one with.
     last_tick: Option<Clocks>,
 }
@@ -138,14 +179,17 @@ impl Schedule {
     /// A schedule with no round due, as before the place is known.
     pub fn new(refresh_minutes: u32) -> Schedule {
         Schedule {
+            state: State::Idle,
             interval: interval(refresh_minutes),
             failures: 0,
-            running_since: None,
-            due: None,
-            error_wait_until: None,
-            queued: false,
+            wait_until: None,
             last_tick: None,
         }
+    }
+
+    #[cfg(test)]
+    pub fn state(&self) -> State {
+        self.state
     }
 
     #[cfg(test)]
@@ -153,124 +197,401 @@ impl Schedule {
         self.failures
     }
 
-    pub fn is_running(&self) -> bool {
-        self.running_since.is_some()
+    /// The end of the wait of an error, as kept, also once it has passed.
+    #[cfg(test)]
+    pub fn wait_until(&self) -> Option<Duration> {
+        self.wait_until
+    }
+
+    /// The interval between two rounds that the settings give.
+    pub fn interval(&self) -> Duration {
+        self.interval
+    }
+
+    /// Whether the wait that the error of the last round asked for still
+    /// runs at the boot time `now`. Every reader of that wait asks here.
+    pub fn waits(&self, now: Duration) -> bool {
+        self.wait_until.is_some_and(|until| until > now)
     }
 
     /// The boot time at which a round is next due, when one is.
     pub fn due(&self) -> Option<Duration> {
-        self.due
-    }
-
-    /// Asks for a round at once, or, while the wait of an error runs, when
-    /// that wait ends. While a round runs, one new round follows it.
-    fn start_soon(&mut self, now: Duration) {
-        if self.is_running() {
-            self.queued = true;
-        } else {
-            self.due = Some(self.error_wait_until.map_or(now, |until| until.max(now)));
+        match self.state {
+            State::Due(at) => Some(at),
+            State::Idle | State::Running { .. } => None,
         }
     }
 
-    /// The first round, right after the disk cache is loaded at start.
-    pub fn start(&mut self, now: Clocks) {
-        self.start_soon(now.boot);
-    }
-
-    /// The configured place changed: the count of failures and the wait of
-    /// an error belonged to the old place, and the new place is asked at
-    /// once.
-    pub fn place_changed(&mut self, now: Clocks) {
-        self.failures = 0;
-        self.error_wait_until = None;
-        self.start_soon(now.boot);
-    }
-
-    /// The running round was abandoned for a new place: it counts neither
-    /// as a success nor as a failure, and the round queued after it goes
-    /// with it.
-    pub fn abandon(&mut self) {
-        self.running_since = None;
-        self.queued = false;
-    }
-
-    /// No place is configured: no round is due until one is.
-    pub fn no_place(&mut self) {
-        self.failures = 0;
-        self.error_wait_until = None;
-        self.due = None;
-        self.queued = false;
-    }
-
-    /// The configured interval changed. It applies from the next wait; the
-    /// round already due keeps its time, and the wait of an error keeps its
-    /// end.
-    pub fn interval_changed(&mut self, refresh_minutes: u32) {
-        self.interval = interval(refresh_minutes);
-        self.failures = 0;
-    }
-
-    /// The system woke from a suspend: the failures before it say little
-    /// about the network now, so the count starts again and a round starts
-    /// at once, unless the wait of an error still runs.
-    pub fn resumed(&mut self, now: Clocks) {
-        self.failures = 0;
-        self.start_soon(now.boot);
-    }
-
-    /// The reading of the clocks every `TICK`. Gives whether a suspend
-    /// happened since the last tick, which has then been handled as a
-    /// resume.
-    pub fn tick(&mut self, now: Clocks) -> bool {
-        let suspended = self
-            .last_tick
-            .is_some_and(|last| suspended_between(last, now));
-        self.last_tick = Some(now);
-        if suspended {
-            self.resumed(now);
+    /// The boot time at which the running round started, while one runs.
+    pub fn running_since(&self) -> Option<Duration> {
+        match self.state {
+            State::Running { since, .. } => Some(since),
+            State::Idle | State::Due(_) => None,
         }
-        suspended
     }
 
-    /// Starts a round when one is due at `now` and none runs. Gives whether
-    /// one started.
-    pub fn begin(&mut self, now: Clocks) -> bool {
-        let waiting_for_error = self.error_wait_until.is_some_and(|until| now.boot < until);
-        match self.due {
-            Some(due) if !self.is_running() && now.boot >= due && !waiting_for_error => {
-                self.running_since = Some(now.boot);
-                self.due = None;
-                true
+    /// `now`, or the end of the wait of an error when that is later: the
+    /// soonest that a round asked for at once may start.
+    fn soon(&self, now: Duration) -> Duration {
+        self.wait_until.map_or(now, |until| until.max(now))
+    }
+
+    /// The effect of leaving the state: a round that runs is abandoned.
+    fn abandoned(&self) -> Option<Effect> {
+        matches!(self.state, State::Running { .. }).then_some(Effect::Abandon)
+    }
+
+    /// Takes one event at the clocks `now` and gives what the refresh must
+    /// do for it, if anything.
+    ///
+    /// No event gives a due time before the end of the wait of an error,
+    /// except a change of place, which ends that wait: a resume or a new
+    /// interval would otherwise ask a service that asked for a pause. And
+    /// the end of a round changes nothing unless a round runs, so that a
+    /// late end, or the end of a round of the alerts alone, never moves the
+    /// next round or the backoff.
+    pub fn step(&mut self, now: Clocks, event: Event) -> Option<Effect> {
+        let at = now.boot;
+        match event {
+            Event::Asked => {
+                self.state = match self.state {
+                    State::Running { since, .. } => State::Running {
+                        since,
+                        queued: true,
+                    },
+                    State::Idle | State::Due(_) => State::Due(self.soon(at)),
+                };
+                None
             }
-            _ => false,
-        }
-    }
-
-    /// The running round ended at `now` with `outcome`.
-    pub fn finished(&mut self, now: Clocks, outcome: Outcome) {
-        let Some(started) = self.running_since.take() else {
-            return;
-        };
-        match outcome {
-            Outcome::Success => {
+            Event::PlaceChanged => {
+                // The count and the wait belonged to the old place.
+                let effect = self.abandoned();
                 self.failures = 0;
-                self.error_wait_until = None;
-                self.due = Some(started + self.interval);
+                self.wait_until = None;
+                self.state = State::Due(at);
+                effect
             }
-            Outcome::Failure { wait_seconds } => {
-                self.failures += 1;
-                let backoff = backoff(self.failures, self.interval);
-                let error_wait = wait_seconds.map(|seconds| {
-                    let seconds = u64::try_from(seconds).unwrap_or(0);
-                    Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
-                });
-                self.error_wait_until = error_wait.map(|wait| now.boot + wait);
-                self.due = Some(now.boot + backoff.max(error_wait.unwrap_or_default()));
+            Event::NoPlace => {
+                let effect = self.abandoned();
+                self.failures = 0;
+                self.wait_until = None;
+                self.state = State::Idle;
+                effect
             }
-            Outcome::Discarded => {}
+            Event::IntervalChanged(minutes) => {
+                // The new interval applies from the next wait: the round
+                // already due keeps its time, and the wait keeps its end.
+                self.interval = interval(minutes);
+                self.failures = 0;
+                None
+            }
+            Event::Tick => {
+                let suspended = self
+                    .last_tick
+                    .is_some_and(|last| suspended_between(last, now));
+                self.last_tick = Some(now);
+                if suspended {
+                    // The failures before a suspend say little about the
+                    // network now, so the count starts again, and a round
+                    // starts at once unless the wait of an error runs. With
+                    // no round due, none is made due: there may be no place
+                    // yet, and nothing would start it.
+                    self.failures = 0;
+                    self.state = match self.state {
+                        State::Idle => State::Idle,
+                        State::Due(_) => State::Due(self.soon(at)),
+                        State::Running { since, .. } => State::Running {
+                            since,
+                            queued: true,
+                        },
+                    };
+                }
+                None
+            }
+            Event::Poll => match self.state {
+                State::Due(due) if at >= due => {
+                    self.state = State::Running {
+                        since: at,
+                        queued: false,
+                    };
+                    Some(Effect::Start)
+                }
+                _ => None,
+            },
+            Event::Ended(outcome) => {
+                let State::Running { since, queued } = self.state else {
+                    return None;
+                };
+                let due = match outcome {
+                    Outcome::Success => {
+                        self.failures = 0;
+                        self.wait_until = None;
+                        if queued { at } else { since + self.interval }
+                    }
+                    Outcome::Failure { wait_seconds } => {
+                        self.failures += 1;
+                        let wait = wait_seconds.map(|seconds| {
+                            let seconds = u64::try_from(seconds).unwrap_or(0);
+                            Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
+                        });
+                        self.wait_until = wait.map(|wait| at + wait);
+                        if queued {
+                            // The queued reason asks for a round at once;
+                            // only the wait of the error holds it back, not
+                            // the backoff.
+                            self.soon(at)
+                        } else {
+                            let backoff = backoff(self.failures, self.interval);
+                            at + backoff.max(wait.unwrap_or_default())
+                        }
+                    }
+                };
+                self.state = State::Due(due);
+                None
+            }
         }
-        if std::mem::take(&mut self.queued) {
-            self.start_soon(now.boot);
+    }
+}
+
+/// Whether a round that asks the alerts alone is planned. Such rounds come
+/// once an interval while the forecast's service asked for a pause and the
+/// alerts come from another service, which asked for nothing. They make no
+/// forecast request and have no result for the schedule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pause {
+    /// No round of the alerts alone is planned.
+    NoPause,
+    /// The forecast of the last round ended with an error that asked for a
+    /// wait; while that wait runs and the alerts come from another
+    /// provider, a round of the alerts alone is due at this boot time.
+    Paused(Duration),
+}
+
+/// What the plan of the rounds of the alerts alone hears of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseEvent {
+    /// The forecast of a round that started at `started` ended, with an
+    /// error that asked for a wait or not.
+    ForecastEnded { started: Duration, with_wait: bool },
+    /// A message tries to start what is due.
+    Poll(PollFacts),
+    /// The user's switch gave the current place alerts from another
+    /// provider.
+    AlertsGiven,
+    /// The alert provider of the current place changed in another way, or
+    /// went.
+    AlertProviderChanged,
+    /// The current place, or its forecast provider, changed, or there is no
+    /// place.
+    PlaceChanged,
+}
+
+/// What a poll of the rounds of the alerts alone needs to know besides the
+/// schedule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PollFacts {
+    /// The alerts of the current place come from another provider than its
+    /// forecast.
+    pub from_another_provider: bool,
+    /// A job holds the memory cache, so no round can start now.
+    pub cache_held: bool,
+    /// The wait that the last alert error asked for still runs, so no alert
+    /// request may be made.
+    pub alert_wait_runs: bool,
+}
+
+/// The one thing that a step of the pause can ask of the refresh.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseEffect {
+    /// Start the round that asks the alerts alone.
+    StartAlertsAlone,
+}
+
+impl Pause {
+    /// Takes one event at the boot time `now` and gives the next state and
+    /// what the refresh must do, if anything.
+    ///
+    /// The pause keeps no end of the wait of its own: whether the
+    /// forecast's wait runs is read from `schedule`, which keeps the only
+    /// copy, as is the interval. Two copies would disagree, for instance
+    /// after a lost job that ended the schedule's wait.
+    pub fn step(
+        self,
+        schedule: &Schedule,
+        now: Duration,
+        event: PauseEvent,
+    ) -> (Pause, Option<PauseEffect>) {
+        let interval = schedule.interval();
+        match event {
+            PauseEvent::ForecastEnded {
+                started,
+                with_wait: true,
+            } => (Pause::Paused(started + interval), None),
+            PauseEvent::ForecastEnded {
+                with_wait: false, ..
+            } => (Pause::NoPause, None),
+            PauseEvent::Poll(facts) => {
+                let Pause::Paused(at) = self else {
+                    return (self, None);
+                };
+                if !schedule.waits(now) {
+                    // The round of the schedule that comes due at the end
+                    // of the wait asks the forecast and the alerts.
+                    return (Pause::NoPause, None);
+                }
+                if now < at || !facts.from_another_provider {
+                    return (self, None);
+                }
+                if facts.alert_wait_runs {
+                    // No alert request may be made now, so this round is
+                    // skipped and the next comes an interval later. This
+                    // is tested before the held cache: a due time left in
+                    // the past would wake the applet in a loop.
+                    return (Pause::Paused(now + interval), None);
+                }
+                if facts.cache_held {
+                    // The end of the job that holds the cache polls again.
+                    return (self, None);
+                }
+                (
+                    Pause::Paused(now + interval),
+                    Some(PauseEffect::StartAlertsAlone),
+                )
+            }
+            PauseEvent::AlertsGiven if schedule.waits(now) => {
+                // The round that the switch asks of the schedule waits for
+                // the end of the forecast's wait, so the alerts are asked
+                // alone at the next poll.
+                (Pause::Paused(now), None)
+            }
+            PauseEvent::AlertsGiven
+            | PauseEvent::AlertProviderChanged
+            | PauseEvent::PlaceChanged => (Pause::NoPause, None),
+        }
+    }
+
+    /// The boot time at which a round of the alerts alone is due, for the
+    /// wake-up of the applet: only while the forecast's wait runs and the
+    /// alerts come from another provider.
+    pub fn due(
+        self,
+        schedule: &Schedule,
+        now: Duration,
+        from_another_provider: bool,
+    ) -> Option<Duration> {
+        match self {
+            Pause::Paused(at) if from_another_provider && schedule.waits(now) => Some(at),
+            Pause::Paused(_) | Pause::NoPause => None,
+        }
+    }
+}
+
+/// The state of the applet's wake-up for the next due time. Each sleep has
+/// a number, and its end brings that number back: a sleep is never
+/// cancelled, and the number tells the armed sleep from an older one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wake {
+    /// No due time: no sleep counts, and one that still runs is an old one.
+    Idle,
+    /// Sleep `number` runs and ends at the boot time `due`.
+    Armed { due: Duration, number: u64 },
+    /// The armed sleep for this due time ended, and the due time after the
+    /// poll that followed was not later than now: that poll could not
+    /// start it. Only another message can, and it polls itself, so no
+    /// sleep counts until a later due time comes.
+    Spent(Duration),
+}
+
+/// What the wake-up hears of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WakeEvent {
+    /// A message that changed the refresh ended, with the due time that the
+    /// refresh gave after its poll, at the boot time `now`.
+    Due {
+        due: Option<Duration>,
+        now: Duration,
+    },
+    /// Sleep `number` ended.
+    Ended(u64),
+}
+
+/// A sleep for the applet to start: its number, which its end brings back,
+/// and its length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sleep {
+    pub number: u64,
+    pub length: Duration,
+}
+
+/// The wake-up of the applet for the next due time: its state and the
+/// number of the last sleep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WakeUp {
+    state: Wake,
+    last_number: u64,
+}
+
+impl Default for WakeUp {
+    fn default() -> WakeUp {
+        WakeUp {
+            state: Wake::Idle,
+            last_number: 0,
+        }
+    }
+}
+
+impl WakeUp {
+    #[cfg(test)]
+    pub fn state(&self) -> Wake {
+        self.state
+    }
+
+    /// Takes one event and gives the sleep to start, if any.
+    ///
+    /// A due time that is not later than now after a spent sleep starts no
+    /// sleep: the poll could not start it, and a sleep of zero length would
+    /// wake the applet in a loop with no pause. The end of a sleep that is
+    /// not the armed one changes nothing, and the same due time twice
+    /// starts one sleep, so that each due time gets one wake-up.
+    pub fn step(&mut self, event: WakeEvent) -> Option<Sleep> {
+        match (self.state, event) {
+            (_, WakeEvent::Due { due: None, .. }) => {
+                self.state = Wake::Idle;
+                None
+            }
+            (Wake::Armed { due, .. }, WakeEvent::Due { due: Some(new), .. }) if new == due => None,
+            (
+                Wake::Spent(_),
+                WakeEvent::Due {
+                    due: Some(due),
+                    now,
+                },
+            ) if due <= now => {
+                self.state = Wake::Spent(due);
+                None
+            }
+            (
+                _,
+                WakeEvent::Due {
+                    due: Some(due),
+                    now,
+                },
+            ) => {
+                self.last_number += 1;
+                self.state = Wake::Armed {
+                    due,
+                    number: self.last_number,
+                };
+                Some(Sleep {
+                    number: self.last_number,
+                    length: due.saturating_sub(now),
+                })
+            }
+            (Wake::Armed { due, number }, WakeEvent::Ended(ended)) if ended == number => {
+                self.state = Wake::Spent(due);
+                None
+            }
+            (_, WakeEvent::Ended(_)) => None,
         }
     }
 }
@@ -284,6 +605,58 @@ mod tests {
         Clocks {
             boot: Duration::from_secs(seconds),
             monotonic: Duration::from_secs(seconds),
+        }
+    }
+
+    /// The events of the schedule as the calls of the refresh, so that each
+    /// test reads as the story that it tells.
+    trait Calls {
+        /// A poll: gives whether it started a round.
+        fn begin(&mut self, now: Clocks) -> bool;
+        fn finished(&mut self, now: Clocks, outcome: Outcome);
+        fn start(&mut self, now: Clocks);
+        fn place_changed(&mut self, now: Clocks);
+        fn interval_changed(&mut self, minutes: u32);
+        /// A tick: gives whether it saw a suspend.
+        fn tick(&mut self, now: Clocks) -> bool;
+        /// Two ticks that see a suspend, the second at `now`.
+        fn resumed(&mut self, now: Clocks);
+    }
+
+    impl Calls for Schedule {
+        fn begin(&mut self, now: Clocks) -> bool {
+            self.step(now, Event::Poll) == Some(Effect::Start)
+        }
+        fn finished(&mut self, now: Clocks, outcome: Outcome) {
+            self.step(now, Event::Ended(outcome));
+        }
+        fn start(&mut self, now: Clocks) {
+            self.step(now, Event::Asked);
+        }
+        fn place_changed(&mut self, now: Clocks) {
+            self.step(now, Event::PlaceChanged);
+        }
+        fn interval_changed(&mut self, minutes: u32) {
+            self.step(at(0), Event::IntervalChanged(minutes));
+        }
+        fn tick(&mut self, now: Clocks) -> bool {
+            let suspended = self
+                .last_tick
+                .is_some_and(|last| suspended_between(last, now));
+            self.step(now, Event::Tick);
+            suspended
+        }
+        fn resumed(&mut self, now: Clocks) {
+            let before = Clocks {
+                boot: now.boot - Duration::from_secs(60),
+                monotonic: now.monotonic - Duration::from_secs(60),
+            };
+            self.tick(before);
+            let after = Clocks {
+                boot: now.boot,
+                monotonic: now.monotonic - Duration::from_secs(30),
+            };
+            assert!(self.tick(after));
         }
     }
 
@@ -547,22 +920,31 @@ mod tests {
         assert!(clocks.boot >= clocks.monotonic, "{clocks:?}");
     }
 
-    // A round for a place that is no longer configured changes neither the
-    // count nor the waits; the round that the change of place asked for
-    // follows it at once. When the place is removed while a round runs, no
-    // round is due after it.
+    // A change of place while a round runs abandons that round: the round
+    // of the new place may start at once, and the late end of the old one,
+    // a failure with a wait, changes neither the count nor the waits. When
+    // the place is removed while a round runs, no round is due after it,
+    // and its late end makes none due.
     #[test]
     fn a_round_for_an_old_place_is_discarded() {
         let mut schedule = Schedule::new(15);
         schedule.start(at(0));
         assert!(schedule.begin(at(0)));
-        schedule.place_changed(at(5));
-        schedule.finished(at(6), Outcome::Discarded);
+        assert_eq!(
+            schedule.step(at(5), Event::PlaceChanged),
+            Some(Effect::Abandon)
+        );
+        let late = Outcome::Failure {
+            wait_seconds: Some(600),
+        };
+        schedule.finished(at(6), late);
         assert_eq!(schedule.failures(), 0);
+        assert_eq!(schedule.wait_until(), None);
         assert!(schedule.begin(at(6)));
 
-        schedule.no_place();
-        schedule.finished(at(7), Outcome::Discarded);
+        assert_eq!(schedule.step(at(7), Event::NoPlace), Some(Effect::Abandon));
+        schedule.finished(at(7), Outcome::Success);
+        assert_eq!(schedule.state(), State::Idle);
         assert!(!schedule.begin(at(10_000)));
     }
 
@@ -573,19 +955,498 @@ mod tests {
     #[test]
     fn abandoning_a_round_also_drops_the_round_queued_after_it() {
         let mut schedule = Schedule::new(15);
-        schedule.start(at(0));
-        assert!(schedule.begin(at(0)));
-        schedule.resumed(at(5));
+        schedule.start(at(100));
+        assert!(schedule.begin(at(100)));
+        schedule.resumed(at(105));
         assert!(
-            !schedule.begin(at(5)),
+            !schedule.begin(at(105)),
             "the queued round waits for the running one"
         );
 
-        schedule.abandon();
-        schedule.place_changed(at(6));
-        assert!(schedule.begin(at(6)));
-        schedule.finished(at(8), Outcome::Success);
-        assert_eq!(schedule.due(), Some(Duration::from_secs(6 + 15 * 60)));
-        assert!(!schedule.begin(at(9)));
+        schedule.place_changed(at(106));
+        assert!(schedule.begin(at(106)));
+        schedule.finished(at(108), Outcome::Success);
+        assert_eq!(schedule.due(), Some(Duration::from_secs(106 + 15 * 60)));
+        assert!(!schedule.begin(at(109)));
+    }
+
+    fn secs(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
+    /// A schedule of 15 minutes in `state`, after `failures` failed rounds,
+    /// with the wait of an error ending at `wait` seconds when given.
+    fn schedule_in(state: State, failures: u32, wait: Option<u64>) -> Schedule {
+        Schedule {
+            state,
+            interval: interval(15),
+            failures,
+            wait_until: wait.map(secs),
+            last_tick: None,
+        }
+    }
+
+    /// What one event at `now` seconds does to a schedule in `state` with
+    /// two failures and the wait `wait`: the next state, the count, the end
+    /// of the wait in seconds and the effect.
+    fn after(
+        state: State,
+        wait: Option<u64>,
+        now: u64,
+        event: Event,
+    ) -> (State, u32, Option<u64>, Option<Effect>) {
+        let mut schedule = schedule_in(state, 2, wait);
+        let effect = schedule.step(at(now), event);
+        let wait = schedule.wait_until.map(|w| w.as_secs());
+        (schedule.state, schedule.failures, wait, effect)
+    }
+
+    fn running(since: u64, queued: bool) -> State {
+        State::Running {
+            since: secs(since),
+            queued,
+        }
+    }
+
+    fn due(at: u64) -> State {
+        State::Due(secs(at))
+    }
+
+    fn failure(wait: Option<i64>) -> Event {
+        Event::Ended(Outcome::Failure { wait_seconds: wait })
+    }
+
+    /// A tick at 1000 s after one at 900 s, between which the boot clock
+    /// moved 100 s and the monotonic clock `monotonic` seconds.
+    fn tick_after(state: State, wait: Option<u64>, monotonic: u64) -> (State, u32, Option<Clocks>) {
+        let mut schedule = schedule_in(state, 2, wait);
+        schedule.last_tick = Some(at(900));
+        let now = Clocks {
+            boot: secs(1000),
+            monotonic: secs(900 + monotonic),
+        };
+        assert_eq!(schedule.step(now, Event::Tick), None);
+        (schedule.state, schedule.failures, schedule.last_tick)
+    }
+
+    // Each row of the table of the schedule, with the clocks at 1000 s, an
+    // interval of 15 minutes and two failed rounds before: a round asked,
+    // a change of place, no place, a new interval, a tick with and without
+    // a suspend, a poll and the end of a round each give the next state,
+    // count, end of the wait and effect of their row.
+    #[test]
+    fn each_event_of_the_schedule_gives_the_state_of_its_row() {
+        let idle = State::Idle;
+        // A round asked: at once, or at the end of the wait; while a round
+        // runs, one more is queued.
+        assert_eq!(
+            after(idle, None, 1000, Event::Asked),
+            (due(1000), 2, None, None)
+        );
+        assert_eq!(
+            after(idle, Some(1200), 1000, Event::Asked),
+            (due(1200), 2, Some(1200), None)
+        );
+        assert_eq!(
+            after(due(5000), None, 1000, Event::Asked),
+            (due(1000), 2, None, None)
+        );
+        assert_eq!(
+            after(due(5000), Some(1200), 1000, Event::Asked),
+            (due(1200), 2, Some(1200), None)
+        );
+        assert_eq!(
+            after(running(900, false), None, 1000, Event::Asked),
+            (running(900, true), 2, None, None)
+        );
+
+        // A change of place: at once, with the count and the wait ended;
+        // a round that runs is abandoned with the round queued after it.
+        for state in [idle, due(5000)] {
+            assert_eq!(
+                after(state, Some(1200), 1000, Event::PlaceChanged),
+                (due(1000), 0, None, None)
+            );
+        }
+        assert_eq!(
+            after(running(900, true), Some(1200), 1000, Event::PlaceChanged),
+            (due(1000), 0, None, Some(Effect::Abandon))
+        );
+
+        // No place, from any state.
+        for state in [idle, due(5000)] {
+            assert_eq!(
+                after(state, Some(1200), 1000, Event::NoPlace),
+                (idle, 0, None, None)
+            );
+        }
+        assert_eq!(
+            after(running(900, true), Some(1200), 1000, Event::NoPlace),
+            (idle, 0, None, Some(Effect::Abandon))
+        );
+
+        // A new interval resets the count and applies from the next wait.
+        for state in [idle, due(5000), running(900, true)] {
+            let mut schedule = schedule_in(state, 2, Some(1200));
+            assert_eq!(schedule.step(at(1000), Event::IntervalChanged(60)), None);
+            assert_eq!(schedule.state, state);
+            assert_eq!(
+                (schedule.failures, schedule.wait_until),
+                (0, Some(secs(1200)))
+            );
+            assert_eq!(schedule.interval, secs(3600));
+        }
+
+        // A tick with no suspend keeps all but its clocks.
+        for state in [idle, due(5000), running(900, false)] {
+            let kept = Clocks {
+                boot: secs(1000),
+                monotonic: secs(990),
+            };
+            assert_eq!(tick_after(state, None, 90), (state, 2, Some(kept)));
+        }
+        // A tick that sees a suspend: the count starts again; a due round
+        // comes at once, or at the end of the wait; a running round gets
+        // one queued; with no round due, none is made due.
+        let kept = Some(Clocks {
+            boot: secs(1000),
+            monotonic: secs(930),
+        });
+        assert_eq!(tick_after(idle, None, 30), (idle, 0, kept));
+        assert_eq!(tick_after(due(5000), None, 30), (due(1000), 0, kept));
+        assert_eq!(tick_after(due(5000), Some(1200), 30), (due(1200), 0, kept));
+        assert_eq!(
+            tick_after(running(900, false), None, 30),
+            (running(900, true), 0, kept)
+        );
+
+        // A poll starts a round that is due, and nothing else.
+        assert_eq!(
+            after(due(1000), None, 1000, Event::Poll),
+            (running(1000, false), 2, None, Some(Effect::Start))
+        );
+        assert_eq!(
+            after(due(1001), None, 1000, Event::Poll),
+            (due(1001), 2, None, None)
+        );
+        assert_eq!(after(idle, None, 1000, Event::Poll), (idle, 2, None, None));
+        assert_eq!(
+            after(running(900, true), None, 1000, Event::Poll),
+            (running(900, true), 2, None, None)
+        );
+
+        // The end of a round with none queued: a success makes the next
+        // round due an interval after the start of this one; a failure
+        // waits for the backoff of the new count, 40 s after a third
+        // failure, or for the wait of its error when that is longer, at
+        // most a day.
+        let success = Event::Ended(Outcome::Success);
+        assert_eq!(
+            after(running(900, false), Some(950), 1000, success),
+            (due(1800), 0, None, None)
+        );
+        assert_eq!(
+            after(running(900, false), None, 1000, failure(None)),
+            (due(1040), 3, None, None)
+        );
+        assert_eq!(
+            after(running(900, false), None, 1000, failure(Some(20))),
+            (due(1040), 3, Some(1020), None)
+        );
+        assert_eq!(
+            after(running(900, false), None, 1000, failure(Some(120))),
+            (due(1120), 3, Some(1120), None)
+        );
+        assert_eq!(
+            after(running(900, false), None, 1000, failure(Some(5 * 86400))),
+            (due(87400), 3, Some(87400), None)
+        );
+        // With a round queued: at once after a success; after a failure at
+        // once or at the end of its wait, never after the backoff.
+        assert_eq!(
+            after(running(900, true), Some(950), 1000, success),
+            (due(1000), 0, None, None)
+        );
+        assert_eq!(
+            after(running(900, true), None, 1000, failure(None)),
+            (due(1000), 3, None, None)
+        );
+        assert_eq!(
+            after(running(900, true), None, 1000, failure(Some(120))),
+            (due(1120), 3, Some(1120), None)
+        );
+
+        // The end of a round with none running changes nothing.
+        for state in [idle, due(5000)] {
+            for event in [success, failure(None), failure(Some(120))] {
+                assert_eq!(
+                    after(state, Some(1200), 1000, event),
+                    (state, 2, Some(1200), None)
+                );
+            }
+        }
+    }
+
+    // Each forbidden move of the schedule, tried from every state where it
+    // could happen: a poll while a round runs starts none; a round asked, a
+    // resume and a new interval during the wait of an error give no due
+    // time before its end, and a new interval moves neither the due time
+    // nor the wait; the end of a round in Idle or Due changes nothing;
+    // every end of a running round leaves a round due; a tick that sees a
+    // suspend in Idle leaves Idle; no place while a round runs, with one
+    // queued, gives Idle with none queued.
+    #[test]
+    fn no_event_makes_a_forbidden_move_of_the_schedule() {
+        let states = [
+            State::Idle,
+            due(1200),
+            due(5000),
+            running(900, false),
+            running(900, true),
+        ];
+        let events = [
+            Event::Asked,
+            Event::NoPlace,
+            Event::IntervalChanged(5),
+            Event::IntervalChanged(120),
+            Event::Poll,
+            Event::Ended(Outcome::Success),
+            failure(None),
+            failure(Some(60)),
+        ];
+        for state in states {
+            for event in events {
+                let (next, count, wait, effect) = after(state, Some(1200), 1000, event);
+                let context = format!("{state:?} {event:?}");
+                if let State::Due(at) = next {
+                    assert!(wait.is_none_or(|w| at >= secs(w)), "{context}");
+                    if !matches!(event, Event::Ended(_)) {
+                        assert!(at >= secs(1200), "{context}");
+                    }
+                }
+                if matches!(state, State::Running { .. }) {
+                    assert_ne!(effect, Some(Effect::Start), "{context}");
+                    if matches!(event, Event::Ended(_)) {
+                        assert!(matches!(next, State::Due(_)), "{context}");
+                    }
+                }
+                if matches!(state, State::Idle | State::Due(_)) && matches!(event, Event::Ended(_))
+                {
+                    assert_eq!((next, count, wait), (state, 2, Some(1200)), "{context}");
+                }
+                if let Event::IntervalChanged(_) = event {
+                    assert_eq!((next, wait), (state, Some(1200)), "{context}");
+                }
+                if event == Event::NoPlace {
+                    assert_eq!(next, State::Idle, "{context}");
+                }
+            }
+            // A resume during the wait.
+            let (next, _, _) = tick_after(state, Some(1200), 30);
+            if let State::Due(at) = next {
+                assert!(at >= secs(1200), "{state:?} resumed");
+            }
+        }
+        let (resumed, _, _) = tick_after(State::Idle, None, 30);
+        assert_eq!(resumed, State::Idle);
+    }
+
+    /// A schedule of 15 minutes whose wait of an error ends at `wait`
+    /// seconds, with its round due then; none with no wait.
+    fn waiting(wait: Option<u64>) -> Schedule {
+        schedule_in(wait.map_or(State::Idle, due), 1, wait)
+    }
+
+    fn facts(from_another_provider: bool, cache_held: bool, alert_wait_runs: bool) -> PauseEvent {
+        PauseEvent::Poll(PollFacts {
+            from_another_provider,
+            cache_held,
+            alert_wait_runs,
+        })
+    }
+
+    /// What one event at `now` seconds does to the pause, with the
+    /// forecast's wait ending at `wait` seconds.
+    fn pause_after(
+        pause: Pause,
+        wait: Option<u64>,
+        now: u64,
+        event: PauseEvent,
+    ) -> (Pause, Option<PauseEffect>) {
+        pause.step(&waiting(wait), secs(now), event)
+    }
+
+    fn paused(at: u64) -> Pause {
+        Pause::Paused(secs(at))
+    }
+
+    /// Every fact of a poll, both ways.
+    fn all_facts() -> Vec<PauseEvent> {
+        let mut all = Vec::new();
+        for other in [false, true] {
+            for held in [false, true] {
+                for alert_wait in [false, true] {
+                    all.push(facts(other, held, alert_wait));
+                }
+            }
+        }
+        all
+    }
+
+    // Each row of the table of the rounds of the alerts alone, with an
+    // interval of 15 minutes and the clocks at 1000 s: the end of a
+    // forecast with and without a wait, a poll with each of its facts, the
+    // switch that gives the place alerts with and without the forecast's
+    // wait, another change of the alert provider and a change of place
+    // each give the next state, the effect and the due time of their row.
+    #[test]
+    fn each_event_of_the_pause_gives_the_state_of_its_row() {
+        let no = Pause::NoPause;
+        let ended = |with_wait| PauseEvent::ForecastEnded {
+            started: secs(500),
+            with_wait,
+        };
+        for pause in [no, paused(700)] {
+            assert_eq!(
+                pause_after(pause, Some(1300), 1000, ended(true)),
+                (paused(1400), None)
+            );
+            assert_eq!(pause_after(pause, None, 1000, ended(false)), (no, None));
+        }
+
+        // The forecast's wait is over: the round of the schedule asks the
+        // alerts, and the pause ends whatever the facts.
+        for poll in all_facts() {
+            assert_eq!(pause_after(paused(900), None, 1000, poll), (no, None));
+            assert_eq!(pause_after(paused(900), Some(1000), 1000, poll), (no, None));
+            assert_eq!(pause_after(no, Some(2000), 1000, poll), (no, None));
+        }
+        // The wait runs and the round is not yet due.
+        for poll in all_facts() {
+            assert_eq!(
+                pause_after(paused(1100), Some(2000), 1000, poll),
+                (paused(1100), None)
+            );
+        }
+        let start = Some(PauseEffect::StartAlertsAlone);
+        assert_eq!(
+            pause_after(paused(1000), Some(2000), 1000, facts(true, false, false)),
+            (paused(1900), start)
+        );
+        for held in [false, true] {
+            assert_eq!(
+                pause_after(paused(1000), Some(2000), 1000, facts(true, held, true)),
+                (paused(1900), None)
+            );
+        }
+        for held in [false, true] {
+            for alert_wait in [false, true] {
+                let poll = facts(false, held, alert_wait);
+                assert_eq!(
+                    pause_after(paused(1000), Some(2000), 1000, poll),
+                    (paused(1000), None)
+                );
+            }
+        }
+        assert_eq!(
+            pause_after(paused(1000), Some(2000), 1000, facts(true, true, false)),
+            (paused(1000), None)
+        );
+
+        for pause in [no, paused(5000)] {
+            let given = PauseEvent::AlertsGiven;
+            assert_eq!(
+                pause_after(pause, Some(2000), 1000, given),
+                (paused(1000), None)
+            );
+            assert_eq!(pause_after(pause, None, 1000, given), (no, None));
+            assert_eq!(pause_after(pause, Some(1000), 1000, given), (no, None));
+            for event in [PauseEvent::AlertProviderChanged, PauseEvent::PlaceChanged] {
+                assert_eq!(pause_after(pause, Some(2000), 1000, event), (no, None));
+            }
+        }
+
+        // The due time for the wake-up: only while the wait runs and the
+        // alerts come from another provider.
+        let schedule = waiting(Some(2000));
+        assert_eq!(
+            paused(1500).due(&schedule, secs(1000), true),
+            Some(secs(1500))
+        );
+        assert_eq!(paused(1500).due(&schedule, secs(1000), false), None);
+        assert_eq!(paused(1500).due(&schedule, secs(2000), true), None);
+        assert_eq!(no.due(&schedule, secs(1000), true), None);
+    }
+
+    // Each forbidden move of the pause. After a poll in which the
+    // forecast's wait is over, or in which the wait of an alert error runs,
+    // also with a job that holds the cache, no due time is left at or
+    // before now. Only the end of a forecast with a wait and the switch
+    // during the wait leave NoPause. The end of the wait is read from the
+    // schedule alone: a round that the schedule ends with no wait ends the
+    // pause at the next poll. With the alerts from the forecast's own
+    // provider, no round of the alerts alone starts.
+    #[test]
+    fn no_event_makes_a_forbidden_move_of_the_pause() {
+        for wait in [None, Some(900), Some(1000), Some(2000)] {
+            let schedule = waiting(wait);
+            for poll in all_facts() {
+                let PauseEvent::Poll(fact) = poll else {
+                    unreachable!()
+                };
+                for at in [500, 1000] {
+                    let (next, effect) = paused(at).step(&schedule, secs(1000), poll);
+                    let due = next.due(&schedule, secs(1000), fact.from_another_provider);
+                    let context = format!("{wait:?} {at} {fact:?}");
+                    if !schedule.waits(secs(1000)) || fact.alert_wait_runs {
+                        assert!(due.is_none_or(|due| due > secs(1000)), "{context}");
+                    }
+                    if !fact.from_another_provider {
+                        assert_eq!(effect, None, "{context}");
+                    }
+                }
+            }
+        }
+
+        let mut events = all_facts();
+        events.extend([
+            PauseEvent::ForecastEnded {
+                started: secs(500),
+                with_wait: false,
+            },
+            PauseEvent::AlertsGiven,
+            PauseEvent::AlertProviderChanged,
+            PauseEvent::PlaceChanged,
+        ]);
+        for event in events {
+            for wait in [None, Some(2000)] {
+                let (next, effect) = pause_after(Pause::NoPause, wait, 1000, event);
+                let allowed = event == PauseEvent::AlertsGiven && wait.is_some();
+                if !allowed {
+                    assert_eq!((next, effect), (Pause::NoPause, None), "{event:?} {wait:?}");
+                }
+            }
+        }
+
+        // The forecast of a round fails with a wait, and the schedule then
+        // ends that round with no wait, as it does for a lost job: the
+        // pause ends at the next poll with the schedule's wait, though an
+        // interval has not passed.
+        let mut schedule = schedule_in(running(1000, false), 0, None);
+        let ended = PauseEvent::ForecastEnded {
+            started: secs(1000),
+            with_wait: true,
+        };
+        let (pause, _) = Pause::NoPause.step(&schedule, secs(1001), ended);
+        assert_eq!(pause, paused(1900));
+        let lost = Event::Ended(Outcome::Failure { wait_seconds: None });
+        schedule.step(at(1002), lost);
+        assert!(!schedule.waits(secs(1003)));
+        let poll = facts(true, false, false);
+        assert_eq!(
+            pause.step(&schedule, secs(1003), poll),
+            (Pause::NoPause, None)
+        );
+        assert_eq!(pause.due(&schedule, secs(1003), true), None);
     }
 }

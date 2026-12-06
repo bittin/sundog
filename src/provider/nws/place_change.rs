@@ -142,7 +142,7 @@ fn a_new_place_drops_the_round_that_was_running() {
     assert!(refresh.kept(LEADVILLE[0].0).is_some());
     let files = files_in(&folder);
     assert!(!files.is_empty());
-    let due = refresh.due();
+    let due = refresh.due(at(3));
 
     release.send(()).unwrap();
     let late = held.join().unwrap();
@@ -154,6 +154,6 @@ fn a_new_place_drops_the_round_that_was_running() {
     assert!(refresh.kept(LEADVILLE[0].0).is_some());
     assert_eq!(files_in(&folder), files);
     assert_eq!(refresh.failures(), 0);
-    assert_eq!(refresh.due(), due);
+    assert_eq!(refresh.due(at(3)), due);
     assert!(refresh.idle());
 }

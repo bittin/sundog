@@ -629,7 +629,7 @@ fn a_timeout_of_the_first_point_request_fails_the_round_and_writes_nothing() {
     let settings = refresh.settings().unwrap();
     assert_eq!(places::provider(settings), None);
     assert_eq!(places::area_asks(settings), ["39.74,-104.99"]);
-    assert!(refresh.due().is_some());
+    assert!(refresh.due(at(0)).is_some());
 }
 
 // Denver at the other provider with its area not known: its check is a

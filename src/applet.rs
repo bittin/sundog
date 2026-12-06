@@ -29,7 +29,7 @@ use crate::places;
 use crate::popup::{self, ForecastView, Page};
 use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
-use crate::schedule::{Clocks, TICK};
+use crate::schedule::{Clocks, TICK, WakeEvent, WakeUp};
 use crate::settings::{self as page, SettingsPage, SettingsView};
 use crate::system::{PANEL_CLOCK_ID, PanelClock, System};
 use crate::time::Time;
@@ -196,9 +196,13 @@ pub struct Sundog {
     bound: Option<Size>,
     /// The forecast and the state of its refresh.
     refresh: Refresh,
-    /// The boot time for which a wake-up is already set, so that each due
-    /// round gets one wake-up, not one per message.
-    wake_at: Option<Duration>,
+    /// The wake-up for the time at which the refresh says that the next
+    /// round is due, so that each due round gets one wake-up, not one per
+    /// message, and a due time that a poll could not start wakes nothing.
+    wake: WakeUp,
+    /// The boot and monotonic clocks that the refresh and the wake-up read;
+    /// the tests set clocks of their own, to put a due time in the past.
+    clocks: fn() -> Clocks,
     /// The popup, while it is open. There is at most one.
     popup: Option<OpenPopup>,
     /// The forecast page of the open popup, computed when it opens and again
@@ -383,8 +387,9 @@ pub enum Message {
     /// The clocks are read every 30 s, to see a resume and to update the
     /// age of the data.
     Tick,
-    /// The time set for the next round has come.
-    Wake,
+    /// The sleep with this number, set for the time of the next round,
+    /// ended.
+    Wake(u64),
     /// The button was pressed, at this rectangle in the window. A press
     /// opens the popup when it is closed and closes it when it is open.
     Pressed(Rectangle),
@@ -784,7 +789,8 @@ impl Sundog {
             panel,
             bound: None,
             refresh,
-            wake_at: None,
+            wake: WakeUp::default(),
+            clocks: Clocks::read,
             popup: None,
             open_at_start: None,
             button: Rectangle::default(),
@@ -976,7 +982,7 @@ impl Sundog {
             }
             Message::Done(done) => {
                 let from_disk = done.is_load();
-                let job = self.refresh.finished(*done, Clocks::read());
+                let job = self.refresh.finished(*done, (self.clocks)());
                 // The end of a job is the only way a new alert list is held.
                 // One that comes while the popup is open is shown to the
                 // user at once, so its alerts are read now; else an alert
@@ -1029,16 +1035,16 @@ impl Sundog {
                 return cosmic::task::batch([named, self.after(job)]);
             }
             Message::Lost(id) => {
-                let job = self.refresh.lost(id, Clocks::read());
+                let job = self.refresh.lost(id, (self.clocks)());
                 return self.after(job);
             }
             Message::Tick => {
-                let job = self.refresh.tick(Clocks::read());
+                let job = self.refresh.tick((self.clocks)());
                 return self.after(job);
             }
-            Message::Wake => {
-                self.wake_at = None;
-                let job = self.refresh.poll(Clocks::read());
+            Message::Wake(number) => {
+                self.wake.step(WakeEvent::Ended(number));
+                let job = self.refresh.poll((self.clocks)());
                 return self.after(job);
             }
             Message::Bounds(bound) => self.bound = bound,
@@ -1293,7 +1299,7 @@ impl Sundog {
         // closes when a change from anywhere alters or removes that row.
         self.settings_page
             .follow_list(&places::my_places(&settings));
-        self.refresh.settings_changed(settings, Clocks::read())
+        self.refresh.settings_changed(settings, (self.clocks)())
     }
 
     /// What the panel button shows at `now`, with the system's zone for a
@@ -1545,7 +1551,7 @@ impl Sundog {
     fn restore_defaults(&mut self) -> Task<Message> {
         let defaults = Settings::default();
         self.keep_in_watched(|_| defaults.clone());
-        let (job, viewed_change) = self.refresh.restore(defaults, Clocks::read());
+        let (job, viewed_change) = self.refresh.restore(defaults, (self.clocks)());
         // The empty set is not written: its file is removed instead.
         self.viewed_sent = viewed_change;
         self.settings_page.restored();
@@ -1733,8 +1739,8 @@ impl Sundog {
     }
 
     /// The tasks that follow a change of the refresh: the job it handed
-    /// back, run on a thread of its own, and a wake-up at the time of the
-    /// next round when that time has changed.
+    /// back, run on a thread of its own, and the sleep until the time of
+    /// the next round that the wake-up asks for, if any.
     fn after(&mut self, job: Option<Job>) -> Task<Message> {
         let mut tasks: Vec<cosmic::Task<Message>> = Vec::new();
         if let Some(job) = job {
@@ -1746,19 +1752,16 @@ impl Sundog {
                 }
             }));
         }
-        let due = self.refresh.due();
-        if due != self.wake_at {
-            self.wake_at = due;
-            if let Some(due) = due {
-                // The sleep runs on the monotonic clock, which stops during a
-                // suspend; the tick every 30 s catches a round that came due
-                // while the system slept.
-                let wait = due.saturating_sub(Clocks::read().boot);
-                tasks.push(cosmic::task::future(async move {
-                    tokio::time::sleep(wait).await;
-                    Message::Wake
-                }));
-            }
+        let now = (self.clocks)();
+        let due = self.refresh.due(now);
+        if let Some(sleep) = self.wake.step(WakeEvent::Due { due, now: now.boot }) {
+            // The sleep runs on the monotonic clock, which stops during a
+            // suspend; the tick every 30 s catches a round that came due
+            // while the system slept.
+            tasks.push(cosmic::task::future(async move {
+                tokio::time::sleep(sleep.length).await;
+                Message::Wake(sleep.number)
+            }));
         }
         cosmic::task::batch(tasks)
     }
@@ -2000,6 +2003,8 @@ mod source_line_tests;
 mod source_tests;
 #[cfg(test)]
 mod spacing_tests;
+#[cfg(test)]
+mod wake_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2115,7 +2120,7 @@ mod tests {
             let messages = [
                 Message::Done(Box::new(done)),
                 Message::Tick,
-                Message::Wake,
+                Message::Wake(1),
                 Message::Settings(celsius),
                 Message::Pressed(button()),
             ];
@@ -2296,7 +2301,7 @@ mod tests {
     #[test]
     fn a_press_toggles_the_popup_and_each_close_leaves_it_closed() {
         let mut applet = idle_applet(Anchor::Top);
-        let due = applet.refresh.due();
+        let due = applet.refresh.due(Clocks::read());
         let press = |applet: &mut Sundog| {
             let _ = applet.update(Message::Pressed(button()));
             applet.popup
@@ -2336,7 +2341,7 @@ mod tests {
         assert_eq!(applet.popup.unwrap().page, Page::Forecast);
 
         assert!(applet.refresh.idle(), "a popup action started a round");
-        assert_eq!(applet.refresh.due(), due);
+        assert_eq!(applet.refresh.due(Clocks::read()), due);
     }
 
     // The menu holds `Settings` and then `About Sundog`, and each shows

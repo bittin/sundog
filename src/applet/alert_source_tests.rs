@@ -18,12 +18,12 @@ use std::collections::BTreeSet;
 /// The provider that has alerts and a forecast for US places alone.
 const US: &str = SOURCES[0];
 /// The provider that has a forecast everywhere and no alerts.
-const OTHER: &str = SOURCES[1];
+pub(super) const OTHER: &str = SOURCES[1];
 
 /// The recorded answer of one alert, a Freeze Warning, and of a 503 that
 /// asks for a pause with `Retry-After`, and a request that never ends.
-const ONE_ALERT: &str = "alerts/live/dallas-one";
-const UNAVAILABLE: &str = "alerts/hand/unavailable-503";
+pub(super) const ONE_ALERT: &str = "alerts/live/dallas-one";
+pub(super) const UNAVAILABLE: &str = "alerts/hand/unavailable-503";
 const TIMEOUT: &str = "alerts/hand/timeout";
 
 fn area(text: &str) -> Area {
@@ -51,7 +51,7 @@ fn error_of(value: &serde_json::Value) -> Option<ProviderError> {
 }
 
 /// The time of a recorded answer, from its `Date` header.
-fn dated(file: &str) -> i64 {
+pub(super) fn dated(file: &str) -> i64 {
     parse_http_date(&recorded(file).meta["date"])
         .unwrap()
         .unix()
@@ -65,7 +65,7 @@ fn alert_time() -> Time {
 
 /// The request of the recorded forecast of Denver of the provider without
 /// alerts, with that answer.
-fn other_forecast() -> (String, &'static str) {
+pub(super) fn other_forecast() -> (String, &'static str) {
     let file = "om/denver/forecast";
     (recorded(file).meta["url"].clone(), file)
 }
@@ -223,7 +223,7 @@ impl crate::http::Transport for Shared {
 
 /// The applet over the recorded answers of `pairs`, with its cache files
 /// in `folder` when one is given, at the time of the answer with one alert.
-fn applet_over(
+pub(super) fn applet_over(
     pairs: &[(&str, &str)],
     folder: Option<std::path::PathBuf>,
 ) -> (Sundog, Arc<Scenario>) {
@@ -258,7 +258,12 @@ fn entry(
 
 /// Settings with Denver current at `source` and `area`, any `others`
 /// after it, and the switch for the alerts of other providers at `switch`.
-fn denver(source: Option<&str>, area: Area, switch: bool, others: Vec<PlaceEntry>) -> Settings {
+pub(super) fn denver(
+    source: Option<&str>,
+    area: Area,
+    switch: bool,
+    others: Vec<PlaceEntry>,
+) -> Settings {
     let mut places = vec![entry("Denver, CO", 39.74, -104.99, source, area)];
     places.extend(others);
     Settings {
@@ -356,16 +361,72 @@ fn a_pause_of_the_forecast_does_not_hold_back_the_alerts_of_another_provider() {
     assert_eq!(refresh.alerts().unwrap().alerts.len(), 1);
 
     let interval = 5 * 60;
+    let schedule = |refresh: &Refresh| {
+        let schedule = refresh.schedule();
+        (schedule.state(), schedule.failures(), schedule.wait_until())
+    };
+    let before = schedule(refresh);
     let job = refresh.tick(at(interval));
     assert!(job.is_some());
     drive(refresh, job, interval, wall);
     assert_eq!(asked_after(&scenario, 2), [DENVER_ALERTS.0]);
     assert_eq!(refresh.failures(), 1);
+    assert_eq!(
+        schedule(refresh),
+        before,
+        "the round of the alerts alone moved the schedule"
+    );
     assert!(matches!(
         refresh.error(),
         Some(ProviderError::Service { .. })
     ));
     assert!(refresh.alert_error().is_none());
+}
+
+// The forecast of the other provider and the US alerts both answer 503
+// with `Retry-After` 300 s after their date, and the round ends 8 s after
+// it started, so both waits end at 308 s. The round of the alerts alone
+// that comes due at 300 s, with the interval of 5 minutes, makes no
+// request while the wait of the alert error runs, and moves on to the
+// next interval: after each poll from 8 s on, the due time of the refresh
+// is later than now, until the round of the schedule starts at 308 s.
+#[test]
+fn the_wait_of_an_alert_error_leaves_no_due_time_in_the_past() {
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), UNAVAILABLE),
+        (DENVER_ALERTS.0, UNAVAILABLE),
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let wall = dated(UNAVAILABLE);
+    let refresh = &mut applet.refresh;
+    let settings = Settings {
+        refresh_minutes: 5,
+        ..denver(Some(OTHER), Area::Inside, true, vec![])
+    };
+    let load = refresh.settings_changed(settings, at(0));
+    let now = Time::from_unix(wall);
+    let round = refresh.finished(load.unwrap().run_at(now), at(0));
+    let alerts = refresh.finished(round.unwrap().run_at(now), at(0));
+    assert!(
+        refresh
+            .finished(alerts.unwrap().run_at(now), at(8))
+            .is_none()
+    );
+    assert_eq!(scenario.urls(), [forecast.0.as_str(), DENVER_ALERTS.0]);
+    assert!(refresh.alert_error().is_some());
+
+    for second in 8..308 {
+        assert!(refresh.poll(at(second)).is_none(), "a job at {second} s");
+        let due = refresh.due(at(second)).expect("a round is due");
+        assert!(
+            due > Duration::from_secs(second),
+            "due at {due:?} after a poll at {second} s"
+        );
+    }
+    let job = refresh.poll(at(308)).expect("the round of the schedule");
+    let _ = job.run_at(now);
+    assert_eq!(asked_after(&scenario, 2), [forecast.0.as_str()]);
 }
 
 // After a round that showed the Freeze Warning, the alert request of the

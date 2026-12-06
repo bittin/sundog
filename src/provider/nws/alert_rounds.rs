@@ -265,7 +265,7 @@ fn the_result_of_the_round_is_that_of_the_forecast() {
     assert_eq!(refresh.error(), None);
     assert_eq!(refresh.failures(), 0);
     assert_eq!(refresh.alert_error().unwrap().kind(), "service");
-    assert_eq!(refresh.due(), Some(Duration::from_secs(900)));
+    assert_eq!(refresh.due(at(0)), Some(Duration::from_secs(900)));
 }
 
 // With the alert request held, the end of the forecast already puts the
