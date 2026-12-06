@@ -21,9 +21,9 @@ pub use alerts::{AlertEffect, AlertEvent, AlertsFrom, PlaceAlerts, Unsupported};
 mod data;
 pub use data::{Data, DataEffect, DataEvent};
 mod jobs;
+pub use jobs::Abandon;
 use jobs::{
-    Abandon, CheckEffect, CheckEvent, Checks, Due, Kind, RoundEnd, Slot, SlotEffect, SlotEvent,
-    Start,
+    CheckEffect, CheckEvent, Checks, Due, Kind, RoundEnd, Slot, SlotEffect, SlotEvent, Start,
 };
 
 use crate::cache::{self, MemoryCache};
@@ -186,8 +186,16 @@ impl Job {
             alerts_number,
             abandoned,
         } = self;
+        // The job's copies of the cache files carry its flag, so that a
+        // read at start abandoned by a change of place removes nothing.
+        let disk = |index: usize| {
+            disks
+                .get(index)
+                .cloned()
+                .flatten()
+                .map(|d| d.in_job(&abandoned))
+        };
         let abandoned = abandoned.flag();
-        let disk = |index: usize| disks.get(index).cloned().flatten();
         let ran = catch_unwind(AssertUnwindSafe(|| match work {
             Work::Load => match provider {
                 Some(index) => {
