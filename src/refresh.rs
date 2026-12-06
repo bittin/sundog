@@ -72,6 +72,10 @@ pub struct Job {
     /// The job's number, which its result carries back, so that the result
     /// of an abandoned job is known when it arrives.
     id: u64,
+    /// The number of the alert provider of the place when the job was
+    /// made, which its result carries back: alerts that come back with
+    /// another number are of an earlier place or provider.
+    alerts_number: u64,
     /// Set when the place, or the alert provider of an alert request,
     /// changed while the job ran. The job then writes none of its answers
     /// to disk; its requests may still be open, and are left to end.
@@ -106,6 +110,7 @@ impl std::fmt::Debug for Job {
 #[derive(Clone, Debug)]
 pub struct Done {
     id: u64,
+    alerts_number: u64,
     place: Place,
     cache: MemoryCache,
     given: Given,
@@ -178,6 +183,7 @@ impl Job {
             place,
             mut cache,
             id,
+            alerts_number,
             abandoned,
         } = self;
         let abandoned = abandoned.flag();
@@ -255,6 +261,7 @@ impl Job {
         match ran {
             Ok(given) => Done {
                 id,
+                alerts_number,
                 place,
                 cache,
                 given,
@@ -268,6 +275,7 @@ impl Job {
                 let internal = || ProviderError::Data("internal error".to_owned());
                 Done {
                     id,
+                    alerts_number,
                     place,
                     cache: MemoryCache::new(),
                     given: match work {
@@ -431,16 +439,14 @@ pub struct Refresh {
     /// Whether the settings were read and give a place, with the model and
     /// the error of the last round. Only `Data::step` changes it.
     data: Data,
-    /// The alert list of the last alert answer that read, for the
-    /// configured place.
-    alerts: Option<AlertList>,
-    /// The error of the last alert request, when it failed. It fails no
-    /// round: the forecast alone decides how a round ended.
-    alert_error: Option<ProviderError>,
-    /// The boot time until which no alert request is made, because an
-    /// alert error asked for that wait. It is kept apart from the
-    /// schedule's wait, so that the rounds still ask for the forecast.
-    alert_wait_until: Option<Duration>,
+    /// Whether the place gets alerts, with the alert list, the alert error
+    /// and its wait. Only `PlaceAlerts::step` changes it. An alert error
+    /// fails no round, and its wait holds back the alert requests alone,
+    /// so that the rounds still ask for the forecast.
+    alerts: PlaceAlerts,
+    /// The number of the alert provider of the current place, which each
+    /// job carries from its start; the steps of `alerts` raise it.
+    alerts_number: u64,
     /// The plan of the rounds that ask the alerts alone while the
     /// forecast's service asked for a pause.
     pause: Pause,
@@ -490,9 +496,8 @@ impl Refresh {
             schedule: Schedule::new(crate::config::DEFAULT_REFRESH_MINUTES),
             slot: Slot::default(),
             data: Data::NotStarted,
-            alerts: None,
-            alert_error: None,
-            alert_wait_until: None,
+            alerts: PlaceAlerts::NoPlace,
+            alerts_number: 0,
             pause: Pause::NoPause,
             last_job: 0,
             viewed: Viewed::default(),
@@ -506,7 +511,7 @@ impl Refresh {
     /// The alert list of the configured place, active alerts or not, when
     /// an alert answer has read for it.
     pub fn alerts(&self) -> Option<&AlertList> {
-        self.alerts.as_ref()
+        self.alerts.list()
     }
 
     /// The alerts to show at `now`: the active ones, in the order in which
@@ -517,33 +522,86 @@ impl Refresh {
     // the tests read this, so it is not built into the applet.
     #[cfg(test)]
     pub fn active_alerts(&self, now: Time) -> Vec<&Alert> {
-        self.alerts
-            .as_ref()
-            .map_or(Vec::new(), |list| list.active(now))
+        self.alerts().map_or(Vec::new(), |list| list.active(now))
     }
 
-    /// Holds `alerts` and `error` as the alert list and the alert error, as
-    /// the end of a round would, so that a test of what shows them needs no
-    /// round.
+    /// Holds `alerts` and then `error` as the end of an alert request of
+    /// the current place would, through the same steps, so that a test of
+    /// what shows them needs no round. A place without alerts takes
+    /// neither, as it would take no answer.
     #[cfg(test)]
     pub fn hold_alerts(&mut self, alerts: Option<AlertList>, error: Option<ProviderError>) {
-        match alerts {
-            Some(list) => self.hold_list(list),
-            None => self.alerts = None,
+        // The one provider of most tests gives no alerts, so their place
+        // has no alert provider; the test stands for a place that has one.
+        if self.alerts == PlaceAlerts::NoAlertProvider {
+            let to = AlertsFrom::Provider(0);
+            self.alerts_step(AlertEvent::ProviderChanged { to, switch: false });
         }
-        self.alert_error = error;
+        let number = self.alerts_number;
+        if let Some(list) = alerts {
+            self.alerts_step(AlertEvent::Answer { number, list });
+        }
+        if let Some(error) = error {
+            let wait = None;
+            self.alerts_step(AlertEvent::Error {
+                number,
+                error,
+                wait,
+            });
+        }
     }
 
-    /// Holds a new alert list of the configured place, and drops from the
-    /// read alerts the IDs of this place that the list no longer holds.
-    fn hold_list(&mut self, list: AlertList) {
-        if let Some(place) = self.place() {
+    /// The state of the alerts of the current place.
+    pub fn place_alerts(&self) -> &PlaceAlerts {
+        &self.alerts
+    }
+
+    /// Hands one event to the state of the alerts, and gives its effect. A
+    /// new list makes the read alerts drop the IDs of this place that the
+    /// list no longer holds.
+    fn alerts_step(&mut self, event: AlertEvent) -> Option<AlertEffect> {
+        let (alerts, effect) =
+            std::mem::take(&mut self.alerts).step(event, &mut self.alerts_number);
+        self.alerts = alerts;
+        if effect == Some(AlertEffect::Listed)
+            && let (Some(place), Some(list)) = (self.place(), self.alerts.list())
+        {
             let ids: Vec<&str> = list.alerts.iter().map(|a| a.id.as_str()).collect();
             if self.viewed.list(&place.text, &ids) {
                 self.viewed_changes += 1;
             }
         }
-        self.alerts = Some(list);
+        effect
+    }
+
+    /// Where the alerts of the current place come from, by its settings:
+    /// none of it with no place.
+    fn alerts_from(&self) -> Option<AlertsFrom> {
+        if !self.data.has_place() {
+            return None;
+        }
+        Some(self.alerts_from_settings(&self.settings))
+    }
+
+    /// Where the alerts of the current place of `settings` come from.
+    fn alerts_from_settings(&self, settings: &Settings) -> AlertsFrom {
+        let with_others = settings.alerts_with_other_sources;
+        let entry = places::current_entry(settings);
+        let (source, area) = entry.map_or((None, Area::Unknown), |e| (e.source, e.area));
+        let index = self
+            .providers
+            .alerts_of(source.as_deref(), area, with_others);
+        let from = self
+            .providers
+            .alert_source(source.as_deref(), area, with_others);
+        match (index, from.unsupported, from.tooltip_line) {
+            (Some(index), ..) => AlertsFrom::Provider(index),
+            (None, Some(statement), Some(tooltip_line)) => AlertsFrom::NotSupported(Unsupported {
+                statement,
+                tooltip_line,
+            }),
+            _ => AlertsFrom::NoForecast,
+        }
     }
 
     /// The alerts whose full statement the user opened.
@@ -567,7 +625,7 @@ impl Refresh {
     /// counts; it is then read, kept with that place. Gives whether the
     /// set changed.
     pub fn statement_opened(&mut self, id: &str, now: Time) -> bool {
-        let (Some(place), Some(list)) = (self.place(), &self.alerts) else {
+        let (Some(place), Some(list)) = (self.place(), self.alerts.list()) else {
             return false;
         };
         if !list.active(now).iter().any(|alert| alert.id == id) {
@@ -582,7 +640,7 @@ impl Refresh {
 
     /// The error of the last alert request, when it failed.
     pub fn alert_error(&self) -> Option<&ProviderError> {
-        self.alert_error.as_ref()
+        self.alerts.error()
     }
 
     /// The settings, once they have been read.
@@ -656,38 +714,44 @@ impl Refresh {
         }
     }
 
-    /// Where the alerts of the current place come from, for the popup:
-    /// none of it with no place. It follows the settings at once, so a
-    /// toggle of the switch or a new area shows before any round ends.
+    /// Where the alerts of the current place come from, for the popup: the
+    /// provider that gives them, and the statement of a place without
+    /// alerts, which comes from the state of the alerts alone, so that the
+    /// panel and the popup cannot decide it apart.
     pub fn alert_source(&self) -> crate::provider::AlertSource {
-        if !self.data.has_place() {
-            return Default::default();
-        }
-        let with_others = self.setting(|s| s.alerts_with_other_sources);
-        match self.current_entry() {
-            Some(entry) => {
-                self.providers
-                    .alert_source(entry.source.as_deref(), entry.area, with_others)
-            }
-            None => self
-                .providers
-                .alert_source(None, Area::Unknown, with_others),
+        let provider = match self.alerts_from() {
+            Some(AlertsFrom::Provider(index)) => Some(self.providers.all()[index].identity()),
+            _ => None,
+        };
+        let unsupported = self.alerts.unsupported();
+        crate::provider::AlertSource {
+            provider,
+            unsupported: unsupported.map(|u| u.statement.clone()),
+            tooltip_line: unsupported.map(|u| u.tooltip_line.clone()),
         }
     }
 
-    /// The alert provider of the current place changed while the place and
-    /// its forecast provider stayed: as on a change of place, the alerts,
-    /// their error and its wait belonged to the old one, and an alert
-    /// answer of the old one that comes later is dropped and written
-    /// nowhere.
-    fn alert_provider_changed(&mut self) {
-        self.alerts = None;
-        self.alert_error = None;
-        self.alert_wait_until = None;
-        let effects = self
-            .slot
-            .step(SlotEvent::AlertProviderChanged, &mut self.last_job);
-        debug_assert!(effects.is_empty());
+    /// The alert provider of the current place may have changed while the
+    /// place and its forecast provider stayed, from `before`: the switch
+    /// that lends US alerts to other sources, when `switch` is set, or an
+    /// answer of the area. A change drops the alerts, their error and its
+    /// wait, which belonged to the old provider, and the alert request in
+    /// flight is abandoned, so that its answer is written nowhere. Gives
+    /// whether the switch gave the place alerts to ask at once.
+    fn alert_provider_changed(&mut self, before: Option<AlertsFrom>, switch: bool) -> bool {
+        let Some(to) = self.alerts_from().filter(|to| Some(to) != before.as_ref()) else {
+            return false;
+        };
+        match self.alerts_step(AlertEvent::ProviderChanged { to, switch }) {
+            Some(AlertEffect::ProviderChanged { ask }) => {
+                let effects = self
+                    .slot
+                    .step(SlotEvent::AlertProviderChanged, &mut self.last_job);
+                debug_assert!(effects.is_empty());
+                ask
+            }
+            _ => false,
+        }
     }
 
     /// The entry of the current place in the list, as the settings hold it.
@@ -838,7 +902,7 @@ impl Refresh {
         let started = self.data.started();
         let old_place = self.place();
         let old_provider = self.current_provider();
-        let old_alert_provider = self.current_alert_provider();
+        let old_alerts = self.alerts_from();
         let old_minutes = self.settings().map(|s| s.refresh_minutes);
         self.settings = settings;
         if old_minutes != Some(self.settings.refresh_minutes) {
@@ -860,7 +924,23 @@ impl Refresh {
                 same: started && same_text && self.current_provider() == old_provider,
             }
         };
-        match self.data_step(event) {
+        let effect = self.data_step(event);
+        // No place, a restore and a change of place are one reset of the
+        // alerts, which raises their number before any job of the new
+        // place starts, the read of the cache files among them.
+        match (effect, self.alerts_from()) {
+            (_, None) => {
+                self.alerts_step(AlertEvent::NoPlace);
+            }
+            (Some(DataEffect::ReadFiles | DataEffect::PlaceChanged), Some(to)) => {
+                self.alerts_step(AlertEvent::PlaceChanged(to));
+            }
+            (_, Some(to)) if Some(&to) == old_alerts.as_ref() => {
+                self.alerts_step(AlertEvent::SettingsSame);
+            }
+            _ => {}
+        }
+        match effect {
             Some(DataEffect::ReadFiles) => {
                 let effects = self.slot.step(SlotEvent::FirstSettings, &mut self.last_job);
                 return self.apply(effects, place, now);
@@ -870,15 +950,14 @@ impl Refresh {
             // The first reading with no place, or a restore before any
             // reading, starts nothing: no file is read and no request made.
             None if !started => return None,
-            None if self.current_alert_provider() != old_alert_provider => {
+            None if self.alerts_from() != old_alerts => {
                 // Only the switch for the alerts of another provider
                 // changes the alert provider of the same place and
                 // forecast provider. A switch that gives the place alerts
                 // asks them at once rather than at the next interval; the
                 // forecast of that round comes from the cache while it is
                 // fresh.
-                self.alert_provider_changed();
-                let event = if self.current_alert_provider().is_some() && place.is_some() {
+                let event = if self.alert_provider_changed(old_alerts, true) {
                     self.schedule.step(now, Event::Asked);
                     PauseEvent::AlertsGiven
                 } else {
@@ -929,12 +1008,9 @@ impl Refresh {
                 SlotEffect::AbandonChecks => {
                     self.check_step(now, CheckEvent::RoundStarted);
                 }
+                // The alerts of the old place went with the reset of their
+                // state, which the change of place made before this step.
                 SlotEffect::StartOver => {
-                    // The alerts, their error and its wait were those of the
-                    // old place, and say nothing of the new one.
-                    self.alerts = None;
-                    self.alert_error = None;
-                    self.alert_wait_until = None;
                     self.check_step(now, CheckEvent::PlaceChanged);
                 }
             }
@@ -972,11 +1048,36 @@ impl Refresh {
     /// another provider than before; a place that had none and gets one
     /// does not count, since its round goes on with that provider.
     fn answer_area(&mut self, text: &str, area: Area) -> bool {
+        let alerts_before = self.alerts_from();
+        self.answer_area_after(text, area, alerts_before)
+    }
+
+    /// Where the alerts of the current place would come from once the
+    /// area `area` of the place `text` is applied, when that differs from
+    /// where they come from now.
+    fn alerts_with_area(&self, text: &str, area: Area) -> Option<AlertsFrom> {
+        let settings = self.settings()?;
+        let action = places::Action::Area(text.to_owned(), area);
+        let places::Outcome::Write(write) = places::act(settings, action) else {
+            return None;
+        };
+        let to = self.alerts_from_settings(&write.applied_to(settings));
+        (self.alerts_from().as_ref() != Some(&to)).then_some(to)
+    }
+
+    /// Applies an answer of the area as `answer_area` does, with the
+    /// state of the alerts already at `alerts_before`: the read of the
+    /// cache files hands its area to that state itself.
+    fn answer_area_after(
+        &mut self,
+        text: &str,
+        area: Area,
+        alerts_before: Option<AlertsFrom>,
+    ) -> bool {
         let Some(settings) = self.settings().cloned() else {
             return false;
         };
         let before = self.current_provider();
-        let alerts_before = self.current_alert_provider();
         let places::Outcome::Write(write) =
             places::act(&settings, places::Action::Area(text.to_owned(), area))
         else {
@@ -989,8 +1090,8 @@ impl Refresh {
         // An area that changes only where the alerts come from starts no
         // round: the answer came in a round, which asks the alerts of the
         // new alert provider itself.
-        if !changed && self.current_alert_provider() != alerts_before {
-            self.alert_provider_changed();
+        if !changed {
+            self.alert_provider_changed(alerts_before, false);
         }
         changed
     }
@@ -1066,6 +1167,7 @@ impl Refresh {
             place: self.place_of(&check.place)?,
             cache: MemoryCache::new(),
             id: check.number,
+            alerts_number: self.alerts_number,
             abandoned: check.abandon,
         })
     }
@@ -1084,9 +1186,6 @@ impl Refresh {
         let effects = self.slot.step(SlotEvent::Restore, &mut self.last_job);
         debug_assert!(effects.is_empty());
         self.check_step(now, CheckEvent::PlaceChanged);
-        self.alerts = None;
-        self.alert_error = None;
-        self.alert_wait_until = None;
         self.viewed = Viewed::default();
         self.viewed_changes += 1;
         (job, self.viewed_changes)
@@ -1115,7 +1214,7 @@ impl Refresh {
         let facts = PollFacts {
             from_another_provider: self.alerts_from_another_provider(),
             cache_held: started || !idle,
-            alert_wait_runs: self.alert_wait_until.is_some_and(|until| now.boot < until),
+            alert_wait_runs: self.alerts.wait().is_some_and(|until| now.boot < until),
         };
         let alerts_alone = self.pause_step(now, PauseEvent::Poll(facts));
         let due = if started {
@@ -1168,6 +1267,7 @@ impl Refresh {
             place,
             cache: start.cache,
             id: start.number,
+            alerts_number: self.alerts_number,
             abandoned: start.abandon,
         }
     }
@@ -1217,16 +1317,27 @@ impl Refresh {
                 },
             ) => {
                 self.loaded_at.get_or_insert(done.ran_at);
+                // The list of the files passes the check of the number
+                // before the area that the read found is applied: applied
+                // first, the area would change the alert provider, raise
+                // the number, and drop the list that the read made for
+                // that very provider.
+                let current = done.alerts_number == self.alerts_number;
+                let gives = area.and_then(|area| self.alerts_with_area(&done.place.text, area));
+                self.alerts_step(AlertEvent::LoadDone {
+                    number: done.alerts_number,
+                    list: alerts,
+                    area: gives.clone(),
+                });
                 if let Some(area) = area {
                     // A place that had no provider gets one: that is no
-                    // change of provider, so nothing starts over.
-                    self.answer_area(&done.place.text, area);
+                    // change of provider, so nothing starts over. The
+                    // state of the alerts heard the area with the read.
+                    let before = gives.filter(|_| current).or_else(|| self.alerts_from());
+                    self.answer_area_after(&done.place.text, area, before);
                 }
                 let effect = self.data_step(DataEvent::LoadDone(model));
                 debug_assert!(effect.is_none());
-                if let Some(list) = alerts {
-                    self.hold_list(list);
-                }
             }
             (
                 Kind::Forecast,
@@ -1266,6 +1377,9 @@ impl Refresh {
                     // asks nothing more here.
                     let effect = self.data_step(DataEvent::ProviderChanged);
                     debug_assert_eq!(effect, Some(DataEffect::PlaceChanged));
+                    if let Some(to) = self.alerts_from() {
+                        self.alerts_step(AlertEvent::PlaceChanged(to));
+                    }
                     self.pause_step(now, PauseEvent::PlaceChanged);
                     let event = SlotEvent::Done {
                         number: done.id,
@@ -1348,10 +1462,11 @@ impl Refresh {
             // for the schedule: only the alert request of a round of the
             // schedule ends that round.
             (Kind::Alerts(_) | Kind::AlertsAlone, Given::Alerts(result)) => {
-                // The job was abandoned when the alert provider changed: an
-                // answer of a provider that the place no longer has says
-                // nothing of the alerts it has now.
-                if !self.slot.abandon().is_some_and(Abandon::is_set) {
+                // The alert provider changed while the job ran when its
+                // number is no longer the current one: an answer of a
+                // provider that the place no longer has says nothing of
+                // the alerts it has now, nor of that provider's state.
+                if done.alerts_number == self.alerts_number {
                     let asked = self.current_alert_provider();
                     let answered = result
                         .as_ref()
@@ -1359,8 +1474,8 @@ impl Refresh {
                     if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
                         state.alerts_ended(answered);
                     }
-                    self.alerts_ended(result, now);
                 }
+                self.alerts_ended(done.alerts_number, result, now);
             }
             // A job gives the result of its own kind; any other is taken as
             // its loss, so that the rounds go on.
@@ -1423,29 +1538,30 @@ impl Refresh {
     fn alerts_may_be_asked(&self, now: Clocks) -> bool {
         self.current_alert_provider()
             .is_some_and(|i| self.providers.all()[i].alerts().is_some())
-            && self.alert_wait_until.is_none_or(|until| now.boot >= until)
+            && self.alerts.wait().is_none_or(|until| now.boot >= until)
     }
 
     /// The alert request of the configured place ended. A list that reads
     /// replaces the one before it whole and ends the alert error; an error
     /// leaves the list as it was, and the wait it asks for holds back the
     /// alert requests alone, at most a day.
-    fn alerts_ended(&mut self, result: Result<AlertList, ProviderError>, now: Clocks) {
-        match result {
-            Ok(list) => {
-                self.hold_list(list);
-                self.alert_error = None;
-                self.alert_wait_until = None;
-            }
+    fn alerts_ended(&mut self, number: u64, result: Result<AlertList, ProviderError>, now: Clocks) {
+        let event = match result {
+            Ok(list) => AlertEvent::Answer { number, list },
             Err(error) => {
                 crate::log(&format!("alerts failed: {}", error.kind()));
-                self.alert_wait_until = error.wait_seconds().map(|seconds| {
+                let wait = error.wait_seconds().map(|seconds| {
                     let seconds = u64::try_from(seconds).unwrap_or(0);
                     now.boot + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
                 });
-                self.alert_error = Some(error);
+                AlertEvent::Error {
+                    number,
+                    error,
+                    wait,
+                }
             }
-        }
+        };
+        self.alerts_step(event);
     }
 }
 

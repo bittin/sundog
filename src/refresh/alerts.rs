@@ -33,9 +33,10 @@ pub struct Unsupported {
 /// The type parameters let the views hold the same state by reference, as
 /// the refresh lends it to them, with the same variants and so the same
 /// meaning.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum PlaceAlerts<L = AlertList, E = ProviderError, U = Unsupported> {
     /// No place: the settings are not read yet, or give none.
+    #[default]
     NoPlace,
     /// A place with no forecast provider yet, since its area is not known;
     /// whether it gets alerts is not known either.
@@ -114,12 +115,6 @@ pub enum AlertEffect {
     /// abandoned, so that it writes nothing. With `ask`, the switch gave
     /// the place alerts, and a round asks them at once.
     ProviderChanged { ask: bool },
-}
-
-impl<L, E, U> Default for PlaceAlerts<L, E, U> {
-    fn default() -> Self {
-        PlaceAlerts::NoPlace
-    }
 }
 
 impl PlaceAlerts {

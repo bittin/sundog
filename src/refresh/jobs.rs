@@ -35,6 +35,10 @@ impl Abandon {
         self.0.store(true, Ordering::SeqCst);
     }
 
+    /// Whether the job was abandoned. The refresh tells an answer of an
+    /// earlier alert provider by its number instead, so only the tests
+    /// read the flag.
+    #[cfg(test)]
     pub fn is_set(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
