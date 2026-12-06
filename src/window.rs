@@ -243,12 +243,14 @@ pub const POPUP_WIDTH: f32 = 480.0;
 
 /// The most height the forecast popup takes; past it, its body scrolls.
 /// The forecast page with its card of the hours and no alert is about
-/// 780 px tall, and about 801 px with a warning line under the place, so
-/// either fits with no scroll. A page with an alert card, which adds at
+/// 792 px tall, and about 813 px with a warning line under the place, so
+/// either fits with no scroll. Both heights count the row under the hours
+/// that the strip's scroll bar takes while the hours are wider than the
+/// card. A page with an alert card, which adds at
 /// least 57 px, or a long settings or About page, still stops here and
 /// scrolls its body, with the header and the menu in view, so that the
 /// popup never grows down off the screen.
-pub const POPUP_MAX_HEIGHT: f32 = 808.0;
+pub const POPUP_MAX_HEIGHT: f32 = 816.0;
 
 /// The size limits of the forecast popup: a fixed width, and a height that
 /// follows its content up to the most it may take.

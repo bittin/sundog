@@ -2630,7 +2630,7 @@ mod tests {
     // to its right, 4 px off it, against the rectangle that the press gave,
     // with the grab; opened by the start option once the panel window is
     // shown, it takes no grab and is placed against the whole window. It is
-    // 480 px wide and at most 808 px tall, and the compositor's close of its
+    // 480 px wide and at most 816 px tall, and the compositor's close of its
     // surface leaves it closed.
     #[test]
     fn the_popup_opens_away_from_the_panel_with_the_right_size() {
@@ -2663,7 +2663,7 @@ mod tests {
             );
             assert_eq!(positioner.size_limits.min().width, 480.0);
             assert_eq!(positioner.size_limits.max().width, 480.0);
-            assert_eq!(positioner.size_limits.max().height, 808.0);
+            assert_eq!(positioner.size_limits.max().height, 816.0);
             close_surface(&mut applet, open.id);
             assert_eq!(applet.popup, None);
 

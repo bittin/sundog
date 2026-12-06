@@ -340,17 +340,18 @@ fn the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours() {
     assert_eq!(card, 160.0);
 }
 
-// The popup is at most 808 px tall. The recorded Denver page with no
+// The popup is at most 816 px tall. The recorded Denver page with no
 // alert, and the later Denver page whose header has the warning line of a
-// failed round, are laid out shorter than that, so the cap does not stop
-// them and their bodies do not scroll; the Denver page with five alert
-// cards stops at 808 px and scrolls. The page with the warning line is
-// taller than 768 px, so the older cap would have made it scroll.
+// failed round, are laid out shorter than that, each with the row of the
+// strip's scroll bar under its hours, so the cap does not stop them and
+// their bodies do not scroll; the Denver page with five alert cards stops
+// at 816 px and scrolls. The page with the warning line is taller than
+// 808 px, so the older cap would have made it scroll.
 #[test]
 fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
-    assert_eq!(crate::window::POPUP_MAX_HEIGHT, 808.0);
+    assert_eq!(crate::window::POPUP_MAX_HEIGHT, 816.0);
     let limits = crate::window::forecast_popup_limits();
-    assert_eq!(limits.max().height, 808.0);
+    assert_eq!(limits.max().height, 816.0);
 
     let later = page_of_case("denver-later-fahrenheit");
     assert!(later.header.warning.is_some());
@@ -359,18 +360,19 @@ fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
         ("denver", page_of_case("denver-fahrenheit")),
         ("later", later),
     ] {
+        assert_eq!(strip_layout(&shown).0.height, 111.0, "{name}");
         let (size, _) = popup_layout(forecast::tests::forecast_page(shown));
-        assert!(size.height < 808.0, "{name}: {size:?}");
+        assert!(size.height < 816.0, "{name}: {size:?}");
         heights.push(size.height);
     }
     assert!(
-        heights[1] > 768.0,
-        "the warning line fits under 768 px: {heights:?}"
+        heights[1] > 808.0,
+        "the warning line fits under 808 px: {heights:?}"
     );
 
     let model = crate::provider::sample_model();
     let (size, _) = popup_layout(forecast::tests::forecast_page(page_with_alerts(Some(
         &model,
     ))));
-    assert_eq!(size.height, 808.0);
+    assert_eq!(size.height, 816.0);
 }
