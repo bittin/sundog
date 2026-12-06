@@ -440,23 +440,60 @@ pub fn write(folder: &Path, viewed: &Viewed) -> io::Result<()> {
     written
 }
 
-/// Where the set is written, and which of its writes reached the disk.
-/// Each write runs on a thread of its own, off the applet's update, so two
-/// of them may run at once or end in any order; the number of each keeps
-/// an older set from being written over a newer one.
+/// The number of the last change of the read alerts that reached the
+/// disk: the last write that wrote the file, or the last removal. It is 0
+/// before any, at each start of the applet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Done(pub u64);
+
+impl Done {
+    /// Makes the write or the removal `effect` in `folder` when its change
+    /// is later than the last one that reached the disk, and gives the
+    /// next state. An older change does nothing, so that its set never
+    /// lands over a newer one.
+    ///
+    /// A write that fails gives one log line and keeps the state: the set
+    /// stays in memory, and the next change writes it again. A removal
+    /// counts as made even when it fails, with one log line, so that a
+    /// write of the set from before the restore, which may still be
+    /// waiting, never puts the old ids back on the disk.
+    pub fn step(self, folder: &Path, effect: &Effect) -> Done {
+        match effect {
+            Effect::Write(number, viewed) if *number > self.0 => match write(folder, viewed) {
+                Ok(()) => Done(*number),
+                Err(e) => {
+                    crate::log(&format!("viewed alerts: not written ({e})"));
+                    self
+                }
+            },
+            Effect::Remove(number) if *number > self.0 => {
+                if let Err(e) = crate::disk_cache::remove_own_file(&folder.join(FILE_NAME)) {
+                    crate::log(&format!("viewed alerts: not removed ({e})"));
+                }
+                Done(*number)
+            }
+            Effect::Write(..) | Effect::Remove(_) => self,
+        }
+    }
+}
+
+/// Where the set is written, and which of its changes reached the disk.
+/// Each write and removal runs on a thread of its own, off the applet's
+/// update, so two of them may wait at once or end in any order. They take
+/// their turns under one lock, which holds the state that `Done::step`
+/// changes: one write or removal at a time, each from the state the one
+/// before it left.
 #[derive(Clone, Debug)]
 pub struct Store {
     folder: PathBuf,
-    /// The number of the last write that was made. The lock also keeps two
-    /// writes from running at once.
-    last: Arc<Mutex<u64>>,
+    done: Arc<Mutex<Done>>,
 }
 
 impl Store {
     pub fn new(folder: PathBuf) -> Store {
         Store {
             folder,
-            last: Arc::new(Mutex::new(0)),
+            done: Arc::new(Mutex::new(Done::default())),
         }
     }
 
@@ -464,42 +501,20 @@ impl Store {
         &self.folder
     }
 
+    /// The number of the last change that reached the disk, which only the
+    /// tests need to see.
+    #[cfg(test)]
+    pub fn done(&self) -> Done {
+        *self.done.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Makes the write or the removal that a change of the read alerts
-    /// asked for.
+    /// asked for. The lock is held from the check of the number to the
+    /// end of the rename or the removal, so that two of them never run at
+    /// once and end in another order than their numbers.
     pub fn hand(&self, effect: &Effect) {
-        match effect {
-            Effect::Write(number, viewed) => self.write(*number, viewed),
-            Effect::Remove(number) => self.remove(*number),
-        }
-    }
-
-    /// Writes `viewed`, the set after change `number`, unless a later
-    /// change was written already. A write that fails gives one log line;
-    /// the set stays in memory, and the next change writes it again.
-    pub fn write(&self, number: u64, viewed: &Viewed) {
-        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
-        if *last >= number {
-            return;
-        }
-        match write(&self.folder, viewed) {
-            Ok(()) => *last = number,
-            Err(e) => crate::log(&format!("viewed alerts: not written ({e})")),
-        }
-    }
-
-    /// Removes the file as change `number`, when the settings go back to
-    /// their defaults and the set is emptied. It counts as written even
-    /// when the removal fails, so that a write of an older set, which
-    /// still waits for the lock, never puts the old ids back.
-    pub fn remove(&self, number: u64) {
-        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
-        if *last >= number {
-            return;
-        }
-        *last = number;
-        if let Err(e) = crate::disk_cache::remove_own_file(&self.folder.join(FILE_NAME)) {
-            crate::log(&format!("viewed alerts: not removed ({e})"));
-        }
+        let mut done = self.done.lock().unwrap_or_else(|e| e.into_inner());
+        *done = done.step(&self.folder, effect);
     }
 }
 
@@ -707,7 +722,7 @@ mod tests {
             };
             if changed {
                 number += 1;
-                store.write(number, &viewed);
+                store.hand(&Effect::Write(number, viewed.clone()));
             }
             let step = format!("{case} {}", row["step"]);
             assert_eq!(
@@ -769,7 +784,7 @@ mod tests {
         let mut viewed = Viewed::default();
         viewed.open("one", "39.74,-104.99");
         crate::take_logged();
-        store.write(1, &viewed);
+        store.hand(&Effect::Write(1, viewed.clone()));
         let logged = crate::take_logged();
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(logged[0].starts_with("viewed alerts: not written"));
@@ -777,11 +792,11 @@ mod tests {
 
         fs::remove_file(&folder).unwrap();
         viewed.open("two", "39.74,-104.99");
-        store.write(2, &viewed);
+        store.hand(&Effect::Write(2, viewed.clone()));
         assert_eq!(read(&folder), viewed);
         let mut older = Viewed::default();
         older.open("one", "39.74,-104.99");
-        store.write(1, &older);
+        store.hand(&Effect::Write(1, older));
         assert_eq!(read(&folder), viewed);
         assert!(crate::take_logged().is_empty());
     }
@@ -801,18 +816,18 @@ mod tests {
         crate::take_logged();
 
         fs::write(&path, "{}").unwrap();
-        store.remove(1);
+        store.hand(&Effect::Remove(1));
         assert!(fs::symlink_metadata(&path).is_err());
         let target = root.join("outside.json");
         fs::write(&target, "{}").unwrap();
         std::os::unix::fs::symlink(&target, &path).unwrap();
-        store.remove(2);
+        store.hand(&Effect::Remove(2));
         assert!(fs::symlink_metadata(&path).is_err());
         assert!(target.exists());
         assert_eq!(crate::take_logged(), Vec::<String>::new());
 
         crate::testing::make_fifo(&path);
-        store.remove(3);
+        store.hand(&Effect::Remove(3));
         let logged = crate::take_logged();
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(
@@ -822,7 +837,7 @@ mod tests {
         assert!(fs::symlink_metadata(&path).unwrap().file_type().is_fifo());
 
         fs::remove_file(&path).unwrap();
-        store.remove(4);
+        store.hand(&Effect::Remove(4));
         assert_eq!(crate::take_logged(), Vec::<String>::new());
     }
 

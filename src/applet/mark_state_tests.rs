@@ -444,3 +444,142 @@ fn a_read_at_start_that_fails_counts_as_an_empty_set() {
         vec![Effect::Write(1, expected)]
     );
 }
+
+/// The file of the read alerts in `folder`, read back as the applet reads
+/// it at start.
+fn on_disk(folder: &std::path::Path) -> Viewed {
+    crate::viewed::read(folder)
+}
+
+/// The path of the file of the read alerts in `folder`.
+fn file_in(folder: &std::path::Path) -> std::path::PathBuf {
+    folder.join(crate::viewed::FILE_NAME)
+}
+
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+// The writes of the file, one at a time from the number of the last change
+// that reached the disk. A later write replaces the file with the entries
+// that fit it (an alert ID up to 1024 bytes, a place text up to 64), mode
+// 0600, and moves the number; a write that fails, in a folder that cannot
+// be written, logs one line and keeps the number and the old file; a write
+// of a change that is not later does nothing; a later removal takes the
+// file and moves the number; a removal that is not later leaves the file.
+#[test]
+fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
+    use crate::viewed::Done;
+    use std::os::unix::fs::PermissionsExt;
+    let folder = crate::testing::scratch("viewed-gate-rows");
+    crate::take_logged();
+
+    let first = set_of(&[("one", HERE), ("two", &"x".repeat(65))]);
+    let state = Done::default().step(&folder, &Effect::Write(1, first));
+    assert_eq!(state, Done(1));
+    assert_eq!(on_disk(&folder), set_of(&[("one", HERE)]));
+    let mode = std::fs::metadata(file_in(&folder))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(crate::take_logged().is_empty());
+
+    set_mode(&folder, 0o500);
+    let refused = Done(1).step(&folder, &Effect::Write(2, set_of(&[("three", HERE)])));
+    set_mode(&folder, 0o700);
+    assert_eq!(refused, Done(1));
+    let logged = crate::take_logged();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].starts_with("viewed alerts: not written"));
+    assert_eq!(on_disk(&folder), set_of(&[("one", HERE)]));
+
+    for number in [1, 2] {
+        let stale = Done(2).step(&folder, &Effect::Write(number, set_of(&[("four", HERE)])));
+        assert_eq!(stale, Done(2));
+    }
+    assert_eq!(on_disk(&folder), set_of(&[("one", HERE)]));
+
+    for number in [1, 2] {
+        assert_eq!(Done(2).step(&folder, &Effect::Remove(number)), Done(2));
+        assert!(file_in(&folder).exists());
+    }
+
+    assert_eq!(Done(2).step(&folder, &Effect::Remove(3)), Done(3));
+    assert!(std::fs::symlink_metadata(file_in(&folder)).is_err());
+    assert!(crate::take_logged().is_empty());
+}
+
+// A write of an older change after a newer one reached the disk leaves the
+// file of the newer one.
+#[test]
+fn a_write_of_an_older_change_leaves_the_newer_file() {
+    use crate::viewed::Done;
+    let folder = crate::testing::scratch("viewed-gate-older");
+    let newer = set_of(&[("one", HERE), ("two", HERE)]);
+    let state = Done(2).step(&folder, &Effect::Write(3, newer.clone()));
+    assert_eq!(state, Done(3));
+    let state = state.step(&folder, &Effect::Write(2, set_of(&[("one", HERE)])));
+    assert_eq!(state, Done(3));
+    assert_eq!(on_disk(&folder), newer);
+}
+
+// A removal that fails, because a folder stands at the file's name, logs
+// one line and still counts as the change on disk. A write of the set from
+// before it, which was still waiting, then writes nothing, even once the
+// folder is gone: the ids from before the restore never come back.
+#[test]
+fn a_removal_that_fails_still_keeps_out_the_writes_before_it() {
+    use crate::viewed::Done;
+    let folder = crate::testing::scratch("viewed-gate-removal");
+    std::fs::create_dir(file_in(&folder)).unwrap();
+    crate::take_logged();
+
+    let state = Done(2).step(&folder, &Effect::Remove(4));
+    assert_eq!(state, Done(4));
+    let logged = crate::take_logged();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].starts_with("viewed alerts: not removed"));
+
+    std::fs::remove_dir(file_in(&folder)).unwrap();
+    let state = state.step(&folder, &Effect::Write(3, set_of(&[("one", HERE)])));
+    assert_eq!(state, Done(4));
+    assert!(std::fs::symlink_metadata(file_in(&folder)).is_err());
+    assert!(crate::take_logged().is_empty());
+}
+
+// Two threads hand the writes of changes 1 and 2 to one store at the same
+// moment, many times over. The store lets one run at a time, so the file
+// always ends with the set of change 2, and no write fails on the other's
+// half-written file.
+#[test]
+fn two_writes_at_once_always_leave_the_later_set() {
+    let root = crate::testing::scratch("viewed-gate-threads");
+    let older = set_of(&[("one", HERE)]);
+    let newer = set_of(&[("one", HERE), ("two", HERE)]);
+    for round in 0..100 {
+        let store = crate::viewed::Store::new(root.join(round.to_string()));
+        let start = Arc::new(std::sync::Barrier::new(2));
+        let threads: Vec<_> = [
+            Effect::Write(1, older.clone()),
+            Effect::Write(2, newer.clone()),
+        ]
+        .into_iter()
+        .map(|effect| {
+            let (store, start) = (store.clone(), start.clone());
+            std::thread::spawn(move || {
+                start.wait();
+                store.hand(&effect);
+                crate::take_logged()
+            })
+        })
+        .collect();
+        for thread in threads {
+            let logged = thread.join().unwrap();
+            assert!(logged.is_empty(), "round {round}: {logged:?}");
+        }
+        assert_eq!(store.done(), crate::viewed::Done(2), "round {round}");
+        assert_eq!(on_disk(store.folder()), newer, "round {round}");
+    }
+}
