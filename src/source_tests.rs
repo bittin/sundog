@@ -1551,6 +1551,6 @@ fn the_alert_file_at_start_shows_its_alerts_and_updates_the_read_ones() {
         assert_eq!(active, std::slice::from_ref(&id), "{name}");
         assert!(refresh.viewed().contains(&id), "{name}");
         assert!(!refresh.viewed().contains("gone"), "{name}");
-        assert_eq!(refresh.viewed_changes(), 1, "{name}");
+        assert_eq!(refresh.viewed_state().change(), Some(1), "{name}");
     }
 }

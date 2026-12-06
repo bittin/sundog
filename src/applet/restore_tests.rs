@@ -528,6 +528,7 @@ fn a_restore_keeps_a_held_answer_and_an_older_write_out_of_the_cache_folder() {
     let (arrived, arrival) = channel();
     let (release, released) = channel();
     let (mut applet, scenario) = applet_with_cache(&cache, Some((arrived, released)));
+    applet.refresh.start_viewed(Viewed::default());
     applet.wall = test_wall;
     let fetched = at("2026-11-24T20:36:49Z");
     set_wall(fetched);
@@ -552,11 +553,13 @@ fn a_restore_keeps_a_held_answer_and_an_older_write_out_of_the_cache_folder() {
     // Opening the popup reads the alert, and the update hands its write
     // back as its task, which the toolkit would run later; it is held here
     // until after the restore.
-    let changes = applet.refresh.viewed_changes();
     let older_write = applet.update(Message::Pressed(button()));
     let _ = applet.update(Message::Show(Page::Settings));
     assert!(applet.refresh.viewed().contains(&id));
-    assert_eq!(applet.viewed_sent, changes + 1);
+    assert!(matches!(
+        applet.refresh.viewed_state(),
+        crate::viewed::State::Read { change: 1, .. }
+    ));
     std::fs::create_dir_all(&cache).unwrap();
     std::fs::write(cache.join("viewed-alerts.json"), "{}").unwrap();
 

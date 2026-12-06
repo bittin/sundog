@@ -383,6 +383,7 @@ mod tests {
     use crate::refresh::{Job, Refresh};
     use crate::testing::scratch;
     use crate::view;
+    use crate::viewed::Viewed;
     use serde_json::Value;
     use std::fs;
     use std::path::Path;
@@ -656,18 +657,21 @@ mod tests {
         transport.answer(WARNINGS_URL, HERE, &both);
         transport.answer(WARNINGS_URL, THERE, &format!("storm severe {end}"));
         let mut refresh = with_warnings(&transport, &folder);
+        refresh.start_viewed(Viewed::default());
         let load = refresh.settings_changed(here(), at(0));
         run(&mut refresh, &transport, load, 0);
         assert_eq!(alert_ids(&refresh, 0), ["gale", "frost"]);
-        assert_eq!(refresh.viewed_changes(), 0);
+        assert_eq!(refresh.viewed_state().change(), Some(0));
 
         let now = Time::from_unix(START);
-        assert!(!refresh.statement_opened("storm", now));
-        assert!(refresh.statement_opened("gale", now));
-        assert!(!refresh.statement_opened("gale", now));
+        refresh.statement_opened("storm", now);
+        assert_eq!(refresh.viewed_state().change(), Some(0));
+        refresh.statement_opened("gale", now);
+        assert_eq!(refresh.viewed_state().change(), Some(1));
+        refresh.statement_opened("gale", now);
         let gale = vec![("gale".to_owned(), HERE.to_owned())];
         assert_eq!(read_ids(&refresh), gale);
-        assert_eq!(refresh.viewed_changes(), 1);
+        assert_eq!(refresh.viewed_state().change(), Some(1));
 
         let mut kept = refresh.viewed().clone();
         kept.open("thaw", HERE);
@@ -681,7 +685,7 @@ mod tests {
             ("storm".to_owned(), THERE.to_owned()),
         ];
         assert_eq!(read_ids(&refresh), both_read);
-        assert_eq!(refresh.viewed_changes(), 1);
+        assert_eq!(refresh.viewed_state().change(), Some(1));
         run(&mut refresh, &transport, round, 60);
 
         transport.answer(WARNINGS_URL, HERE, "gale not-a-level");
@@ -701,14 +705,14 @@ mod tests {
         run(&mut refresh, &transport, job, 1100);
         assert_eq!(alert_ids(&refresh, 1100), ["gale", "frost"]);
         assert_eq!(read_ids(&refresh), gale);
-        let changes = refresh.viewed_changes();
+        let change = refresh.viewed_state().change().unwrap();
 
         transport.answer(WARNINGS_URL, HERE, "");
         let round = refresh.poll(at(2000));
         run(&mut refresh, &transport, round, 2000);
         assert!(alert_ids(&refresh, 2000).is_empty());
         assert!(read_ids(&refresh).is_empty());
-        assert_eq!(refresh.viewed_changes(), changes + 1);
+        assert_eq!(refresh.viewed_state().change(), Some(change + 1));
     }
 
     fn alert_ids(refresh: &Refresh, second: i64) -> Vec<String> {

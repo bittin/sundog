@@ -100,13 +100,24 @@ impl Viewed {
         true
     }
 
+    /// Each alert of `ids`, of the alert list of `place`, was read: those
+    /// not in the set go last, in the order of `ids`, and past the bound
+    /// the oldest are dropped. Gives whether the set changed.
+    pub fn add(&mut self, place: &str, ids: &[String]) -> bool {
+        let mut changed = false;
+        for id in ids {
+            changed |= self.open(id, place);
+        }
+        changed
+    }
+
     /// A new alert list of `place` is held, with the IDs of all its alerts,
     /// active or ended. The IDs of that place that the list no longer holds
     /// are dropped, since their alerts are over for good; each ID that the
     /// list holds now belongs to that place, so that only this place's next
     /// list can drop it. The IDs of other places stay, so that coming back
     /// to them finds their alerts still read. Gives whether the set changed.
-    pub fn list(&mut self, place: &str, ids: &[&str]) -> bool {
+    pub fn prune(&mut self, place: &str, ids: &[&str]) -> bool {
         let before = self.entries.clone();
         self.entries
             .retain(|entry| entry.place != place || ids.contains(&entry.id.as_str()));
@@ -125,6 +136,163 @@ impl Viewed {
             .iter()
             .filter(|entry| fits(&entry.id, MAX_ID_BYTES) && fits(&entry.place, MAX_PLACE_BYTES))
             .collect()
+    }
+}
+
+/// Something that the read alerts follow, as the applet sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// The read of the file at start answered with this set. It is empty
+    /// with no cache folder, with no file, with a file that cannot be
+    /// used, and when the thread of the read failed.
+    ReadAtStart(Viewed),
+    /// The popup opened, whichever way. `ids` are the active alerts of the
+    /// current place's list, in the order the popup shows them, and none
+    /// with no list; `place` is that list's place.
+    PopupOpened { place: String, ids: Vec<String> },
+    /// A new alert list of the current place is held. `ids` are all its
+    /// alerts, active or ended; `shown` are its active ones in the order
+    /// the popup shows them when the popup is open, since the user then
+    /// sees them arrive, and none when it is closed.
+    ListHeld {
+        place: String,
+        ids: Vec<String>,
+        shown: Option<Vec<String>>,
+    },
+    /// The full statement of an active alert of the current place's list
+    /// was opened.
+    StatementOpened { id: String, place: String },
+    /// Every setting went back to its default, as on a new install.
+    Restore,
+}
+
+/// What a change of the read alerts asks of the store, with the number of
+/// the change: the set to write, or the removal of the file after a
+/// restore. The numbers keep an older set from landing after a newer one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    Write(u64, Viewed),
+    Remove(u64),
+}
+
+/// The read alerts as the applet holds them, and whether the file has
+/// been read yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// The read at start has not answered. `kept` are the events since the
+    /// start, in their order, which are made to the set of the file once it
+    /// comes, so that none is lost; nothing is written before then, since
+    /// a set made from nothing would replace the file unread. `set` is what
+    /// those events make of an empty set, and it counts as read meanwhile.
+    NotRead { kept: Vec<Event>, set: Viewed },
+    /// The file has been read. `set` is the read alerts and `change` the
+    /// number of its last change: 0 for the set as the file holds it.
+    Read { set: Viewed, change: u64 },
+}
+
+impl Default for State {
+    fn default() -> State {
+        State::NotRead {
+            kept: Vec::new(),
+            set: Viewed::default(),
+        }
+    }
+}
+
+impl State {
+    /// The alerts that count as read now.
+    pub fn set(&self) -> &Viewed {
+        match self {
+            State::NotRead { set, .. } | State::Read { set, .. } => set,
+        }
+    }
+
+    /// The number of the last change once the file has been read, so that
+    /// a test can tell which changes were counted.
+    #[cfg(test)]
+    pub fn change(&self) -> Option<u64> {
+        match self {
+            State::NotRead { .. } => None,
+            State::Read { change, .. } => Some(*change),
+        }
+    }
+
+    /// Follows `event`, and gives the write or the removal that it asks
+    /// of the store, if any. Each change of the set is written, with a
+    /// number above every earlier one; a read that comes after the first
+    /// one changes nothing, since the set it would replace holds the
+    /// changes made since.
+    pub fn step(self, event: Event) -> (State, Option<Effect>) {
+        match (self, event) {
+            // The restore empties the set that the kept events made, and
+            // its removal is the first change, so that no write of before
+            // it can land after it.
+            (State::NotRead { .. }, Event::Restore) => (
+                State::Read {
+                    set: Viewed::default(),
+                    change: 1,
+                },
+                Some(Effect::Remove(1)),
+            ),
+            (State::NotRead { kept, .. }, Event::ReadAtStart(file)) => {
+                let mut set = file.clone();
+                for event in &kept {
+                    apply(&mut set, event);
+                }
+                if set == file {
+                    (State::Read { set, change: 0 }, None)
+                } else {
+                    let effect = Effect::Write(1, set.clone());
+                    (State::Read { set, change: 1 }, Some(effect))
+                }
+            }
+            (State::NotRead { mut kept, mut set }, event) => {
+                apply(&mut set, &event);
+                kept.push(event);
+                (State::NotRead { kept, set }, None)
+            }
+            (read @ State::Read { .. }, Event::ReadAtStart(_)) => (read, None),
+            // The file goes even when the set is empty already, as on a
+            // new install, rather than holding an empty set.
+            (State::Read { change, .. }, Event::Restore) => (
+                State::Read {
+                    set: Viewed::default(),
+                    change: change + 1,
+                },
+                Some(Effect::Remove(change + 1)),
+            ),
+            (State::Read { mut set, change }, event) => {
+                if apply(&mut set, &event) {
+                    let effect = Effect::Write(change + 1, set.clone());
+                    let next = State::Read {
+                        set,
+                        change: change + 1,
+                    };
+                    (next, Some(effect))
+                } else {
+                    (State::Read { set, change }, None)
+                }
+            }
+        }
+    }
+}
+
+/// Makes to `set` the change that `event` asks for, and gives whether the
+/// set changed. A list drops the IDs of its place that it no longer holds
+/// before it adds the alerts that the open popup shows, and the two are one
+/// change. The read at start and the restore are not made here, since they
+/// replace the set.
+fn apply(set: &mut Viewed, event: &Event) -> bool {
+    match event {
+        Event::PopupOpened { place, ids } => set.add(place, ids),
+        Event::ListHeld { place, ids, shown } => {
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            let pruned = set.prune(place, &ids);
+            let added = shown.as_ref().is_some_and(|shown| set.add(place, shown));
+            pruned || added
+        }
+        Event::StatementOpened { id, place } => set.open(id, place),
+        Event::ReadAtStart(_) | Event::Restore => false,
     }
 }
 
@@ -294,6 +462,15 @@ impl Store {
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// Makes the write or the removal that a change of the read alerts
+    /// asked for.
+    pub fn hand(&self, effect: &Effect) {
+        match effect {
+            Effect::Write(number, viewed) => self.write(*number, viewed),
+            Effect::Remove(number) => self.remove(*number),
+        }
     }
 
     /// Writes `viewed`, the set after change `number`, unless a later
@@ -524,7 +701,7 @@ mod tests {
                         .iter()
                         .map(|id| id.as_str().unwrap())
                         .collect();
-                    viewed.list(place, &ids)
+                    viewed.prune(place, &ids)
                 }
                 other => panic!("{case}: event {other}"),
             };

@@ -302,9 +302,6 @@ pub struct Sundog {
     /// that a blink reuses the kept one.
     #[cfg(test)]
     badged_made: std::cell::Cell<u32>,
-    /// The number of the last change of the read alerts that was handed to
-    /// a write.
-    viewed_sent: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -556,7 +553,12 @@ impl cosmic::Application for Sundog {
         let pressed_before = self.shown_pressed_day();
         let page_before = self.popup.map(|open| open.page);
         let day_press = matches!(message, Message::DayPressed(_));
+        // An alert list held while the popup is open is shown to the user
+        // at once, so the refresh reads its active alerts at this moment.
+        let open_at = self.popup.is_some().then(|| (self.wall)());
+        self.refresh.set_popup_open_at(open_at);
         let mut task = self.handle(message);
+        self.refresh.set_popup_open_at(None);
         if let Some(written) = self.write_viewed() {
             task = cosmic::task::batch([task, written]);
         }
@@ -831,7 +833,6 @@ impl Sundog {
             body_offset: 0.0,
             logged_body: None,
             viewed_store: None,
-            viewed_sent: 0,
             blink: None,
             badged: std::cell::RefCell::new(None),
             #[cfg(test)]
@@ -850,6 +851,10 @@ impl Sundog {
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Settings(settings) => {
+                // The read at start gave no answer, so the read alerts start
+                // from an empty set, as with a file that cannot be used; a
+                // read alert is kept from then on and written at its change.
+                self.refresh.start_viewed(Viewed::default());
                 let job = self.apply_settings(settings);
                 return self.after(job);
             }
@@ -983,14 +988,6 @@ impl Sundog {
             Message::Done(done) => {
                 let from_disk = done.is_load();
                 let job = self.refresh.finished(*done, (self.clocks)());
-                // The end of a job is the only way a new alert list is held.
-                // One that comes while the popup is open is shown to the
-                // user at once, so its alerts are read now; else an alert
-                // that arrived under the user's eyes would blink after the
-                // popup closes.
-                if self.popup.is_some() {
-                    self.read_shown_alerts();
-                }
                 // An answer of a place's area changes the list, which is
                 // written as any change of it; the refresh has applied it.
                 let areas: Vec<Task<Message>> = self
@@ -1243,28 +1240,7 @@ impl Sundog {
     /// compositor never shows still silences the alerts the user asked to
     /// see. Closing the popup and the tooltip read nothing.
     fn popup_opened(&mut self) {
-        self.read_shown_alerts();
-    }
-
-    /// Makes every active alert of the current place's list read, in the
-    /// order the popup shows them, each kept with that place. The ones read
-    /// already keep their place in the set. Each one added counts as a
-    /// change, but the set is handed to the store once, after the message.
-    fn read_shown_alerts(&mut self) {
-        let now = (self.wall)();
-        let ids: Vec<String> = self
-            .refresh
-            .alerts()
-            .map_or(Vec::new(), |list| list.active(now))
-            .into_iter()
-            .map(|alert| alert.id.clone())
-            .collect();
-        // Reading an alert the popup shows is the same change of the set as
-        // opening its statement: an active alert of the current place's list
-        // goes in last, with that list's place.
-        for id in ids {
-            self.refresh.statement_opened(&id, now);
-        }
+        self.refresh.popup_opened((self.wall)());
     }
 
     /// Closes the popup. It opens on the forecast page the next time,
@@ -1377,20 +1353,23 @@ impl Sundog {
         handle
     }
 
-    /// The write of the read alerts after their last change, when that
-    /// change has not been handed to a write yet. It runs on a blocking
+    /// The writes of the read alerts that their changes asked for since the
+    /// last message, none with no cache folder. They run on a blocking
     /// thread; the store's numbers keep an older set from landing last.
     fn write_viewed(&mut self) -> Option<Task<Message>> {
-        let change = self.refresh.viewed_changes();
-        if change <= self.viewed_sent {
+        let effects = self.refresh.take_viewed_effects();
+        let store = self.viewed_store.clone()?;
+        if effects.is_empty() {
             return None;
         }
-        self.viewed_sent = change;
-        let store = self.viewed_store.clone()?;
-        let viewed = self.refresh.viewed().clone();
         Some(
             cosmic::Task::future(async move {
-                let _ = tokio::task::spawn_blocking(move || store.write(change, &viewed)).await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    for effect in &effects {
+                        store.hand(effect);
+                    }
+                })
+                .await;
             })
             .discard(),
         )
@@ -1550,9 +1529,10 @@ impl Sundog {
     fn restore_defaults(&mut self) -> Task<Message> {
         let defaults = Settings::default();
         self.keep_in_watched(|_| defaults.clone());
-        let (job, viewed_change) = self.refresh.restore(defaults, (self.clocks)());
-        // The empty set is not written: its file is removed instead.
-        self.viewed_sent = viewed_change;
+        let job = self.refresh.restore(defaults, (self.clocks)());
+        // The empty set is not written: its file is removed instead, after
+        // the cache files, on the same thread.
+        let viewed = self.refresh.take_viewed_effects();
         self.settings_page.restored();
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
         let written = self.write(move |folder| order.defaults(ticket, folder));
@@ -1564,7 +1544,9 @@ impl Sundog {
                     disk.remove_kinds(kinds);
                 }
                 if let Some(store) = store {
-                    store.remove(viewed_change);
+                    for effect in &viewed {
+                        store.hand(effect);
+                    }
                 }
             })
             .await;
@@ -1997,6 +1979,8 @@ mod day_text_tests;
 mod expansion_tests;
 #[cfg(test)]
 mod hours_tests;
+#[cfg(test)]
+mod mark_state_tests;
 #[cfg(test)]
 mod no_alerts_tests;
 #[cfg(test)]
@@ -2533,6 +2517,9 @@ mod tests {
         core.set_main_window_id(Some(window::Id::unique()));
         let refresh = Refresh::new(provider, None);
         let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        // The read alerts start as the read at start of an empty store
+        // leaves them, so that a change is written.
+        applet.refresh.start_viewed(Viewed::default());
         applet.wall = test_wall;
         set_wall(model.now);
 
@@ -3755,6 +3742,9 @@ mod tests {
         core.set_main_window_id(Some(window::Id::unique()));
         let refresh = Refresh::new(provider.clone(), None);
         let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        // The read alerts start as the read at start of an empty store
+        // leaves them, so that a change is written.
+        applet.refresh.start_viewed(Viewed::default());
         applet.wall = test_wall;
         set_wall(model.now);
         let load = applet
@@ -3790,27 +3780,36 @@ mod tests {
         applet.viewed_store = Some(viewed::Store::new(
             crate::testing::scratch("applet-viewed").join("cache"),
         ));
-        let changes = applet.refresh.viewed_changes();
+        let before = applet.refresh.viewed_state().clone();
 
         assert!(!show_tooltip(&mut applet).is_empty());
-        assert_eq!(applet.refresh.viewed(), &Viewed::default());
-        assert_eq!(applet.refresh.viewed_changes(), changes);
+        assert_eq!(applet.refresh.viewed_state(), &before);
+        assert!(applet.refresh.take_viewed_effects().is_empty());
 
-        let _ = applet.update(Message::Pressed(button()));
+        // `handle` rather than `update`, which would hand the write to the
+        // store itself before the test could look.
+        let _ = applet.handle(Message::Pressed(button()));
         assert!(applet.refresh.viewed().contains(&id));
         assert_eq!(applet.refresh.viewed().entries()[0].place, "39.74,-104.99");
-        assert_eq!(applet.viewed_sent, changes + 1);
+        let written = applet.refresh.viewed().clone();
+        assert_eq!(
+            applet.refresh.take_viewed_effects(),
+            vec![viewed::Effect::Write(1, written)]
+        );
 
-        let _ = applet.update(Message::ShowAllAlerts);
-        let _ = applet.update(Message::HideStatement(id.clone()));
-        let _ = applet.update(Message::StatementOpened(id.clone()));
-        let _ = applet.update(Message::StatementOpened("urn:oid:no-such-alert".to_owned()));
-        let _ = applet.update(Message::Pressed(button()));
-        let _ = applet.update(Message::Pressed(button()));
+        for message in [
+            Message::ShowAllAlerts,
+            Message::HideStatement(id.clone()),
+            Message::StatementOpened(id.clone()),
+            Message::StatementOpened("urn:oid:no-such-alert".to_owned()),
+            Message::Pressed(button()),
+            Message::Pressed(button()),
+        ] {
+            let _ = applet.handle(message);
+        }
         let _ = applet.view();
         assert_eq!(applet.refresh.viewed().entries().len(), 1);
-        assert_eq!(applet.refresh.viewed_changes(), changes + 1);
-        assert_eq!(applet.viewed_sent, changes + 1);
+        assert!(applet.refresh.take_viewed_effects().is_empty());
     }
 
     // With no cache folder the applet has no store: opening the popup
@@ -3824,14 +3823,17 @@ mod tests {
         let id = alerts.alerts[0].id.clone();
         applet.refresh.hold_alerts(Some(alerts), None);
         applet.viewed_store = None;
-        let changes = applet.refresh.viewed_changes();
 
         // `handle` rather than `update`, which would hand the change to the
         // write itself before the test could look.
         let _ = applet.handle(Message::Pressed(button()));
         assert!(applet.refresh.viewed().contains(&id));
-        assert_eq!(applet.refresh.viewed_changes(), changes + 1);
+        assert!(matches!(
+            applet.refresh.viewed_state(),
+            viewed::State::Read { change: 1, .. }
+        ));
         assert!(applet.write_viewed().is_none());
+        assert!(applet.refresh.take_viewed_effects().is_empty());
     }
 
     /// An applet at the Denver place whose first round failed on the
@@ -3847,6 +3849,9 @@ mod tests {
         core.set_main_window_id(Some(window::Id::unique()));
         let refresh = Refresh::new(provider.clone(), None);
         let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        // The read alerts start as the read at start of an empty store
+        // leaves them, so that a change is written.
+        applet.refresh.start_viewed(Viewed::default());
         applet.wall = test_wall;
         set_wall(model.now);
         let load = applet

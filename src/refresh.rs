@@ -45,7 +45,7 @@ use crate::system::System;
 use crate::time::Time;
 use crate::units::Unit;
 use crate::view;
-use crate::viewed::Viewed;
+use crate::viewed::{self, Viewed};
 
 /// Work that touches the disk or the network, to run off the applet's
 /// update and view.
@@ -466,12 +466,16 @@ pub struct Refresh {
     pause: Pause,
     /// The number of the last job or area check started.
     last_job: u64,
-    /// The alerts whose full statement the user opened, of every place.
-    viewed: Viewed,
-    /// The number of the last change of `viewed`, which the applet writes
-    /// to disk; it numbers the writes so that the latest set is written
-    /// last.
-    viewed_changes: u64,
+    /// The alerts that the user has read, of every place, and whether the
+    /// file that keeps them has been read.
+    viewed: viewed::State,
+    /// The writes and the removal of the file of the read alerts that the
+    /// changes of `viewed` ask for, which the applet hands to the store.
+    viewed_effects: Vec<viewed::Effect>,
+    /// While the applet handles a message with the popup open, its reading
+    /// of the wall clock: an alert list of the current place held then is
+    /// shown to the user at once, so its active alerts are read.
+    popup_open_at: Option<Time>,
     /// What each provider did in this run, in the order of the providers,
     /// for the About page. A change of place keeps it, since it tells of
     /// the provider and not of one place.
@@ -514,8 +518,9 @@ impl Refresh {
             alerts_number: 0,
             pause: Pause::NoPause,
             last_job: 0,
-            viewed: Viewed::default(),
-            viewed_changes: 0,
+            viewed: viewed::State::default(),
+            viewed_effects: Vec::new(),
+            popup_open_at: None,
             sources: vec![Default::default(); providers.all().len()],
             loaded_at: None,
             providers,
@@ -524,6 +529,7 @@ impl Refresh {
 
     /// The alert list of the configured place, active alerts or not, when
     /// an alert answer has read for it.
+    #[cfg(test)]
     pub fn alerts(&self) -> Option<&AlertList> {
         self.alerts.list()
     }
@@ -567,7 +573,8 @@ impl Refresh {
 
     /// Hands one event to the state of the alerts, and gives its effect. A
     /// new list makes the read alerts drop the IDs of this place that the
-    /// list no longer holds.
+    /// list no longer holds, and, while the popup is open, read the active
+    /// alerts that it shows.
     fn alerts_step(&mut self, event: AlertEvent) -> Option<AlertEffect> {
         let (alerts, effect) =
             std::mem::take(&mut self.alerts).step(event, &mut self.alerts_number);
@@ -575,12 +582,25 @@ impl Refresh {
         if effect == Some(AlertEffect::Listed)
             && let (Some(place), Some(list)) = (self.place(), self.alerts.list())
         {
-            let ids: Vec<&str> = list.alerts.iter().map(|a| a.id.as_str()).collect();
-            if self.viewed.list(&place.text, &ids) {
-                self.viewed_changes += 1;
-            }
+            let ids = list.alerts.iter().map(|a| a.id.clone()).collect();
+            let shown = self
+                .popup_open_at
+                .map(|now| list.active(now).iter().map(|a| a.id.clone()).collect());
+            self.viewed_step(viewed::Event::ListHeld {
+                place: place.text,
+                ids,
+                shown,
+            });
         }
         effect
+    }
+
+    /// Hands one event to the read alerts, and keeps the write or the
+    /// removal it asks for until the applet takes it.
+    fn viewed_step(&mut self, event: viewed::Event) {
+        let (state, effect) = std::mem::take(&mut self.viewed).step(event);
+        self.viewed = state;
+        self.viewed_effects.extend(effect);
     }
 
     /// Where the alerts of the current place come from, by its settings:
@@ -613,38 +633,61 @@ impl Refresh {
         }
     }
 
-    /// The alerts whose full statement the user opened.
+    /// The alerts that count as read now.
+    #[cfg(test)]
     pub fn viewed(&self) -> &Viewed {
+        self.viewed.set()
+    }
+
+    /// The read alerts, and whether their file has been read.
+    #[cfg(test)]
+    pub fn viewed_state(&self) -> &viewed::State {
         &self.viewed
     }
 
-    /// Takes the set read from disk at start, before any alert list is
-    /// held. It counts as no change, since the disk holds it already.
+    /// Takes the set read from disk at start. Only the first read counts:
+    /// a later one would drop the alerts read since.
     pub fn start_viewed(&mut self, viewed: Viewed) {
-        self.viewed = viewed;
+        self.viewed_step(viewed::Event::ReadAtStart(viewed));
     }
 
-    /// The number of the last change of the read alerts; 0 before any.
-    pub fn viewed_changes(&self) -> u64 {
-        self.viewed_changes
+    /// Takes the writes and the removal of the file of the read alerts
+    /// that their changes asked for, in the order of the changes.
+    pub fn take_viewed_effects(&mut self) -> Vec<viewed::Effect> {
+        std::mem::take(&mut self.viewed_effects)
+    }
+
+    /// The popup has just opened, at `now`: every active alert of the
+    /// current place's list is read, in the order the popup shows them.
+    pub fn popup_opened(&mut self, now: Time) {
+        let place = self.place().map(|place| place.text).unwrap_or_default();
+        let ids = self.alerts.list().map_or(Vec::new(), |list| {
+            list.active(now).iter().map(|a| a.id.clone()).collect()
+        });
+        self.viewed_step(viewed::Event::PopupOpened { place, ids });
+    }
+
+    /// Sets whether the popup is open while the applet handles a message:
+    /// `now` is the applet's reading of the wall clock then, and none when
+    /// the popup is closed or the message has been handled.
+    pub fn set_popup_open_at(&mut self, now: Option<Time>) {
+        self.popup_open_at = now;
     }
 
     /// The user opened the full statement of the alert `id`. Only an
     /// alert that is active at `now` in the list of the configured place
-    /// counts; it is then read, kept with that place. Gives whether the
-    /// set changed.
-    pub fn statement_opened(&mut self, id: &str, now: Time) -> bool {
+    /// counts; it is then read, kept with that place.
+    pub fn statement_opened(&mut self, id: &str, now: Time) {
         let (Some(place), Some(list)) = (self.place(), self.alerts.list()) else {
-            return false;
+            return;
         };
         if !list.active(now).iter().any(|alert| alert.id == id) {
-            return false;
+            return;
         }
-        let changed = self.viewed.open(id, &place.text);
-        if changed {
-            self.viewed_changes += 1;
-        }
-        changed
+        self.viewed_step(viewed::Event::StatementOpened {
+            id: id.to_owned(),
+            place: place.text,
+        });
     }
 
     /// The error of the last alert request, when it failed. The views read
@@ -864,7 +907,7 @@ impl Refresh {
             refresh_minutes: self.setting(|s| s.refresh_minutes),
             alerts: self.alerts.as_ref(),
             place: self.settings().and_then(Settings::coordinates),
-            viewed: Some(&self.viewed),
+            viewed: Some(self.viewed.set()),
             alert_mark: self.setting(|s| s.alert_mark),
             clock: self.clock(),
             system_zone: None,
@@ -1186,10 +1229,9 @@ impl Refresh {
     /// Every setting went back to its default, which sets no place: the
     /// change applies as a change of the settings, and then the memory
     /// cache, the alert list and the set of read alerts are emptied, as on
-    /// a new install. Gives the job that the change starts, if any, and the
-    /// number of the change of the read alerts, which the removal of their
-    /// file takes so that no older write lands after it.
-    pub fn restore(&mut self, defaults: Settings, now: Clocks) -> (Option<Job>, u64) {
+    /// a new install. Gives the job that the change starts, if any; the
+    /// removal of the file of the read alerts waits with their effects.
+    pub fn restore(&mut self, defaults: Settings, now: Clocks) -> Option<Job> {
         // A round runs only for a place, and the defaults have none, so the
         // change of place abandons any round that still runs: its answers
         // never reach the emptied cache.
@@ -1197,9 +1239,8 @@ impl Refresh {
         let effects = self.slot.step(SlotEvent::Restore, &mut self.last_job);
         debug_assert!(effects.is_empty());
         self.check_step(now, CheckEvent::PlaceChanged);
-        self.viewed = Viewed::default();
-        self.viewed_changes += 1;
-        (job, self.viewed_changes)
+        self.viewed_step(viewed::Event::Restore);
+        job
     }
 
     /// The clocks are read every 30 s: a suspend since the last tick starts
