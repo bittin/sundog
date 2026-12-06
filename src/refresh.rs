@@ -11,9 +11,16 @@
 //! starts the round of the new place at once.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(test)]
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
+
+mod jobs;
+use jobs::{
+    Abandon, CheckEffect, CheckEvent, Checks, Due, Kind, RoundEnd, Slot, SlotEffect, SlotEvent,
+    Start,
+};
 
 use crate::cache::MemoryCache;
 use crate::config::Settings;
@@ -51,10 +58,6 @@ pub struct Job {
     /// its index, or none when it gets no alerts. It may differ from
     /// `provider`: its alert file and alert request are then its own.
     alert_provider: Option<usize>,
-    /// The number of the alert provider of the place when the job was
-    /// made, which the result carries back, so that an alert answer of an
-    /// alert provider that the place no longer has is dropped.
-    alert_epoch: u64,
     /// The source of the place, which says what an answer of its area
     /// gives.
     source: Option<String>,
@@ -65,10 +68,10 @@ pub struct Job {
     /// The job's number, which its result carries back, so that the result
     /// of an abandoned job is known when it arrives.
     id: u64,
-    /// Set when the place changed while the job ran. The job then writes
-    /// none of its answers to disk; its requests may still be open, and
-    /// are left to end.
-    abandoned: Arc<AtomicBool>,
+    /// Set when the place, or the alert provider of an alert request,
+    /// changed while the job ran. The job then writes none of its answers
+    /// to disk; its requests may still be open, and are left to end.
+    abandoned: Abandon,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,7 +102,6 @@ impl std::fmt::Debug for Job {
 #[derive(Clone, Debug)]
 pub struct Done {
     id: u64,
-    alert_epoch: u64,
     place: Place,
     cache: MemoryCache,
     given: Given,
@@ -167,7 +169,6 @@ impl Job {
             disks,
             provider,
             alert_provider,
-            alert_epoch,
             source,
             ask_area,
             place,
@@ -175,6 +176,7 @@ impl Job {
             id,
             abandoned,
         } = self;
+        let abandoned = abandoned.flag();
         let disk = |index: usize| disks.get(index).cloned().flatten();
         let ran = catch_unwind(AssertUnwindSafe(|| match work {
             Work::Load => match provider {
@@ -227,7 +229,7 @@ impl Job {
                 &place,
                 now,
                 &mut cache,
-                &abandoned,
+                abandoned,
             ),
             // The refresh makes this job only for a place with an alert
             // provider; a provider that gives no alerts gets no request.
@@ -239,7 +241,7 @@ impl Job {
                         &place,
                         now,
                         &mut cache,
-                        &abandoned,
+                        abandoned,
                     ),
                     None => Err(ProviderError::Data("no alerts".to_owned())),
                 },
@@ -249,7 +251,6 @@ impl Job {
         match ran {
             Ok(given) => Done {
                 id,
-                alert_epoch,
                 place,
                 cache,
                 given,
@@ -263,7 +264,6 @@ impl Job {
                 let internal = || ProviderError::Data("internal error".to_owned());
                 Done {
                     id,
-                    alert_epoch,
                     place,
                     cache: MemoryCache::new(),
                     given: match work {
@@ -409,16 +409,9 @@ pub struct Refresh {
     providers: Providers,
     /// The cache files of each provider, in the order of the providers.
     disks: Vec<Option<DiskCache>>,
-    /// The boot time until which no area check of any place is made,
-    /// because the service that answers the area asked for that wait, in a
-    /// check or in a forecast round of the current place.
-    area_wait_until: Option<Duration>,
-    /// The number and the abandon flag of the check of another place's
-    /// area that runs, while one does.
-    checking: Option<(u64, Arc<AtomicBool>)>,
-    /// The place texts of the other places whose area the end of the last
-    /// round asks, in order, not yet asked.
-    to_check: Vec<String>,
+    /// The checks of the area of the other places, and the hold that a
+    /// pause of the area's service puts on them.
+    checks: Checks,
     /// The changes of the list of places that area answers made, which
     /// the applet has not taken to write yet.
     writes: Vec<PlacesWrite>,
@@ -429,8 +422,8 @@ pub struct Refresh {
     system: System,
     place: Option<Place>,
     schedule: Schedule,
-    /// The memory cache, while no job holds it.
-    cache: Option<MemoryCache>,
+    /// The job in flight, or the memory cache while none runs.
+    slot: Slot,
     model: Option<Forecast>,
     error: Option<ProviderError>,
     /// The alert list of the last alert answer that read, for the
@@ -443,22 +436,10 @@ pub struct Refresh {
     /// alert error asked for that wait. It is kept apart from the
     /// schedule's wait, so that the rounds still ask for the forecast.
     alert_wait_until: Option<Duration>,
-    /// The number of the alert provider of the current place, which goes
-    /// up at each change of it; each job carries the number of its time.
-    alert_epoch: u64,
     /// The plan of the rounds that ask the alerts alone while the
     /// forecast's service asked for a pause.
     pause: Pause,
-    /// The number of the last alert job started, so that a change of the
-    /// alert provider can stop the writes of the one that runs.
-    alert_job: Option<u64>,
-    /// How the forecast of the round ended, while the alert request that
-    /// ends the round runs; the schedule hears of it only when both ended.
-    round_outcome: Option<Outcome>,
-    /// The number and the abandon flag of the job that runs, while one
-    /// does.
-    running: Option<(u64, Arc<AtomicBool>)>,
-    /// The number of the last job started.
+    /// The number of the last job or area check started.
     last_job: u64,
     /// The alerts whose full statement the user opened, of every place.
     viewed: Viewed,
@@ -497,25 +478,19 @@ impl Refresh {
     fn over(providers: Providers, disks: Vec<Option<DiskCache>>) -> Refresh {
         Refresh {
             disks,
-            area_wait_until: None,
-            checking: None,
-            to_check: Vec::new(),
+            checks: Checks::default(),
             writes: Vec::new(),
             settings: None,
             system: System::default(),
             place: None,
             schedule: Schedule::new(crate::config::DEFAULT_REFRESH_MINUTES),
-            cache: Some(MemoryCache::new()),
+            slot: Slot::default(),
             model: None,
             error: None,
             alerts: None,
             alert_error: None,
             alert_wait_until: None,
-            alert_epoch: 0,
             pause: Pause::NoPause,
-            alert_job: None,
-            round_outcome: None,
-            running: None,
             last_job: 0,
             viewed: Viewed::default(),
             viewed_changes: 0,
@@ -699,12 +674,10 @@ impl Refresh {
         self.alerts = None;
         self.alert_error = None;
         self.alert_wait_until = None;
-        self.alert_epoch += 1;
-        if let Some((id, abandoned)) = &self.running
-            && self.alert_job == Some(*id)
-        {
-            abandoned.store(true, Ordering::SeqCst);
-        }
+        let effects = self
+            .slot
+            .step(SlotEvent::AlertProviderChanged, &mut self.last_job);
+        debug_assert!(effects.is_empty());
     }
 
     /// The entry of the current place in the list, as the settings hold it.
@@ -743,20 +716,20 @@ impl Refresh {
     /// runs. Tests use it to see that an action started no round.
     #[cfg(test)]
     pub fn idle(&self) -> bool {
-        self.cache.is_some()
+        self.slot.is_idle()
     }
 
     /// The number of the job that runs, while one does.
     #[cfg(test)]
     pub fn running_job(&self) -> Option<u64> {
-        self.running.as_ref().map(|(id, _)| *id)
+        self.slot.number()
     }
 
     /// The answer that the memory cache holds for `url`, while no job has
     /// the cache. Tests use it to see what a round kept or dropped.
     #[cfg(test)]
     pub fn kept(&self, url: &str) -> Option<&crate::cache::Cached> {
-        self.cache.as_ref()?.get(url)
+        self.slot.cache()?.get(url)
     }
 
     /// What the system gives the settings that follow it. A new value
@@ -866,10 +839,9 @@ impl Refresh {
         let place_changed = place.as_ref().map(|p| &p.text) != self.place.as_ref().map(|p| &p.text);
         self.place = place;
         if first {
-            return match &self.place {
-                Some(place) => self.job(Work::Load, place.clone()),
-                None => None,
-            };
+            let place = self.place.clone()?;
+            let effects = self.slot.step(SlotEvent::FirstSettings, &mut self.last_job);
+            return self.apply(effects, Some(place), now);
         }
         // A new source of the current place that gives it another
         // provider is a new place for the refresh: nothing of the old
@@ -895,36 +867,70 @@ impl Refresh {
     }
 
     /// The current place, or its provider, changed: the model, the alerts,
-    /// the errors and their waits belonged to the old one, the round that
+    /// the errors and their waits belonged to the old one, the job that
     /// runs and the area checks are abandoned, and the new one is asked at
     /// once.
     fn start_over(&mut self, now: Clocks) {
+        self.forget_place(now);
+        let event = SlotEvent::PlaceChanged {
+            place: self.place.is_some(),
+        };
+        let effects = self.slot.step(event, &mut self.last_job);
+        self.apply(effects, None, now);
+    }
+
+    /// Drops the model and the error of the old place or provider, and the
+    /// plan of its rounds of the alerts alone.
+    fn forget_place(&mut self, now: Clocks) {
         self.model = None;
         self.error = None;
-        // The alerts, their error and its wait were those of the old
-        // place, and say nothing of the new one.
-        self.alerts = None;
-        self.alert_error = None;
-        self.alert_wait_until = None;
-        self.alert_epoch += 1;
         self.pause_step(now, PauseEvent::PlaceChanged);
-        self.area_wait_until = None;
-        self.round_outcome = None;
-        // The job of the old place is abandoned rather than waited for:
-        // its requests may hang for up to the timeouts of the client,
-        // and the new place should not wait behind them.
-        if let Some((_, abandoned)) = self.running.take() {
-            abandoned.store(true, Ordering::SeqCst);
+    }
+
+    /// Carries out the effects of a step of the slot of the job in flight,
+    /// and gives the job it starts. A job starts only for `place`, which is
+    /// none only where no job can start.
+    fn apply(
+        &mut self,
+        effects: Vec<SlotEffect>,
+        place: Option<Place>,
+        now: Clocks,
+    ) -> Option<Job> {
+        let mut started = None;
+        for effect in effects {
+            match effect {
+                SlotEffect::Start(start) => {
+                    started = place.clone().map(|place| self.job(start, place, now));
+                }
+                // A step whose effect is a round to start is only the poll,
+                // which reads the schedule itself; the effect of every other
+                // event, the abandon of a round whose job the slot already
+                // abandoned, asks nothing more here.
+                SlotEffect::Schedule(event) => {
+                    let _ = self.schedule.step(now, event);
+                }
+                SlotEffect::AbandonChecks => {
+                    self.check_step(now, CheckEvent::RoundStarted);
+                }
+                SlotEffect::StartOver => {
+                    // The alerts, their error and its wait were those of the
+                    // old place, and say nothing of the new one.
+                    self.alerts = None;
+                    self.alert_error = None;
+                    self.alert_wait_until = None;
+                    self.check_step(now, CheckEvent::PlaceChanged);
+                }
+            }
         }
-        self.abandon_check();
-        self.cache = Some(MemoryCache::new());
-        let event = match self.place {
-            Some(_) => Event::PlaceChanged,
-            None => Event::NoPlace,
-        };
-        // The schedule abandons the round that ran: its job was abandoned
-        // above, whatever it was, so its effect asks nothing more here.
-        let _ = self.schedule.step(now, event);
+        started
+    }
+
+    /// Hands one event to the area checks, and gives the check it starts.
+    fn check_step(&mut self, now: Clocks, event: CheckEvent) -> Option<Job> {
+        match self.checks.step(now.boot, event, &mut self.last_job)? {
+            CheckEffect::Start(check) => self.check_job(check),
+            CheckEffect::Keep(_) => None,
+        }
     }
 
     /// Hands one event to the plan of the rounds of the alerts alone.
@@ -941,20 +947,6 @@ impl Refresh {
         let alerts = self.current_alert_provider();
         alerts.is_some_and(|i| self.providers.all()[i].alerts().is_some())
             && alerts != self.current_provider()
-    }
-
-    /// Abandons the check of another place's area that runs, if any; its
-    /// answer is dropped when it arrives, and the next round asks again.
-    fn abandon_check(&mut self) {
-        self.to_check.clear();
-        if let Some((_, abandoned)) = self.checking.take() {
-            abandoned.store(true, Ordering::SeqCst);
-        }
-    }
-
-    /// Whether a wait that holds back the area checks still runs at `now`.
-    fn area_waits(&self, now: Clocks) -> bool {
-        self.area_wait_until.is_some_and(|until| now.boot < until)
     }
 
     /// Applies an answer of the area of the place with place text `text`.
@@ -996,61 +988,67 @@ impl Refresh {
     /// that one place, not a pause of the service, and it must not stop
     /// the checks of the other places for a day.
     fn area_failed(&mut self, error: &ProviderError, now: Clocks) {
-        if let ProviderError::Service {
-            wait_seconds: Some(seconds),
-            ..
-        } = error
-        {
-            let seconds = u64::try_from(*seconds).unwrap_or(0);
-            self.area_wait_until =
-                Some(now.boot + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS)));
+        if let Some(seconds) = service_wait(error) {
+            self.check_step(now, CheckEvent::AreaServiceWait(seconds));
         }
     }
 
-    /// The check of the area of the next place of the list, other than the
-    /// current one, whose area is not known, when checks may be made.
-    fn next_check(&mut self, now: Clocks) -> Option<Job> {
-        if !self.providers.checks_area()
-            || self.running.is_some()
-            || self.checking.is_some()
-            || self.area_waits(now)
-        {
+    /// The place texts of the other places of the list whose area may be
+    /// asked, in order: their area is not known, and the providers tell
+    /// places apart by it. The current place is asked by its own rounds.
+    fn area_asks(&self) -> Vec<String> {
+        let Some(settings) = self.settings.as_ref() else {
+            return Vec::new();
+        };
+        if !self.providers.checks_area() {
+            return Vec::new();
+        }
+        let current = self.place.as_ref().map(|p| &p.text);
+        places::area_asks(settings)
+            .into_iter()
+            .filter(|text| Some(text) != current && self.place_of(text).is_some())
+            .collect()
+    }
+
+    /// The place of the entry of the list with place text `text`.
+    fn place_of(&self, text: &str) -> Option<Place> {
+        let settings = self.settings.as_ref()?;
+        places::my_places(settings)
+            .into_iter()
+            .find_map(|e| e.place().filter(|p| p.text == text))
+    }
+
+    /// No job runs after the end or the loss of the job in the slot, or of
+    /// a check: the area checks may go on, one place at a time.
+    fn slot_freed(&mut self, now: Clocks, after_check: bool) -> Option<Job> {
+        if !self.slot.is_idle() {
             return None;
         }
-        // A place that left the list, or whose area became known, since
-        // the end of the round is passed over.
-        let settings = self.settings.as_ref()?;
-        let asks = places::area_asks(settings);
-        let place = loop {
-            if self.to_check.is_empty() {
-                return None;
-            }
-            let text = self.to_check.remove(0);
-            if asks.contains(&text) {
-                let entry = places::my_places(settings)
-                    .into_iter()
-                    .find(|e| e.place().is_some_and(|p| p.text == text));
-                if let Some(place) = entry.and_then(|e| e.place()) {
-                    break place;
-                }
-            }
+        let asks = self.area_asks();
+        let event = if after_check {
+            CheckEvent::FreedAfterCheck { asks }
+        } else {
+            CheckEvent::FreedAfterJob { asks }
         };
-        self.last_job += 1;
-        let abandoned = Arc::new(AtomicBool::new(false));
-        self.checking = Some((self.last_job, abandoned.clone()));
+        self.check_step(now, event)
+    }
+
+    /// The job of a check of another place's area, with an empty memory
+    /// cache of its own: it holds none of the refresh's, so a round that
+    /// comes due never waits for it.
+    fn check_job(&self, check: jobs::Check) -> Option<Job> {
         Some(Job {
             work: Work::Check,
             providers: self.providers.clone(),
             disks: Vec::new(),
             provider: None,
             alert_provider: None,
-            alert_epoch: self.alert_epoch,
             source: None,
             ask_area: false,
-            place,
+            place: self.place_of(&check.place)?,
             cache: MemoryCache::new(),
-            id: self.last_job,
-            abandoned,
+            id: check.number,
+            abandoned: check.abandon,
         })
     }
 
@@ -1065,7 +1063,9 @@ impl Refresh {
         // change of place abandons any round that still runs: its answers
         // never reach the emptied cache.
         let job = self.settings_changed(defaults, now);
-        self.cache = Some(MemoryCache::new());
+        let effects = self.slot.step(SlotEvent::Restore, &mut self.last_job);
+        debug_assert!(effects.is_empty());
+        self.check_step(now, CheckEvent::PlaceChanged);
         self.alerts = None;
         self.alert_error = None;
         self.alert_wait_until = None;
@@ -1085,8 +1085,10 @@ impl Refresh {
     /// of the schedule, or else a round that asks the alerts alone.
     pub fn poll(&mut self, now: Clocks) -> Option<Job> {
         let place = self.place.clone()?;
-        let started =
-            self.cache.is_some() && self.schedule.step(now, Event::Poll) == Some(Effect::Start);
+        // Only an idle slot asks the schedule: while a job runs, its end or
+        // its loss polls again.
+        let idle = self.slot.is_idle();
+        let started = idle && self.schedule.step(now, Event::Poll) == Some(Effect::Start);
         // The plan of the alerts alone hears every poll, also one in which
         // a job holds the cache, so that a round it must skip moves on to
         // the next interval rather than staying due in the past. A round of
@@ -1094,40 +1096,29 @@ impl Refresh {
         // ends the pause.
         let facts = PollFacts {
             from_another_provider: self.alerts_from_another_provider(),
-            cache_held: started || self.cache.is_none(),
+            cache_held: started || !idle,
             alert_wait_runs: self.alert_wait_until.is_some_and(|until| now.boot < until),
         };
         let alerts_alone = self.pause_step(now, PauseEvent::Poll(facts));
-        if started {
-            return self.round(place, now);
-        }
-        alerts_alone?;
-        // Such a round makes no forecast request and has no result for the
-        // schedule.
-        self.round_outcome = None;
-        self.job(Work::Alerts, place)
-    }
-
-    /// The round of the schedule that just started.
-    fn round(&mut self, place: Place, now: Clocks) -> Option<Job> {
-        // A round that starts abandons the checks of the other places; the
-        // end of the round asks them again.
-        self.abandon_check();
-        if self.current_provider().is_none() && !self.may_ask_area(now) {
-            // The default waits for an area that no check may ask yet: the
-            // round can ask nothing, and waits as long as the checks do.
-            let left = self
-                .area_wait_until
-                .map_or(0, |until| until.saturating_sub(now.boot).as_secs());
-            let wait_seconds = Some(i64::try_from(left).unwrap_or(i64::MAX));
-            self.schedule
-                .step(now, Event::Ended(Outcome::Failure { wait_seconds }));
-            return None;
-        }
-        let ask_area = self.may_ask_area(now);
-        let mut job = self.job(Work::Round, place)?;
-        job.ask_area = ask_area;
-        Some(job)
+        let due = if started {
+            if self.current_provider().is_none() && !self.may_ask_area(now) {
+                // The default waits for an area that no check may ask yet:
+                // the round can ask nothing, and waits as long as the
+                // checks do.
+                let left = self.checks.hold_left(now.boot).as_secs();
+                Due::RoundAsksNothing {
+                    wait_seconds: i64::try_from(left).unwrap_or(i64::MAX),
+                }
+            } else {
+                Due::Round
+            }
+        } else if alerts_alone.is_some() {
+            Due::AlertsAlone
+        } else {
+            Due::Nothing
+        };
+        let effects = self.slot.step(SlotEvent::Poll(due), &mut self.last_job);
+        self.apply(effects, Some(place), now)
     }
 
     /// Whether the round of the current place asks its area first: the
@@ -1138,126 +1129,96 @@ impl Refresh {
             && self
                 .current_entry()
                 .is_some_and(|e| e.area == Area::Unknown)
-            && !self.area_waits(now)
+            && !self.checks.holds(now.boot)
     }
 
-    fn job(&mut self, work: Work, place: Place) -> Option<Job> {
-        let cache = self.cache.take()?;
-        self.last_job += 1;
-        let abandoned = Arc::new(AtomicBool::new(false));
-        self.running = Some((self.last_job, abandoned.clone()));
-        if work == Work::Alerts {
-            self.alert_job = Some(self.last_job);
-        }
-        Some(Job {
+    /// The job that the slot started, for `place`.
+    fn job(&self, start: Start, place: Place, now: Clocks) -> Job {
+        let work = match start.kind {
+            Kind::Load => Work::Load,
+            Kind::Forecast => Work::Round,
+            Kind::Alerts(_) | Kind::AlertsAlone => Work::Alerts,
+        };
+        Job {
             work,
             providers: self.providers.clone(),
             disks: self.disks.clone(),
             provider: self.current_provider(),
             alert_provider: self.current_alert_provider(),
-            alert_epoch: self.alert_epoch,
             source: self.current_entry().and_then(|e| e.source),
-            ask_area: false,
+            ask_area: work == Work::Round && self.may_ask_area(now),
             place,
-            cache,
-            id: self.last_job,
-            abandoned,
-        })
-    }
-
-    /// Whether `id` is the job that runs, and so the one whose end counts;
-    /// it then no longer runs. The end of an abandoned job is no round at
-    /// all: it changes neither the cache, the model nor the schedule.
-    fn ended(&mut self, id: u64) -> bool {
-        let current = self
-            .running
-            .as_ref()
-            .is_some_and(|(running, _)| *running == id);
-        if current {
-            self.running = None;
+            cache: start.cache,
+            id: start.number,
+            abandoned: start.abandon,
         }
-        current
     }
 
-    /// Job `id` ended without giving the cache back. The refresh goes on
-    /// with an empty cache, the lost job counting as a failed round, so
-    /// that it never stops for good.
+    /// Job or check `id` ended without giving a result back. The refresh
+    /// goes on with an empty cache, and the schedule hears what the lost
+    /// job's kind says, so that the rounds never stop for good. With no job
+    /// after it, the area checks go on.
     pub fn lost(&mut self, id: u64, now: Clocks) -> Option<Job> {
-        if self.checking.as_ref().is_some_and(|(c, _)| *c == id) {
-            // A lost check is asked again by the end of the next round.
-            self.checking = None;
-            return self.poll(now);
+        if self.checks.running() == Some(id) {
+            self.check_step(now, CheckEvent::Lost(id));
+            return self.poll(now).or_else(|| self.slot_freed(now, true));
         }
-        if !self.ended(id) {
-            return self.poll(now);
+        // A job that is no longer in the slot was abandoned, and its loss
+        // changes nothing.
+        let counts = self.slot.kind_of(id).is_some();
+        let effects = self.slot.step(SlotEvent::Lost(id), &mut self.last_job);
+        self.apply(effects, None, now);
+        let job = self.poll(now);
+        if !counts || job.is_some() {
+            return job;
         }
-        self.cache = Some(MemoryCache::new());
-        if let Some(outcome) = self.round_outcome.take() {
-            // The lost job was the alert request: the round ends as its
-            // forecast did.
-            self.schedule.step(now, Event::Ended(outcome));
-        } else if self.schedule.running_since().is_some() {
-            self.schedule
-                .step(now, Event::Ended(Outcome::Failure { wait_seconds: None }));
-        } else if self.place.is_some() {
-            // A lost load, or a lost round of the alerts alone: a round is
-            // asked so that the refresh never stops for good. The wait of
-            // the forecast's error, if one runs, still holds it back.
-            self.schedule.step(now, Event::Asked);
-        }
-        self.poll(now)
+        self.slot_freed(now, false)
     }
 
-    /// A job ended. Its result counts only for the place that is still
-    /// configured. A failed round leaves the model of an earlier round in
-    /// place, so that the panel shows the last data with its age.
+    /// A job ended. Only its number decides whether it counts: every change
+    /// of place takes the job out of the slot, so a job still there is one
+    /// of the current place. A failed round leaves the model of an earlier
+    /// round in place, so that the panel shows the last data with its age.
     pub fn finished(&mut self, done: Done, now: Clocks) -> Option<Job> {
         if let Given::Check(answer) = &done.given {
-            return self.check_ended(done.id, &done.place, answer.clone(), now);
+            return self.check_ended(done.id, answer.clone(), now);
         }
-        if !self.ended(done.id) {
+        // The end of an abandoned job is no round at all: it changes
+        // neither the cache, the model nor the schedule.
+        let Some(kind) = self.slot.kind_of(done.id) else {
             return self.poll(now);
-        }
-        let current = self
-            .place
-            .as_ref()
-            .is_some_and(|p| p.text == done.place.text);
-        self.cache = Some(if current {
-            done.cache
-        } else {
-            MemoryCache::new()
-        });
-        match done.given {
-            Given::Load {
-                model,
-                alerts,
-                area,
-            } => {
+        };
+        let mut round = None;
+        match (kind, done.given) {
+            (
+                Kind::Load,
+                Given::Load {
+                    model,
+                    alerts,
+                    area,
+                },
+            ) => {
                 self.loaded_at.get_or_insert(done.ran_at);
-                if current {
-                    if let Some(area) = area {
-                        // A place that had no provider gets one: that is
-                        // no change of provider, so nothing starts over.
-                        self.answer_area(&done.place.text, area);
-                    }
-                    if model.is_some() {
-                        self.model = model;
-                    }
-                    if let Some(list) = alerts {
-                        self.hold_list(list);
-                    }
-                    self.schedule.step(now, Event::Asked);
+                if let Some(area) = area {
+                    // A place that had no provider gets one: that is no
+                    // change of provider, so nothing starts over.
+                    self.answer_area(&done.place.text, area);
+                }
+                if model.is_some() {
+                    self.model = model;
+                }
+                if let Some(list) = alerts {
+                    self.hold_list(list);
                 }
             }
-            // A round of a place that is no longer the current one was
-            // abandoned when the place changed, and the schedule no longer
-            // counts it: its result says nothing about the new place.
-            Given::Round { .. } if !current => {}
-            Given::Round {
-                area,
-                forecast,
-                used,
-            } => {
+            (
+                Kind::Forecast,
+                Given::Round {
+                    area,
+                    forecast,
+                    used,
+                },
+            ) => {
                 let changed = match &area {
                     Some(Ok(known)) => self.answer_area(&done.place.text, *known),
                     Some(Err(error)) => {
@@ -1282,7 +1243,16 @@ impl Refresh {
                     _ => false,
                 };
                 if changed || answered {
-                    self.start_over(now);
+                    // The new provider's round starts at the next poll, as
+                    // for a change of place.
+                    self.forget_place(now);
+                    let event = SlotEvent::Done {
+                        number: done.id,
+                        cache: done.cache,
+                        round: Some(RoundEnd::NewProvider),
+                    };
+                    let effects = self.slot.step(event, &mut self.last_job);
+                    self.apply(effects, None, now);
                     return self.poll(now);
                 }
                 // The provider that the round asked: the forecast's, or the
@@ -1344,20 +1314,22 @@ impl Refresh {
                 let started = self.schedule.running_since().unwrap_or(now.boot);
                 self.pause_step(now, PauseEvent::ForecastEnded { started, with_wait });
                 let paused = with_wait && self.current_alert_provider() == used;
-                if !paused && self.alerts_may_be_asked(now) {
-                    self.round_outcome = Some(outcome);
-                    return self.job(Work::Alerts, done.place);
-                }
-                self.schedule.step(now, Event::Ended(outcome));
+                // The schedule hears how the forecast ended only once the
+                // alert request that ends the round ended too.
+                round = Some(if !paused && self.alerts_may_be_asked(now) {
+                    RoundEnd::AlertsAsked(outcome)
+                } else {
+                    RoundEnd::Ended(outcome)
+                });
             }
-            Given::Alerts(result) => {
-                // A round of the alerts alone has no forecast, and so no
-                // result for the schedule: only the alert request of a
-                // round of the schedule ends that round.
-                let outcome = self.round_outcome.take();
-                // An answer of an alert provider that the place no longer
-                // has says nothing of the alerts it has now.
-                if current && done.alert_epoch == self.alert_epoch {
+            // A round of the alerts alone has no forecast, and so no result
+            // for the schedule: only the alert request of a round of the
+            // schedule ends that round.
+            (Kind::Alerts(_) | Kind::AlertsAlone, Given::Alerts(result)) => {
+                // The job was abandoned when the alert provider changed: an
+                // answer of a provider that the place no longer has says
+                // nothing of the alerts it has now.
+                if !self.slot.abandon().is_some_and(Abandon::is_set) {
                     let asked = self.current_alert_provider();
                     let answered = result
                         .as_ref()
@@ -1367,31 +1339,23 @@ impl Refresh {
                     }
                     self.alerts_ended(result, now);
                 }
-                // Only now has the round ended, and a round queued while
-                // it ran may start.
-                if let Some(outcome) = outcome {
-                    self.schedule.step(now, Event::Ended(outcome));
-                }
             }
-            Given::Check(_) => {}
+            // A job gives the result of its own kind; any other is taken as
+            // its loss, so that the rounds go on.
+            _ => return self.lost(done.id, now),
+        }
+        let event = SlotEvent::Done {
+            number: done.id,
+            cache: done.cache,
+            round,
+        };
+        let effects = self.slot.step(event, &mut self.last_job);
+        if let Some(alerts) = self.apply(effects, Some(done.place), now) {
+            return Some(alerts);
         }
         // A round queued while this one ran starts now; only with none do
         // the areas of the other places get asked, one at a time.
-        if let Some(job) = self.poll(now) {
-            return Some(job);
-        }
-        if self.running.is_none() && self.checking.is_none() {
-            let current = self.place.as_ref().map(|p| p.text.clone());
-            self.to_check = self
-                .settings
-                .as_ref()
-                .map(places::area_asks)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|text| Some(text) != current.as_ref())
-                .collect();
-        }
-        self.next_check(now)
+        self.poll(now).or_else(|| self.slot_freed(now, false))
     }
 
     /// The check of another place's area ended. An answer of a check that
@@ -1401,27 +1365,33 @@ impl Refresh {
     fn check_ended(
         &mut self,
         id: u64,
-        place: &Place,
         answer: Result<Area, ProviderError>,
         now: Clocks,
     ) -> Option<Job> {
-        if self.checking.as_ref().is_none_or(|(c, _)| *c != id) {
+        let counts = self.checks.running() == Some(id);
+        let event = match &answer {
+            Ok(_) => CheckEvent::Answered(id),
+            Err(error) => CheckEvent::Failed {
+                number: id,
+                wait_seconds: service_wait(error),
+            },
+        };
+        let effect = self.checks.step(now.boot, event, &mut self.last_job);
+        if !counts {
             return self.poll(now);
         }
-        self.checking = None;
         match answer {
+            // The current place is never checked this way, so its provider
+            // stays as it is.
             Ok(area) => {
-                // The current place is never checked this way, so its
-                // provider stays as it is.
-                self.answer_area(&place.text, area);
+                if let Some(CheckEffect::Keep(text)) = effect {
+                    self.answer_area(&text, area);
+                }
             }
-            Err(error) => {
-                // The place stays to be asked by the end of the next round.
-                crate::log(&format!("area check failed: {}", error.kind()));
-                self.area_failed(&error, now);
-            }
+            // The place stays to be asked after the next round.
+            Err(error) => crate::log(&format!("area check failed: {}", error.kind())),
         }
-        self.poll(now).or_else(|| self.next_check(now))
+        self.poll(now).or_else(|| self.slot_freed(now, true))
     }
 
     /// Whether the round that just asked for the forecast may also ask for
@@ -1454,6 +1424,20 @@ impl Refresh {
                 self.alert_error = Some(error);
             }
         }
+    }
+}
+
+/// The wait of a service error with `Retry-After`: the only error of the
+/// area's service that holds every area check back. A place that the
+/// service does not cover also carries a wait, but it is how long that
+/// answer holds for that one place, not a pause of the service.
+fn service_wait(error: &ProviderError) -> Option<i64> {
+    match error {
+        ProviderError::Service {
+            wait_seconds: Some(seconds),
+            ..
+        } => Some(*seconds),
+        _ => None,
     }
 }
 

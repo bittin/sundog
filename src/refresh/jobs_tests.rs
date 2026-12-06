@@ -1,0 +1,896 @@
+//! Tests of the two transition functions: the slot of the job in flight,
+//! and the checks of the area of the other places. Each test drives one
+//! function by hand, with no thread and no request, and reads the next
+//! state and the effects it gives.
+
+use super::*;
+use crate::cache::Cached;
+use crate::time::Time;
+
+/// The outcome that an alert request holds for its round in these tests:
+/// a failure with a wait, so that it is never mistaken for a default.
+const HELD: Outcome = Outcome::Failure {
+    wait_seconds: Some(60),
+};
+
+const JOB_KINDS: [Kind; 4] = [
+    Kind::Load,
+    Kind::Forecast,
+    Kind::Alerts(HELD),
+    Kind::AlertsAlone,
+];
+
+/// A memory cache marked with `tag`, so that a test can tell which cache
+/// a state or a job holds.
+fn marked(tag: &str) -> MemoryCache {
+    let mut cache = MemoryCache::new();
+    cache.insert(Cached {
+        url: format!("mark:{tag}"),
+        kind: "mark".to_owned(),
+        status: 200,
+        headers: Vec::new(),
+        body: Vec::new(),
+        fetched_at: Time::from_unix(0),
+        fresh_until: Time::from_unix(0),
+    });
+    cache
+}
+
+/// The mark of a cache: `c` for the refresh's, `job` for the one a job
+/// gave back, `empty` for a new one.
+fn tag(cache: &MemoryCache) -> &'static str {
+    ["c", "job"]
+        .into_iter()
+        .find(|t| cache.get(&format!("mark:{t}")).is_some())
+        .unwrap_or("empty")
+}
+
+fn idle() -> Slot {
+    Slot::Idle(marked("c"))
+}
+
+/// The state of a slot that runs job 5 of `kind`.
+fn with_job(kind: Kind) -> Slot {
+    let job = Running {
+        number: 5,
+        abandon: Abandon::default(),
+    };
+    match kind {
+        Kind::Load => Slot::Loading(job),
+        Kind::Forecast => Slot::Forecast(job),
+        Kind::Alerts(outcome) => Slot::Alerts(job, outcome),
+        Kind::AlertsAlone => Slot::AlertsAlone(job),
+    }
+}
+
+fn show(slot: &Slot) -> String {
+    match slot {
+        Slot::Idle(cache) => format!("Idle({})", tag(cache)),
+        Slot::Loading(job) => format!("Loading({})", job.number),
+        Slot::Forecast(job) => format!("Forecast({})", job.number),
+        Slot::Alerts(job, outcome) => format!("Alerts({}, {outcome:?})", job.number),
+        Slot::AlertsAlone(job) => format!("AlertsAlone({})", job.number),
+    }
+}
+
+fn shown(effects: &[SlotEffect]) -> Vec<String> {
+    effects
+        .iter()
+        .map(|effect| match effect {
+            SlotEffect::Start(start) => {
+                format!(
+                    "start {:?} {} with {}",
+                    start.kind,
+                    start.number,
+                    tag(&start.cache)
+                )
+            }
+            SlotEffect::Schedule(event) => format!("schedule {event:?}"),
+            SlotEffect::AbandonChecks => "abandon checks".to_owned(),
+            SlotEffect::StartOver => "start over".to_owned(),
+        })
+        .collect()
+}
+
+/// One step from `state`, with job 5 as the last job started: the next
+/// state, its effects, and whether the flag of the job that was in the
+/// slot is set after it.
+fn step(state: Slot, event: SlotEvent) -> (String, Vec<String>, bool) {
+    let flag = state.abandon().cloned();
+    let mut numbers = 5;
+    let (next, effects) = transition(state, event, &mut numbers);
+    let set = flag.is_some_and(|f| f.is_set());
+    (show(&next), shown(&effects), set)
+}
+
+fn done(number: u64, round: Option<RoundEnd>) -> SlotEvent {
+    SlotEvent::Done {
+        number,
+        cache: marked("job"),
+        round,
+    }
+}
+
+fn poll_events() -> Vec<SlotEvent> {
+    vec![
+        SlotEvent::Poll(Due::Round),
+        SlotEvent::Poll(Due::RoundAsksNothing { wait_seconds: 120 }),
+        SlotEvent::Poll(Due::AlertsAlone),
+        SlotEvent::Poll(Due::Nothing),
+        SlotEvent::FirstSettings,
+    ]
+}
+
+// Each row of the table of the job in flight, from its state and its
+// event: the next state, with the kind and the number of its job, the
+// outcome it holds and the mark of the cache that the slot holds, and the
+// effects, the event that the schedule hears among them. A new job takes
+// number 6. The rows that hold for every state with a job are driven in
+// each of them.
+#[test]
+fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
+    let held = format!("{HELD:?}");
+    let ended = |outcome: &str| format!("schedule Ended({outcome})");
+    let cases: Vec<(&str, Slot, SlotEvent, String, Vec<String>)> = vec![
+        (
+            "1",
+            idle(),
+            SlotEvent::FirstSettings,
+            "Loading(6)".into(),
+            vec!["start Load 6 with c".into()],
+        ),
+        (
+            "2",
+            idle(),
+            SlotEvent::Poll(Due::Round),
+            "Forecast(6)".into(),
+            vec!["start Forecast 6 with c".into(), "abandon checks".into()],
+        ),
+        (
+            "3",
+            idle(),
+            SlotEvent::Poll(Due::RoundAsksNothing { wait_seconds: 120 }),
+            "Idle(c)".into(),
+            vec![
+                ended("Failure { wait_seconds: Some(120) }"),
+                "abandon checks".into(),
+            ],
+        ),
+        (
+            "4",
+            idle(),
+            SlotEvent::Poll(Due::AlertsAlone),
+            "AlertsAlone(6)".into(),
+            vec!["start AlertsAlone 6 with c".into(), "abandon checks".into()],
+        ),
+        (
+            "5",
+            idle(),
+            SlotEvent::Poll(Due::Nothing),
+            "Idle(c)".into(),
+            vec![],
+        ),
+        (
+            "7",
+            with_job(Kind::Load),
+            done(5, None),
+            "Idle(job)".into(),
+            vec!["schedule Asked".into()],
+        ),
+        (
+            "8",
+            with_job(Kind::Forecast),
+            done(5, Some(RoundEnd::NewProvider)),
+            "Idle(empty)".into(),
+            vec!["schedule PlaceChanged".into(), "start over".into()],
+        ),
+        (
+            "9",
+            with_job(Kind::Forecast),
+            done(5, Some(RoundEnd::AlertsAsked(HELD))),
+            format!("Alerts(6, {held})"),
+            vec![format!("start Alerts({held}) 6 with job")],
+        ),
+        (
+            "10",
+            with_job(Kind::Forecast),
+            done(5, Some(RoundEnd::Ended(Outcome::Success))),
+            "Idle(job)".into(),
+            vec![ended("Success")],
+        ),
+        (
+            "11",
+            with_job(Kind::Alerts(HELD)),
+            done(5, None),
+            "Idle(job)".into(),
+            vec![ended(&held)],
+        ),
+        (
+            "12",
+            with_job(Kind::AlertsAlone),
+            done(5, None),
+            "Idle(job)".into(),
+            vec![],
+        ),
+        (
+            "13 load",
+            with_job(Kind::Load),
+            SlotEvent::Lost(5),
+            "Idle(empty)".into(),
+            vec!["schedule Asked".into()],
+        ),
+        (
+            "13 alerts alone",
+            with_job(Kind::AlertsAlone),
+            SlotEvent::Lost(5),
+            "Idle(empty)".into(),
+            vec!["schedule Asked".into()],
+        ),
+        (
+            "14",
+            with_job(Kind::Forecast),
+            SlotEvent::Lost(5),
+            "Idle(empty)".into(),
+            vec![ended("Failure { wait_seconds: None }")],
+        ),
+        (
+            "15",
+            with_job(Kind::Alerts(HELD)),
+            SlotEvent::Lost(5),
+            "Idle(empty)".into(),
+            vec![ended(&held)],
+        ),
+        (
+            "16 idle",
+            idle(),
+            SlotEvent::PlaceChanged { place: true },
+            "Idle(empty)".into(),
+            vec!["schedule PlaceChanged".into(), "start over".into()],
+        ),
+        (
+            "16 no place",
+            idle(),
+            SlotEvent::PlaceChanged { place: false },
+            "Idle(empty)".into(),
+            vec!["schedule NoPlace".into(), "start over".into()],
+        ),
+        (
+            "17 alerts",
+            with_job(Kind::Alerts(HELD)),
+            SlotEvent::AlertProviderChanged,
+            format!("Alerts(5, {held})"),
+            vec![],
+        ),
+        (
+            "17 alerts alone",
+            with_job(Kind::AlertsAlone),
+            SlotEvent::AlertProviderChanged,
+            "AlertsAlone(5)".into(),
+            vec![],
+        ),
+        (
+            "18 idle",
+            idle(),
+            SlotEvent::AlertProviderChanged,
+            "Idle(c)".into(),
+            vec![],
+        ),
+        (
+            "18 load",
+            with_job(Kind::Load),
+            SlotEvent::AlertProviderChanged,
+            "Loading(5)".into(),
+            vec![],
+        ),
+        (
+            "18 forecast",
+            with_job(Kind::Forecast),
+            SlotEvent::AlertProviderChanged,
+            "Forecast(5)".into(),
+            vec![],
+        ),
+        (
+            "19 idle",
+            idle(),
+            SlotEvent::Restore,
+            "Idle(empty)".into(),
+            vec![],
+        ),
+        (
+            "20 idle done",
+            idle(),
+            done(4, None),
+            "Idle(c)".into(),
+            vec![],
+        ),
+        (
+            "20 idle lost",
+            idle(),
+            SlotEvent::Lost(4),
+            "Idle(c)".into(),
+            vec![],
+        ),
+    ];
+    for (row, state, event, next, effects) in cases {
+        let (state, effects_given, _) = step(state, event);
+        assert_eq!(state, next, "row {row}");
+        assert_eq!(effects_given, effects, "row {row}");
+    }
+    for kind in JOB_KINDS {
+        let same = show(&with_job(kind));
+        for event in [
+            SlotEvent::Poll(Due::Round),
+            done(4, None),
+            SlotEvent::Lost(6),
+        ] {
+            let label = format!("{kind:?} {event:?}");
+            assert_eq!(
+                step(with_job(kind), event),
+                (same.clone(), vec![], false),
+                "{label}"
+            );
+        }
+        let place = step(with_job(kind), SlotEvent::PlaceChanged { place: true });
+        let start_over = vec!["schedule PlaceChanged".to_owned(), "start over".to_owned()];
+        assert_eq!(
+            place,
+            ("Idle(empty)".into(), start_over, true),
+            "16 {kind:?}"
+        );
+        let restore = step(with_job(kind), SlotEvent::Restore);
+        assert_eq!(restore, ("Idle(empty)".into(), vec![], true), "19 {kind:?}");
+        let alerts = matches!(kind, Kind::Alerts(_) | Kind::AlertsAlone);
+        let switch = step(with_job(kind), SlotEvent::AlertProviderChanged);
+        assert_eq!(switch.2, alerts, "17 and 18 {kind:?}");
+    }
+}
+
+// No job starts beside another: a poll that finds any round due, and the
+// first settings, leave each state with a job as it was and start nothing.
+#[test]
+fn a_state_with_a_job_starts_no_second_job() {
+    for kind in JOB_KINDS {
+        for event in poll_events() {
+            let label = format!("{kind:?} {event:?}");
+            let (state, effects, set) = step(with_job(kind), event);
+            assert_eq!(state, show(&with_job(kind)), "{label}");
+            assert!(effects.is_empty(), "{label}");
+            assert!(!set, "{label}");
+        }
+    }
+}
+
+// The end and the loss of a job that is not the one in the slot change
+// nothing, in every state: the job in the slot, the cache the slot holds,
+// and no word to the schedule. Only the number of the job decides: a
+// number one below and one above the slot's are both dropped, and the
+// slot names the kind of its own number alone.
+#[test]
+fn the_end_of_another_job_changes_nothing() {
+    let states = || {
+        std::iter::once(idle())
+            .chain(JOB_KINDS.map(with_job))
+            .collect::<Vec<_>>()
+    };
+    for state in states() {
+        let before = show(&state);
+        assert_eq!(state.kind_of(4), None, "{before}");
+        assert_eq!(state.kind_of(6), None, "{before}");
+        for number in [4, 6] {
+            let rounds = [
+                None,
+                Some(RoundEnd::NewProvider),
+                Some(RoundEnd::AlertsAsked(HELD)),
+                Some(RoundEnd::Ended(Outcome::Success)),
+            ];
+            for round in rounds {
+                let label = format!("{before} done {number} {round:?}");
+                let copy = states().into_iter().find(|s| show(s) == before).unwrap();
+                assert_eq!(
+                    step(copy, done(number, round)),
+                    (before.clone(), vec![], false),
+                    "{label}"
+                );
+            }
+            let copy = states().into_iter().find(|s| show(s) == before).unwrap();
+            assert_eq!(
+                step(copy, SlotEvent::Lost(number)),
+                (before.clone(), vec![], false)
+            );
+        }
+    }
+    for kind in JOB_KINDS {
+        assert_eq!(with_job(kind).kind_of(5), Some(kind));
+    }
+}
+
+// A change of place and Restore Defaults never wait for the job that runs:
+// from each state with a job they give Idle at once, with a new empty
+// cache, and set that job's flag, so that it writes nothing. When the
+// abandoned job then ends and gives its cache back, the slot keeps its
+// empty cache: only one cache is held, and it is not the old place's.
+#[test]
+fn a_change_of_place_and_a_restore_abandon_the_job_at_once() {
+    for kind in JOB_KINDS {
+        for event in [SlotEvent::PlaceChanged { place: true }, SlotEvent::Restore] {
+            let label = format!("{kind:?} {event:?}");
+            let state = with_job(kind);
+            let flag = state.abandon().cloned().unwrap();
+            let mut numbers = 5;
+            let (next, _) = transition(state, event, &mut numbers);
+            assert_eq!(show(&next), "Idle(empty)", "{label}");
+            assert!(flag.is_set(), "{label}");
+            let (late, effects) = transition(next, done(5, None), &mut numbers);
+            assert_eq!(show(&late), "Idle(empty)", "{label}");
+            assert!(effects.is_empty(), "{label}");
+        }
+    }
+}
+
+// Only the end of a Forecast job starts the alert request of a round: the
+// end of any other kind that says the alerts are asked gives Idle with the
+// job's cache and starts nothing.
+#[test]
+fn only_the_end_of_a_forecast_job_starts_the_alert_request() {
+    for kind in JOB_KINDS {
+        let (state, effects, _) = step(with_job(kind), done(5, Some(RoundEnd::AlertsAsked(HELD))));
+        let alerts = state.starts_with("Alerts(");
+        assert_eq!(alerts, kind == Kind::Forecast, "{kind:?}");
+        let starts = effects.iter().any(|e| e.starts_with("start"));
+        assert_eq!(starts, kind == Kind::Forecast, "{kind:?}");
+    }
+}
+
+// The end and the loss of a round of the alerts alone give the schedule no
+// outcome; the loss of a Forecast job gives it a failure with no wait, and
+// the loss of an alert request the outcome its round's forecast had, so
+// that the schedule never waits for an end that does not come.
+#[test]
+fn the_loss_of_each_kind_tells_the_schedule_what_its_kind_says() {
+    for event in [done(5, None), SlotEvent::Lost(5)] {
+        let (_, effects, _) = step(with_job(Kind::AlertsAlone), event);
+        assert!(!effects.iter().any(|e| e.contains("Ended")), "{effects:?}");
+    }
+    let (_, forecast, _) = step(with_job(Kind::Forecast), SlotEvent::Lost(5));
+    assert_eq!(forecast, ["schedule Ended(Failure { wait_seconds: None })"]);
+    let (_, alerts, _) = step(with_job(Kind::Alerts(HELD)), SlotEvent::Lost(5));
+    assert_eq!(alerts, [format!("schedule Ended({HELD:?})")]);
+}
+
+/// The boot time of the steps of the checks, and the hold that runs at it
+/// and the one that ended before it.
+const NOW: Duration = Duration::from_secs(1000);
+const RUNS: Option<Duration> = Some(Duration::from_secs(2000));
+const ENDED: Option<Duration> = Some(Duration::from_secs(500));
+
+fn texts(list: &[&str]) -> Vec<String> {
+    list.iter().map(|t| (*t).to_owned()).collect()
+}
+
+/// The state Checking(check 5 of `place`, `left`), and the flag of the
+/// check.
+fn checking(place: &str, left: &[&str]) -> (CheckState, Abandon) {
+    let check = Check {
+        number: 5,
+        abandon: Abandon::default(),
+        place: place.to_owned(),
+    };
+    let flag = check.abandon.clone();
+    (CheckState::Checking(check, texts(left)), flag)
+}
+
+fn waiting(left: &[&str]) -> CheckState {
+    CheckState::Idle(texts(left))
+}
+
+fn show_checks(state: &CheckState, hold: Option<Duration>) -> String {
+    let hold = hold.map_or("none".to_owned(), |h| h.as_secs().to_string());
+    match state {
+        CheckState::Idle(left) => format!("Idle{left:?} H {hold}"),
+        CheckState::Checking(check, left) => {
+            format!(
+                "Checking({} {}){left:?} H {hold}",
+                check.number, check.place
+            )
+        }
+    }
+}
+
+fn shown_check(effect: Option<CheckEffect>) -> String {
+    match effect {
+        None => "none".to_owned(),
+        Some(CheckEffect::Start(check)) => format!("start {} {}", check.number, check.place),
+        Some(CheckEffect::Keep(place)) => format!("keep {place}"),
+    }
+}
+
+/// One step of the checks at `NOW`, with 5 as the last number given.
+fn check_step(state: CheckState, hold: Option<Duration>, event: CheckEvent) -> (String, String) {
+    let mut numbers = 5;
+    let (state, hold, effect) = check_transition(state, hold, NOW, event, &mut numbers);
+    (show_checks(&state, hold), shown_check(effect))
+}
+
+fn after_job(asks: &[&str]) -> CheckEvent {
+    CheckEvent::FreedAfterJob { asks: texts(asks) }
+}
+
+fn after_check(asks: &[&str]) -> CheckEvent {
+    CheckEvent::FreedAfterCheck { asks: texts(asks) }
+}
+
+// Each row of the table of the area checks, with test clocks at 1000 s of
+// boot time: the next state with the check's number and place and the
+// places left, the hold H, and the effect. A new check takes number 6; a
+// hold that runs ends at 2000 s and one that ended at 500 s.
+#[test]
+fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
+    let fail_wait = |number| CheckEvent::Failed {
+        number,
+        wait_seconds: Some(300),
+    };
+    let cases = vec![
+        (
+            "1",
+            waiting(&[]),
+            None,
+            after_job(&["A", "B"]),
+            "Checking(6 A)[\"B\"] H none",
+            "start 6 A",
+        ),
+        (
+            "1 ended hold",
+            waiting(&[]),
+            ENDED,
+            after_job(&["A"]),
+            "Checking(6 A)[] H 500",
+            "start 6 A",
+        ),
+        (
+            "2 hold",
+            waiting(&[]),
+            RUNS,
+            after_job(&["A", "B"]),
+            "Idle[] H 2000",
+            "none",
+        ),
+        (
+            "2 none ask",
+            waiting(&["B"]),
+            None,
+            after_job(&[]),
+            "Idle[] H none",
+            "none",
+        ),
+        (
+            "3",
+            waiting(&["A", "B", "C"]),
+            None,
+            after_check(&["C", "B"]),
+            "Checking(6 B)[\"C\"] H none",
+            "start 6 B",
+        ),
+        (
+            "4 hold",
+            waiting(&["A"]),
+            RUNS,
+            after_check(&["A"]),
+            "Idle[] H 2000",
+            "none",
+        ),
+        (
+            "4 none ask",
+            waiting(&["A"]),
+            None,
+            after_check(&["B"]),
+            "Idle[] H none",
+            "none",
+        ),
+        (
+            "5",
+            checking("A", &["B"]).0,
+            None,
+            CheckEvent::Answered(5),
+            "Idle[\"B\"] H none",
+            "keep A",
+        ),
+        (
+            "6",
+            checking("A", &["B"]).0,
+            ENDED,
+            CheckEvent::Failed {
+                number: 5,
+                wait_seconds: None,
+            },
+            "Idle[\"B\"] H 500",
+            "none",
+        ),
+        (
+            "7",
+            checking("A", &["B"]).0,
+            None,
+            fail_wait(5),
+            "Idle[\"B\"] H 1300",
+            "none",
+        ),
+        (
+            "8",
+            checking("A", &["B"]).0,
+            None,
+            CheckEvent::Lost(5),
+            "Idle[\"B\"] H none",
+            "none",
+        ),
+        (
+            "9 answered",
+            checking("A", &["B"]).0,
+            None,
+            CheckEvent::Answered(4),
+            "Checking(5 A)[\"B\"] H none",
+            "none",
+        ),
+        (
+            "9 failed",
+            checking("A", &["B"]).0,
+            RUNS,
+            fail_wait(4),
+            "Checking(5 A)[\"B\"] H 2000",
+            "none",
+        ),
+        (
+            "9 lost",
+            checking("A", &["B"]).0,
+            None,
+            CheckEvent::Lost(6),
+            "Checking(5 A)[\"B\"] H none",
+            "none",
+        ),
+        (
+            "10 answered",
+            waiting(&["B"]),
+            None,
+            CheckEvent::Answered(5),
+            "Idle[\"B\"] H none",
+            "none",
+        ),
+        (
+            "10 failed",
+            waiting(&["B"]),
+            None,
+            fail_wait(5),
+            "Idle[\"B\"] H none",
+            "none",
+        ),
+        (
+            "10 lost",
+            waiting(&["B"]),
+            None,
+            CheckEvent::Lost(5),
+            "Idle[\"B\"] H none",
+            "none",
+        ),
+        (
+            "11",
+            checking("A", &["B"]).0,
+            RUNS,
+            CheckEvent::RoundStarted,
+            "Idle[] H 2000",
+            "none",
+        ),
+        (
+            "12",
+            waiting(&["B"]),
+            None,
+            CheckEvent::RoundStarted,
+            "Idle[] H none",
+            "none",
+        ),
+        (
+            "13 checking",
+            checking("A", &["B"]).0,
+            None,
+            CheckEvent::AreaServiceWait(300),
+            "Checking(5 A)[\"B\"] H 1300",
+            "none",
+        ),
+        (
+            "13 idle",
+            waiting(&["B"]),
+            RUNS,
+            CheckEvent::AreaServiceWait(300),
+            "Idle[\"B\"] H 1300",
+            "none",
+        ),
+        (
+            "13 at most a day",
+            waiting(&[]),
+            None,
+            CheckEvent::AreaServiceWait(10 * 86_400),
+            "Idle[] H 87400",
+            "none",
+        ),
+        (
+            "14",
+            checking("A", &["B"]).0,
+            RUNS,
+            CheckEvent::PlaceChanged,
+            "Idle[] H none",
+            "none",
+        ),
+        (
+            "15",
+            waiting(&["B"]),
+            RUNS,
+            CheckEvent::PlaceChanged,
+            "Idle[] H none",
+            "none",
+        ),
+        (
+            "16 job",
+            checking("A", &["B"]).0,
+            None,
+            after_job(&["C"]),
+            "Checking(5 A)[\"B\"] H none",
+            "none",
+        ),
+        (
+            "16 check",
+            checking("A", &["B"]).0,
+            None,
+            after_check(&["B"]),
+            "Checking(5 A)[\"B\"] H none",
+            "none",
+        ),
+    ];
+    for (row, state, hold, event, next, effect) in cases {
+        let given = check_step(state, hold, event);
+        assert_eq!(given, (next.to_owned(), effect.to_owned()), "row {row}");
+    }
+    // The rows that abandon the check that runs set its flag.
+    for event in [CheckEvent::RoundStarted, CheckEvent::PlaceChanged] {
+        let (state, flag) = checking("A", &[]);
+        check_step(state, None, event.clone());
+        assert!(flag.is_set(), "{event:?}");
+    }
+}
+
+/// Every event of the checks other than the two that free the slot.
+fn other_check_events() -> Vec<CheckEvent> {
+    vec![
+        CheckEvent::Answered(5),
+        CheckEvent::Answered(4),
+        CheckEvent::Failed {
+            number: 5,
+            wait_seconds: Some(300),
+        },
+        CheckEvent::Failed {
+            number: 4,
+            wait_seconds: None,
+        },
+        CheckEvent::Lost(5),
+        CheckEvent::Lost(4),
+        CheckEvent::RoundStarted,
+        CheckEvent::AreaServiceWait(300),
+        CheckEvent::PlaceChanged,
+    ]
+}
+
+// A check starts only when the slot of the job in flight was freed: no
+// other event, in either state, with the hold running, ended or never set,
+// starts one. So no check goes out while a job is in the slot, and the end
+// of the hold by itself, as at a tick past it, starts none.
+#[test]
+fn a_check_starts_only_when_the_slot_is_freed() {
+    for hold in [None, ENDED, RUNS] {
+        for event in other_check_events() {
+            for state in [waiting(&["A"]), checking("A", &["B"]).0] {
+                let label = format!("{} {event:?}", show_checks(&state, hold));
+                let (_, effect) = check_step(state, hold, event.clone());
+                assert!(!effect.starts_with("start"), "{label}");
+            }
+        }
+    }
+}
+
+// Every round that starts, a round of the schedule, one that can ask
+// nothing and a round of the alerts alone, abandons the area checks; the
+// check that ran then leaves Checking and its flag is set, so that its
+// answer is dropped and no check runs beside the round's requests.
+#[test]
+fn every_round_that_starts_abandons_the_check_that_runs() {
+    let dues = [
+        Due::Round,
+        Due::RoundAsksNothing { wait_seconds: 120 },
+        Due::AlertsAlone,
+    ];
+    for due in dues {
+        let mut numbers = 5;
+        let (_, effects) = transition(idle(), SlotEvent::Poll(due), &mut numbers);
+        assert!(
+            shown(&effects).contains(&"abandon checks".to_owned()),
+            "{due:?}"
+        );
+        let (state, flag) = checking("A", &["B"]);
+        let (state, _) = check_step(state, None, CheckEvent::RoundStarted);
+        assert_eq!(state, "Idle[] H none", "{due:?}");
+        assert!(flag.is_set(), "{due:?}");
+    }
+}
+
+// One check at a time, and none while the hold runs: the slot freed while a
+// check runs starts none, and with the hold running neither freeing starts
+// one.
+#[test]
+fn one_check_at_a_time_and_none_while_the_hold_runs() {
+    for event in [after_job(&["C"]), after_check(&["B"])] {
+        let (_, effect) = check_step(checking("A", &["B"]).0, None, event.clone());
+        assert_eq!(effect, "none", "{event:?}");
+        let (_, effect) = check_step(waiting(&["B"]), RUNS, event.clone());
+        assert_eq!(effect, "none", "{event:?}");
+    }
+}
+
+// An answer, a failure with a wait, and a loss of a check of another number
+// change neither the state, the area of any place nor the hold.
+#[test]
+fn the_end_of_another_check_changes_nothing() {
+    for hold in [None, RUNS] {
+        for event in [
+            CheckEvent::Answered(4),
+            CheckEvent::Failed {
+                number: 4,
+                wait_seconds: Some(300),
+            },
+            CheckEvent::Lost(4),
+        ] {
+            let before = show_checks(&checking("A", &["B"]).0, hold);
+            let after = check_step(checking("A", &["B"]).0, hold, event.clone());
+            assert_eq!(after, (before, "none".to_owned()), "{event:?}");
+        }
+    }
+}
+
+// After a lost check the places left are still asked: the next freeing of
+// the slot after it asks the next place.
+#[test]
+fn after_a_lost_check_the_next_place_is_asked() {
+    let mut checks = Checks {
+        state: checking("Leadville", &["Boulder"]).0,
+        hold: None,
+    };
+    let mut numbers = 5;
+    assert!(
+        checks
+            .step(NOW, CheckEvent::Lost(5), &mut numbers)
+            .is_none()
+    );
+    let next = checks.step(NOW, after_check(&["Leadville", "Boulder"]), &mut numbers);
+    assert_eq!(shown_check(next), "start 6 Boulder");
+}
+
+// Only the wait that the area's service asked for sets the hold, and only a
+// change of place ends it: every other event leaves it as it was, also one
+// after the hold has ended in time.
+#[test]
+fn only_the_area_service_sets_the_hold_and_only_a_change_of_place_ends_it() {
+    for hold in [ENDED, RUNS] {
+        let events = other_check_events()
+            .into_iter()
+            .chain([after_job(&["A"]), after_check(&["A"])]);
+        for event in events {
+            let mut numbers = 5;
+            let state = checking("A", &[]).0;
+            let (_, next, _) = check_transition(state, hold, NOW, event.clone(), &mut numbers);
+            let expected = match &event {
+                CheckEvent::PlaceChanged => None,
+                CheckEvent::AreaServiceWait(_)
+                | CheckEvent::Failed {
+                    number: 5,
+                    wait_seconds: Some(_),
+                } => Some(NOW + Duration::from_secs(300)),
+                _ => hold,
+            };
+            assert_eq!(next, expected, "{event:?} from {hold:?}");
+        }
+    }
+}

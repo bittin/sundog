@@ -337,7 +337,7 @@ fn each_source_step_writes_its_keys_and_changes_the_provider() {
                 std::fs::remove_dir_all(&files).unwrap();
             }
             let place_before = settings.place().map(|p| p.text);
-            let running = refresh.running.clone();
+            let running = refresh.slot.abandon().cloned();
             let (keys, provider_changed, restarted) = if step["action"] == "area" {
                 // An answer of the area reaches the refresh, which keeps it
                 // with the place and hands the change of the list to the
@@ -393,8 +393,8 @@ fn each_source_step_writes_its_keys_and_changes_the_provider() {
             assert_eq!(json!(provider_changed), step["provider_changed"], "{label}");
             if step["action"] != "area" {
                 assert_eq!(restarted, place_changed || provider_changed, "{label}");
-                if let Some((_, abandoned)) = running {
-                    assert_eq!(abandoned.load(Ordering::SeqCst), restarted, "{label}");
+                if let Some(abandoned) = running {
+                    assert_eq!(abandoned.is_set(), restarted, "{label}");
                 }
             }
             let after = &step["after"];
