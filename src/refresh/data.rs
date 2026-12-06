@@ -193,3 +193,7 @@ impl<M, E> Data<M, E> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "data_tests.rs"]
+mod tests;
