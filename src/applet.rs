@@ -155,7 +155,7 @@ impl Opening {
             id: window::Id::unique(),
             grab,
             page,
-            note: MarkNote::default(),
+            note: MarkNote::START,
             settings: SettingsPage::default(),
             expanded_alerts: BTreeSet::new(),
             all_alerts: false,
@@ -412,7 +412,9 @@ impl Popup {
             Page::Settings if opening.settings.source_open.is_some() => {
                 opening.settings.close_source();
             }
-            Page::Forecast if opening.note.is_open() => opening.note.close(),
+            Page::Forecast if opening.note.is_open() => {
+                opening.note = opening.note.step(NoteEvent::Escape);
+            }
             Page::Forecast | Page::Settings | Page::About => {
                 return (Popup::Closed, vec![PopupEffect::DestroySurface(opening.id)]);
             }
@@ -432,9 +434,9 @@ impl Opening {
             return Vec::new();
         }
         let left = std::mem::replace(&mut self.page, page);
-        // The mark is on the forecast page alone, and its note starts
-        // closed when the user comes back to it.
-        self.note.close();
+        // The mark is on the forecast page alone, so its note goes with the
+        // page and starts anew when the user comes back to it.
+        self.note = MarkNote::START;
         if left == Page::Settings {
             self.settings.left();
         }
@@ -452,6 +454,14 @@ impl Opening {
         let (day, scrolls) = self.pressed_day.step(event, &self.row());
         self.pressed_day = day;
         vec![PopupEffect::Scrolls(scrolls)]
+    }
+
+    /// Moves the note under the mark by an act of the user, which counts
+    /// only while the forecast page, the one that draws the mark, is shown.
+    fn step_note(&mut self, event: NoteEvent) {
+        if self.page == Page::Forecast {
+            self.note = self.note.step(event);
+        }
     }
 
     /// Whether the card of this alert is drawn: a hidden card is never
@@ -481,9 +491,11 @@ impl Opening {
                 self.expanded_alerts.remove(&id);
             }
             PageAct::ShowAllAlerts => self.all_alerts = true,
-            PageAct::MarkPressed => self.note.press(),
-            PageAct::MarkFocused(focused) => self.note.focus(focused),
-            PageAct::OutsideNote => self.note.close(),
+            // The mark is drawn on the forecast page alone, so a late
+            // message from it while another page is shown changes nothing.
+            PageAct::MarkPressed => self.step_note(NoteEvent::Pressed),
+            PageAct::MarkFocused(focused) => self.step_note(NoteEvent::FocusSeen(focused)),
+            PageAct::OutsideNote => self.step_note(NoteEvent::PressedOutside),
             // Only the forecast page's body reports, and only while it is
             // shown.
             PageAct::BodyScrolled(offset) => {
@@ -512,7 +524,7 @@ impl Opening {
             PartEvent::PageComputed(page) => return self.computed(page),
             // The words of the note belong to the place they were opened
             // on, and the new place's note opens only when the user asks.
-            PartEvent::PlaceChanged => self.note.close(),
+            PartEvent::PlaceChanged => self.note = self.note.step(NoteEvent::PlaceChanged),
             PartEvent::SearchAnswered(id, text, outcome) => self.settings.found(id, &text, outcome),
             // An open source list belongs to the place its row held, so it
             // closes when a change from anywhere alters or removes that row.
@@ -555,7 +567,7 @@ impl Opening {
         // closes, so that a later mark does not come back with its note
         // already open.
         if page.alerts.unsupported.is_none() {
-            self.note.close();
+            self.note = self.note.step(NoteEvent::MarkGone);
         }
         let body = forecast::body_line(page);
         if self.logged_body.as_ref() == Some(&body) {
@@ -566,47 +578,99 @@ impl Opening {
     }
 }
 
-/// Why the note under the mark of a place that gets no alerts is open.
+/// The note under the mark of a place that gets no alerts: whether it is
+/// open, what opened it, and whether the mark had the keyboard focus when
+/// its watch last looked. `focused` is that last part, which `ByFocus` and
+/// `ByBoth` always have.
 ///
 /// The focus and a press are kept apart. Enter on a focused mark is a
 /// press, and with one flag for both it would close the note that the
 /// focus had just opened, so the user who reached the mark by keyboard
 /// could never keep its words on screen. Here the first press keeps the
 /// note open, and only a second press closes it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct MarkNote {
-    /// The mark took the keyboard focus, and the note was not closed since.
-    by_focus: bool,
-    /// The mark was pressed, and the note was not closed since.
-    by_press: bool,
+///
+/// The focus is kept here, not in the watch, so that a note closed while
+/// the focus stays on the mark stays closed: the watch reports a look only
+/// when it differs from `focused`, and every close but the loss of the
+/// focus keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MarkNote {
+    /// The note is not shown.
+    Closed { focused: bool },
+    /// A press on the mark opened the note.
+    ByPress { focused: bool },
+    /// The focus came to the mark and opened the note, with no press since.
+    ByFocus,
+    /// The focus and a press both opened the note, in either order; the
+    /// next press closes it.
+    ByBoth,
+}
+
+/// What can change the note under the mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NoteEvent {
+    /// A press on the mark, or Enter or Space while it has the focus.
+    Pressed,
+    /// The mark's watch found the focus on the mark (true) or not, at a
+    /// look that differs from what the note holds.
+    FocusSeen(bool),
+    /// A press outside the open note.
+    PressedOutside,
+    /// Escape while the note is open.
+    Escape,
+    /// The current place is not the one of the message before.
+    PlaceChanged,
+    /// The forecast page just computed has no mark.
+    MarkGone,
 }
 
 impl MarkNote {
+    /// The note at each new opening and each time the forecast page is
+    /// shown again: closed, with a mark that has no focus yet.
+    const START: MarkNote = MarkNote::Closed { focused: false };
+
     fn is_open(self) -> bool {
-        self.by_focus || self.by_press
+        !matches!(self, MarkNote::Closed { .. })
     }
 
-    fn close(&mut self) {
-        *self = MarkNote::default();
-    }
-
-    /// A press on the mark: the first opens the note, or keeps it open
-    /// when the focus opened it, and a second closes it.
-    fn press(&mut self) {
-        if self.by_press {
-            self.close();
-        } else {
-            self.by_press = true;
+    /// Whether the mark had the focus at the watch's last look, which the
+    /// view hands to the watch.
+    fn focused(self) -> bool {
+        match self {
+            MarkNote::Closed { focused } | MarkNote::ByPress { focused } => focused,
+            MarkNote::ByFocus | MarkNote::ByBoth => true,
         }
     }
 
-    /// The mark took the keyboard focus (true), which opens the note, or
-    /// lost it, which closes the note however it was opened.
-    fn focus(&mut self, focused: bool) {
-        if focused {
-            self.by_focus = true;
-        } else {
-            self.close();
+    /// The note after `event`.
+    fn step(self, event: NoteEvent) -> MarkNote {
+        use MarkNote::{ByBoth, ByFocus, ByPress, Closed};
+        match (self, event) {
+            (Closed { focused }, NoteEvent::Pressed) => ByPress { focused },
+            // Enter on a mark that the focus opened keeps its words on
+            // screen.
+            (ByFocus, NoteEvent::Pressed) => ByBoth,
+            (ByPress { focused }, NoteEvent::Pressed) => Closed { focused },
+            (ByBoth, NoteEvent::Pressed) => Closed { focused: true },
+            (Closed { focused: false }, NoteEvent::FocusSeen(true)) => ByFocus,
+            (ByPress { focused: false }, NoteEvent::FocusSeen(true)) => ByBoth,
+            // The focus was already on the mark, so a note that was closed
+            // while it stayed there stays closed.
+            (note, NoteEvent::FocusSeen(true)) => note,
+            (note, NoteEvent::FocusSeen(false)) if note.focused() => Closed { focused: false },
+            // A click that brought no focus left nothing to lose, and the
+            // note it opened stays until the user reads it.
+            (note, NoteEvent::FocusSeen(false)) => note,
+            // These close the note and keep the focus as it was, so that the
+            // next look, which still finds the focus, does not open it again.
+            (note, NoteEvent::PressedOutside | NoteEvent::Escape | NoteEvent::PlaceChanged) => {
+                Closed {
+                    focused: note.focused(),
+                }
+            }
+            // A mark that is not drawn has no focus; when one comes back, the
+            // focus that reaches it opens its note.
+            (_, NoteEvent::MarkGone) => MarkNote::START,
         }
     }
 }
@@ -2079,7 +2143,7 @@ impl Sundog {
                 let forecast = open
                     .and_then(|open| open.forecast.clone())
                     .unwrap_or_else(|| self.forecast_view());
-                let note = open.is_some_and(|open| open.note.is_open());
+                let note = open.map_or(MarkNote::START, |open| open.note);
                 forecast::forecast_page_with(forecast, note)
             }
             Page::Settings => settings_page(self.settings_view()),
@@ -2341,6 +2405,8 @@ use settings_ui::settings_page;
 
 #[cfg(test)]
 mod about_tests;
+#[cfg(test)]
+mod alert_machines_tests;
 #[cfg(test)]
 mod alert_source_tests;
 #[cfg(test)]

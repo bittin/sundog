@@ -459,7 +459,7 @@ fn a_new_opening_keeps_nothing_of_the_last() {
     open.expanded_alerts.insert("alert".to_owned());
     open.all_alerts = true;
     open.body_offset = 120.0;
-    open.note.press();
+    open.note = MarkNote::ByBoth;
     open.settings.search_field = "Lead".to_owned();
     open.settings.coordinates_field = "39.7".to_owned();
     open.settings.show_full();
@@ -527,7 +527,7 @@ fn opening(popup: &mut Popup) -> &mut Opening {
 fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
     let mut popup = open_popup();
     let open = opening(&mut popup);
-    open.note.press();
+    open.note = MarkNote::ByBoth;
     open.pressed_day = PressedDay::Day(date(3));
     open.body_offset = 80.0;
     open.settings.search_field = "Lead".to_owned();
@@ -543,7 +543,7 @@ fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
     let mut shown = SettingsPage::default();
     shown.search_field = "Lead".to_owned();
     let open = opening(&mut popup);
-    assert_eq!((open.page, open.note.is_open()), (Page::Settings, false));
+    assert_eq!((open.page, open.note), (Page::Settings, MarkNote::START));
     assert_eq!(open.settings, shown);
 
     open.settings.coordinates_field = "39.7".to_owned();
@@ -577,9 +577,9 @@ fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
     assert_eq!(open.body_offset, 80.0);
     assert_eq!(open.settings, left);
 
-    open.note.press();
+    open.note = MarkNote::ByBoth;
     assert!(popup.step(PopupEvent::PageChosen(Page::About)).is_empty());
-    assert!(!opening(&mut popup).note.is_open());
+    assert_eq!(opening(&mut popup).note, MarkNote::START);
 }
 
 // In an open popup, each act on a page changes its own part alone and
@@ -646,7 +646,9 @@ fn each_act_on_a_page_changes_its_part_alone() {
     let wanted = opening(&mut want);
     wanted.all_alerts = true;
     wanted.body_offset = 42.0;
-    wanted.note.focus(true);
+    // A press opens the note, a press outside closes it, and the focus
+    // that then comes to the mark opens it again.
+    wanted.note = MarkNote::ByFocus;
     wanted.settings.search_field = "Lead".to_owned();
     wanted.settings.coordinates_field = "39.7".to_owned();
     for act in [
@@ -713,22 +715,22 @@ fn each_part_event_changes_its_part_alone() {
     assert_eq!(opening(&mut popup).pressed_day, PressedDay::NoDay);
 
     popup.step(PopupEvent::Act(PageAct::CardPressed(drawn.clone())));
-    opening(&mut popup).note.press();
+    opening(&mut popup).note = MarkNote::ByBoth;
     let mut bare = cards;
     bare.alerts.cards.clear();
     bare.alerts.unsupported = None;
     popup.step(PopupEvent::Part(PartEvent::PageComputed(Box::new(bare))));
     let open = opening(&mut popup);
     assert!(!open.expanded_alerts.contains(&drawn));
-    assert!(!open.note.is_open());
+    assert_eq!(open.note, MarkNote::START);
 
-    open.note.press();
+    open.note = MarkNote::ByBoth;
     assert!(
         popup
             .step(PopupEvent::Part(PartEvent::PlaceChanged))
             .is_empty()
     );
-    assert!(!opening(&mut popup).note.is_open());
+    assert_eq!(opening(&mut popup).note, MarkNote::Closed { focused: true });
 
     let open = opening(&mut popup);
     open.settings.search_field = "Leadville".to_owned();

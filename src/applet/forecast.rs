@@ -27,7 +27,7 @@ use cosmic::cosmic_theme::Spacing;
 use super::body_scroll;
 use super::buttons;
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
-use super::{Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon};
+use super::{MarkNote, Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon};
 use crate::icons::glyphs;
 use crate::popup::{
     self, Bar, CurrentView, DailyText, DayView, ForecastView, Header, HourView, Page, Tile,
@@ -239,9 +239,8 @@ pub(super) fn body_line(shown: &ForecastView) -> String {
 }
 
 /// The forecast page: the header, the body of cards and the menu. `note`
-/// is whether the note under the mark of a place that gets no alerts is
-/// open.
-pub(super) fn forecast_page_with(shown: ForecastView, note: bool) -> Element<'static, Message> {
+/// is the note under the mark of a place that gets no alerts.
+pub(super) fn forecast_page_with(shown: ForecastView, note: MarkNote) -> Element<'static, Message> {
     let parts = body_parts(&shown);
     let mut body = widget::column::with_capacity(parts.len()).spacing(CARD_SPACING);
     for part in parts {
@@ -316,12 +315,12 @@ pub(super) fn forecast_layout<'a>(
 /// centred on it; the place name keeps the rest of the width and wraps in
 /// it. Without the mark such a place would look like one whose provider
 /// has no active alert, and the user would read that as all clear. The
-/// warning line stays under both, across the whole width. `note` is
-/// whether the mark's note is open.
+/// warning line stays under both, across the whole width. `note` is the
+/// mark's note.
 pub(super) fn header(
     shown: &Header,
     unsupported: Option<&Unsupported>,
-    note: bool,
+    note: MarkNote,
 ) -> Element<'static, Message> {
     let place = text_at(shown.place.clone(), PLACE_SIZE)
         .font(cosmic::font::bold())
@@ -1253,7 +1252,7 @@ pub(super) mod tests {
     /// The forecast page with the note of the mark of a place that gets no
     /// alerts closed, as the popup opens.
     pub(in crate::applet) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
-        forecast_page_with(shown, false)
+        forecast_page_with(shown, MarkNote::START)
     }
 
     /// The texts of a drawn page, in the order of the widget tree.

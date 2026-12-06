@@ -12,6 +12,9 @@ use crate::config::PlaceEntry;
 use crate::popup::{DecimalMark, Expansions, Header, Inputs, Unsupported};
 use crate::provider::{AlertSource, Area, ProviderError, Providers, SOURCES};
 use crate::testing::{data, expected};
+
+/// The note as a press that brought no focus leaves it: open.
+const PRESSED_OPEN: MarkNote = MarkNote::ByPress { focused: false };
 use cosmic::Application;
 use cosmic::iced::core::widget::{Id as WidgetId, Operation, operation};
 use cosmic::iced::core::{Background, Font, Pixels, Point, clipboard, mouse};
@@ -243,7 +246,7 @@ fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
         assert_eq!(case["alerts"]["unsupported"]["glyph"], "bell-off", "{name}");
         let mark = page.alerts.unsupported.clone().unwrap();
         assert_eq!(mark.glyph, "bell-off", "{name}");
-        let header = || forecast::header(&page.header, Some(&mark), false);
+        let header = || forecast::header(&page.header, Some(&mark), MarkNote::START);
         let parts = super::tests::leaves(&super::tests::layout_in(header(), CONTENT_WIDTH));
         let glyph = parts
             .iter()
@@ -289,7 +292,7 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
         place: "London".to_owned(),
         warning: None,
     };
-    let drawn = seen(forecast::header(&short, Some(&mark), false));
+    let drawn = seen(forecast::header(&short, Some(&mark), MarkNote::START));
     let bell = mark_in(&drawn).expect("the mark is drawn");
     assert_eq!(bell.x + bell.width, CONTENT_WIDTH - SIDE, "{bell:?}");
     let place = text_box(&drawn, "London").unwrap();
@@ -301,7 +304,7 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
         place: "Llanfairpwllgwyngyll, Isle of Anglesey, Wales, United Kingdom".to_owned(),
         warning: Some("Out of date, updated 3 h ago".to_owned()),
     };
-    let drawn = seen(forecast::header(&long, Some(&mark), false));
+    let drawn = seen(forecast::header(&long, Some(&mark), MarkNote::START));
     let place = text_box(&drawn, &long.place).unwrap();
     assert_eq!(place.width, CONTENT_WIDTH - 2.0 * SIDE - 28.0 - 8.0);
     assert!(place.height > 30.0, "the name wraps: {place:?}");
@@ -313,7 +316,7 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
     assert!(warning.y >= place.y + place.height, "{warning:?}");
 
     // Without a mark the place name has the whole width.
-    let drawn = seen(forecast::header(&short, None, false));
+    let drawn = seen(forecast::header(&short, None, MarkNote::START));
     assert!(mark_in(&drawn).is_none());
     assert!(drawn.focusables.is_empty());
     assert_eq!(
@@ -413,7 +416,10 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
         warning: None,
     };
     let mut renderer = renderer();
-    let mut ui = ui_of(forecast::header(&header, Some(&mark), false), &mut renderer);
+    let mut ui = ui_of(
+        forecast::header(&header, Some(&mark), MarkNote::START),
+        &mut renderer,
+    );
     let found = walk(&mut ui);
     assert_eq!(found.focusables.len(), 1);
     assert!(!found.focusables[0].1);
@@ -426,10 +432,12 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
     ui.operate(&renderer, &mut SetFocus(false));
     assert_eq!(focus_messages(&nudge(&mut ui, &mut renderer)), [false]);
 
-    let closed = seen(forecast::header(&header, Some(&mark), false));
+    let closed = seen(forecast::header(&header, Some(&mark), MarkNote::START));
     assert!(text_box(&closed, &mark.tooltip).is_none());
-    let (bell, words, note) =
-        open_note(forecast::header(&header, Some(&mark), true), &mark.tooltip);
+    let (bell, words, note) = open_note(
+        forecast::header(&header, Some(&mark), PRESSED_OPEN),
+        &mark.tooltip,
+    );
     assert_eq!(note.width, 250.0, "{note:?}");
     assert_eq!(
         note.x + note.width,
@@ -452,7 +460,10 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
         "{note:?} {words:?}"
     );
 
-    let mut ui = ui_of(forecast::header(&header, Some(&mark), true), &mut renderer);
+    let mut ui = ui_of(
+        forecast::header(&header, Some(&mark), PRESSED_OPEN),
+        &mut renderer,
+    );
     let open = walk(&mut ui);
     assert!(text_box(&open, &mark.tooltip).is_some());
     assert_eq!(open.focusables.len(), 1);
@@ -520,19 +531,19 @@ fn in_each_case_without_alerts_the_note_shows_the_statement_of_the_case() {
         let header = |note| forecast::header(&page.header, Some(&mark), note);
 
         let mut renderer = renderer();
-        let mut ui = ui_of(header(false), &mut renderer);
+        let mut ui = ui_of(header(MarkNote::START), &mut renderer);
         ui.operate(&renderer, &mut SetFocus(true));
         let focused = nudge(&mut ui, &mut renderer);
         assert_eq!(focus_messages(&focused), [true], "{name}");
 
-        let bell = mark_in(&seen(header(false))).expect("the mark is drawn");
-        let sent = click(header(false), middle(&bell));
+        let bell = mark_in(&seen(header(MarkNote::START))).expect("the mark is drawn");
+        let sent = click(header(MarkNote::START), middle(&bell));
         assert!(
             matches!(sent[..], [Message::NoAlertsMarkPressed]),
             "{name}: {sent:?}"
         );
 
-        let (_, words, note) = open_note(header(true), statement);
+        let (_, words, note) = open_note(header(PRESSED_OPEN), statement);
         assert!(note.contains(words.position()), "{name}: {note:?}");
     }
     // The same five cases as in the test of the tooltip; the count keeps
@@ -597,10 +608,7 @@ fn mark_and_note(applet: &Sundog) -> (Rectangle, bool) {
 fn press_mark(applet: &mut Sundog) {
     let (mark, _) = mark_and_note(applet);
     let sent = click(applet.popup_content(Page::Forecast), middle(&mark));
-    assert!(
-        matches!(sent[..], [Message::NoAlertsMarkPressed]),
-        "{sent:?}"
-    );
+    assert!(pressed_mark(&sent), "{sent:?}");
     for message in sent {
         let _ = applet.update(message);
     }
@@ -653,6 +661,21 @@ fn a_press_opens_the_note_and_each_way_out_closes_it() {
     assert!(!mark_and_note(&applet).1);
 }
 
+/// Whether `sent` is what a press of the pointer on the mark sends: the
+/// press, after the loss of the focus when the mark had it at the last
+/// look, since the toolkit's buttons give up the focus at a press of the
+/// pointer.
+fn pressed_mark(sent: &[Message]) -> bool {
+    matches!(
+        sent,
+        [Message::NoAlertsMarkPressed]
+            | [
+                Message::NoAlertsMarkFocused(false),
+                Message::NoAlertsMarkPressed
+            ]
+    )
+}
+
 /// Enter, pressed once on the interface `ui`, and the messages it sent.
 fn enter(ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer) -> Vec<Message> {
     use cosmic::iced::keyboard::{self, key};
@@ -702,7 +725,10 @@ fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
         warning: None,
     };
     let mut renderer = renderer();
-    let mut ui = ui_of(forecast::header(&header, Some(&mark), false), &mut renderer);
+    let mut ui = ui_of(
+        forecast::header(&header, Some(&mark), MarkNote::START),
+        &mut renderer,
+    );
 
     ui.operate(&renderer, &mut SetFocus(true));
     let focused = nudge(&mut ui, &mut renderer);
@@ -864,4 +890,165 @@ fn the_note_closes_at_every_change_of_place() {
     assert!(!applet.popup.opening().unwrap().note.is_open());
     let _ = applet.update(Message::Tick);
     assert!(!applet.popup.opening().unwrap().note.is_open());
+}
+
+/// Gives the keyboard focus to the one widget with the bounds `on`, as
+/// Tab would, and takes it from every other; with none, from all.
+struct FocusOn(Option<Rectangle>);
+
+impl Operation for FocusOn {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&WidgetId>,
+        bounds: Rectangle,
+        state: &mut dyn operation::Focusable,
+    ) {
+        if self.0 == Some(bounds) {
+            state.focus();
+        } else {
+            state.unfocus();
+        }
+    }
+}
+
+/// Builds the open forecast page of `applet` on `cache`, so that its
+/// widgets keep what they held in the last build, such as the keyboard
+/// focus, as the toolkit does between two views. `act` works on the page,
+/// and each message that the page sent then goes to the applet. Gives back
+/// the cache for the next build, and the messages.
+fn on_page(
+    applet: &mut Sundog,
+    cache: Cache,
+    act: impl FnOnce(&mut Ui<'_>, &mut cosmic::Renderer) -> Vec<Message>,
+) -> (Cache, Vec<Message>) {
+    let mut renderer = renderer();
+    let (cache, sent) = {
+        let mut ui = UserInterface::build(
+            applet.popup_content(Page::Forecast),
+            Size::new(CONTENT_WIDTH, 100_000.0),
+            cache,
+            &mut renderer,
+        );
+        let sent = act(&mut ui, &mut renderer);
+        (ui.into_cache(), sent)
+    };
+    for message in sent.clone() {
+        let _ = applet.update(message);
+    }
+    (cache, sent)
+}
+
+/// The events of a press of the pointer at `point`, handed to `ui`, and
+/// the messages that they sent.
+fn press_at(ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer, point: Point) -> Vec<Message> {
+    let events = [
+        Event::Mouse(mouse::Event::CursorMoved { position: point }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ];
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &events,
+        mouse::Cursor::Available(point),
+        renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    messages
+}
+
+// A keyboard user on the open popup of London, a place without alerts,
+// with the page built anew from the applet after each message as the
+// toolkit builds it. The focus that comes to the mark opens its note, and
+// Escape closes the note and leaves the popup open. While the focus stays
+// on the mark, a pointer move over it and a tick of 30 s report nothing
+// and leave the note closed; a press then opens it, and the focus that
+// comes back to the mark keeps it open. The focus that leaves the mark
+// closes the note, and the focus that comes back opens it. With
+// the note open, the current place becomes one that gets alerts, which
+// has no mark, and then London again: the note is closed on the new mark
+// and stays closed through a look, until the focus comes to the mark.
+#[test]
+fn a_note_closed_while_the_mark_keeps_the_focus_stays_closed() {
+    let mut applet = london_applet();
+    let london = applet.refresh.settings().unwrap().places[0].clone();
+    let (mark, _) = mark_and_note(&applet);
+    let nudged = |focus: Option<Rectangle>| {
+        move |ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer| {
+            ui.operate(renderer, &mut FocusOn(focus));
+            nudge(ui, renderer)
+        }
+    };
+
+    let (cache, sent) = on_page(&mut applet, Cache::default(), nudged(Some(mark)));
+    assert_eq!(focus_messages(&sent), [true]);
+    assert!(mark_and_note(&applet).1);
+    let id = applet.popup.surface().unwrap().id;
+    let _ = applet.update(Message::Escape(id));
+    assert!(applet.popup.opening().is_some());
+    assert!(!mark_and_note(&applet).1);
+
+    let over = |ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer| {
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[Event::Mouse(mouse::Event::CursorMoved {
+                position: middle(&mark),
+            })],
+            mouse::Cursor::Available(middle(&mark)),
+            renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        assert!(walk(ui).focusables.contains(&(mark, true)));
+        messages
+    };
+    let (cache, sent) = on_page(&mut applet, cache, over);
+    assert!(focus_messages(&sent).is_empty(), "{sent:?}");
+    assert!(!mark_and_note(&applet).1);
+    let _ = applet.update(Message::Tick);
+    let (cache, sent) = on_page(&mut applet, cache, nudge);
+    assert!(focus_messages(&sent).is_empty(), "{sent:?}");
+    assert!(!mark_and_note(&applet).1);
+
+    let press =
+        |ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer| press_at(ui, renderer, middle(&mark));
+    let (cache, sent) = on_page(&mut applet, cache, press);
+    assert!(pressed_mark(&sent), "{sent:?}");
+    assert!(mark_and_note(&applet).1);
+
+    // The press took the focus from the mark; it comes back by the
+    // keyboard, and the note stays open.
+    let (cache, sent) = on_page(&mut applet, cache, nudged(Some(mark)));
+    assert_eq!(focus_messages(&sent), [true]);
+    assert!(mark_and_note(&applet).1);
+    let (cache, sent) = on_page(&mut applet, cache, nudged(None));
+    assert_eq!(focus_messages(&sent), [false]);
+    assert!(!mark_and_note(&applet).1);
+    let (cache, sent) = on_page(&mut applet, cache, nudged(Some(mark)));
+    assert_eq!(focus_messages(&sent), [true]);
+    assert!(mark_and_note(&applet).1);
+
+    let us = PlaceEntry {
+        name: Some("Denver".to_owned()),
+        latitude: 39.74,
+        longitude: -104.99,
+        source: None,
+        area: Area::Inside,
+    };
+    move_to(&mut applet, us, true, 10);
+    assert!(!has_mark(&applet));
+    let (cache, _) = on_page(&mut applet, cache, nudge);
+    move_to(&mut applet, london, true, 20);
+    assert!(has_mark(&applet));
+    assert!(!mark_and_note(&applet).1);
+    let (cache, sent) = on_page(&mut applet, cache, nudge);
+    assert!(focus_messages(&sent).is_empty(), "{sent:?}");
+    assert!(!mark_and_note(&applet).1);
+    let (_, sent) = on_page(&mut applet, cache, nudged(Some(mark)));
+    assert_eq!(focus_messages(&sent), [true]);
+    assert!(mark_and_note(&applet).1);
 }

@@ -525,11 +525,15 @@ pub(super) const NOTE_GAP: f32 = 6.0;
 ///
 /// A tooltip needs a pointer that can hover, so the same words also open
 /// in a note under the mark, right-aligned with it: after a press on the
-/// mark, and while the mark has the keyboard focus. `note` is whether the
-/// note is open. A press on a mark whose note the focus opened keeps it
-/// open. A second press closes it, as do Escape, a press outside it, and
-/// the loss of the focus. The mark does nothing else.
-pub(super) fn no_alerts_mark(mark: &popup::Unsupported, note: bool) -> Element<'static, Message> {
+/// mark, and while the mark has the keyboard focus. `note` says whether the
+/// note is open and whether the mark had the focus at the last look. A
+/// press on a mark whose note the focus opened keeps it open. A second
+/// press closes it, as do Escape, a press outside it, and the loss of the
+/// focus. The mark does nothing else.
+pub(super) fn no_alerts_mark(
+    mark: &popup::Unsupported,
+    note: super::MarkNote,
+) -> Element<'static, Message> {
     let bell = glyphs::bytes(mark.glyph).unwrap_or_default();
     let button = widget::button::icon(super::forecast::glyph_handle(bell))
         .icon_size(MARK_GLYPH)
@@ -550,6 +554,7 @@ pub(super) fn no_alerts_mark(mark: &popup::Unsupported, note: bool) -> Element<'
     .delay(super::TOOLTIP_DELAY);
     let watched = Element::new(FocusWatch {
         content: tooltip.into(),
+        focused: note.focused(),
         on_change: Message::NoAlertsMarkFocused,
     });
     // The note's left edge is placed so that its right edge meets the
@@ -562,7 +567,7 @@ pub(super) fn no_alerts_mark(mark: &popup::Unsupported, note: bool) -> Element<'
     let mut popover = widget::popover(watched)
         .modal(false)
         .position(widget::popover::Position::Point(under));
-    if note {
+    if note.is_open() {
         popover = popover
             .popup(no_alerts_note(mark.tooltip.clone()))
             .on_close(Message::NoAlertsNoteClosed);
@@ -634,14 +639,19 @@ fn note_text(theme: &cosmic::Theme) -> text::Style {
 }
 
 /// Wraps `content` and sends `on_change(true)` when a button inside it
-/// takes the keyboard focus, and `on_change(false)` when it loses it.
+/// has the keyboard focus, and `on_change(false)` when none has, each time
+/// that differs from `focused`.
 ///
 /// libcosmic's buttons keep their focus to themselves and send no message
 /// when it moves, so the wrapper asks the content after each event that
-/// reaches it whether one of its buttons has the focus, and compares that
-/// with the answer before.
+/// reaches it whether one of its buttons has the focus. It compares that
+/// with `focused`, which the view hands it from the note's state, and keeps
+/// no answer of its own in the widget tree: the state alone says what was
+/// last seen, and a close of the note while the focus stays leaves the
+/// two equal, so the next look reports nothing.
 struct FocusWatch {
     content: Element<'static, Message>,
+    focused: bool,
     on_change: fn(bool) -> Message,
 }
 
@@ -668,7 +678,7 @@ impl cosmic::iced::core::widget::Operation for FindFocus {
 
 mod focus_watch {
     use super::{FindFocus, FocusWatch, Message};
-    use cosmic::iced::core::widget::{Operation, Tree, tree};
+    use cosmic::iced::core::widget::{Operation, Tree};
     use cosmic::iced::core::{
         Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
         overlay, renderer,
@@ -713,16 +723,6 @@ mod focus_watch {
                 cursor,
                 viewport,
             );
-        }
-
-        // The state is whether a button inside had the focus at the last
-        // look.
-        fn tag(&self) -> tree::Tag {
-            tree::Tag::of::<bool>()
-        }
-
-        fn state(&self) -> tree::State {
-            tree::State::new(false)
         }
 
         fn children(&self) -> Vec<Tree> {
@@ -776,9 +776,11 @@ mod focus_watch {
                 renderer,
                 &mut found,
             );
-            let seen = tree.state.downcast_mut::<bool>();
-            if found.0 != *seen {
-                *seen = found.0;
+            // The look just reported holds until the view is built again
+            // from the state that it changed, so that a later event of the
+            // same batch reports nothing twice and still reports a move back.
+            if found.0 != self.focused {
+                self.focused = found.0;
                 shell.publish((self.on_change)(found.0));
             }
         }
