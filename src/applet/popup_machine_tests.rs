@@ -485,3 +485,278 @@ fn a_press_before_the_start_opens_one_popup_and_a_closed_popup_takes_no_text() {
     let _ = applet.update(Message::Pressed(button()));
     assert_eq!(applet.popup.opening().unwrap().settings.search_field, "");
 }
+
+/// An open popup on the forecast page.
+fn open_popup() -> Popup {
+    let mut popup = Popup::Closed;
+    popup.step(PopupEvent::ButtonPressed);
+    popup
+}
+
+fn opening(popup: &mut Popup) -> &mut Opening {
+    popup.opening_mut().expect("the popup is open")
+}
+
+// In an open popup, a change of page closes the note. Coming to the
+// settings page empties the coordinates field and its message, puts the
+// row of the defaults back and closes a list, and keeps the search text.
+// Leaving it drops an open question and closes a list, and keeps the typed
+// texts. Coming back to the forecast page keeps the pressed day and puts
+// the strip and the body back. A choice of the page already shown changes
+// nothing.
+#[test]
+fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
+    let mut popup = open_popup();
+    let open = opening(&mut popup);
+    open.note.press();
+    open.pressed_day = PressedDay::Day(date(3));
+    open.body_offset = 80.0;
+    open.settings.search_field = "Lead".to_owned();
+    open.settings.coordinates_field = "39.7".to_owned();
+    open.settings.show_full();
+    open.settings.restore = page::Restore::Done;
+    open.settings.press_source(0, &PlaceEntry::default());
+    assert!(
+        popup
+            .step(PopupEvent::PageChosen(Page::Settings))
+            .is_empty()
+    );
+    let mut shown = SettingsPage::default();
+    shown.search_field = "Lead".to_owned();
+    let open = opening(&mut popup);
+    assert_eq!((open.page, open.note.is_open()), (Page::Settings, false));
+    assert_eq!(open.settings, shown);
+
+    open.settings.coordinates_field = "39.7".to_owned();
+    open.settings.show_full();
+    let kept = popup.clone();
+    assert!(
+        popup
+            .step(PopupEvent::PageChosen(Page::Settings))
+            .is_empty()
+    );
+    assert_eq!(popup, kept);
+
+    let open = opening(&mut popup);
+    open.settings.restore = page::Restore::Question;
+    open.settings.press_source(1, &PlaceEntry::default());
+    let mut left = open.settings.clone();
+    left.restore = page::Restore::Row;
+    left.close_source();
+    assert!(popup.step(PopupEvent::PageChosen(Page::About)).is_empty());
+    let open = opening(&mut popup);
+    assert_eq!(open.page, Page::About);
+    assert_eq!(open.settings, left);
+
+    assert_eq!(
+        popup.step(PopupEvent::PageChosen(Page::Forecast)),
+        [PopupEffect::Scrolls(RETURN_TO_DAY)]
+    );
+    let open = opening(&mut popup);
+    assert_eq!(open.page, Page::Forecast);
+    assert_eq!(open.pressed_day, PressedDay::Day(date(3)));
+    assert_eq!(open.body_offset, 80.0);
+    assert_eq!(open.settings, left);
+
+    open.note.press();
+    assert!(popup.step(PopupEvent::PageChosen(Page::About)).is_empty());
+    assert!(!opening(&mut popup).note.is_open());
+}
+
+// In an open popup, each act on a page changes its own part alone and
+// gives that part's effects: a press on a day of the row scrolls to it and
+// `Back to now` to the left end; a press on a drawn card opens its
+// statement once and a second press closes it, while a press on a hidden
+// card does nothing; the line of the others, the mark, the note, the body,
+// the typed texts, the source lists and the question of the defaults each
+// change their own part. The body and the question are taken only on their
+// own page.
+#[test]
+fn each_act_on_a_page_changes_its_part_alone() {
+    let denver = open_applet()
+        .popup
+        .opening()
+        .and_then(|open| open.forecast.clone())
+        .expect("the Denver page is computed");
+    let row = denver.row();
+    let mut popup = open_popup();
+    popup.step(PopupEvent::Part(PartEvent::PageComputed(Box::new(denver))));
+    let before = popup.clone();
+    assert_eq!(
+        popup.step(PopupEvent::Act(PageAct::DayPressed(row[1].date))),
+        [PopupEffect::Scrolls(to_day(row[1].has_text))]
+    );
+    assert_eq!(
+        opening(&mut popup).pressed_day,
+        PressedDay::Day(row[1].date)
+    );
+    assert_eq!(
+        popup.step(PopupEvent::Act(PageAct::BackToNow)),
+        [PopupEffect::Scrolls(TO_LEFT_END)]
+    );
+    assert_eq!(popup, before);
+
+    let cards = super::tests::page_with_alerts(None);
+    let drawn = cards.alerts.cards.iter().find(|card| !card.hidden).unwrap();
+    let hidden = cards.alerts.cards.iter().find(|card| card.hidden).unwrap();
+    let (drawn, hidden) = (drawn.id.clone(), hidden.id.clone());
+    popup.step(PopupEvent::Part(PartEvent::PageComputed(Box::new(cards))));
+    let before = popup.clone();
+    assert!(
+        popup
+            .step(PopupEvent::Act(PageAct::CardPressed(hidden)))
+            .is_empty()
+    );
+    assert_eq!(popup, before);
+    assert_eq!(
+        popup.step(PopupEvent::Act(PageAct::CardPressed(drawn.clone()))),
+        [PopupEffect::StatementOpened(drawn.clone())]
+    );
+    assert!(opening(&mut popup).expanded_alerts.contains(&drawn));
+    assert!(
+        popup
+            .step(PopupEvent::Act(PageAct::CardPressed(drawn.clone())))
+            .is_empty()
+    );
+    assert_eq!(popup, before);
+    popup.step(PopupEvent::Act(PageAct::CardPressed(drawn.clone())));
+    popup.step(PopupEvent::Act(PageAct::HideStatement(drawn)));
+    assert_eq!(popup, before);
+
+    let mut want = before.clone();
+    let wanted = opening(&mut want);
+    wanted.all_alerts = true;
+    wanted.body_offset = 42.0;
+    wanted.note.focus(true);
+    wanted.settings.search_field = "Lead".to_owned();
+    wanted.settings.coordinates_field = "39.7".to_owned();
+    for act in [
+        PageAct::ShowAllAlerts,
+        PageAct::BodyScrolled(42.0),
+        PageAct::MarkPressed,
+        PageAct::OutsideNote,
+        PageAct::MarkFocused(true),
+        PageAct::SearchInput("Lead".to_owned()),
+        PageAct::CoordinatesInput("39.7".to_owned()),
+        PageAct::RestoreAsked,
+    ] {
+        assert!(
+            popup.step(PopupEvent::Act(act.clone())).is_empty(),
+            "{act:?}"
+        );
+    }
+    assert_eq!(popup, want);
+
+    popup.step(PopupEvent::PageChosen(Page::Settings));
+    let before = popup.clone();
+    popup.step(PopupEvent::Act(PageAct::BodyScrolled(7.0)));
+    assert_eq!(popup, before);
+    popup.step(PopupEvent::Act(PageAct::RestoreAsked));
+    assert_eq!(
+        opening(&mut popup).settings.restore,
+        page::Restore::Question
+    );
+    popup.step(PopupEvent::Act(PageAct::RestoreCancelled));
+    assert_eq!(popup, before);
+    let entry = PlaceEntry::default();
+    popup.step(PopupEvent::Act(PageAct::SourcePressed(1, entry)));
+    assert_eq!(opening(&mut popup).settings.source_open, Some(1));
+    popup.step(PopupEvent::Act(PageAct::SourceClosed));
+    assert_eq!(popup, before);
+}
+
+// In an open popup, each event that no user act makes changes its own
+// part alone. A computed page whose body order is new logs it once; one
+// that no longer shows the pressed day drops it, scrolls the strip to its
+// left end and asks for the page once more; one with no card of an
+// expanded alert forgets it, and one with no mark closes the note. A
+// change of place closes the note. The answer of the last search shows,
+// and that of an earlier one is dropped. A change of the list that alters
+// the row of an open source list closes it, and one that keeps the row
+// keeps it. The line after a restore goes back to the row of the
+// defaults.
+#[test]
+fn each_part_event_changes_its_part_alone() {
+    let cards = super::tests::page_with_alerts(None);
+    let body = forecast::body_line(&cards);
+    let drawn = cards.alerts.cards.iter().find(|card| !card.hidden).unwrap();
+    let drawn = drawn.id.clone();
+    let mut popup = open_popup();
+    let computed = PopupEvent::Part(PartEvent::PageComputed(Box::new(cards.clone())));
+    assert_eq!(popup.step(computed.clone()), [PopupEffect::LogBody(body)]);
+    assert!(popup.step(computed.clone()).is_empty());
+
+    opening(&mut popup).pressed_day = PressedDay::Day(date(3));
+    assert_eq!(
+        popup.step(computed.clone()),
+        [PopupEffect::Scrolls(TO_LEFT_END), PopupEffect::ComputeAgain]
+    );
+    assert_eq!(opening(&mut popup).pressed_day, PressedDay::NoDay);
+
+    popup.step(PopupEvent::Act(PageAct::CardPressed(drawn.clone())));
+    opening(&mut popup).note.press();
+    let mut bare = cards;
+    bare.alerts.cards.clear();
+    bare.alerts.unsupported = None;
+    popup.step(PopupEvent::Part(PartEvent::PageComputed(Box::new(bare))));
+    let open = opening(&mut popup);
+    assert!(!open.expanded_alerts.contains(&drawn));
+    assert!(!open.note.is_open());
+
+    open.note.press();
+    assert!(
+        popup
+            .step(PopupEvent::Part(PartEvent::PlaceChanged))
+            .is_empty()
+    );
+    assert!(!opening(&mut popup).note.is_open());
+
+    let open = opening(&mut popup);
+    open.settings.search_field = "Leadville".to_owned();
+    let _ = open.settings.begin_search(2);
+    let mut answered = open.settings.clone();
+    let before = popup.clone();
+    let early = PartEvent::SearchAnswered(1, "Leadville".to_owned(), Ok(Vec::new()));
+    assert!(popup.step(PopupEvent::Part(early)).is_empty());
+    assert_eq!(popup, before);
+    let last = PartEvent::SearchAnswered(2, "Leadville".to_owned(), Ok(Vec::new()));
+    assert!(popup.step(PopupEvent::Part(last)).is_empty());
+    answered.found(2, "Leadville", Ok(Vec::new()));
+    assert_ne!(answered, before.opening().unwrap().settings);
+    assert_eq!(opening(&mut popup).settings, answered);
+
+    let place = PlaceEntry::default();
+    let mut other = place.clone();
+    other.latitude = 39.74;
+    opening(&mut popup).settings.press_source(0, &place);
+    popup.step(PopupEvent::Part(PartEvent::PlacesChanged(vec![place])));
+    assert_eq!(opening(&mut popup).settings.source_open, Some(0));
+    popup.step(PopupEvent::Part(PartEvent::PlacesChanged(vec![other])));
+    assert_eq!(opening(&mut popup).settings.source_open, None);
+
+    for (from, to) in [
+        (page::Restore::Done, page::Restore::Row),
+        (page::Restore::Question, page::Restore::Question),
+    ] {
+        opening(&mut popup).settings.restore = from;
+        assert!(
+            popup
+                .step(PopupEvent::Part(PartEvent::LineShown))
+                .is_empty()
+        );
+        assert_eq!(opening(&mut popup).settings.restore, to);
+    }
+}
+
+// Before the start and with the popup closed, a computed page changes
+// nothing: there is no opening to hold it.
+#[test]
+fn a_computed_page_with_no_opening_changes_nothing() {
+    let page = super::tests::page_with_alerts(None);
+    for state in [Popup::Starting(Some(Page::About)), Popup::Closed] {
+        let mut popup = state.clone();
+        let computed = PartEvent::PageComputed(Box::new(page.clone()));
+        assert!(popup.step(PopupEvent::Part(computed)).is_empty());
+        assert_eq!(popup, state);
+    }
+}
