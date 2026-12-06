@@ -583,3 +583,129 @@ fn two_writes_at_once_always_leave_the_later_set() {
         assert_eq!(on_disk(store.folder()), newer, "round {round}");
     }
 }
+
+/// A reading of the wall clock, in milliseconds, for the blink cases.
+const T: i64 = 1_765_000_000_000;
+
+fn blinks(seconds: i64, at: i64) -> BlinkEvent {
+    BlinkEvent::Blinks { seconds, at }
+}
+
+fn blinking(since: i64, seconds: i64) -> BlinkCycle {
+    BlinkCycle::Blinking { since, seconds }
+}
+
+// The cycle of the blink after each message: a mark that does not blink
+// leaves it off; one that begins to blink starts a cycle at the reading,
+// with a timer of its period; a blink of the same period goes on from its
+// start; one of another period starts again at the reading with the new
+// timer; and a mark that stops blinking ends the cycle and its timer.
+#[test]
+fn each_message_moves_the_blink_cycle_and_its_timer() {
+    let off = BlinkCycle::Off.step(BlinkEvent::DoesNotBlink);
+    assert_eq!(off, BlinkCycle::Off);
+    assert_eq!(off.timer(), None);
+
+    let started = BlinkCycle::Off.step(blinks(2, T));
+    assert_eq!(started, blinking(T, 2));
+    assert_eq!(started.timer(), Some(2));
+
+    let kept = started.step(blinks(2, T + 30_000));
+    assert_eq!(kept, blinking(T, 2));
+    assert_eq!(kept.timer(), Some(2));
+
+    let moved = kept.step(blinks(4, T + 31_000));
+    assert_eq!(moved, blinking(T + 31_000, 4));
+    assert_eq!(moved.timer(), Some(4));
+
+    let ended = moved.step(BlinkEvent::DoesNotBlink);
+    assert_eq!(ended, BlinkCycle::Off);
+    assert_eq!(ended.timer(), None);
+}
+
+// A message while the mark blinks at the same period, later in the cycle,
+// keeps the start of the cycle, so the frames keep their period.
+#[test]
+fn a_blink_of_the_same_period_keeps_its_start() {
+    let cycle = blinking(T, 2).step(blinks(2, T + 3_000));
+    assert_eq!(cycle, blinking(T, 2));
+    assert_eq!(cycle.frame(Some(Frames::Blink), T + 3_000), Frame::Plain);
+}
+
+// A mark that begins to blink shows the badged frame at once, and for the
+// whole first period of 2 s.
+#[test]
+fn a_new_blink_starts_with_the_badged_frame() {
+    let cycle = BlinkCycle::Off.step(blinks(2, T));
+    assert_eq!(cycle.frame(Some(Frames::Blink), T), Frame::Badged);
+    assert_eq!(cycle.frame(Some(Frames::Blink), T + 1_999), Frame::Badged);
+    assert_eq!(cycle.frame(Some(Frames::Blink), T + 2_000), Frame::Plain);
+}
+
+// A blink of 2 s that becomes one of 4 s starts again at the reading: the
+// badged frame then, the plain one 4 s later, and only the timer of 4 s.
+#[test]
+fn a_blink_of_another_period_starts_again_with_its_own_timer() {
+    let t = T + 3_000;
+    let cycle = blinking(T, 2).step(blinks(4, t));
+    assert_eq!(cycle, blinking(t, 4));
+    assert_eq!(cycle.frame(Some(Frames::Blink), t), Frame::Badged);
+    assert_eq!(cycle.frame(Some(Frames::Blink), t + 3_999), Frame::Badged);
+    assert_eq!(cycle.frame(Some(Frames::Blink), t + 4_000), Frame::Plain);
+    assert_eq!(cycle.timer(), Some(4));
+}
+
+// A mark that stops blinking ends the cycle and its timer, and a blink
+// after it starts again from the badged frame, not from the old cycle.
+#[test]
+fn a_blink_that_stops_ends_its_cycle_and_its_timer() {
+    let ended = blinking(T, 2).step(BlinkEvent::DoesNotBlink);
+    assert_eq!(ended, BlinkCycle::Off);
+    assert_eq!(ended.timer(), None);
+
+    let t = T + 2_500;
+    let again = ended.step(blinks(2, t));
+    assert_eq!(again, blinking(t, 2));
+    assert_eq!(again.frame(Some(Frames::Blink), t), Frame::Badged);
+}
+
+// The frame is read from the cycle without changing it: the same cycle,
+// frames and reading of the clock give the same frame each time.
+#[test]
+fn the_frame_is_read_from_the_cycle_alone() {
+    let cycle = blinking(T, 2);
+    for millis in [T, T + 1_999, T + 2_000, T + 5_000] {
+        let first = cycle.frame(Some(Frames::Blink), millis);
+        assert_eq!(cycle.frame(Some(Frames::Blink), millis), first);
+    }
+    assert_eq!(cycle, blinking(T, 2));
+}
+
+// The frame for each kind of mark: none or a plain mark gives the plain
+// frame and a steady one the badged frame, whatever the cycle; a blinking
+// mark alternates from the start of its cycle; and a blinking mark with no
+// cycle yet, because it changed after the update read the clock, shows the
+// badged frame, with no timer until the next message.
+#[test]
+fn each_kind_of_mark_gives_its_frame() {
+    for cycle in [BlinkCycle::Off, blinking(T, 2)] {
+        for millis in [T, T + 2_000] {
+            assert_eq!(cycle.frame(None, millis), Frame::Plain);
+            assert_eq!(cycle.frame(Some(Frames::Plain), millis), Frame::Plain);
+            assert_eq!(cycle.frame(Some(Frames::Steady), millis), Frame::Badged);
+        }
+    }
+
+    let cycle = blinking(T, 2);
+    assert_eq!(cycle.frame(Some(Frames::Blink), T + 1_000), Frame::Badged);
+    assert_eq!(cycle.frame(Some(Frames::Blink), T + 3_000), Frame::Plain);
+    assert_eq!(cycle.frame(Some(Frames::Blink), T + 5_000), Frame::Badged);
+
+    for millis in [T, T + 2_000, T + 3_000] {
+        assert_eq!(
+            BlinkCycle::Off.frame(Some(Frames::Blink), millis),
+            Frame::Badged
+        );
+    }
+    assert_eq!(BlinkCycle::Off.timer(), None);
+}

@@ -286,8 +286,8 @@ pub struct Sundog {
     /// Where the alerts that the user has read are kept across a restart;
     /// none with no cache folder, and then they live in memory only.
     viewed_store: Option<viewed::Store>,
-    /// The cycle of the alert mark, while it blinks.
-    blink: Option<BlinkCycle>,
+    /// The cycle of the blink of the alert mark.
+    blink: BlinkCycle,
     /// The badged frame of the icon as last made, so that it is made again
     /// only when its file, its level or the panel's colour changes, not at
     /// each blink.
@@ -451,18 +451,86 @@ pub enum Message {
     Blink,
 }
 
-/// The blink of the alert mark: the moment it began, in milliseconds of
-/// the wall clock, and how long each frame shows, from the setting. The
-/// badged frame shows in the first period from `since`, the plain one in
-/// the next, and so on, so that a new alert shows its "!" at once and a
-/// change of the icon or the level keeps the cycle where it is. The start
-/// is kept to the millisecond so that each frame shows for its whole
-/// period: in whole seconds, a frame of a blink of 1 s could change early
-/// at any redraw, or show for 2 s.
+/// The cycle of the blink of the alert mark. Only `step` changes it, after
+/// each message of the update, at the update's reading of the wall clock.
+/// The timer of the blink and the frame that the button shows are both
+/// read from it, so the view never starts or moves a cycle of its own: one
+/// started there would have no timer and be replaced at the next message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum BlinkCycle {
+    /// The mark did not blink after the last message: no cycle and no
+    /// timer.
+    #[default]
+    Off,
+    /// The mark blinks with frames of `seconds` each. The badged frame
+    /// shows in the first period from `since`, the plain one in the next,
+    /// and so on, so that a new alert shows its "!" at once. `since` is a
+    /// reading of the wall clock in milliseconds so that each frame shows
+    /// for its whole period: in whole seconds, a frame of a blink of 1 s
+    /// could change early at any redraw, or show for 2 s.
+    Blinking { since: i64, seconds: i64 },
+}
+
+/// What the alert mark does after a message, as the update sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct BlinkCycle {
-    since: i64,
-    seconds: i64,
+enum BlinkEvent {
+    /// The mark blinks with frames of `seconds` each; `at` is the update's
+    /// reading of the wall clock in milliseconds.
+    Blinks { seconds: i64, at: i64 },
+    /// The mark has no frames, or shows them steady or plain.
+    DoesNotBlink,
+}
+
+impl BlinkCycle {
+    /// The cycle after a message. A blink of the same period goes on where
+    /// it is, also when the icon or the level changed, so that the frames
+    /// keep their period through the tick and every other message. A new
+    /// blink, or one of another period, starts with the badged frame at
+    /// the reading, so that the frames of the new period are not cut at
+    /// the old one's edges. A mark that no longer blinks ends the cycle,
+    /// so that a later blink starts again from the badged frame.
+    fn step(self, event: BlinkEvent) -> BlinkCycle {
+        match (self, event) {
+            (BlinkCycle::Blinking { seconds, .. }, BlinkEvent::Blinks { seconds: now, .. })
+                if now == seconds =>
+            {
+                self
+            }
+            (_, BlinkEvent::Blinks { seconds, at }) => BlinkCycle::Blinking { since: at, seconds },
+            (_, BlinkEvent::DoesNotBlink) => BlinkCycle::Off,
+        }
+    }
+
+    /// The period in seconds of the timer of the blink. There is a timer
+    /// only while the mark blinks, so that the applet is not woken with
+    /// nothing to blink.
+    fn timer(&self) -> Option<i64> {
+        match *self {
+            BlinkCycle::Off => None,
+            BlinkCycle::Blinking { seconds, .. } => Some(seconds),
+        }
+    }
+
+    /// The frame that the button shows for a mark of `frames`, at
+    /// `millis`, the view's own reading of the wall clock in milliseconds.
+    fn frame(&self, frames: Option<Frames>, millis: i64) -> Frame {
+        match (frames, *self) {
+            (None | Some(Frames::Plain), _) => Frame::Plain,
+            (Some(Frames::Steady), _) => Frame::Badged,
+            // The mark began to blink after the update's reading of the
+            // clock: the badged frame, the first of every cycle, until the
+            // next message starts the cycle and its timer.
+            (Some(Frames::Blink), BlinkCycle::Off) => Frame::Badged,
+            (Some(Frames::Blink), BlinkCycle::Blinking { since, seconds }) => {
+                let periods = (millis - since).div_euclid(seconds.max(1).saturating_mul(1000));
+                if periods.rem_euclid(2) == 0 {
+                    Frame::Badged
+                } else {
+                    Frame::Plain
+                }
+            }
+        }
+    }
 }
 
 /// The timer of a blink whose frames show for `seconds` each. Two timers
@@ -562,21 +630,18 @@ impl cosmic::Application for Sundog {
         if let Some(written) = self.write_viewed() {
             task = cosmic::task::batch([task, written]);
         }
-        // The blink starts with the badged frame at the moment the mark
-        // begins to blink, and ends, with its timer, when it no longer does.
-        // A new period starts the cycle again, as its timer starts anew.
+        // The applet sees the mark change only at a message, so the cycle of
+        // the blink moves here, after each one, and nowhere else.
         let now = (self.wall)();
-        let seconds = (self.mark_frames(now) == Some(Frames::Blink))
-            .then(|| self.refresh.view_state().alert_mark.blink_seconds())
-            .flatten();
-        self.blink = match (seconds, self.blink) {
-            (Some(seconds), Some(cycle)) if cycle.seconds == seconds => Some(cycle),
-            (Some(seconds), _) => Some(BlinkCycle {
-                since: (self.wall_millis)(),
+        let blink_seconds = self.refresh.view_state().alert_mark.blink_seconds();
+        let event = match (self.mark_frames(now), blink_seconds) {
+            (Some(Frames::Blink), Some(seconds)) => BlinkEvent::Blinks {
                 seconds,
-            }),
-            (None, _) => None,
+                at: (self.wall_millis)(),
+            },
+            _ => BlinkEvent::DoesNotBlink,
         };
+        self.blink = self.blink.step(event);
         self.forecast_page = self.popup.map(|_| self.forecast_view());
         // The pressed day lasts only while the popup is open and while the
         // row shows its date: once midnight has made it today, or a new
@@ -694,10 +759,8 @@ impl cosmic::Application for Sundog {
             .map(|update| Message::PanelClock(update.config)),
             cosmic::iced::time::every(TICK).map(|_| Message::Tick),
         ];
-        // The timer of the blink exists only while the mark blinks, so that
-        // the applet is not woken with nothing to blink.
-        if let Some(cycle) = self.blink {
-            subscriptions.push(blink_timer(cycle.seconds));
+        if let Some(seconds) = self.blink.timer() {
+            subscriptions.push(blink_timer(seconds));
         }
         // The line after a restore has a timer only while it is shown; its
         // first tick ends it, and leaving the page or closing the popup
@@ -722,7 +785,8 @@ impl cosmic::Application for Sundog {
         if self.shown_icon.replace(Some(shown.icon)) != Some(shown.icon) {
             crate::log(&format!("panel icon: {}", shown.icon.describe()));
         }
-        let frame = self.frame(shown.mark.as_ref());
+        let frames = shown.mark.as_ref().map(|mark| mark.frames);
+        let frame = self.blink.frame(frames, (self.wall_millis)());
         #[cfg(test)]
         self.shown_frame.set(Some(frame));
         let badged = match (frame, &shown.mark) {
@@ -833,7 +897,7 @@ impl Sundog {
             body_offset: 0.0,
             logged_body: None,
             viewed_store: None,
-            blink: None,
+            blink: BlinkCycle::Off,
             badged: std::cell::RefCell::new(None),
             #[cfg(test)]
             shown_frame: std::cell::Cell::new(None),
@@ -1296,28 +1360,6 @@ impl Sundog {
     fn mark_frames(&self, now: Time) -> Option<Frames> {
         let state = self.refresh.view_state();
         view::mark_at(&state, now).map(|mark| mark.frames)
-    }
-
-    /// The frame that the button shows now for `mark`. While it blinks,
-    /// the badged frame comes first: in the first period from the start of
-    /// the blink, then in every other period.
-    fn frame(&self, mark: Option<&view::Mark>) -> Frame {
-        match mark.map(|mark| mark.frames) {
-            None | Some(Frames::Plain) => Frame::Plain,
-            Some(Frames::Steady) => Frame::Badged,
-            Some(Frames::Blink) => {
-                let Some(cycle) = self.blink else {
-                    return Frame::Badged;
-                };
-                let periods = ((self.wall_millis)() - cycle.since)
-                    .div_euclid(cycle.seconds.max(1).saturating_mul(1000));
-                if periods.rem_euclid(2) == 0 {
-                    Frame::Badged
-                } else {
-                    Frame::Plain
-                }
-            }
-        }
     }
 
     /// The badged frame of the icon file `file` for an alert of `level`,
