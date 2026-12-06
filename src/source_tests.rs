@@ -1313,8 +1313,9 @@ fn denver_with_us_alerts() -> Settings {
 
 // Denver at the provider without alerts, which gets the US alerts. Its
 // forecast answers 503 with a pause of 300 s, so the round of the next
-// interval asks the alerts alone; that round is lost. The memory cache is
-// empty after it, and the round of the schedule is still due.
+// interval asks the alerts alone; that round is lost. The loss counts as
+// no failed round, the memory cache is empty after it, and the round of
+// the schedule is still due at the end of the pause.
 #[test]
 fn the_loss_of_a_round_of_the_alerts_alone_keeps_the_rounds() {
     let (forecast, _) = other_answer(OTHER_DENVER);
@@ -1335,6 +1336,7 @@ fn the_loss_of_a_round_of_the_alerts_alone_keeps_the_rounds() {
     assert!(matches!(job.work, Work::Alerts));
     let next = refresh.lost(job.id(), at(301));
     assert!(next.is_none(), "{next:?}");
+    assert_eq!(refresh.failures(), 1, "the loss counted as a failed round");
     after_loss(&refresh, next, at(301), DENVER_ALERTS.0, "alerts alone");
     let job = refresh.poll(at(308)).expect("the round of the schedule");
     assert!(matches!(job.work, Work::Round));
