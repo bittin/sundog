@@ -719,6 +719,9 @@ fn note_after(applet: &mut Sundog, messages: Vec<Message>) -> bool {
 // the focused mark sends one press and nothing else, and after it the
 // note still shows, as after a press with the pointer; the second Enter
 // closes it, and a third opens it again. Moving the focus away closes it.
+// When the focus comes back it opens the note, the first Enter keeps it,
+// and Escape then closes the note alone, with the popup still open; only
+// the next Escape closes the popup.
 #[test]
 fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
     let mut applet = london_applet();
@@ -751,6 +754,18 @@ fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
     let left = nudge(&mut ui, &mut renderer);
     assert_eq!(focus_messages(&left), [false]);
     assert!(!note_after(&mut applet, left));
+
+    ui.operate(&renderer, &mut SetFocus(true));
+    let back = nudge(&mut ui, &mut renderer);
+    assert!(note_after(&mut applet, back), "the focus opens it again");
+    let first = enter(&mut ui, &mut renderer);
+    assert!(note_after(&mut applet, first), "the first Enter keeps it");
+    let id = applet.popup.surface().unwrap().id;
+    let _ = applet.update(Message::Escape(id));
+    assert!(applet.popup.opening().is_some(), "Escape closed the popup");
+    assert!(!mark_and_note(&applet).1, "Escape left the note open");
+    let _ = applet.update(Message::Escape(id));
+    assert!(applet.popup.opening().is_none());
 }
 
 // A note left open while the place's alerts become supported, here by a
