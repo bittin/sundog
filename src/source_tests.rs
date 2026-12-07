@@ -1664,8 +1664,8 @@ fn named(text: Option<&str>) -> Option<Source> {
     }
 }
 
-/// What a read gives, whatever the entry was before: its row of the
-/// table, the state, and whether a line is logged.
+/// What a read gives, whatever the entry was before: its case of
+/// `by_table`, the state, and whether a line is logged.
 fn read_by_table(text: Option<&str>, area: Area) -> (u8, SourceArea, bool) {
     match named(text) {
         Some(source) if !(source == us() && area == Area::Outside) => {
@@ -1682,9 +1682,11 @@ fn read_by_table(text: Option<&str>, area: Area) -> (u8, SourceArea, bool) {
     }
 }
 
-/// The row of the table that `event` meets from `state`, with the next
-/// state and the effects that the row names. Row 0 is an event for an
-/// entry that does not exist, which changes nothing.
+/// What `event` gives from `state`, written out apart from the step
+/// itself, one case after the other, so that the test can hold the step
+/// against it: the number of the case, the next state and the effects.
+/// The number serves only to show that the test met every case. Case 0
+/// is an event for an entry that does not exist, which changes nothing.
 fn by_table(
     state: Option<SourceArea>,
     event: SourceEvent,
@@ -1758,7 +1760,7 @@ fn by_table(
 }
 
 /// The step's effects with the log line taken only as there or not, as
-/// the table names it.
+/// `by_table` gives it.
 fn shape(mut effects: SourceEffects) -> SourceEffects {
     effects.log = effects.log.map(|_| String::new());
     effects
@@ -1766,9 +1768,9 @@ fn shape(mut effects: SourceEffects) -> SourceEffects {
 
 // The step of the source and the area, from no entry and from each state,
 // for every event and every way the entry stands, gives the next state
-// and the effects of the row of the table that it meets: the write, a
+// and the effects of the case of `by_table` that it meets: the write, a
 // change of provider or of alert provider for the current place only, and
-// the log line of a read that drops its source. Every row is met. A read
+// the log line of a read that drops its source. Every case is met. A read
 // of each kind gives from every state the state it gives from no entry,
 // so the file's entry always takes the place of what the entry was.
 #[test]
