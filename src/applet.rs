@@ -4546,4 +4546,142 @@ mod tests {
         assert_eq!(*provider.rounds.lock().unwrap(), 1);
         assert_eq!(applet.refresh.running_job(), None);
     }
+
+    /// What the panel and the forecast page of `applet` show at `now`: the
+    /// panel's icon, text and last tooltip line, and of the page the place
+    /// line, the card's text, the warning line and whether the current
+    /// conditions show.
+    type ForecastViews = (
+        view::Icon,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        bool,
+    );
+
+    fn forecast_views(applet: &Sundog, now: Time) -> ForecastViews {
+        let panel = applet.panel_view(now);
+        let page = applet.forecast_view();
+        (
+            panel.icon,
+            panel.text,
+            panel.tooltip.last().cloned().unwrap_or_default(),
+            page.header.place,
+            page.message,
+            page.header.warning,
+            page.current.is_some(),
+        )
+    }
+
+    // The panel and the forecast page read the one state of the forecast
+    // data, which the applet hands to both. Over a provider whose first
+    // round fails, whose second answers and whose third fails again, the
+    // applet goes through each state by the refresh itself: before the
+    // settings are read, with no place, waiting for the first round, after
+    // that round failed, with the forecast, and with the forecast beside
+    // the error of the last round. The page shows the error's message in
+    // its card while no forecast is held, and in its warning line beside a
+    // forecast, as the panel shows it in its tooltip.
+    #[test]
+    fn each_state_of_the_forecast_has_its_panel_and_its_page() {
+        use crate::provider::ProviderError;
+        use crate::refresh::tests::at;
+        let model = crate::provider::sample_model();
+        let provider = Arc::new(crate::refresh::tests::Counting {
+            rounds: std::sync::Mutex::new(0),
+            results: vec![
+                Err(ProviderError::Network),
+                Ok(()),
+                Err(ProviderError::Network),
+            ],
+            model: model.clone(),
+        });
+        let mut core = Core::default();
+        core.set_main_window_id(Some(window::Id::unique()));
+        let refresh = Refresh::new(provider, None);
+        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        applet.wall = test_wall;
+        let now = model.now;
+        set_wall(now);
+        let message = view::error_message(&ProviderError::Network);
+        let unknown = view::Icon::File("unknown.svg");
+        let warning = view::Icon::Theme(view::ERROR_ICON);
+        let bare = |icon, line: &str, place: &str, card: &str| {
+            let card = Some(card.to_owned());
+            let (line, place) = (line.to_owned(), place.to_owned());
+            (icon, "--°F".to_owned(), line, place, card, None, false)
+        };
+        let choose = "Choose a place in the settings";
+        let waiting = "Waiting for the forecast";
+        let place = "39.74,-104.99";
+
+        let views = forecast_views(&applet, now);
+        assert_eq!(
+            views,
+            bare(unknown, waiting, "No place set", choose),
+            "not started"
+        );
+
+        let job = applet.refresh.settings_changed(Settings::default(), at(0));
+        assert!(job.is_none());
+        let views = forecast_views(&applet, now);
+        assert_eq!(
+            views,
+            bare(unknown, "No place set", "No place set", choose),
+            "no place"
+        );
+
+        let settings = crate::refresh::tests::denver_settings();
+        // A place after a reading with none is a change of place: its round
+        // starts at once.
+        let round = applet.refresh.settings_changed(settings, at(1)).unwrap();
+        assert_eq!(
+            forecast_views(&applet, now),
+            bare(unknown, waiting, place, waiting)
+        );
+
+        assert!(applet.refresh.finished(round.run_at(now), at(1)).is_none());
+        let views = forecast_views(&applet, now);
+        assert_eq!(views, bare(warning, &message, place, &message), "failed");
+
+        let due = applet.refresh.due(at(1)).expect("a round after the wait");
+        let round = applet.refresh.poll(at(due.as_secs())).unwrap();
+        assert!(
+            applet
+                .refresh
+                .finished(round.run_at(now), at(due.as_secs()))
+                .is_none()
+        );
+        let (icon, text, line, shown_place, card, warning_line, current) =
+            forecast_views(&applet, now);
+        assert_ne!(icon, warning, "shown");
+        assert_eq!(text, "28°F");
+        assert_eq!(line, "Updated just now");
+        // With a forecast the place line names the town of the forecast.
+        let town = model.nearby.clone().expect("the town of the sample");
+        assert_eq!(shown_place, town);
+        assert_eq!((card, warning_line, current), (None, None, true), "shown");
+
+        let due = applet
+            .refresh
+            .due(at(due.as_secs()))
+            .expect("the next round");
+        let round = applet.refresh.poll(at(due.as_secs())).unwrap();
+        assert!(
+            applet
+                .refresh
+                .finished(round.run_at(now), at(due.as_secs()))
+                .is_none()
+        );
+        let (_, text, line, shown_place, card, warning_line, current) =
+            forecast_views(&applet, now);
+        assert_eq!(shown_place, town);
+        assert_eq!(text, "28°F");
+        assert_eq!(line, message);
+        assert_eq!((card, current), (None, true), "shown with an error");
+        let warning_line = warning_line.expect("the warning line of the error");
+        assert!(warning_line.starts_with(&message), "{warning_line}");
+    }
 }
