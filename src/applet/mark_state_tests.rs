@@ -167,6 +167,30 @@ fn an_open_that_adds_past_the_bound_drops_the_oldest_and_writes() {
     assert_eq!(effect, Some(Effect::Write(5, set.clone())));
 }
 
+// With 100 read alerts, an open of the popup that shows a new alert before
+// the oldest read one. The new alert goes last and pushes out the oldest,
+// which is the one the popup also shows; that one is then added again,
+// last, and pushes out the next oldest. Every alert the popup shows stays
+// read, so its mark cannot come back while it is on screen, and the open
+// is one change, written once.
+#[test]
+fn an_open_of_a_new_alert_before_the_oldest_keeps_both_read() {
+    let mut set = Viewed::default();
+    for n in 0..100 {
+        set.open(&format!("id-{n}"), HERE);
+    }
+    let (state, effect) = read(set, 4).step(opened(HERE, &["new", "id-0"]));
+    let State::Read { set, change } = &state else {
+        panic!("the state is read");
+    };
+    assert_eq!(*change, 5);
+    let ids: Vec<&str> = set.entries().iter().map(|e| e.id.as_str()).collect();
+    let mut expected: Vec<String> = (2..100).map(|n| format!("id-{n}")).collect();
+    expected.extend(["new".to_owned(), "id-0".to_owned()]);
+    assert_eq!(ids, expected);
+    assert_eq!(effect, Some(Effect::Write(5, set.clone())));
+}
+
 // An open of the popup whose active alerts are all read, and one with no
 // alert, change nothing and write nothing.
 #[test]
