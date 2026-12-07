@@ -1274,8 +1274,12 @@ impl Refresh {
             if self.current_provider().is_none() && !self.may_ask_area(now) {
                 // The default waits for an area that no check may ask yet:
                 // the round can ask nothing, and waits as long as the
-                // checks do.
-                let left = self.checks.hold_left(now.boot).as_secs();
+                // checks do. The wait is rounded up to whole seconds: a
+                // wait cut down to the second would make the next round
+                // come due just before the hold ends, ask nothing again and
+                // count one more failed round.
+                let hold = self.checks.hold_left(now.boot);
+                let left = hold.as_secs() + u64::from(hold.subsec_nanos() > 0);
                 Due::RoundAsksNothing {
                     wait_seconds: i64::try_from(left).unwrap_or(i64::MAX),
                 }

@@ -1420,6 +1420,39 @@ fn a_round_that_can_ask_nothing_changes_nothing_and_waits_for_the_hold() {
     }
 }
 
+// The same hold of 600 s, but the round that can ask nothing ends at
+// 100.4 s, as a round at a real boot time nearly always does. Its wait
+// lasts at least until the hold ends: the round at its due time asks the
+// area, and that first round that asked nothing stays the only failed one.
+#[test]
+fn a_round_that_can_ask_nothing_at_a_fraction_of_a_second_waits_out_the_hold() {
+    let (mut refresh, scenario) = refresh_over(&[], None);
+    let load = refresh.settings_changed(current_at(vec![leadville()], 0), at(0));
+    let done = load.unwrap().run_at(denver_now());
+    refresh.check_step(at(0), CheckEvent::AreaServiceWait(600));
+    let failures = refresh.failures();
+
+    let fraction = Duration::from_millis(100_400);
+    let end = Clocks {
+        boot: fraction,
+        monotonic: fraction,
+    };
+    assert!(refresh.finished(done, end).is_none());
+    assert_eq!(refresh.failures(), failures + 1);
+    let due = refresh.schedule().due().expect("the next round is due");
+    assert!(due >= Duration::from_secs(600), "due at {due:?}");
+
+    let then = Clocks {
+        boot: due,
+        monotonic: due,
+    };
+    let job = refresh.poll(then).expect("the round at its due time");
+    assert!(matches!(job.work, Work::Round), "{job:?}");
+    assert!(job.ask_area, "{job:?}");
+    assert_eq!(refresh.failures(), failures + 1);
+    assert!(scenario.urls().is_empty());
+}
+
 // Denver at the provider without alerts gets the US alerts, and a round
 // leaves the alert file of the US service with one alert in it. At the
 // next start the switch is turned off after the read of the cache files
