@@ -112,12 +112,12 @@ fn poll_events() -> Vec<SlotEvent> {
     ]
 }
 
-// Each row of the table of the job in flight, from its state and its
-// event: the next state, with the kind and the number of its job, the
-// outcome it holds and the mark of the cache that the slot holds, and the
-// effects, the event that the schedule hears among them. A new job takes
-// number 6. The rows that hold for every state with a job are driven in
-// each of them.
+// Each transition of the slot that holds the job in flight, one entry of
+// `cases` for each state and event: the next state, with the kind and the
+// number of its job, the outcome it holds and the mark of the cache that
+// the slot holds, and the effects, the event that the schedule hears
+// among them. A new job takes number 6. The transitions that hold for
+// every state with a job are driven in each of them.
 #[test]
 fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
     let held = format!("{HELD:?}");
@@ -510,8 +510,8 @@ fn after_check(asks: &[&str]) -> CheckEvent {
     CheckEvent::FreedAfterCheck { asks: texts(asks) }
 }
 
-// Each row of the table of the area checks, with test clocks at 1000 s of
-// boot time: the next state with the check's number and place and the
+// Each transition of the area checks, one entry of `cases` for each state,
+// hold and event, with test clocks at 1000 s of boot time: the next state with the check's number and place and the
 // places left, the hold H, and the effect. A new check takes number 6; a
 // hold that runs ends at 2000 s and one that ended at 500 s.
 #[test]
@@ -737,7 +737,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
         let given = check_step(state, hold, event);
         assert_eq!(given, (next.to_owned(), effect.to_owned()), "row {row}");
     }
-    // The rows that abandon the check that runs set its flag.
+    // The transitions that abandon the check that runs set its flag.
     for event in [CheckEvent::RoundStarted, CheckEvent::PlaceChanged] {
         let (state, flag) = checking("A", &[]);
         check_step(state, None, event.clone());

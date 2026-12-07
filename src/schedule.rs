@@ -1029,11 +1029,12 @@ mod tests {
         (schedule.state, schedule.failures, schedule.last_tick)
     }
 
-    // Each row of the table of the schedule, with the clocks at 1000 s, an
-    // interval of 15 minutes and two failed rounds before: a round asked,
-    // a change of place, no place, a new interval, a tick with and without
-    // a suspend, a poll and the end of a round each give the next state,
-    // count, end of the wait and effect of their row.
+    // Each transition of the schedule, with the clocks at 1000 s, an
+    // interval of 15 minutes and two failed rounds before: from each
+    // state, a round asked, a change of place, no place, a new interval, a
+    // tick with and without a suspend, a poll and the end of a round each
+    // give the next state, failure count, end of the wait and effect that
+    // the assertions below spell out for that state and event.
     #[test]
     fn each_event_of_the_schedule_gives_the_state_of_its_row() {
         let idle = State::Idle;
@@ -1293,12 +1294,14 @@ mod tests {
         all
     }
 
-    // Each row of the table of the rounds of the alerts alone, with an
-    // interval of 15 minutes and the clocks at 1000 s: the end of a
-    // forecast with and without a wait, a poll with each of its facts, the
-    // switch that gives the place alerts with and without the forecast's
-    // wait, another change of the alert provider and a change of place
-    // each give the next state, the effect and the due time of their row.
+    // Each transition of the rounds of the alerts alone, which run while
+    // the forecast waits after an error, with an interval of 15 minutes
+    // and the clocks at 1000 s: from each state, the end of a forecast
+    // with and without a wait, a poll with each of its facts, the switch
+    // that gives the place alerts with and without the forecast's wait,
+    // another change of the alert provider and a change of place each give
+    // the next state, effect and due time that the assertions below spell
+    // out for that state and event.
     #[test]
     fn each_event_of_the_pause_gives_the_state_of_its_row() {
         let no = Pause::NoPause;

@@ -53,7 +53,8 @@ fn spent() -> WakeUp {
     wake
 }
 
-// Each row of the table of the wake-up: from Idle, no due time starts no
+// Each transition of the wake-up timer, which sleeps until the next due
+// time: from Idle, no due time starts no
 // sleep, and a due time starts sleep 1, of zero length when it is not
 // later than now; while armed, the same due time starts nothing, another
 // starts the next sleep, and no due time leaves Idle; the end of the armed
