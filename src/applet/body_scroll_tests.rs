@@ -292,7 +292,8 @@ fn a_press_brings_the_text_part_into_view_by_the_least_move() {
 // The recorded London forecast, whose days have no text, with the
 // body's view held at 400 px and the body scrolled to 100 px by hand. A
 // press on each day of the row in turn opens no text part and leaves the
-// body at 100 px.
+// body at 100 px, and so do a second press on the pressed day and a press
+// on another day followed by `Back to now`.
 #[test]
 fn a_press_on_a_day_without_text_leaves_the_body_where_it_is() {
     let london = crate::provider::sample_model_with_own_words("om/london/forecast");
@@ -324,6 +325,32 @@ fn a_press_on_a_day_without_text_leaves_the_body_where_it_is() {
         assert!(
             (found.offset - 100.0).abs() <= MEASURED,
             "day {index}: {found:?}"
+        );
+    }
+
+    // A second press on the last day, which is pressed, leaves no day
+    // pressed; a press on the first day, then `Back to now`, press it and
+    // leave none again. The content keeps its height through these, so
+    // the body stays at 100 px after each, and at no step in between.
+    let last = popup.day(page_of(&popup.applet).daily.len() - 1);
+    let first = popup.day(0);
+    let steps = [
+        ("second press", Message::DayPressed(last), None),
+        ("other day", Message::DayPressed(first), Some(first)),
+        ("back to now", Message::BackToNow, None),
+    ];
+    for (step, message, pressed) in steps {
+        let offsets = popup.send_watching(message);
+        assert!(
+            offsets.iter().all(|y| (y - 100.0).abs() <= MEASURED),
+            "{step}: {offsets:?}"
+        );
+        assert_eq!(page_of(&popup.applet).pressed, pressed, "{step}");
+        let found = popup.look();
+        assert_eq!(found.text_part, None, "{step}");
+        assert!(
+            (found.offset - 100.0).abs() <= MEASURED,
+            "{step}: {found:?}"
         );
     }
 }
