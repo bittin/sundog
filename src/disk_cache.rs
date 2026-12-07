@@ -1464,6 +1464,40 @@ mod step_tests {
         assert_eq!(entries(&folder), Vec::<String>::new());
     }
 
+    // While the queue of the folder is held, the write of a job waits. When
+    // the job is abandoned while its write waits, the flag is read after
+    // the queue is free and nothing is written; with the flag still clear,
+    // the same write makes its file once the queue is free.
+    #[test]
+    fn the_write_of_a_job_waits_for_the_queue_and_reads_the_flag_after_it() {
+        let folder = scratch("step-queue-write");
+        let disk = DiskCache::new(folder.clone(), provider());
+        let write = [write_hourly()];
+        for abandoned in [true, false] {
+            let job = Abandon::default();
+            let in_job = disk.in_job(&job);
+            thread::scope(|scope| {
+                let held = disk.hold();
+                let step = scope.spawn(|| {
+                    let changes = FileEvent::Changes {
+                        place: DENVER,
+                        changes: &write,
+                    };
+                    in_job.step(changes, in_job.job_flag())
+                });
+                assert!(waits(&step), "abandoned: {abandoned}");
+                assert_eq!(entries(&folder), Vec::<String>::new());
+                if abandoned {
+                    job.set();
+                }
+                drop(held);
+                step.join().unwrap();
+            });
+            let made: &[&str] = if abandoned { &[] } else { &[hourly_file()] };
+            assert_eq!(entries(&folder), made, "abandoned: {abandoned}");
+        }
+    }
+
     // The read of the folder leaves a name that another provider of the
     // place reads, also an unusable file, which it neither reads nor
     // removes; the read of one kind by that provider then reads it.
