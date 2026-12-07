@@ -1371,7 +1371,9 @@ mod tests {
     // version is lost. With no file it is a blink of 2 s. Each value the
     // applet writes reads as itself, and choosing it writes the same text.
     // `SlowBlink`, which the older version wrote, reads as the default and
-    // `Blink(0)` as the steady badge, both without a log line. A period out
+    // `Blink(0)` as the steady badge, both without a log line. A hand-edited
+    // `Blink( 3 )` is the same RON value as `Blink(3)` and reads as it,
+    // since the file is parsed and not matched as text. A period out
     // of range, a negative or fractional one, or a blink with no period is a
     // broken file: the default with one log line. A new value written while
     // the applet runs is read again and reported as changed, so that it
@@ -1405,6 +1407,7 @@ mod tests {
         let older = [
             ("SlowBlink", AlertMark::Blink(2)),
             ("Blink(0)", AlertMark::Steady),
+            ("Blink( 3 )", AlertMark::Blink(3)),
         ];
         for (text, value) in written.into_iter().chain(older) {
             std::fs::write(folder.join("alert_mark"), text).unwrap();
