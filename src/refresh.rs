@@ -26,6 +26,7 @@ use jobs::{
     CheckEffect, CheckEvent, Checks, Due, Kind, RoundEnd, Slot, SlotEffect, SlotEvent, Start,
 };
 
+use crate::about::RunEvent;
 use crate::cache::{self, MemoryCache};
 use crate::config::Settings;
 use crate::config::{PlaceEntry, PlacesWrite};
@@ -1460,11 +1461,12 @@ impl Refresh {
                 };
                 // The forecast is applied now, before the alert request,
                 // and the view shows it while that request runs.
-                let answered = result
-                    .as_ref()
-                    .map(|model| self.of_this_run(model.fetched_at()));
+                let event = match &result {
+                    Ok(model) => RunEvent::RoundAnswered(self.of_this_run(model.fetched_at())),
+                    Err(error) => RunEvent::RoundFailed(error.clone()),
+                };
                 if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
-                    state.round_ended(answered);
+                    *state = std::mem::take(state).step(event);
                 }
                 let outcome = match result {
                     Ok(model) => {
@@ -1520,11 +1522,12 @@ impl Refresh {
                 // the alerts it has now, nor of that provider's state.
                 if done.alerts_number == self.alerts_number {
                     let asked = self.current_alert_provider();
-                    let answered = result
-                        .as_ref()
-                        .map(|list| self.of_this_run(list.fetched_at));
+                    let event = match &result {
+                        Ok(list) => RunEvent::AlertsAnswered(self.of_this_run(list.fetched_at)),
+                        Err(error) => RunEvent::AlertsFailed(error.clone()),
+                    };
                     if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
-                        state.alerts_ended(answered);
+                        *state = std::mem::take(state).step(event);
                     }
                 }
                 self.alerts_ended(done.alerts_number, result, now);

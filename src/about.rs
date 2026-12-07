@@ -58,54 +58,143 @@ pub const TEST_SOURCE: Source = Source {
     links: &[],
 };
 
-/// What one forecast provider did in this run, kept in memory only: when
-/// it last answered, of any kind and for any place, and how its newest
-/// forecast round and its newest alert request ended. The two results are
-/// kept apart, so that an answer of one kind never hides the failure of
-/// the other.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SourceState {
-    /// When the newest answer of the provider arrived.
-    pub answered_at: Option<Time>,
-    /// The error of the newest finished forecast round, when it failed.
-    pub forecast_error: Option<ProviderError>,
-    /// The error of the newest finished alert request, when it failed.
-    pub alert_error: Option<ProviderError>,
+/// What one forecast provider did in this run, kept in memory only: which
+/// of its newest forecast round and its newest alert request failed, with
+/// their errors, and when it last answered, of any kind and for any place.
+/// The two results are kept apart, so that an answer of one kind never
+/// hides the failure of the other. The time is none until the provider
+/// first answers in this run. Only `step` changes the state, and only
+/// `line` reads it for the page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SourceState {
+    /// Neither the newest round nor the newest alert request failed, or
+    /// none has ended yet.
+    Fine(Option<Time>),
+    /// The newest forecast round failed; the newest alert request did not.
+    ForecastFailed(ProviderError, Option<Time>),
+    /// The newest alert request failed; the newest forecast round did not.
+    AlertsFailed(ProviderError, Option<Time>),
+    /// Both failed: the forecast error, then the alert error.
+    BothFailed(ProviderError, ProviderError, Option<Time>),
+}
+
+impl Default for SourceState {
+    fn default() -> Self {
+        SourceState::Fine(None)
+    }
+}
+
+/// What ends for a provider and changes its state. The time of an answer
+/// is none when it came from the copies that an earlier run kept, which
+/// are no answer of this run.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RunEvent {
+    /// A forecast round of the provider ended with a model.
+    RoundAnswered(Option<Time>),
+    /// A forecast round of the provider failed, also by the failed area
+    /// check that its own forecast asks.
+    RoundFailed(ProviderError),
+    /// An alert request of the provider for the current place ended with
+    /// a list.
+    AlertsAnswered(Option<Time>),
+    /// That request failed.
+    AlertsFailed(ProviderError),
+}
+
+/// Which row of the card of data sources reads a provider's state.
+pub(crate) enum RowOf<'a> {
+    /// The row of a provider in use, after the words that name its places.
+    InUse(&'a str),
+    /// The one forecast row when no provider is in use but places are
+    /// listed, all waiting for their area.
+    Waiting,
+    /// The one forecast row with no place set.
+    NoPlace,
 }
 
 impl SourceState {
-    /// A forecast round of the provider ended: with the time of the answer
-    /// its model came from, or with the error that failed the round. The
-    /// time is none when the model came from copies that an earlier run
-    /// kept, which are no answer of this run. It leaves the result of the
-    /// alerts as it was.
-    pub fn round_ended(&mut self, result: Result<Option<Time>, &ProviderError>) {
-        match result {
-            Ok(at) => {
-                self.answered(at);
-                self.forecast_error = None;
-            }
-            Err(error) => self.forecast_error = Some(error.clone()),
+    /// The time of the provider's newest answer of this run.
+    pub fn answered_at(&self) -> Option<Time> {
+        match self {
+            SourceState::Fine(at)
+            | SourceState::ForecastFailed(_, at)
+            | SourceState::AlertsFailed(_, at)
+            | SourceState::BothFailed(_, _, at) => *at,
         }
     }
 
-    /// An alert request of the provider ended: with the time of its
-    /// answer, none for a list that an earlier run kept, or with its error.
-    /// It leaves the result of the forecast as it was.
-    pub fn alerts_ended(&mut self, result: Result<Option<Time>, &ProviderError>) {
-        match result {
-            Ok(at) => {
-                self.answered(at);
-                self.alert_error = None;
+    /// The state after `event`. An event of the forecast keeps the result
+    /// of the alerts and the other way round. A failure keeps the time,
+    /// and an answer keeps the later of the two times, so that an answer
+    /// read again from the cache, which carries its first arrival, never
+    /// moves the time back.
+    pub fn step(self, event: RunEvent) -> SourceState {
+        use SourceState::{AlertsFailed, BothFailed, Fine, ForecastFailed};
+        // Option orders none before any time, so the maximum is the later
+        // time, or the one there is.
+        let later = |at: Option<Time>, new: Option<Time>| at.max(new);
+        match (self, event) {
+            (Fine(at) | ForecastFailed(_, at), RunEvent::RoundAnswered(new)) => {
+                Fine(later(at, new))
             }
-            Err(error) => self.alert_error = Some(error.clone()),
+            (AlertsFailed(alert, at) | BothFailed(_, alert, at), RunEvent::RoundAnswered(new)) => {
+                AlertsFailed(alert, later(at, new))
+            }
+            (Fine(at) | ForecastFailed(_, at), RunEvent::RoundFailed(error)) => {
+                ForecastFailed(error, at)
+            }
+            (AlertsFailed(alert, at) | BothFailed(_, alert, at), RunEvent::RoundFailed(error)) => {
+                BothFailed(error, alert, at)
+            }
+            (Fine(at) | AlertsFailed(_, at), RunEvent::AlertsAnswered(new)) => Fine(later(at, new)),
+            (
+                ForecastFailed(error, at) | BothFailed(error, _, at),
+                RunEvent::AlertsAnswered(new),
+            ) => ForecastFailed(error, later(at, new)),
+            (Fine(at) | AlertsFailed(_, at), RunEvent::AlertsFailed(alert)) => {
+                AlertsFailed(alert, at)
+            }
+            (
+                ForecastFailed(error, at) | BothFailed(error, _, at),
+                RunEvent::AlertsFailed(alert),
+            ) => BothFailed(error, alert, at),
         }
     }
 
-    /// Keeps `at` when it is the newest answer yet. An answer read again
-    /// from the cache carries its first arrival, which is never newer.
-    fn answered(&mut self, at: Option<Time>) {
-        self.answered_at = self.answered_at.max(at);
+    /// The state line that `row` shows for this state at `now`. The error
+    /// of a failed round wins over that of an alert request, and either
+    /// wins over the places, so that the page never says the provider is
+    /// in use while it fails. The waiting row tells only of the forecast,
+    /// since no place gets alerts before its area is known. With no place
+    /// set the row says so whatever the provider did, since no round of
+    /// it is for a place the user has.
+    pub(crate) fn line(&self, row: RowOf, now: Time) -> State {
+        let error = match self {
+            SourceState::Fine(_) => None,
+            SourceState::ForecastFailed(error, _) | SourceState::BothFailed(error, _, _) => {
+                Some(error)
+            }
+            SourceState::AlertsFailed(alert, _) => match row {
+                RowOf::InUse(_) => Some(alert),
+                RowOf::Waiting | RowOf::NoPlace => None,
+            },
+        };
+        match (row, error) {
+            (RowOf::NoPlace, _) => State::Fixed("Not in use: no place set".to_owned()),
+            (_, Some(error)) => State::Error(view::error_message(error)),
+            (RowOf::Waiting, None) => State::Fixed("Waiting for the first answer".to_owned()),
+            (RowOf::InUse(places), None) => {
+                let time = match self.answered_at() {
+                    // A clock that moved back gives an answer of just now.
+                    Some(at) => format!("last answer {}", age_words(now.seconds_since(at).max(0))),
+                    None => "waiting for the first answer".to_owned(),
+                };
+                State::InUse {
+                    places: places.to_owned(),
+                    time,
+                }
+            }
+        }
     }
 }
 
@@ -174,7 +263,8 @@ pub struct AboutView {
 /// A state line, and whether it is one of the page's own texts, the line of
 /// a provider in use, or the message of an error. The copied details write
 /// each differently.
-enum State {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum State {
     Fixed(String),
     /// The places that a provider in use serves, then the time of its
     /// newest answer.
@@ -234,11 +324,9 @@ fn names(places: &[&PlaceEntry]) -> String {
 }
 
 /// The state line of the provider at `index` and its row's source, or none
-/// when no place has its forecast or its alerts. The error of a failed
-/// forecast round wins over that of an alert request, and either wins
-/// over the places, so that the page never says the provider is in use
-/// while it fails. A provider with alerts that gives some places only
-/// their alerts says which places get which.
+/// when no place has its forecast or its alerts. The provider's state
+/// decides between an error and the places; a provider with alerts that
+/// gives some places only their alerts says which places get which.
 fn provider_state(inputs: &Inputs, index: usize) -> Option<State> {
     let providers = inputs.providers;
     let with_others = inputs.alerts_with_other_sources;
@@ -257,10 +345,6 @@ fn provider_state(inputs: &Inputs, index: usize) -> Option<State> {
     if forecast.is_empty() && alerts.is_empty() {
         return None;
     }
-    let state = inputs.states.get(index).cloned().unwrap_or_default();
-    if let Some(error) = state.forecast_error.as_ref().or(state.alert_error.as_ref()) {
-        return Some(State::Error(view::error_message(error)));
-    }
     // A provider gives a place all that it gives when it gives the place
     // its forecast and, when it has alerts, its alerts as well.
     let has_alerts = providers.all()[index].alerts().is_some();
@@ -278,15 +362,8 @@ fn provider_state(inputs: &Inputs, index: usize) -> Option<State> {
             names(&alerts)
         )
     };
-    let time = match state.answered_at {
-        // A clock that moved back gives an answer of just now.
-        Some(at) => format!(
-            "last answer {}",
-            age_words(inputs.now.seconds_since(at).max(0))
-        ),
-        None => "waiting for the first answer".to_owned(),
-    };
-    Some(State::InUse { places, time })
+    let state = inputs.states.get(index).cloned().unwrap_or_default();
+    Some(state.line(RowOf::InUse(&places), inputs.now))
 }
 
 /// The one forecast row when no provider is in use, and its state. With
@@ -295,19 +372,16 @@ fn provider_state(inputs: &Inputs, index: usize) -> Option<State> {
 /// area it is the provider that answers the area check, whose failed
 /// check of the current place is a failed round of its own.
 fn waiting_row(inputs: &Inputs) -> (usize, State) {
-    if inputs.places.is_empty() {
-        let index = inputs.providers.asked_first(inputs.new_place_source);
-        return (index, State::Fixed("Not in use: no place set".to_owned()));
-    }
-    let index = inputs.providers.asked_first(None);
+    let (index, row) = if inputs.places.is_empty() {
+        (
+            inputs.providers.asked_first(inputs.new_place_source),
+            RowOf::NoPlace,
+        )
+    } else {
+        (inputs.providers.asked_first(None), RowOf::Waiting)
+    };
     let state = inputs.states.get(index).cloned().unwrap_or_default();
-    match state.forecast_error {
-        Some(error) => (index, State::Error(view::error_message(&error))),
-        None => (
-            index,
-            State::Fixed("Waiting for the first answer".to_owned()),
-        ),
-    }
+    (index, state.line(row, inputs.now))
 }
 
 /// The line of the copied details that counts the places: the number of
@@ -524,11 +598,22 @@ pub(crate) mod tests {
             .map(|provider| {
                 let state = &input["providers"][provider.identity()];
                 assert!(state.is_object(), "{case}: {}", provider.identity());
-                SourceState {
-                    answered_at: state["age_s"].as_i64().map(|age| NOW.plus(-age)),
-                    forecast_error: provider_error(&state["error"]),
-                    alert_error: provider_error(&state["alert_error"]),
+                // The case gives what the provider did; the state comes
+                // from the same steps that the refresh takes: its answer
+                // first, then the failures, which keep its time.
+                let mut events = Vec::new();
+                if let Some(age) = state["age_s"].as_i64() {
+                    events.push(RunEvent::RoundAnswered(Some(NOW.plus(-age))));
                 }
+                if let Some(error) = provider_error(&state["error"]) {
+                    events.push(RunEvent::RoundFailed(error));
+                }
+                if let Some(alert) = provider_error(&state["alert_error"]) {
+                    events.push(RunEvent::AlertsFailed(alert));
+                }
+                events
+                    .into_iter()
+                    .fold(SourceState::default(), SourceState::step)
             })
             .collect();
         Case {
