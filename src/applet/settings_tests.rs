@@ -1110,7 +1110,13 @@ fn snow_tile(applet: &Sundog) -> String {
 // decimal mark, with the system value of the row and the key's value set
 // as another writer would: the settings page shows the row's entries in
 // order, the first saying what the system gives, and the row's entry as
-// chosen, and the value that applies is the row's. Each configured value
+// chosen, and the value that applies is the row's. Each of the twelve rows
+// of the alert mark puts its text in the key file, or removes the file,
+// as a hand edit would; the settings read from the file show the seven
+// entries with the row's entry chosen and apply the row's value. Among
+// them an older `SlowBlink`, a `Blink( 3 )` with spaces, which RON reads
+// as `Blink(3)`, and a broken `Blink(6)`, which falls back to the
+// default rather than to the nearest period. Each configured value
 // of the table of intervals gives its list in `Refresh every`. A choice
 // of the unit, of the clock and of the decimal mark then writes its key
 // with its value and changes the times and the snow amount of the
@@ -1129,6 +1135,7 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
     super::tests::set_wall(now);
     open_settings(&mut applet);
 
+    let mut alert_marks = 0;
     for row in crate::testing::v02::read_tsv("expected/settings/choices.tsv") {
         let (key, config, system) = (&row["setting"], &row["config"], &row["system"]);
         let mut values = System::default();
@@ -1147,7 +1154,7 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
                     Unit::Fahrenheit => "fahrenheit",
                     Unit::Celsius => "celsius",
                 };
-                (applet.settings_view().unit, applied)
+                (applet.settings_view().unit, applied.to_owned())
             }
             "clock" => {
                 values.clock = if system == "24" {
@@ -1162,7 +1169,7 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
                     popup::Clock::Twelve => "12",
                     popup::Clock::TwentyFour => "24",
                 };
-                (applet.settings_view().clock, applied)
+                (applet.settings_view().clock, applied.to_owned())
             }
             "decimal_mark" => {
                 values.decimal_mark = if system == "comma" {
@@ -1177,7 +1184,22 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
                     popup::DecimalMark::Point => "point",
                     popup::DecimalMark::Comma => "comma",
                 };
-                (applet.settings_view().decimal_mark, applied)
+                (applet.settings_view().decimal_mark, applied.to_owned())
+            }
+            "alert_mark" => {
+                alert_marks += 1;
+                let file = settings_files(&applet).join("alert_mark");
+                if config == "-" {
+                    let _ = std::fs::remove_file(&file);
+                } else {
+                    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    std::fs::write(&file, config).unwrap();
+                }
+                changed.alert_mark = written(&applet).alert_mark;
+                let _ = applet.apply_settings(changed);
+                let read = applet.refresh.settings().unwrap().alert_mark;
+                let applied = ron::to_string(&read).unwrap();
+                (applet.settings_view().alert_mark, applied)
             }
             other => panic!("unknown setting {other}"),
         };
@@ -1186,6 +1208,7 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
         assert_eq!(shown.shown.to_string(), row["shown"], "{name}");
         assert_eq!(applied, row["applied"], "{name}");
     }
+    assert_eq!(alert_marks, 12);
 
     for row in crate::testing::v02::read_tsv("expected/settings/intervals.tsv") {
         let minutes: u32 = row["config"].parse().unwrap();
