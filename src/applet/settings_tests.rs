@@ -584,6 +584,88 @@ fn a_reading_older_than_a_failed_write_keeps_the_choice_and_the_other_change() {
     assert_eq!(settings.refresh_minutes, 30);
 }
 
+// Before the settings read at start answers, a reading of the watch and
+// its quiet time apply nothing: no settings, no job, so no round and no
+// read of a cache file. The answer then applies its settings and starts
+// the read of the disk.
+#[test]
+fn a_reading_before_the_read_at_start_applies_nothing() {
+    let provider = Arc::new(Counting {
+        rounds: std::sync::Mutex::new(0),
+        results: vec![Ok(())],
+        model: crate::provider::sample_model(),
+    });
+    let mut core = Core::default();
+    core.set_main_window_id(Some(window::Id::unique()));
+    let refresh = Refresh::new(provider.clone(), None);
+    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+
+    let quiet = quiet_time_of(applet.update(Message::Watched(denver_settings())));
+    let _ = applet.update(quiet);
+    assert_eq!(applet.refresh.settings(), None);
+    assert_eq!(applet.refresh.running_job(), None);
+    assert_eq!(*provider.rounds.lock().unwrap(), 0);
+
+    let _ = applet.update(Message::Started(denver_settings(), Viewed::default()));
+    assert_eq!(applet.refresh.settings(), Some(&denver_settings()));
+    assert!(applet.refresh.running_job().is_some());
+}
+
+// The user chooses Celsius while the settings folder cannot be written,
+// so the write fails with one log line. A reading taken before the
+// choice, which still holds Fahrenheit, then arrives; after its quiet
+// time the applet still shows Celsius.
+#[test]
+fn a_reading_taken_before_a_failed_choice_keeps_the_choice() {
+    let fahrenheit = Settings {
+        unit: UnitSetting::Fahrenheit,
+        ..denver_settings()
+    };
+    let mut applet = applet_with(fahrenheit.clone(), &[]);
+    start_watch(&mut applet);
+    let folder = settings_files(&applet);
+    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    open_settings(&mut applet);
+
+    let _ = run_task(applet.update(Message::Unit(UnitSetting::Celsius)));
+    let logged = crate::take_logged();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    let quiet = quiet_time_of(applet.update(Message::Watched(fahrenheit)));
+    let _ = applet.update(quiet);
+    assert_eq!(
+        applet.refresh.settings().unwrap().unit,
+        UnitSetting::Celsius
+    );
+}
+
+// The user chooses Celsius, and the watch reads that write back; while the
+// reading waits for its quiet time, Restore Defaults is confirmed. The end
+// of the quiet time then brings back no value of before the restore: the
+// settings stay the defaults, with no place.
+#[test]
+fn a_reading_that_waits_through_a_restore_brings_nothing_back() {
+    let fahrenheit = Settings {
+        unit: UnitSetting::Fahrenheit,
+        ..denver_settings()
+    };
+    let mut applet = applet_with(fahrenheit.clone(), &[]);
+    start_watch(&mut applet);
+    open_settings(&mut applet);
+    let _ = run_task(applet.update(Message::Unit(UnitSetting::Celsius)));
+    let celsius = Settings {
+        unit: UnitSetting::Celsius,
+        ..fahrenheit
+    };
+    let quiet = quiet_time_of(applet.update(Message::Watched(celsius)));
+
+    let _ = applet.update(Message::RestoreAsked);
+    let _ = applet.update(Message::Restore);
+    assert_eq!(applet.refresh.settings(), Some(&Settings::default()));
+    let _ = applet.update(quiet);
+    assert_eq!(applet.refresh.settings(), Some(&Settings::default()));
+}
+
 /// Writes a named Denver to the applet's config folder as its earlier
 /// place and list, and gives the folder of the key files.
 fn write_denver(applet: &Sundog) -> std::path::PathBuf {
