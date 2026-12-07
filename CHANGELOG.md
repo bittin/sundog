@@ -2,6 +2,50 @@
 
 The changes of each release of Sundog, the newest first.
 
+## 0.4.0
+
+What changed: opening the popup now stops the blink of the "!" of an
+active alert on the panel icon. Each time the popup opens, every active
+alert of the place counts as seen, and so does an alert that arrives while
+the popup stays open; before, the mark kept blinking until the alert's card
+was expanded. When the National Weather Service updates or replaces an
+alert, the update counts as a new alert and blinks again until the popup
+is opened. The tooltip of the panel button changes nothing. When the strip
+of the next 24 hours scrolls sideways, its scroll bar now has a row of its
+own under the hours and no longer draws over their chance of
+precipitation. To make room for it, the popup may now be up to 816 px
+high, so that the forecast page of a place with no alert still fits with
+no scroll. Inside, the logic of the panel and the popup now keeps its
+state in 22 explicit state machines, each with one type for its states and
+one function for its changes, and tests of every change it allows and
+every change it refuses; a user sees no change from this beyond the fixes
+below.
+
+Fixes: each frame of the alert blink now shows for its whole period;
+before, at a blink every 1 s, a frame could show up to a second early or
+stay for 2 s. A place outside the area of the National Weather Service no
+longer makes every other place wait up to a day before Sundog checks the
+area of a new place; only a wait that the service itself asks for holds
+those checks back. After such a wait, Sundog asks again as soon as the
+wait ends, not one retry later. An answer of the National Weather Service
+is now kept fresh for at most one day, whatever lifetime it names; before,
+a long lifetime could keep a forecast for days, or for good. The wait that
+Open-Meteo asks for already had the same one-day cap. An alert card hidden
+behind the line "and 2 more alerts" can no longer come back expanded, with
+a statement that was never opened, after a press on that line.
+
+Files and formats: no new file and no new setting. The settings and the
+alerts that were seen keep their files and their format. The release has
+the bundle sundog-0.4.0.flatpak and the source archive
+sundog-0.4.0-source.tar.gz.
+
+Migration: none needed. The settings and the seen alerts of 0.3 are read
+as they are.
+
+Requested by: the maintainer, from daily use of 0.3.
+
+Units: 13 minor, 4 patch, 57 none
+
 ## 0.3.0
 
 What changed: a press on a day of the 5-day card, which opens its text
