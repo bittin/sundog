@@ -63,6 +63,64 @@ fn a_max_age_that_is_not_digits_leaves_the_lifetime_to_expires() {
     }
 }
 
+// Each forecast answer whose `max-age` is more than one day, 2 days or a
+// number too large for any integer, reads, is kept for the disk, and stays
+// fresh for exactly one day, not for the 1800 s of its `Expires`, not for
+// good and not for no time at all. A second request a second before the day
+// ends is answered from memory, and one at the end of the day asks again.
+#[test]
+fn a_max_age_above_one_day_is_cut_to_one_day() {
+    for file in [
+        "nws/derived/forecast-max-age-2-days",
+        "nws/derived/forecast-max-age-2e64",
+    ] {
+        let scenario = Scenario::new(&[(FORECAST, file)]);
+        let mut cache = MemoryCache::new();
+        cache.set_place("39.74,-104.99");
+        let mut requests = Requests {
+            transport: Some(&scenario),
+            cache: &mut cache,
+            now: denver_now(),
+        };
+        let answer = requests.get(Kind::Forecast, FORECAST).expect(file);
+        assert_eq!(
+            answer.fresh_until.seconds_since(answer.fetched_at),
+            86400,
+            "{file}"
+        );
+
+        requests.now = answer.fetched_at.plus(86399);
+        let again = requests.get(Kind::Forecast, FORECAST).expect(file);
+        assert_eq!(again.fetched_at, answer.fetched_at, "{file}");
+        assert_eq!(scenario.urls().len(), 1, "{file}");
+
+        requests.now = answer.fetched_at.plus(86400);
+        requests.get(Kind::Forecast, FORECAST).expect(file);
+        assert_eq!(scenario.urls().len(), 2, "{file}");
+
+        let kept = cache.take_disk_changes();
+        assert_eq!(kept.len(), 1, "{file}");
+    }
+}
+
+// An answer whose `Expires` is two days after its `Date`, with no
+// `max-age`, stays fresh for one day too: the cap holds whichever header
+// gives the lifetime. The answer is built in memory, since no recorded
+// answer of the service lives that long.
+#[test]
+fn an_expires_two_days_away_is_cut_to_one_day() {
+    let response = Response {
+        status: 200,
+        headers: vec![
+            ("date".into(), "Sat, 06 Dec 2025 12:00:00 GMT".into()),
+            ("expires".into(), "Mon, 08 Dec 2025 12:00:00 GMT".into()),
+        ],
+        body: Vec::new(),
+        received_at: denver_now(),
+    };
+    assert_eq!(super::request::lifetime(Kind::Forecast, &response), 86400);
+}
+
 // A 503 to the hourly forecast of the Denver round whose `Retry-After` is a
 // number too large for a 32-bit or a 64-bit integer is a service error with
 // the wait of one day, the longest wait the applet keeps to. The next round

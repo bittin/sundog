@@ -128,7 +128,21 @@ impl Kind {
 /// the directive were absent, so the `Expires` of the answer still gives
 /// its lifetime: reading such a value as 0 would ask the same URL again at
 /// every round.
+///
+/// Whichever header gives it, a lifetime is at most one day, the longest
+/// wait the applet keeps to after an error. A `max-age` of more digits than
+/// any integer holds is that one day too, so that no answer is kept for good
+/// and none is asked for again at once.
 pub fn lifetime(kind: Kind, response: &Response) -> i64 {
+    header_lifetime(kind, response).min(MAX_LIFETIME)
+}
+
+/// The longest time an answer stays fresh: one day, in seconds.
+const MAX_LIFETIME: i64 = 86400;
+
+/// The lifetime of an answer as its headers give it, before the cap of one
+/// day.
+fn header_lifetime(kind: Kind, response: &Response) -> i64 {
     if let Some(control) = response.header("cache-control") {
         let directives: Vec<(String, Option<&str>)> = control
             .split(',')
@@ -148,11 +162,12 @@ pub fn lifetime(kind: Kind, response: &Response) -> i64 {
             if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
-            // A number too large to hold is a very long lifetime, not none.
-            Some(digits.parse::<u32>().unwrap_or(u32::MAX))
+            // A number too large to hold is a very long lifetime, not none,
+            // and the caller cuts it to one day.
+            Some(digits.parse::<i64>().unwrap_or(i64::MAX))
         });
         if let Some(seconds) = max_age {
-            return i64::from(seconds);
+            return seconds;
         }
     }
     let date = |name: &str| response.header(name).and_then(parse_http_date);
