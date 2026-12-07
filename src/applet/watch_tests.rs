@@ -33,7 +33,7 @@ fn other() -> Settings {
         clock: ClockSetting::TwentyFourHour,
         decimal_mark: DecimalMarkSetting::Comma,
         places: vec![leadville],
-        new_place_source: Some("open-meteo".to_owned()),
+        new_place_source: Some("another-source".to_owned()),
         alerts_with_other_sources: false,
     }
 }
