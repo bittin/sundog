@@ -34,6 +34,15 @@ Open-Meteo asks for already had the same one-day cap. An alert card hidden
 behind the line "and 2 more alerts" can no longer come back expanded, with
 a statement that was never opened, after a press on that line.
 
+Skipped tests: the CI check, the job check of the workflow ci, runs the
+tests as root, and root writes past the mode bits of a folder. So three
+tests that make a folder unwritable with mode 0500 now skip themselves
+when such a folder takes a new file, with a line on stderr; they still
+run for a normal user. They are
+each_write_and_removal_moves_the_number_of_the_last_change_on_disk,
+a_folder_that_cannot_be_written_keeps_every_entry_with_a_log_line and
+a_folder_that_cannot_be_written_leaves_the_job_its_answers.
+
 Files and formats: no new file and no new setting. The settings and the
 alerts that were seen keep their files and their format. The release has
 the bundle sundog-0.4.0.flatpak and the source archive
