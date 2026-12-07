@@ -53,7 +53,7 @@ as they are.
 
 Requested by: the maintainer, from daily use of 0.3.
 
-Units: 13 minor, 4 patch, 57 none
+Units: 13 minor, 4 patch, 59 none
 
 ## 0.3.0
 
