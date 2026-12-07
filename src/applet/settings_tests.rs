@@ -1454,8 +1454,6 @@ fn ocean_shores_applet(clock: ClockSetting) -> (Sundog, serde_json::Value) {
     (applet, input)
 }
 
-/// Whether the alert block of the open popup equals the alert block of
-/// the view case `name`, field by field; the differences otherwise.
 /// Sends `choice` as the user makes it, on the settings page, which is the
 /// only page that takes it, and goes back to the page shown before.
 fn choose_on_settings(applet: &mut Sundog, choice: Message) {
@@ -1465,6 +1463,8 @@ fn choose_on_settings(applet: &mut Sundog, choice: Message) {
     let _ = applet.update(Message::Show(shown));
 }
 
+/// Whether the alert block of the open popup equals the alert block of
+/// the view case `name`, field by field; the differences otherwise.
 fn alert_block_differences(applet: &Sundog, name: &str) -> Vec<String> {
     let case = crate::testing::v02::expected(&format!("expected/alerts/view/{name}.json"));
     let got = crate::testing::to_json(&super::tests::page_of(applet).alerts);
