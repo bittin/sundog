@@ -1023,6 +1023,10 @@ pub(crate) mod recorded {
     /// The recorded answer that never came: a request that timed out.
     pub(crate) const TIMEOUT: &str = "nws/hand/timeout";
 
+    /// A recorded 429 of the provider in use, whose `Retry-After` asks for
+    /// a wait of 600 s.
+    pub(crate) const TOO_MANY_WAIT: &str = "nws/hand/too-many-429";
+
     /// The cache file of the point answer, whose answer decides the area.
     pub(crate) const POINT_FILE: &str = "nws-points.json";
 

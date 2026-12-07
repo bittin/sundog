@@ -19,7 +19,7 @@ use crate::http::{Response, Transport, TransportError};
 use crate::provider::SOURCES;
 use crate::provider::recorded::{
     ALERT_FILE, DENVER, DENVER_ALERTS, LEADVILLE, LONDON_POINTS, OUTSIDE, POINT_FILE, POINTS,
-    TIMEOUT, denver_now,
+    TIMEOUT, TOO_MANY_WAIT, denver_now,
 };
 use crate::testing::{Scenario, assert_matches_expected, recorded, scratch};
 use crate::time::parse_http_date;
@@ -959,7 +959,7 @@ const TOO_MANY: &str = "om/hand/too-many-429";
 /// A recorded 429 of the US service that asks for a wait of 600 s in its
 /// `Retry-After`. The rounds of Denver are served this one, so that the
 /// wait comes from an answer of the service that the area checks also ask.
-const US_TOO_MANY: &str = "nws/hand/too-many-429";
+const US_TOO_MANY: &str = TOO_MANY_WAIT;
 
 /// The wait that `US_TOO_MANY` asks for, in seconds.
 const US_WAIT: u64 = 600;
