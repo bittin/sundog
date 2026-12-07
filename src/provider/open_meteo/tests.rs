@@ -282,6 +282,57 @@ fn the_errors_of_the_handwritten_answers_have_their_status_and_wait() {
     assert_eq!(result.unwrap_err(), ProviderError::Network);
 }
 
+/// A transport that gives one answer, built by the test, to every request.
+struct Built(crate::http::Response);
+
+impl Transport for Built {
+    fn get(
+        &self,
+        _url: &str,
+        _headers: &[(&str, &str)],
+    ) -> Result<crate::http::Response, crate::http::TransportError> {
+        Ok(self.0.clone())
+    }
+}
+
+// A 429 whose `Retry-After` asks for 2 days, for a number of seconds too
+// large for any integer, or for an HTTP date 2 days after its own `Date`, is
+// a `service` error with the wait of one day, the longest the applet keeps
+// to after an error. No recorded answer of the service asks for that long,
+// so the answers are built here.
+#[test]
+fn a_wait_above_one_day_is_one_day() {
+    let date = ("date", "Sat, 06 Dec 2025 12:00:00 GMT");
+    let cases = [
+        vec![("retry-after", "172800")],
+        vec![("retry-after", "18446744073709551616")],
+        vec![date, ("retry-after", "Mon, 08 Dec 2025 12:00:00 GMT")],
+    ];
+    for headers in cases {
+        let response = crate::http::Response {
+            status: 429,
+            headers: headers
+                .iter()
+                .map(|&(name, value)| (name.to_owned(), value.to_owned()))
+                .collect(),
+            body: br#"{"error":true,"reason":"Too many concurrent requests"}"#.to_vec(),
+            received_at: date_of(DENVER),
+        };
+        let place = denver();
+        let mut cache = MemoryCache::new();
+        cache.set_place(&place.text);
+        let result = round(Some(&Built(response)), &mut cache, &place, date_of(DENVER));
+        assert_eq!(
+            result.unwrap_err(),
+            ProviderError::Service {
+                status: 429,
+                wait_seconds: Some(86400)
+            },
+            "{headers:?}"
+        );
+    }
+}
+
 /// The lines that a round answered by `file` logs.
 fn logged_by(file: &str) -> Vec<String> {
     crate::take_logged();
