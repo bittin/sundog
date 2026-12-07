@@ -1554,3 +1554,372 @@ fn the_alert_file_at_start_shows_its_alerts_and_updates_the_read_ones() {
         assert_eq!(refresh.viewed_state().change(), Some(1), "{name}");
     }
 }
+
+// The step of the source and the area of one place, on its own.
+
+use crate::places::{EntryOf, Source, SourceArea, SourceEffects, SourceEvent, source_step};
+
+/// The source of the US service, the one provider that has no forecast
+/// outside its area.
+fn us() -> Source {
+    Source::Named(SOURCES[0])
+}
+
+/// The states of one entry: the default and each provider, with each
+/// area, except the US service outside its area, which no step gives.
+fn entry_states() -> Vec<SourceArea> {
+    let sources = [Source::Default, us(), Source::Named(OTHER)];
+    let areas = [Area::Unknown, Area::Inside, Area::Outside];
+    sources
+        .into_iter()
+        .flat_map(|source| areas.map(|area| SourceArea { source, area }))
+        .filter(|state| {
+            *state
+                != SourceArea {
+                    source: us(),
+                    area: Area::Outside,
+                }
+        })
+        .collect()
+}
+
+/// Every event of the step: each source for a new place, each kind of
+/// read with each area, each choice of source and each answer of the
+/// area. `met-office` stands for a source that this version does not know.
+fn entry_events() -> Vec<SourceEvent<'static>> {
+    let texts = [None, Some(SOURCES[0]), Some(OTHER)];
+    let areas = [Area::Unknown, Area::Inside, Area::Outside];
+    let mut events: Vec<SourceEvent> = texts.into_iter().map(SourceEvent::Added).collect();
+    for text in [None, Some(SOURCES[0]), Some(OTHER), Some("met-office")] {
+        events.extend(areas.map(|area| SourceEvent::Read(text, area)));
+    }
+    events.extend(texts.map(SourceEvent::Chosen));
+    events.extend([Area::Inside, Area::Outside].map(SourceEvent::AreaAnswered));
+    events
+}
+
+/// The four ways an entry stands among the settings: current or not, with
+/// the switch of the alerts with other sources on or off.
+fn entry_ofs() -> [EntryOf; 4] {
+    [(true, true), (true, false), (false, true), (false, false)].map(|(current, with_others)| {
+        EntryOf {
+            current,
+            with_others,
+        }
+    })
+}
+
+/// The source that a text of the file or of a choice names, when it names
+/// a provider of this version.
+fn named(text: Option<&str>) -> Option<Source> {
+    match text {
+        None => Some(Source::Default),
+        Some(text) => SOURCES
+            .iter()
+            .find(|s| **s == text)
+            .map(|s| Source::Named(s)),
+    }
+}
+
+/// What a read gives, whatever the entry was before: its row of the
+/// table, the state, and whether a line is logged.
+fn read_by_table(text: Option<&str>, area: Area) -> (u8, SourceArea, bool) {
+    match named(text) {
+        Some(source) if !(source == us() && area == Area::Outside) => {
+            (3, SourceArea { source, area }, false)
+        }
+        _ => (
+            4,
+            SourceArea {
+                source: Source::Default,
+                area,
+            },
+            true,
+        ),
+    }
+}
+
+/// The row of the table that `event` meets from `state`, with the next
+/// state and the effects that the row names. Row 0 is an event for an
+/// entry that does not exist, which changes nothing.
+fn by_table(
+    state: Option<SourceArea>,
+    event: SourceEvent,
+    of: EntryOf,
+) -> (u8, Option<SourceArea>, SourceEffects) {
+    let provider = |s: SourceArea| crate::provider::provider_of(s.source.text(), s.area);
+    let alerts =
+        |s: SourceArea| crate::provider::alert_provider_of(provider(s), s.area, of.with_others);
+    let mut effects = SourceEffects::default();
+    let (row, next) = match (state, event) {
+        (None, SourceEvent::Added(text)) => {
+            effects.write = true;
+            let source = named(text).unwrap();
+            let row = if source == Source::Default { 1 } else { 2 };
+            (
+                row,
+                SourceArea {
+                    source,
+                    area: Area::Unknown,
+                },
+            )
+        }
+        (_, SourceEvent::Read(text, area)) => {
+            let (row, next, logged) = read_by_table(text, area);
+            effects.log = logged.then(String::new);
+            (if state.is_some() { 13 } else { row }, next)
+        }
+        (None, _) => return (0, None, effects),
+        (Some(s), SourceEvent::Added(_)) => (14, s),
+        (Some(s), SourceEvent::Chosen(text)) => {
+            let chosen = named(text).unwrap();
+            if chosen == s.source {
+                (5, s)
+            } else if chosen == us() && s.area == Area::Outside {
+                (7, s)
+            } else {
+                effects.write = true;
+                let next = SourceArea {
+                    source: chosen,
+                    ..s
+                };
+                effects.provider_changed = of.current && provider(next) != provider(s);
+                (6, next)
+            }
+        }
+        (Some(s), SourceEvent::AreaAnswered(area)) => {
+            if area == s.area {
+                (8, s)
+            } else {
+                effects.write = true;
+                let (row, next) = match s.source {
+                    Source::Default if s.area == Area::Unknown => (9, SourceArea { area, ..s }),
+                    Source::Default => (10, SourceArea { area, ..s }),
+                    named if named == us() && area == Area::Outside => (
+                        12,
+                        SourceArea {
+                            source: Source::Default,
+                            area,
+                        },
+                    ),
+                    _ => (11, SourceArea { area, ..s }),
+                };
+                effects.provider_changed = of.current && matches!(row, 10 | 12);
+                effects.alert_provider_changed =
+                    of.current && matches!(row, 9 | 11) && alerts(next) != alerts(s);
+                (row, next)
+            }
+        }
+    };
+    (row, Some(next), effects)
+}
+
+/// The step's effects with the log line taken only as there or not, as
+/// the table names it.
+fn shape(mut effects: SourceEffects) -> SourceEffects {
+    effects.log = effects.log.map(|_| String::new());
+    effects
+}
+
+// The step of the source and the area, from no entry and from each state,
+// for every event and every way the entry stands, gives the next state
+// and the effects of the row of the table that it meets: the write, a
+// change of provider or of alert provider for the current place only, and
+// the log line of a read that drops its source. Every row is met. A read
+// of each kind gives from every state the state it gives from no entry,
+// so the file's entry always takes the place of what the entry was.
+#[test]
+fn each_row_of_the_source_and_area_gives_its_state_and_effects() {
+    let mut met = std::collections::BTreeSet::new();
+    let states: Vec<Option<SourceArea>> = std::iter::once(None)
+        .chain(entry_states().into_iter().map(Some))
+        .collect();
+    for state in &states {
+        for event in entry_events() {
+            for of in entry_ofs() {
+                let (row, want, effects) = by_table(*state, event, of);
+                let (got, got_effects) = source_step(*state, event, of);
+                let label = format!("row {row}: {state:?} {event:?} {of:?}");
+                assert_eq!(got, want, "{label}");
+                assert_eq!(shape(got_effects), effects, "{label}");
+                met.insert(row);
+            }
+        }
+    }
+    assert_eq!(met, (0..=14).collect(), "rows met");
+    for text in [None, Some(SOURCES[0]), Some(OTHER), Some("met-office")] {
+        for area in [Area::Unknown, Area::Inside, Area::Outside] {
+            let read = SourceEvent::Read(text, area);
+            let from_none = source_step(None, read, EntryOf::default());
+            for state in entry_states() {
+                assert_eq!(
+                    source_step(Some(state), read, EntryOf::default()),
+                    from_none,
+                    "{state:?} {read:?}"
+                );
+            }
+        }
+    }
+}
+
+// One case for each rule that no step may break: no step gives the US
+// service outside its area; a choice or an answer never makes a known
+// area unknown again, also with an answer that says nothing; choosing the
+// entry's own source and an answer equal to its area write nothing; the
+// first area of a current place at the default is no change of provider;
+// a choice or an answer that changes the current place's provider says so,
+// and for another place says nothing; a read writes nothing.
+#[test]
+fn no_step_of_the_source_and_area_breaks_a_rule() {
+    let us_outside = SourceArea {
+        source: us(),
+        area: Area::Outside,
+    };
+    let current = EntryOf {
+        current: true,
+        with_others: true,
+    };
+    let other = EntryOf {
+        current: false,
+        with_others: true,
+    };
+    for state in std::iter::once(None).chain(entry_states().into_iter().map(Some)) {
+        for event in entry_events() {
+            for of in entry_ofs() {
+                let (next, effects) = source_step(state, event, of);
+                assert_ne!(next, Some(us_outside), "{state:?} {event:?}");
+                if matches!(event, SourceEvent::Read(..)) {
+                    assert!(!effects.write, "a read wrote: {state:?} {event:?}");
+                }
+            }
+        }
+    }
+    for state in entry_states() {
+        let answers = [Area::Unknown, Area::Inside, Area::Outside].map(SourceEvent::AreaAnswered);
+        let choices = [None, Some(SOURCES[0]), Some(OTHER)].map(SourceEvent::Chosen);
+        for event in answers.into_iter().chain(choices) {
+            let (next, _) = source_step(Some(state), event, current);
+            if state.area != Area::Unknown {
+                assert_ne!(next.unwrap().area, Area::Unknown, "{state:?} {event:?}");
+            }
+        }
+        let own = SourceEvent::Chosen(state.source.text());
+        assert_eq!(
+            source_step(Some(state), own, current),
+            (Some(state), SourceEffects::default())
+        );
+        let same = SourceEvent::AreaAnswered(state.area);
+        assert_eq!(
+            source_step(Some(state), same, current),
+            (Some(state), SourceEffects::default())
+        );
+    }
+    let waiting = SourceArea {
+        source: Source::Default,
+        area: Area::Unknown,
+    };
+    for area in [Area::Inside, Area::Outside] {
+        let (_, effects) = source_step(Some(waiting), SourceEvent::AreaAnswered(area), current);
+        assert!(effects.write && !effects.provider_changed, "{area:?}");
+    }
+    let inside = SourceArea {
+        source: Source::Default,
+        area: Area::Inside,
+    };
+    let us_inside = SourceArea {
+        source: us(),
+        area: Area::Inside,
+    };
+    let changes = [
+        (inside, SourceEvent::Chosen(Some(OTHER))),
+        (inside, SourceEvent::AreaAnswered(Area::Outside)),
+        (us_inside, SourceEvent::AreaAnswered(Area::Outside)),
+    ];
+    for (state, event) in changes {
+        let (_, effects) = source_step(Some(state), event, current);
+        assert!(
+            effects.write && effects.provider_changed,
+            "{state:?} {event:?}"
+        );
+        let (_, effects) = source_step(Some(state), event, other);
+        assert!(
+            effects.write && !effects.provider_changed,
+            "{state:?} {event:?}"
+        );
+        assert!(!effects.alert_provider_changed, "{state:?} {event:?}");
+    }
+}
+
+/// A transport that never gets an answer, as with no network.
+struct NoNetwork;
+
+impl Transport for NoNetwork {
+    fn get(&self, url: &str, _: &[(&str, &str)]) -> Result<Response, TransportError> {
+        Err(TransportError::Network(format!("{url}: no answer")))
+    }
+}
+
+// Denver, current at the default with its area not known: its round asks
+// the point request first, and that request gets no answer, times out,
+// gets a 503 or gets a 200 whose body does not read. None of these says
+// where the place is, so the round fails, nothing is written, and the
+// entry stays at the default with its area still to be asked.
+#[test]
+fn an_area_check_with_no_answer_that_says_leaves_the_entry_as_it_was() {
+    // The answers written by hand sit beside the timeout.
+    let hand = TIMEOUT.rsplit_once('/').unwrap().0;
+    let answers = [
+        None,
+        Some(TIMEOUT.to_owned()),
+        Some(format!("{hand}/unavailable-503")),
+        Some(format!("{hand}/forecast-truncated")),
+    ];
+    for answer in answers {
+        let mut refresh = match &answer {
+            Some(file) => refresh_over(&[(POINTS, file.as_str())], None).0,
+            None => Refresh::with_providers(
+                Providers::over(Box::new(NoNetwork), Box::new(NoNetwork)),
+                None,
+            ),
+        };
+        let start = listing(vec![denver(None, Area::Unknown)]);
+        let load = refresh.settings_changed(start.clone(), at(0));
+        let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+        assert_eq!(ran, ["load", "round"], "{answer:?}");
+        assert!(refresh.error().is_some(), "{answer:?}");
+        assert!(refresh.take_writes().is_empty(), "{answer:?}");
+        assert_eq!(
+            refresh.settings().unwrap().places,
+            start.places,
+            "{answer:?}"
+        );
+    }
+}
+
+// Denver, current at the US service with its area known inside, has a
+// round whose point request answers 404, as for a place outside. That one
+// answer gives Denver the default and the area outside in one write, and
+// the round of the other provider follows, with no second point request.
+#[test]
+fn a_404_of_the_round_of_a_place_at_the_us_service_moves_it_in_one_write() {
+    let forecast = other_answer("om/denver/forecast");
+    let pairs = [(POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let start = listing(vec![denver(Some(SOURCES[0]), Area::Inside)]);
+    let load = refresh.settings_changed(start, at(0));
+    let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
+    assert_eq!(ran, ["load", "round", "round"]);
+    assert_eq!(scenario.urls(), [POINTS, forecast.0.as_str()]);
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    let writes = refresh.take_writes();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        writes[0].places.as_ref().unwrap(),
+        &[denver(None, Area::Outside)]
+    );
+    assert_eq!(
+        refresh.current_provider(),
+        index_of(&refresh.providers, Some(OTHER))
+    );
+}

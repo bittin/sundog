@@ -502,7 +502,7 @@ pub fn source_list(entry: &PlaceEntry, with_others: bool, open: bool) -> SourceL
         .map(|choice| SourceEntry {
             name: provider::choice_name(choice),
             note: provider::choice_note(choice, area),
-            enabled: choice.is_none_or(|c| provider::allowed(c, area)),
+            enabled: crate::places::may_choose(entry, choice),
             chosen: choice == source,
             source: choice,
         })

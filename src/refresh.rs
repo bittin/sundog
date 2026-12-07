@@ -62,9 +62,9 @@ pub struct Job {
     /// its index, or none when it gets no alerts. It may differ from
     /// `provider`: its alert file and alert request are then its own.
     alert_provider: Option<usize>,
-    /// The source of the place, which says what an answer of its area
-    /// gives.
-    source: Option<String>,
+    /// The source and the area of the place, which say what an answer of
+    /// its area gives; none with no entry for the place.
+    state: Option<places::SourceArea>,
     /// Whether the round asks the area of the place first.
     ask_area: bool,
     place: Place,
@@ -178,7 +178,7 @@ impl Job {
             disks,
             provider,
             alert_provider,
-            source,
+            state,
             ask_area,
             place,
             mut cache,
@@ -243,7 +243,7 @@ impl Job {
             Work::Round => round(
                 &providers,
                 &disk,
-                (provider, source.as_deref(), ask_area),
+                (provider, state, ask_area),
                 &place,
                 now,
                 &mut cache,
@@ -357,7 +357,7 @@ fn load_area_not_known(
 fn round(
     providers: &Providers,
     disk: &dyn Fn(usize) -> Option<DiskCache>,
-    (provider, source, ask_area): (Option<usize>, Option<&str>, bool),
+    (provider, state, ask_area): (Option<usize>, Option<places::SourceArea>, bool),
     place: &Place,
     now: Time,
     cache: &mut MemoryCache,
@@ -366,6 +366,7 @@ fn round(
     let mut used = provider;
     let mut area = None;
     if ask_area {
+        let source = state.and_then(|s| s.source.text());
         let through_round = providers.checks_through_round(source);
         let answer = if through_round {
             providers.area(place, now, Through::Cache(cache))
@@ -374,17 +375,23 @@ fn round(
         };
         match &answer {
             Ok(known) => {
-                // A place at the provider whose point request is the check
-                // goes back to the default when that request says outside,
-                // since that provider cannot serve it. Asking its forecast
-                // anyway would send the same point request again for the
-                // same 404.
-                let source = if through_round && *known == Area::Outside {
-                    None
-                } else {
-                    source
+                // The answer gives the place the source and the area that
+                // the refresh will write for it, so that the round asks the
+                // forecast of the provider the place will have: a place at
+                // the provider whose point request is the check goes back
+                // to the default when that request says outside. Asking its
+                // forecast anyway would send the same point request again
+                // for the same 404.
+                let of = places::EntryOf {
+                    current: true,
+                    with_others: false,
                 };
-                used = providers.of(source, *known);
+                let answered = places::SourceEvent::AreaAnswered(*known);
+                let (next, _) = places::source_step(state, answered, of);
+                used = match next {
+                    Some(next) => providers.of(next.source.text(), next.area),
+                    None => providers.of(source, *known),
+                };
                 // A place that had a provider and gets another one by
                 // this answer changes provider, which starts a round of
                 // its own; this round stops here.
@@ -1111,10 +1118,7 @@ impl Refresh {
     /// where they come from now.
     fn alerts_with_area(&self, text: &str, area: Area) -> Option<AlertsFrom> {
         let settings = self.settings()?;
-        let action = places::Action::Area(text.to_owned(), area);
-        let places::Outcome::Write(write) = places::act(settings, action) else {
-            return None;
-        };
+        let (write, _) = places::answer_area(settings, text, area)?;
         let to = self.alerts_from_settings(&write.applied_to(settings));
         (self.alerts_from().as_ref() != Some(&to)).then_some(to)
     }
@@ -1131,16 +1135,12 @@ impl Refresh {
         let Some(settings) = self.settings().cloned() else {
             return false;
         };
-        let before = self.current_provider();
-        let places::Outcome::Write(write) =
-            places::act(&settings, places::Action::Area(text.to_owned(), area))
-        else {
+        let Some((write, effects)) = places::answer_area(&settings, text, area) else {
             return false;
         };
         self.settings = write.applied_to(&settings);
         self.writes.push(write);
-        let after = self.current_provider();
-        let changed = before.is_some() && after != before;
+        let changed = effects.provider_changed;
         // An area that changes only where the alerts come from starts no
         // round: the answer came in a round, which asks the alerts of the
         // new alert provider itself.
@@ -1216,7 +1216,7 @@ impl Refresh {
             disks: Vec::new(),
             provider: None,
             alert_provider: None,
-            source: None,
+            state: None,
             ask_area: false,
             place: self.place_of(&check.place)?,
             cache: MemoryCache::new(),
@@ -1314,7 +1314,7 @@ impl Refresh {
             disks: self.disks.clone(),
             provider: self.current_provider(),
             alert_provider: self.current_alert_provider(),
-            source: self.current_entry().and_then(|e| e.source),
+            state: self.current_entry().map(|e| places::state_of(&e)),
             ask_area: work == Work::Round && self.may_ask_area(now),
             place,
             cache: start.cache,

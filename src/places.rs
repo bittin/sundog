@@ -112,6 +112,221 @@ pub fn rows(list: &[PlaceEntry], settings: &Settings) -> Vec<Row> {
         .collect()
 }
 
+/// Where the forecast of one place comes from: the default, which gives
+/// the provider of the place's area, or a provider that the user named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Default,
+    /// The identity text of a provider of this version.
+    Named(&'static str),
+}
+
+impl Source {
+    /// The source that the file's text names, or none when the text names
+    /// no provider of this version. No text is the default.
+    pub fn of(text: Option<&str>) -> Option<Source> {
+        match text {
+            None => Some(Source::Default),
+            Some(text) => provider::SOURCES
+                .iter()
+                .find(|s| **s == text)
+                .map(|s| Source::Named(s)),
+        }
+    }
+
+    /// The source as the file writes it: none for the default.
+    pub fn text(self) -> Option<&'static str> {
+        match self {
+            Source::Default => None,
+            Source::Named(identity) => Some(identity),
+        }
+    }
+}
+
+/// The source and the area of one entry of the list, held as one state,
+/// so that a place is never kept at a provider that has no forecast in
+/// its area. Only `source_step` makes or changes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceArea {
+    pub source: Source,
+    pub area: Area,
+}
+
+impl SourceArea {
+    /// The identity of the provider of the forecast, or none while the
+    /// default waits for the area.
+    pub fn provider(self) -> Option<&'static str> {
+        provider::provider_of(self.source.text(), self.area)
+    }
+
+    /// The identity of the provider of the alerts, as the switch
+    /// `with_others` of the alerts with other sources gives them.
+    pub fn alert_provider(self, with_others: bool) -> Option<&'static str> {
+        provider::alert_provider_of(self.provider(), self.area, with_others)
+    }
+}
+
+/// What happens to the source and the area of one entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceEvent<'a> {
+    /// The place is added to the list, at the source for new places: none
+    /// for the default, or a provider's identity text.
+    Added(Option<&'a str>),
+    /// The file was read, with this text of `source` and this `area`.
+    Read(Option<&'a str>, Area),
+    /// The user chose this source in the place's row: none for the
+    /// default, or a provider's identity text.
+    Chosen(Option<&'a str>),
+    /// An answer said whether the place is inside the area. An area that
+    /// is not known is no answer and changes nothing.
+    AreaAnswered(Area),
+}
+
+/// What the rest of the settings say about the entry that a step changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EntryOf {
+    /// Whether the entry is the current place's.
+    pub current: bool,
+    /// The switch that lends the alerts of the area's provider to places
+    /// with another forecast provider.
+    pub with_others: bool,
+}
+
+/// What a step asks of the rest of the applet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SourceEffects {
+    /// The list is written, with the entry as it now is.
+    pub write: bool,
+    /// The current place has another forecast provider, which is handled
+    /// as a change of place: its old provider's round is abandoned.
+    pub provider_changed: bool,
+    /// The current place keeps its forecast provider but gets its alerts
+    /// from another provider, or none.
+    pub alert_provider_changed: bool,
+    /// Why the file's source of the entry was dropped, for the log.
+    pub log: Option<String>,
+}
+
+/// Whether `source` may serve a place in `area`. This is the one place
+/// where a source is checked against the area: the provider whose point
+/// request decides the area has no forecast outside it.
+fn serves(source: Source, area: Area) -> bool {
+    match source {
+        Source::Default => true,
+        Source::Named(identity) => provider::allowed(identity, area),
+    }
+}
+
+/// The next state of an entry whose state is `state`, none before the
+/// entry was added or read, after `event`, with its effects. An event for
+/// an entry that does not exist changes nothing.
+pub fn source_step(
+    state: Option<SourceArea>,
+    event: SourceEvent,
+    of: EntryOf,
+) -> (Option<SourceArea>, SourceEffects) {
+    let mut effects = SourceEffects::default();
+    let next = match (state, event) {
+        (None, SourceEvent::Added(text)) => {
+            // A new place's area is not known yet, so the source for new
+            // places is kept until an answer of the area says otherwise.
+            effects.write = true;
+            let source = Source::of(text).unwrap_or(Source::Default);
+            SourceArea {
+                source,
+                area: Area::Unknown,
+            }
+        }
+        // A place that the list holds already is only made current.
+        (Some(state), SourceEvent::Added(_)) => state,
+        // The file's entry takes the place of the state the entry had,
+        // and reading it writes nothing: an older version keeps reading the
+        // file as it wrote it. A source that this version cannot use is
+        // the default from now on, and the next write of the list says so.
+        (_, SourceEvent::Read(text, area)) => match Source::of(text) {
+            Some(source) if serves(source, area) => SourceArea { source, area },
+            found => {
+                let text = text.unwrap_or_default();
+                effects.log = Some(match found {
+                    None => format!("the source {text:?} names no provider"),
+                    Some(_) => {
+                        format!("the source {text:?} has no forecast in the area of the place")
+                    }
+                });
+                SourceArea {
+                    source: Source::Default,
+                    area,
+                }
+            }
+        },
+        (None, SourceEvent::Chosen(_) | SourceEvent::AreaAnswered(_)) => return (None, effects),
+        (Some(state), SourceEvent::Chosen(text)) => match Source::of(text) {
+            // The entry's own source, and a source that cannot serve the
+            // place, which the list shows greyed, leave the entry as it is.
+            Some(source) if source != state.source && serves(source, state.area) => {
+                effects.write = true;
+                SourceArea { source, ..state }
+            }
+            _ => state,
+        },
+        (Some(state), SourceEvent::AreaAnswered(area)) => {
+            if area == Area::Unknown || area == state.area {
+                state
+            } else {
+                effects.write = true;
+                // A source that cannot serve the place now that its area
+                // is known goes back to the default, in the same write,
+                // since its every round would fail with the same answer.
+                let source = if serves(state.source, area) {
+                    state.source
+                } else {
+                    Source::Default
+                };
+                SourceArea { source, area }
+            }
+        }
+    };
+    if let Some(before) = state
+        && effects.write
+        && of.current
+    {
+        let after = next;
+        // An answer that gives a place at the default its first provider
+        // is no change of provider: the round that asked the area goes on
+        // with that provider instead of starting over.
+        let first = matches!(event, SourceEvent::AreaAnswered(_)) && before.provider().is_none();
+        effects.provider_changed = !first && after.provider() != before.provider();
+        effects.alert_provider_changed = !effects.provider_changed
+            && after.alert_provider(of.with_others) != before.alert_provider(of.with_others);
+    }
+    (Some(next), effects)
+}
+
+/// The state of an entry of the list. An entry of the settings was read
+/// or made by `source_step`, so its source names a provider; any other
+/// source is taken as the default, as a read would take it.
+pub fn state_of(entry: &PlaceEntry) -> SourceArea {
+    SourceArea {
+        source: Source::of(entry.source.as_deref()).unwrap_or(Source::Default),
+        area: entry.area,
+    }
+}
+
+/// Puts `state` into `entry`, in the form the file keeps.
+pub fn set_state(entry: &mut PlaceEntry, state: SourceArea) {
+    entry.source = state.source.text().map(str::to_owned);
+    entry.area = state.area;
+}
+
+/// Whether choosing `source` for `entry` would give the entry that source,
+/// as the source list draws its entries: a source that cannot serve the
+/// place is shown greyed, and its press does nothing.
+pub fn may_choose(entry: &PlaceEntry, source: Option<&str>) -> bool {
+    let state = state_of(entry);
+    let (next, _) = source_step(Some(state), SourceEvent::Chosen(source), EntryOf::default());
+    next.map(|next| next.source) == Source::of(source)
+}
+
 /// An action on the list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -130,8 +345,6 @@ pub enum Action {
     SetSource(usize, Option<&'static str>),
     /// Make this the source that added places start at.
     SetNewPlaceSource(Option<&'static str>),
-    /// The area check of the place with this place text answered.
-    Area(String, Area),
 }
 
 /// What an action does.
@@ -165,11 +378,11 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
             // A new place starts at the source the user chose for new
             // places, with its area not known, so that the next round asks
             // it.
-            let entry = PlaceEntry {
-                source: settings.new_place_source.clone(),
-                area: Area::Unknown,
-                ..entry
-            };
+            let mut entry = entry;
+            let added = SourceEvent::Added(settings.new_place_source.as_deref());
+            if let (Some(state), _) = source_step(None, added, EntryOf::default()) {
+                set_state(&mut entry, state);
+            }
             list.push(entry.clone());
             Outcome::Write(PlacesWrite {
                 places: Some(list),
@@ -224,18 +437,18 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
             let Some(entry) = list.get_mut(index) else {
                 return Outcome::Nothing;
             };
-            // The source that has no forecast outside its area cannot be
-            // chosen for a place known to be outside it, and choosing the
-            // source a place already has writes nothing.
-            let refused = source.is_some_and(|s| !provider::allowed(s, entry.area));
-            if refused || entry.source.as_deref() == source {
-                return Outcome::Nothing;
+            let state = state_of(entry);
+            let of = entry_of(settings, entry);
+            match source_step(Some(state), SourceEvent::Chosen(source), of) {
+                (Some(next), effects) if effects.write => {
+                    set_state(entry, next);
+                    Outcome::Write(PlacesWrite {
+                        places: Some(list),
+                        current: CurrentWrite::Kept,
+                    })
+                }
+                _ => Outcome::Nothing,
             }
-            entry.source = source.map(str::to_owned);
-            Outcome::Write(PlacesWrite {
-                places: Some(list),
-                current: CurrentWrite::Kept,
-            })
         }
         Action::SetNewPlaceSource(source) => {
             if settings.new_place_source.as_deref() == source {
@@ -244,30 +457,42 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
                 Outcome::Key(KeyWrite::NewPlaceSource(source))
             }
         }
-        Action::Area(text, area) => {
-            let Some(entry) = list.iter_mut().find(|e| text_of(e).as_ref() == Some(&text)) else {
-                // The place left the list while its check ran.
-                return Outcome::Nothing;
-            };
-            if area == Area::Unknown || entry.area == area {
-                return Outcome::Nothing;
-            }
-            entry.area = area;
-            // A place outside the area cannot keep the source that has no
-            // forecast there; it goes back to the default, which gives it
-            // the provider of its area.
-            if entry
-                .source
-                .as_deref()
-                .is_some_and(|s| !provider::allowed(s, area))
-            {
-                entry.source = None;
-            }
-            Outcome::Write(PlacesWrite {
+    }
+}
+
+/// What the settings say about `entry` for a step of its source.
+fn entry_of(settings: &Settings, entry: &PlaceEntry) -> EntryOf {
+    let current = current_text(settings);
+    EntryOf {
+        current: current.is_some() && text_of(entry) == current,
+        with_others: settings.alerts_with_other_sources,
+    }
+}
+
+/// An answer of the area of the place with place text `text`: the write
+/// of the list that it makes, with the step's effects, or none when it
+/// writes nothing. A place that left the list while its area was asked
+/// changes nothing.
+pub fn answer_area(
+    settings: &Settings,
+    text: &str,
+    area: Area,
+) -> Option<(PlacesWrite, SourceEffects)> {
+    let mut list = my_places(settings);
+    let entry = list
+        .iter_mut()
+        .find(|e| text_of(e).as_deref() == Some(text))?;
+    let of = entry_of(settings, entry);
+    match source_step(Some(state_of(entry)), SourceEvent::AreaAnswered(area), of) {
+        (Some(next), effects) if effects.write => {
+            set_state(entry, next);
+            let write = PlacesWrite {
                 places: Some(list),
                 current: CurrentWrite::Kept,
-            })
+            };
+            Some((write, effects))
         }
+        _ => None,
     }
 }
 

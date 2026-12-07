@@ -279,7 +279,13 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
                 // A failed check changes nothing.
                 _ => return Task::none(),
             };
-            let applied = applet.act_on_places(places::Action::Area(text, area));
+            // The answer reaches the list as the refresh hands it over:
+            // the write that the step of the place's source gives.
+            let outcome = match places::answer_area(&applet.changed(|_| {}), &text, area) {
+                Some((write, _)) => places::Outcome::Write(write),
+                None => places::Outcome::Nothing,
+            };
+            let applied = applet.apply_places(outcome);
             applet.write_places(applied)
         }
         other => panic!("unknown action {other}"),
@@ -430,6 +436,23 @@ fn a_greyed_entry_takes_no_press_and_the_chosen_one_writes_nothing() {
     });
     let _ = run_task(task);
     assert!(open_rows(&applet).is_empty());
+    assert!(!folder.join("places").exists());
+}
+
+// London is outside the US area, and its list is open. Should a press on
+// its greyed US entry reach the applet anyway, it changes nothing: the
+// list stays open, London keeps the default, and nothing is written.
+#[test]
+fn a_press_on_a_greyed_entry_that_arrives_anyway_writes_nothing() {
+    let mut applet = applet_with(denver_and_london());
+    let folder = settings_files(&applet);
+    let _ = applet.update(Message::SourcePressed(1));
+    let task = applet.update(Message::SetSource(1, Some(crate::provider::SOURCES[0])));
+    let _ = run_task(task);
+    assert_eq!(open_rows(&applet), vec![1]);
+    let london = &applet.settings_view().sources[1];
+    assert!(london.entries[0].chosen);
+    assert_eq!(london.source, None);
     assert!(!folder.join("places").exists());
 }
 

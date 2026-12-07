@@ -80,19 +80,13 @@ impl PlaceEntry {
     /// of this version, or one that the place's area rules out, is the
     /// default. Gives the reason when the source was dropped.
     fn checked(mut self) -> (PlaceEntry, Option<String>) {
-        let why = match self.source.as_deref() {
-            Some(source) if !crate::provider::is_source(source) => {
-                Some(format!("the source {source:?} names no provider"))
-            }
-            Some(source) if !crate::provider::allowed(source, self.area) => Some(format!(
-                "the source {source:?} has no forecast in the area of the place"
-            )),
-            _ => None,
-        };
-        if why.is_some() {
-            self.source = None;
+        use crate::places::{EntryOf, SourceEvent, set_state, source_step};
+        let read = SourceEvent::Read(self.source.as_deref(), self.area);
+        let (state, effects) = source_step(None, read, EntryOf::default());
+        if let Some(state) = state {
+            set_state(&mut self, state);
         }
-        (self, why)
+        (self, effects.log)
     }
 
     /// The place that requests use for this entry, when its coordinates

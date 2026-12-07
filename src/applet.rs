@@ -1948,7 +1948,7 @@ impl Sundog {
         let list = places::my_places(&self.changed(|_| {}));
         let serves = list
             .get(index)
-            .is_some_and(|entry| source.is_none_or(|s| crate::provider::allowed(s, entry.area)));
+            .is_some_and(|entry| places::may_choose(entry, source));
         let event = page::PageEvent::SourceChosen {
             row: index,
             source,
