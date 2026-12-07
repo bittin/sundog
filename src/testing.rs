@@ -238,6 +238,26 @@ pub fn make_fifo(path: &std::path::Path) {
     assert!(path.symlink_metadata().unwrap().file_type().is_fifo());
 }
 
+/// Whether a folder of mode 0500 refuses a new file for this process. It
+/// does not when the tests run as root, as they do in some CI containers,
+/// because root writes past the mode bits. A test that makes a folder
+/// unwritable that way cannot set up its case there, and calls this first
+/// to skip itself with a line on stderr instead of failing.
+pub fn read_only_folders_refuse_writes(test: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = scratch(&format!("{test}-mode-probe"));
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let written = std::fs::write(folder.join("probe"), b"").is_ok();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    if written {
+        eprintln!(
+            "skipped {test}: a folder of mode 0500 does not refuse a write here, \
+             which happens when the tests run as root"
+        );
+    }
+    !written
+}
+
 fn read(resolve: Resolve, name: &str) -> Vec<u8> {
     std::fs::read(resolve(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }

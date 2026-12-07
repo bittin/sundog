@@ -496,6 +496,9 @@ fn set_mode(path: &std::path::Path, mode: u32) {
 fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
     use crate::viewed::Done;
     use std::os::unix::fs::PermissionsExt;
+    if !crate::testing::read_only_folders_refuse_writes("viewed-gate-rows") {
+        return;
+    }
     let folder = crate::testing::scratch("viewed-gate-rows");
     crate::take_logged();
 

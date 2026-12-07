@@ -1198,6 +1198,9 @@ mod step_tests {
     // line of the removal that failed.
     #[test]
     fn a_folder_that_cannot_be_written_keeps_every_entry_with_a_log_line() {
+        if !crate::testing::read_only_folders_refuse_writes("step-read-only") {
+            return;
+        }
         let folder = scratch("step-read-only");
         let disk = DiskCache::new(folder.clone(), provider());
         let hourly = folder.join(hourly_file());
@@ -1381,6 +1384,9 @@ mod step_tests {
     // job to use.
     #[test]
     fn a_folder_that_cannot_be_written_leaves_the_job_its_answers() {
+        if !crate::testing::read_only_folders_refuse_writes("step-unwritable-job") {
+            return;
+        }
         let folder = scratch("step-unwritable-job");
         let disk = DiskCache::new(folder.clone(), provider());
         let mut cache = owing(&folder);
