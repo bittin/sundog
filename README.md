@@ -225,21 +225,28 @@ on the forecast page, the settings page and the About page. The edge run
 gives the headless seat a pointer and presses the panel button at the middle
 of its top, left, right and bottom edge: each press has to open the popup,
 and the applet must neither ask to resize its window nor turn the pointer
-into a resize arrow, which a resize border around the button would do. Two
-more runs follow. One starts with the Denver place and a saved forecast, and has to
-show the saved temperature before any request. The other starts with a place
-in Dallas and a saved severe alert, opens the popup, and has to show the
-alert mark on the panel and the alert first in the popup. Every run uses new,
+into a resize arrow, which a resize border around the button would do.
+`tools/sway-check.sh --from-disk` runs the applet three more times, with
+saved answers. The first starts with the Denver place and a saved forecast,
+and has to show the saved temperature before any request. The second starts
+with a place in Dallas and a saved severe alert, and has to show the alert
+mark blinking on the panel, since nobody has seen the alert yet. The third
+starts with the same alert and `SUNDOG_OPEN=popup`, and has to show the
+alert first in the popup and the mark steady, since opening the popup marks
+the alert as viewed. Every run uses new,
 empty folders, so the check reads no settings of yours and makes no request
 to the weather service. Last, it tests the check itself: the check has to
 fail for an applet that exits at start, never shows a window, has a frame
-around its window, does not show the saved forecast, ignores `SUNDOG_OPEN`,
+around its window, does not show the saved forecast or the saved alert, shows
+the saved alert as viewed before the popup opened or still unviewed after it
+opened, ignores `SUNDOG_OPEN`,
 exits after the popup opened, opens the settings page when asked for the
 About page, exits after the About page opened, does not open the popup at an
 edge, or asks to resize its window there.
 
-`make flatpak` runs the first four of these runs through `flatpak run`,
-which gets `SUNDOG_OPEN` as its `--env=` option, and skips the edge run with
+`make flatpak` runs these runs through `flatpak run`, the runs with saved
+answers among them, and `flatpak run` gets `SUNDOG_OPEN` as its `--env=`
+option. It skips the edge run with
 a line that says so: the pointer helper is built in the source tree and is
 not in the bundle, whose window comes from the same code.
 

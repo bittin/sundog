@@ -5,8 +5,9 @@
 # start, for one that stays up but never shows a window, for a window with a
 # frame, for a panel icon that the binary does not hold, with no place and
 # with a forecast on disk, with a forecast on disk for an applet that does
-# not show it or that
-# does not show the saved alert, for an applet that ignores the start option
+# not show it, that does not show the saved alert, that shows the saved
+# alert as read before any popup opened, or that leaves it unread once the
+# popup is open, for an applet that ignores the start option
 # that opens the popup, for one that exits after the popup opened, for one
 # that opens the settings page when asked for the About page, for one
 # that exits after the About page opened, for one whose popup does not
@@ -198,6 +199,33 @@ if reason=$("${broken_settle[@]}" "$check" --from-disk sh -c "$no_alerts" "$appl
 	fail "the check passes for an applet that does not show the saved alert"
 elif ! grep -q '^sway-check: run from-disk-alert: ' <<<"$reason"; then
 	fail "the check fails for an applet that does not show the saved alert, but not in the alert run"
+fi
+
+# The real applet whose log shows the saved alert's mark steady when no popup
+# has opened looks like an applet that marks alerts as read at start, before
+# anyone has seen them. The check with a forecast on disk fails in the alert
+# run, which opens no popup and needs the mark to blink.
+# The wrapper replaces itself with the applet and passes its output through
+# sed, so that the check's stop of each run ends the applet itself and no
+# window of one run is left in the tree for the next.
+read_at_start='[ -z "${SUNDOG_OPEN:-}" ] || exec "$0"
+exec "$0" > >(sed -u "s/\(at start the panel shows the alert mark: .*\), blink\$/\1, steady/") 2>&1'
+if reason=$("${broken_settle[@]}" "$check" --from-disk bash -c "$read_at_start" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet that marks the saved alert as read before the popup opens"
+elif ! grep -q '^sway-check: run from-disk-alert: the applet did not show the blinking alert mark' <<<"$reason"; then
+	fail "the check fails for an applet that marks the saved alert as read at start, but not for that reason"
+fi
+
+# The real applet whose log shows the saved alert's mark still blinking after
+# SUNDOG_OPEN opened the popup looks like an applet whose popup leaves the
+# alert unread. The runs before it still pass, and the check fails in the
+# run that opens the popup on the saved alert.
+unread_after_open='[ -n "${SUNDOG_OPEN:-}" ] || exec "$0"
+exec "$0" > >(sed -u "s/\(at start the panel shows the alert mark: .*\), steady\$/\1, blink/") 2>&1'
+if reason=$("${broken_settle[@]}" "$check" --from-disk bash -c "$unread_after_open" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet whose open popup leaves the saved alert unread"
+elif ! grep -q '^sway-check: run from-disk-popup: the applet did not show the alert mark steady' <<<"$reason"; then
+	fail "the check fails for an applet whose open popup leaves the saved alert unread, but not for that reason"
 fi
 
 # With --own-home the applet's HOME is an empty folder beside its cache

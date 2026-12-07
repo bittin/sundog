@@ -342,6 +342,50 @@ fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
     );
 }
 
+// The testing section names the three runs with saved answers: the saved
+// forecast, the saved alert blinking with no popup open, and the same alert
+// first in the popup with the mark steady once the popup has opened. No
+// sentence is left from the time of two such runs, when the alert run also
+// opened the popup.
+#[test]
+fn readme_names_the_three_runs_with_saved_answers() {
+    let testing = flowed(&has_section(&readme(), "Testing"));
+    let part = "the testing section";
+    assert_says(
+        &testing,
+        part,
+        "`tools/sway-check.sh --from-disk` runs the applet three more times",
+    );
+    assert_says(
+        &testing,
+        part,
+        "has to show the saved temperature before any request",
+    );
+    assert_says(
+        &testing,
+        part,
+        "has to show the alert mark blinking on the panel",
+    );
+    assert_says(
+        &testing,
+        part,
+        "starts with the same alert and `SUNDOG_OPEN=popup`",
+    );
+    assert_says(
+        &testing,
+        part,
+        "the alert first in the popup and the mark steady",
+    );
+    assert!(
+        !testing.contains("Two more runs follow"),
+        "{part} still says that two runs with saved answers follow"
+    );
+    assert!(
+        !testing.contains("opens the popup, and has to show the alert mark"),
+        "{part} still says that the alert run opens the popup"
+    );
+}
+
 // The table of keys gives `Blink(2)` as the default of `alert_mark`, the
 // README says that the mark blinks every 2 s, and the whole README no
 // longer names the old value `SlowBlink`, the old period of 5 s, nor a slow

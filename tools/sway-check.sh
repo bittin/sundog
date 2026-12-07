@@ -63,8 +63,12 @@
 # has to log that the panel shows the alert mark: the red badge, blinking,
 # since no alert has been read in a cache folder that holds no store of read
 # alerts.
-# The first run starts as the applet does in the panel; the second also opens
-# the popup, which has to log a body that starts with the alert section.
+# The first two runs start as the applet does in the panel, with no popup.
+# A third run starts with the same Dallas answers and SUNDOG_OPEN=popup: the
+# popup has to log a body that starts with the alert section, and the mark
+# has to be steady, since opening the popup marks every active alert as
+# read. It runs last because it may write the store of read alerts, which
+# the second run would otherwise find.
 #
 # Each run keeps the applet up for at least 10 s, and then reads the window
 # tree and the log every 0.2 s until the window is visible with no frame and
@@ -458,16 +462,25 @@ for n in nodes(json.load(sys.stdin)):
 		# alert that is still active ten minutes after its answer. There is
 		# no saved forecast for Dallas, so the mark has to show on a panel
 		# with no forecast, as a red badge that blinks because the alert has
-		# not been read.
+		# not been read. No popup opens in this run, so nothing reads it.
 		if ! grep -q 'at start the panel shows the alert mark: severe, #E5484D, blink$' "$log"; then
-			lacking="the applet did not show the alert mark of the saved alert"
+			lacking="the applet did not show the blinking alert mark of the saved alert"
 			return 0
 		fi
-		# This run also opens the popup, whose body has to start with the
-		# alert section and its one row, before the text that says why
-		# there is no forecast.
+	fi
+
+	if [ "$name" = from-disk-popup ]; then
+		# The same saved Dallas alert, with the popup opened at start. Its
+		# body has to start with the alert section and its one row, before
+		# the text that says why there is no forecast.
 		if ! grep -q 'popup body: Alerts (1 active), message$' "$log"; then
 			lacking="the popup did not show the saved alert first in its body"
+			return 0
+		fi
+		# Opening the popup marks the alert as read, as a press of the
+		# panel button would, so the mark no longer blinks.
+		if ! grep -q 'at start the panel shows the alert mark: severe, #E5484D, steady$' "$log"; then
+			lacking="the applet did not show the alert mark steady once the popup was open"
 			return 0
 		fi
 	fi
@@ -646,7 +659,10 @@ run() {
 		;;
 	from-disk-alert)
 		echo "sway-check: with a saved severe alert the panel shows the blinking red badge"
+		;;
+	from-disk-popup)
 		echo "sway-check: with a saved severe alert the popup shows the alert section first"
+		echo "sway-check: once the popup is open the red badge is steady"
 		;;
 	esac
 
@@ -663,7 +679,8 @@ if [ -n "$from_disk" ]; then
 	printf '%s' '[(name: None, latitude: 32.7767, longitude: -96.797, area: Inside)]' \
 		>"$settings/places"
 	seed_place 32.7767 -96.7970 32.78,-96.80 dallas-one
-	run from-disk-alert popup
+	run from-disk-alert ""
+	run from-disk-popup popup
 else
 	run plain ""
 	run popup popup
