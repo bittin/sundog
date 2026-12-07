@@ -311,14 +311,20 @@ fn readme_sends_the_settings_to_the_page_and_keeps_the_files() {
 }
 
 // The testing section names the start option that opens the popup, with its
-// three values, and says what `make sway-check` runs: four runs of the
-// applet, one with no option and one with each value, each page named.
+// three values, and says what `make sway-check` runs: five runs of the
+// applet, one with no option, one with each value, each page named, and the
+// edge run last. No sentence is left from the time of four runs.
 #[test]
 fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
     let testing = flowed(&has_section(&readme(), "Testing"));
     let part = "the testing section";
     assert_says(&testing, part, "`make sway-check`");
-    assert_says(&testing, part, "runs the applet in it four times");
+    assert_says(&testing, part, "runs the applet in it five times");
+    assert_says(&testing, part, "and last the edge run");
+    assert!(
+        !testing.contains("four times"),
+        "{part} still says that the applet runs four times"
+    );
     for value in ["popup", "settings", "about"] {
         assert_says(&testing, part, &format!("`SUNDOG_OPEN={value}`"));
         assert_says(&testing, part, &format!("`{value}`"));
@@ -336,10 +342,11 @@ fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
     );
 }
 
-// The table of keys gives `Blink(2)` as the default of `alert_mark`, and
-// the whole README no longer names the old value `SlowBlink` nor the old
-// period of 5 s, so that no reader sets a value the applet now reads as
-// the default or expects the old pace.
+// The table of keys gives `Blink(2)` as the default of `alert_mark`, the
+// README says that the mark blinks every 2 s, and the whole README no
+// longer names the old value `SlowBlink`, the old period of 5 s, nor a slow
+// blink in any case of letters, so that no reader sets a value the applet
+// now reads as the default or expects the old pace.
 #[test]
 fn readme_gives_a_blink_of_two_seconds_as_the_default_alert_mark() {
     let readme = readme();
@@ -350,8 +357,16 @@ fn readme_gives_a_blink_of_two_seconds_as_the_default_alert_mark() {
         .expect("the table of keys has a row for alert_mark");
     assert!(row.ends_with("| `Blink(2)` |"), "{row}");
     let whole = flowed(&readme);
-    for old in ["SlowBlink", "every 5 s", "every 5 seconds", "Slow blink"] {
+    assert_says(&whole, "the README", "every 2 s");
+    for old in ["SlowBlink", "every 5 s", "every 5 seconds"] {
         assert!(!whole.contains(old), "the README still says {old:?}");
+    }
+    let lower = whole.to_lowercase();
+    for old in ["blinks slowly", "slow blink"] {
+        assert!(
+            !lower.contains(old),
+            "the README still says {old:?}, in some case of letters"
+        );
     }
 }
 

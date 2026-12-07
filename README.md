@@ -213,15 +213,20 @@ not be updated, the popup says so under the alerts it still shows.
 
 ## Testing
 
-`make sway-check` starts a headless sway and runs the applet in it four
+`make sway-check` starts a headless sway and runs the applet in it five
 times, for at least 10 s each: as it starts in the panel, with
-`SUNDOG_OPEN=popup`, with `SUNDOG_OPEN=settings` and with `SUNDOG_OPEN=about`.
+`SUNDOG_OPEN=popup`, with `SUNDOG_OPEN=settings`, with `SUNDOG_OPEN=about`,
+and last the edge run.
 Every run has to keep the applet running and show its window without a
 frame; after the first 10 s the check looks again every 0.2 s, for up to 30 s
-more, so that a slow machine does not fail an applet that works. The last
-three of these four runs also have to log that the popup reached the screen,
-on the forecast page, the settings page and the About page. Two more runs
-follow. One starts with the Denver place and a saved forecast, and has to
+more, so that a slow machine does not fail an applet that works. The runs
+with `SUNDOG_OPEN` also have to log that the popup reached the screen,
+on the forecast page, the settings page and the About page. The edge run
+gives the headless seat a pointer and presses the panel button at the middle
+of its top, left, right and bottom edge: each press has to open the popup,
+and the applet must neither ask to resize its window nor turn the pointer
+into a resize arrow, which a resize border around the button would do. Two
+more runs follow. One starts with the Denver place and a saved forecast, and has to
 show the saved temperature before any request. The other starts with a place
 in Dallas and a saved severe alert, opens the popup, and has to show the
 alert mark on the panel and the alert first in the popup. Every run uses new,
@@ -230,10 +235,13 @@ to the weather service. Last, it tests the check itself: the check has to
 fail for an applet that exits at start, never shows a window, has a frame
 around its window, does not show the saved forecast, ignores `SUNDOG_OPEN`,
 exits after the popup opened, opens the settings page when asked for the
-About page, or exits after the About page opened.
+About page, exits after the About page opened, does not open the popup at an
+edge, or asks to resize its window there.
 
-`make flatpak` runs the same applet runs through `flatpak run`, which gets
-`SUNDOG_OPEN` as its `--env=` option.
+`make flatpak` runs the first four of these runs through `flatpak run`,
+which gets `SUNDOG_OPEN` as its `--env=` option, and skips the edge run with
+a line that says so: the pointer helper is built in the source tree and is
+not in the bundle, whose window comes from the same code.
 
 `SUNDOG_OPEN` is a test aid. Set to `popup`, `settings` or `about` when the
 applet starts, it opens the popup by itself on the forecast page, the
