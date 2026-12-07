@@ -4,6 +4,13 @@
 # maps a window, on a machine that has no display.
 #
 # usage: sway-check.sh [--from-disk] [--own-home] [<command> [<argument> ...]]
+#        sway-check.sh --edge-log <file>
+#
+# The second form starts nothing: it reads a log written with WAYLAND_DEBUG=1
+# the way the edges run below reads the applet's log, and exits 1 with the
+# reason when the log holds a resize request or a resize shape, else 0. The
+# test of the check feeds it lines in each form of the Wayland library's log,
+# which a real applet with a working border never writes.
 #
 # The command starts the applet; it is the debug binary of Cargo's target
 # folder by default (CARGO_TARGET_DIR, else target/). Every
@@ -88,10 +95,15 @@ icon_size() {
 
 from_disk=
 own_home=
+edge_log=
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 	--from-disk) from_disk=1 ;;
 	--own-home) own_home=1 ;;
+	--edge-log)
+		edge_log=${2:?--edge-log needs a file}
+		shift
+		;;
 	*) break ;;
 	esac
 	shift
@@ -129,6 +141,35 @@ fail_run() {
 	} >&2
 	exit 1
 }
+
+# Print why the Wayland log $1 shows a resize, or nothing when it does not:
+# a resize request of the window, or a cursor shape of 18 to 29, the values
+# of the cursor shape protocol for the arrows that point at an edge or a
+# corner. Version 1.23 of the Wayland library names an object as
+# `xdg_toplevel#12`, older versions as `xdg_toplevel@12`, so the mark between
+# the interface and its number may be either, or missing. A pattern that
+# needs one form would find nothing in a log of the other and pass an applet
+# that asks for a resize.
+resize_in_log() {
+	local log=$1 line
+	local resize_request='xdg_toplevel[#@]?[0-9]*\.resize\('
+	local resize_shape='wp_cursor_shape_device_v1[#@]?[0-9]*\.set_shape\( *[0-9]+, *(1[89]|2[0-9]) *\)'
+	if grep -qE -- "$resize_request" "$log"; then
+		echo "the applet asked to resize its window"
+		return
+	fi
+	line=$(grep -m 1 -oE -- "$resize_shape" "$log" || true)
+	if [ -n "$line" ]; then
+		echo "the pointer took a resize shape: ${line%%$'\n'*}"
+	fi
+}
+
+if [ -n "$edge_log" ]; then
+	[ -r "$edge_log" ] || fail "cannot read the log $edge_log"
+	reason=$(resize_in_log "$edge_log")
+	[ -z "$reason" ] || fail "the log shows a resize: $reason"
+	exit 0
+fi
 
 for tool in sway swaymsg python3; do
 	command -v "$tool" >/dev/null || fail "$tool is missing"
@@ -464,12 +505,9 @@ count_lines() {
 # Press the panel button at the middle of each of its edges, with the
 # applet's log in $1, and fail the edges run when a press opens no popup or
 # the applet asks for a resize. The window's place and size come from sway's
-# tree. The resize shapes are the values 18 to 29 of the cursor shape
-# protocol, the arrows that point at an edge or a corner.
+# tree.
 press_edges() {
-	local log=$1 rect x y width height centre_x centre_y edge
-	local resize_request='xdg_toplevel#[0-9]+\.resize\('
-	local resize_shape='wp_cursor_shape_device_v1#[0-9]+\.set_shape\([0-9]+, (1[89]|2[0-9])\)'
+	local log=$1 rect x y width height centre_x centre_y edge resize
 	# The Wayland library writes each of its debug lines at once, but the
 	# applet writes its own lines in parts, so a debug line can land between
 	# the applet's text and the end of its line. The applet's line is found
@@ -515,11 +553,9 @@ for n in nodes(json.load(sys.stdin)):
 			[ "$after" -gt "$before" ] && break
 			sleep 0.1
 		done
-		if [ "$(count_lines "$log" "$resize_request")" -ne 0 ]; then
-			fail_run edges "$log" "the press at the $edge edge ($px,$py) made the applet ask to resize its window"
-		fi
-		if [ "$(count_lines "$log" "$resize_shape")" -ne 0 ]; then
-			fail_run edges "$log" "at the $edge edge ($px,$py) the pointer took a resize shape: $(grep -oE -- "$resize_shape" "$log" | head -n 1)"
+		resize=$(resize_in_log "$log")
+		if [ -n "$resize" ]; then
+			fail_run edges "$log" "after the press at the $edge edge ($px,$py), $resize"
 		fi
 		if [ "$after" -le "$before" ]; then
 			fail_run edges "$log" "the press at the $edge edge ($px,$py) did not open the popup within 2 s"
@@ -531,6 +567,12 @@ for n in nodes(json.load(sys.stdin)):
 		click
 		sleep 0.5
 	done
+	# The last press at the centre comes after the last look in the loop, so
+	# the log is read once more for what that press made the applet send.
+	resize=$(resize_in_log "$log")
+	if [ -n "$resize" ]; then
+		fail_run edges "$log" "after the last press at the centre, $resize"
+	fi
 }
 
 # One run of the applet: start it, wait, check its window and its log, and

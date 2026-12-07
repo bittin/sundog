@@ -9,8 +9,11 @@
 # does not show the saved alert, for an applet that ignores the start option
 # that opens the popup, for one that exits after the popup opened, for one
 # that opens the settings page when asked for the About page, for one
-# that exits after the About page opened, and for one whose popup does not
-# open on a press at the edge of the panel button.
+# that exits after the About page opened, for one whose popup does not
+# open on a press at the edge of the panel button, and for one that asks to
+# resize its window there. It also feeds the check's reading of the Wayland
+# log lines in each form that the Wayland library writes: a resize request
+# or a resize shape fails it, and a log with neither passes.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -52,7 +55,48 @@ broken_settle=(env SWAY_CHECK_SETTLE_SECONDS=2)
 
 mkdir -p "$cache_root"
 marker=$(mktemp "$cache_root/sway-check-test.XXXXXX")
-trap 'rm -f -- "$marker"' EXIT
+logs=$(mktemp -d "$cache_root/sway-check-test-logs.XXXXXX")
+trap 'rm -f -- "$marker"; rm -rf -- "$logs"' EXIT
+
+# The edges run fails when the applet's Wayland log holds a resize request of
+# its window or a cursor shape of 18 to 29, the arrows of a resize border.
+# Version 1.23 of the Wayland library writes an object as `xdg_toplevel#12`,
+# older ones as `xdg_toplevel@12`; the last form has no mark at all. Each
+# line below sits among lines that are no resize, and each form has to fail
+# the reading, with the reason that names what was found. The lines with
+# neither, shapes 1, 17 and 30 among them, which border the resize values,
+# have to pass.
+cat >"$logs/quiet.log" <<'EOF'
+[1234567.890] {Default Queue}  -> xdg_toplevel#12.set_title("Sundog")
+[1234567.891] {Default Queue} xdg_toplevel#12.configure(0, 0, array[0])
+[1234567.892] {Default Queue}  -> wp_cursor_shape_device_v1#31.set_shape(4321, 1)
+[1234567.893] {Default Queue}  -> wp_cursor_shape_device_v1#31.set_shape(4321, 30)
+[1234567.894]  -> wp_cursor_shape_device_v1@31.set_shape(4321, 17)
+[1234567.895] {Default Queue} wl_pointer#9.button(4322, 3456789, 272, 1)
+popup shown: forecast
+EOF
+if ! reason=$("$check" --edge-log "$logs/quiet.log" 2>&1); then
+	fail "the check reads a resize in a log that holds none: $reason"
+fi
+for mark in '#' '@' ''; do
+	for case in \
+		"request|-> xdg_toplevel${mark}12.resize(wl_seat${mark}5, 4321, 1)|the applet asked to resize its window" \
+		"shape 18|-> wp_cursor_shape_device_v1${mark}31.set_shape(4321, 18)|the pointer took a resize shape" \
+		"shape 29|-> wp_cursor_shape_device_v1${mark}31.set_shape(4321, 29)|the pointer took a resize shape"; do
+		IFS='|' read -r what line expected <<<"$case"
+		{
+			head -n 3 "$logs/quiet.log"
+			echo "[1234567.896] {Default Queue}  $line"
+			tail -n 4 "$logs/quiet.log"
+		} >"$logs/resize.log"
+		if reason=$("$check" --edge-log "$logs/resize.log" 2>&1); then
+			fail "the check reads no resize in a log with the $what line in the form \"${mark:-no mark}\""
+		elif ! grep -qF -- "$expected" <<<"$reason"; then
+			fail "the check fails on the $what line in the form \"${mark:-no mark}\", but not for that reason: $reason"
+		fi
+	done
+done
+
 before=$(find "$cache_root" -maxdepth 1 -name 'sway-check.*' | sort)
 
 # The real applet starts, stays up and shows its window, in each way that
@@ -227,6 +271,20 @@ if reason=$("${broken_settle[@]}" "$check" sh -c "$edge_dead" "$applet" 2>&1 >/d
 	fail "the check passes for an applet whose popup does not open at the edges"
 elif ! grep -q '^sway-check: run edges: the press at the top edge ([0-9]*,[0-9]*) did not open the popup' <<<"$reason"; then
 	fail "the check fails for an applet whose popup does not open at the edges, but not for that reason"
+fi
+
+# The real applet whose log, in the run that presses the edges, also holds a
+# request to resize its window, written in the older form of the Wayland
+# library's log, looks like an applet with a resize border. Its popup still
+# opens at each edge, so only the reading of the log can fail the check,
+# and it does so after the first press, at the top edge.
+edge_resize='[ -n "${WAYLAND_DEBUG:-}" ] || exec "$0"
+echo "[1234567.890]  -> xdg_toplevel@12.resize(wl_seat@5, 4321, 1)" >&2
+exec "$0"'
+if reason=$("$check" sh -c "$edge_resize" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet that asks to resize its window at the edges"
+elif ! grep -q '^sway-check: run edges: after the press at the top edge ([0-9]*,[0-9]*), the applet asked to resize its window' <<<"$reason"; then
+	fail "the check fails for an applet that asks to resize its window at the edges, but not for that reason"
 fi
 
 if [ "$failures" -ne 0 ]; then
