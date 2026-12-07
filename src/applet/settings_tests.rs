@@ -8,6 +8,7 @@ use super::*;
 
 use super::tests::{
     CONTENT_WIDTH, close_surface, layout_in, leaves, popup_layout, run_task, settings_files,
+    start_watch,
 };
 use crate::config::{CurrentWrite, PlaceEntry};
 use crate::refresh::tests::{Counting, denver_settings};
@@ -423,10 +424,12 @@ fn only_a_new_place_text_starts_a_round() {
 // watch has seen no change for that time: each reading's wait, run on a
 // paused clock, ends 300 ms after it. Then the last reading is applied
 // once, with one round, and the waits of the earlier readings apply
-// nothing. A reading equal to the applet's state is no change.
+// nothing. A reading equal to the applet's state is no change. The read
+// at start has answered, since nothing of the watch applies before it.
 #[test]
 fn keys_written_one_by_one_are_applied_once() {
     let mut applet = applet_with(denver_settings(), &[]);
+    start_watch(&mut applet);
     let leadville = Settings {
         latitude: Some(39.25),
         longitude: Some(-106.29),
@@ -537,7 +540,7 @@ fn a_write_that_fails_keeps_the_applied_place() {
 // new reading, so the end of the quiet time applies the pending one: the
 // interval becomes the other writer's 30 minutes, and the unit and the
 // place stay as the user picked them, although the reading was taken
-// before the picks.
+// before the picks. The read at start has answered before all this.
 #[test]
 fn a_reading_older_than_a_failed_write_keeps_the_choice_and_the_other_change() {
     let listed = |name: &str, latitude, longitude| PlaceEntry {
@@ -555,6 +558,7 @@ fn a_reading_older_than_a_failed_write_keeps_the_choice_and_the_other_change() {
         ..denver_settings()
     };
     let mut applet = applet_with(start.clone(), &[]);
+    start_watch(&mut applet);
     let folder = settings_files(&applet);
     std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
     std::fs::write(&folder, "").unwrap();
@@ -802,12 +806,9 @@ fn a_refresh_choice_is_written_and_shown() {
     assert_eq!(applet.settings_view().refresh_shown, 5);
 }
 
-/// Applies `settings` as a reading of the watch after its quiet time, as
-/// a change by another writer arrives.
-pub(super) fn watched(applet: &mut Sundog, settings: Settings) {
-    let _ = applet.update(Message::Watched(settings));
-    let _ = applet.update(Message::Settled(applet.last_watched));
-}
+// A change by another writer arrives as a reading of the watch, applied
+// after its quiet time.
+pub(super) use super::tests::watched;
 
 // While the settings page is shown with a typed search and its results,
 // another writer changes the unit alone. After the watch's quiet time the

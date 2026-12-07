@@ -348,14 +348,14 @@ fn what_is_no_event_of_the_read_alerts_changes_nothing() {
         alert_mark: crate::config::AlertMark::Steady,
         ..crate::refresh::tests::denver_settings()
     };
-    let _ = applet.handle(Message::Settings(steady));
+    super::tests::watched(&mut applet, steady);
     unchanged(&mut applet, "a change of alert_mark");
     let other = Settings {
         latitude: Some(40.02),
         longitude: Some(-105.27),
         ..crate::refresh::tests::denver_settings()
     };
-    let _ = applet.handle(Message::Settings(other));
+    super::tests::watched(&mut applet, other);
     unchanged(&mut applet, "a change of place");
 }
 

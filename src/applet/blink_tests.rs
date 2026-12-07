@@ -229,8 +229,7 @@ fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period()
             alert_mark: settings.alert_mark,
             ..applet.refresh.settings().unwrap().clone()
         };
-        let _ = applet.update(Message::Watched(watched));
-        let _ = applet.update(Message::Settled(applet.last_watched));
+        super::tests::watched(applet, watched);
         let choice = applet.settings_view().alert_mark;
         choice.entries[choice.shown].clone()
     };

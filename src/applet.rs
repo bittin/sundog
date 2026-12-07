@@ -751,11 +751,10 @@ pub struct Sundog {
     /// Keeps the writes of the settings, each on a thread of its own, in
     /// the order they were asked for.
     write_order: WriteOrder,
-    /// What the watch of the settings read last, until it has seen no
-    /// further change for `WATCH_QUIET`.
-    watched: Option<Settings>,
-    /// The number of the last change that the watch saw.
-    last_watched: u64,
+    /// When a reading of the watch of the settings is applied, and which of
+    /// its keys: none before the read at start, and none that the applet
+    /// wrote itself since the last reading applied.
+    watch: Watch,
     /// The coordinates of the current place as the last update left them,
     /// so that the next update sees a change of place, whichever message
     /// made it.
@@ -1338,8 +1337,7 @@ impl Sundog {
             #[cfg(test)]
             config_folder: tests::scratch_folder(),
             write_order: WriteOrder::default(),
-            watched: None,
-            last_watched: 0,
+            watch: Watch::default(),
             shown_place: None,
             day_scrolls: Vec::new(),
             viewed_store: None,
@@ -1365,35 +1363,17 @@ impl Sundog {
                 // from an empty set, as with a file that cannot be used; a
                 // read alert is kept from then on and written at its change.
                 self.refresh.start_viewed(Viewed::default());
-                let job = self.apply_settings(settings);
-                return self.after(job);
+                return self.watch_step(WatchEvent::Start(settings));
             }
             Message::Started(settings, viewed) => {
                 self.refresh.start_viewed(viewed);
-                let job = self.apply_settings(settings);
-                return self.after(job);
+                return self.watch_step(WatchEvent::Start(settings));
             }
             Message::Watched(settings) => {
-                self.watched = Some(settings);
-                self.last_watched += 1;
-                let change = self.last_watched;
-                return cosmic::task::future(async move {
-                    tokio::time::sleep(WATCH_QUIET).await;
-                    Message::Settled(change)
-                });
+                return self.watch_step(WatchEvent::Reading(settings));
             }
-            Message::Settled(change) => {
-                // Only the quiet time after the last change applies what
-                // the watch read; an earlier one finds a later change.
-                if change == self.last_watched
-                    && let Some(settings) = self.watched.take()
-                {
-                    // The open page then shows the new values in every
-                    // item, while what the user typed in its fields stays:
-                    // a change made elsewhere never wipes a half-typed text.
-                    let job = self.apply_settings(settings);
-                    return self.after(job);
-                }
+            Message::Settled(number) => {
+                return self.watch_step(WatchEvent::QuietTime(number));
             }
             Message::SearchInput(text) => {
                 self.settings_act(page::PageEvent::Typed(page::Field::Search, text));
@@ -1828,15 +1808,40 @@ impl Sundog {
         )
     }
 
-    /// Makes the applet's own change, which `own` gives, in the reading of
-    /// the watch that still waits for its quiet time. That reading was read
-    /// before the change: applied as read, it would undo the user's choice,
-    /// and dropped, it would lose what another writer changed in the other
-    /// keys. Normally the watch sees the applet's write and reads again,
-    /// but when the write fails no new reading comes, and the pending one
-    /// is all the applet will get.
-    fn keep_in_watched(&mut self, own: impl FnOnce(&Settings) -> Settings) {
-        self.watched = self.watched.take().map(|watched| own(&watched));
+    /// Moves the watch of the settings by one event and does what the step
+    /// asks: starts the quiet time of a reading, or applies the keys it
+    /// names, as one change, over the settings that the applet holds.
+    fn watch_step(&mut self, event: WatchEvent) -> Task<Message> {
+        let (watch, effect) = std::mem::take(&mut self.watch).step(event);
+        self.watch = watch;
+        match effect {
+            None => Task::none(),
+            Some(WatchEffect::Timer(number)) => cosmic::task::future(async move {
+                tokio::time::sleep(WATCH_QUIET).await;
+                Message::Settled(number)
+            }),
+            Some(WatchEffect::Apply(takes)) => {
+                // The open page then shows the new values in every item,
+                // while what the user typed in its fields stays: a change
+                // made elsewhere never wipes a half-typed text.
+                let settings = self.changed(|settings| {
+                    for take in &takes {
+                        take.apply_to(settings);
+                    }
+                });
+                let job = self.apply_settings(settings);
+                self.after(job)
+            }
+        }
+    }
+
+    /// Tells the watch of the settings which keys the applet just changed
+    /// and wrote itself, with the values written. A reading taken before
+    /// the change then leaves them as the user chose them, also when the
+    /// write fails and no newer reading comes; the step asks for nothing.
+    fn watch_own(&mut self, keys: Vec<watch::Key>, written: Settings) {
+        let task = self.watch_step(WatchEvent::Own(keys, written));
+        drop(task);
     }
 
     /// Runs a write of the settings on a blocking thread, since it touches
@@ -1987,7 +1992,8 @@ impl Sundog {
         match applied {
             Some((write, job)) => {
                 let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
-                self.keep_in_watched(|watched| write.applied_to(watched));
+                let values = write.applied_to(&self.changed(|_| {}));
+                self.watch_own(write.keys(), values);
                 let written = self.write(move |folder| order.places(ticket, &write, folder));
                 cosmic::task::batch([written, self.after(job)])
             }
@@ -2005,7 +2011,7 @@ impl Sundog {
     /// write of it, so that nothing written before the press comes back.
     fn restore_defaults(&mut self) -> Task<Message> {
         let defaults = Settings::default();
-        self.keep_in_watched(|_| defaults.clone());
+        self.watch_own(crate::config::KEYS.to_vec(), defaults.clone());
         let job = self.refresh.restore(defaults, (self.clocks)());
         // The empty set is not written: its file is removed instead, after
         // the cache files, on the same thread.
@@ -2045,7 +2051,8 @@ impl Sundog {
     /// job that the change starts, if any.
     fn write_key(&mut self, write: KeyWrite) -> Task<Message> {
         let (write, job) = self.set_key(write);
-        self.keep_in_watched(|watched| write.applied_to(watched));
+        let values = write.applied_to(&self.changed(|_| {}));
+        self.watch_own(vec![write.key()], values);
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
         let written = self.write(move |folder| order.key(ticket, write, folder));
         cosmic::task::batch([written, self.after(job)])
@@ -2461,7 +2468,9 @@ mod buttons;
 mod forecast;
 mod settings_ui;
 mod spacing;
+mod watch;
 use settings_ui::settings_page;
+use watch::{Watch, WatchEffect, WatchEvent};
 
 /// Whether an add to My places took place, as the settings page reads it:
 /// a place listed already is made current, which counts as added.
@@ -2514,6 +2523,8 @@ mod source_tests;
 mod spacing_tests;
 #[cfg(test)]
 mod wake_tests;
+#[cfg(test)]
+mod watch_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4001,8 +4012,7 @@ mod tests {
                 alert_mark: mark,
                 ..crate::refresh::tests::denver_settings()
             };
-            let _ = applet.update(Message::Watched(settings));
-            let _ = applet.update(Message::Settled(applet.last_watched));
+            watched(&mut applet, settings);
             assert_eq!(applet.refresh.settings().unwrap().alert_mark, mark);
             assert_eq!(subscriptions(&applet), without, "{mark:?}");
             for second in [40, 43, 46] {
@@ -4013,6 +4023,25 @@ mod tests {
 
     pub(super) fn at(text: &str) -> Time {
         crate::time::parse_iso(text).unwrap().time
+    }
+
+    /// Answers the read at start with the settings that the applet holds.
+    /// A test applet gets its settings straight from the refresh, and the
+    /// watch of the settings applies nothing until this answer has come.
+    pub(super) fn start_watch(applet: &mut Sundog) {
+        let settings = applet.refresh.settings().cloned().unwrap_or_default();
+        let _ = applet.update(Message::Started(settings, Viewed::default()));
+    }
+
+    /// Hands `settings` to the applet as a reading of the watch of the
+    /// settings and lets its quiet time pass. The read at start is answered
+    /// first when it has not been, so that the reading can apply.
+    pub(super) fn watched(applet: &mut Sundog, settings: Settings) {
+        if matches!(applet.watch.state, watch::WatchState::Starting { .. }) {
+            start_watch(applet);
+        }
+        let _ = applet.update(Message::Watched(settings));
+        let _ = applet.update(Message::Settled(applet.watch.last));
     }
 
     /// The forecast page of the Denver forecast, or of no forecast, with the
