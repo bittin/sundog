@@ -1365,9 +1365,10 @@ fn the_sunrise_time_of_the_tooltip_follows_the_clock_setting() {
 // Each entry of the list `Alert mark on the panel`, with a severe alert
 // that is active: the choice writes the key `alert_mark` as the name of
 // its value, never the words of the entry, reads back as that value, shows
-// as chosen, and with no round. Since the open popup reads the alerts, the
-// popup then closes and the alerts come again updated, not read: the
-// panel's frames are those of the table of marks for that setting.
+// as chosen, and starts no round. The open popup has read the alerts, so
+// the test then closes it and holds the same alerts under new IDs, which
+// are not read: the panel's frames are then those that
+// `expected/panel/mark.tsv` gives for that setting.
 #[test]
 fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
     let mut applet = applet_with(denver_settings(), &[]);

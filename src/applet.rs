@@ -517,9 +517,11 @@ impl Opening {
             // The words of the note belong to the place they were opened
             // on, and the new place's note opens only when the user asks.
             PartEvent::PlaceChanged => self.note = self.note.step(NoteEvent::PlaceChanged),
-            // On any page, so that the settings page shows the last search
-            // and an open source list follows its row when the page comes
-            // back.
+            // On any page, so that the answer of a search sent before the
+            // settings page was left is there when the page comes back.
+            // Leaving the page closes the source list and puts the row of
+            // Restore Defaults back at rest, so their late events change
+            // nothing while another page is shown.
             PartEvent::Settings(event) => return self.step_settings(event),
         }
         Vec::new()
@@ -1546,9 +1548,11 @@ impl Sundog {
                 return self.after(job);
             }
             Message::Bounds(bound) => self.bound = bound,
-            // Opening, closing and changing the popup's page start no round.
-            // Opening it reads the active alerts, which may write the set of
-            // read alerts; nothing else here touches the refresh or the disk.
+            // The press of the button, the popup's window events, Escape, a
+            // change of page and the acts on a page start no round. Two of
+            // them touch the refresh: opening the popup reads the active
+            // alerts, and opening an alert's full statement reads that
+            // alert; either may write the set of read alerts.
             Message::Pressed(button) => {
                 self.button = button;
                 return self.step_popup(PopupEvent::ButtonPressed);

@@ -329,9 +329,10 @@ fn a_press_on_a_day_without_text_leaves_the_body_where_it_is() {
     }
 
     // A second press on the last day, which is pressed, leaves no day
-    // pressed; a press on the first day, then `Back to now`, press it and
-    // leave none again. The content keeps its height through these, so
-    // the body stays at 100 px after each, and at no step in between.
+    // pressed. A press on the first day presses it, and `Back to now`
+    // leaves none again. The content keeps its height through these three
+    // steps, so the body is at 100 px after every widget operation of each
+    // step and on the page after it.
     let last = popup.day(page_of(&popup.applet).daily.len() - 1);
     let first = popup.day(0);
     let steps = [
