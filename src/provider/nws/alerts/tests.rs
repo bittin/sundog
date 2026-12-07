@@ -127,7 +127,7 @@ fn a_redirect_on_the_same_server_is_followed_to_the_alert_answer() {
 #[test]
 fn each_alert_answer_gives_its_expected_outcome() {
     let outcomes = outcome_files();
-    assert_eq!(outcomes.len(), 18);
+    assert_eq!(outcomes.len(), 19);
     for want in outcomes {
         let file = want["file"].as_str().unwrap();
         let url = want["url"].as_str().unwrap();
@@ -174,7 +174,7 @@ fn each_answer_that_reads_gives_its_alerts_field_by_field() {
         assert_eq!(alerts.cached_alerts(&place, &cache), Some(list), "{file}");
         assert!(provider.reads_as(alerts.alert_kind(), &recorded(name).body));
     }
-    assert_eq!(read, 10);
+    assert_eq!(read, 11);
 }
 
 // The answer of Ocean Shores with its Wind Advisory listed a second time
@@ -337,11 +337,18 @@ fn each_text_of_the_table_gives_its_paragraphs() {
 
 // Each alert answer has the lifetime of the expected table from its
 // headers. Max-age is read when the answer has no Expires; with neither the
-// lifetime is a minute.
+// lifetime is a minute. A max-age of `600s` is not a number of seconds,
+// so it counts as absent and gives the minute too, as it does for a
+// forecast answer, rather than a lifetime of 600 s.
 #[test]
 fn each_alert_answer_has_its_expected_lifetime() {
     let rows = read_tsv("expected/alerts/freshness.tsv");
-    assert_eq!(rows.len(), 17);
+    assert_eq!(rows.len(), 18);
+    let not_a_number = rows
+        .iter()
+        .find(|row| row["file"] == "alerts/derived/max-age-not-a-number.json")
+        .expect("the table has the answer whose max-age is not a number");
+    assert_eq!(not_a_number["lifetime_s"], "60");
     for row in rows {
         let name = row["file"].strip_suffix(".json").unwrap();
         let got = response(name).unwrap();
@@ -391,7 +398,7 @@ fn an_alert_answer_is_fresh_for_a_minute() {
 #[test]
 fn every_recorded_alert_answer_has_the_kind_of_the_alerts() {
     let metas = overlay_files("alerts", "meta");
-    assert_eq!(metas.len(), 18);
+    assert_eq!(metas.len(), 19);
     for name in ["what-line", "duplicate-id"] {
         assert!(
             metas.contains(&format!("alerts/derived/{name}.meta")),

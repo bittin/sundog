@@ -788,7 +788,7 @@ mod tests {
     #[test]
     fn every_recorded_answer_has_the_form_of_a_recorded_answer() {
         let files = crate::testing::overlay_files("nws", "meta");
-        assert_eq!(files.len(), 55);
+        assert_eq!(files.len(), 58);
         assert!(files.contains(&"nws/derived/observation-ice-pellets.meta".to_owned()));
         for name in files {
             let (_, _, kind, _) = meta_form(&crate::testing::overlay(&name));
