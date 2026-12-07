@@ -13,7 +13,10 @@
 # open on a press at the edge of the panel button, and for one that asks to
 # resize its window there. It also feeds the check's reading of the Wayland
 # log lines in each form that the Wayland library writes: a resize request
-# or a resize shape fails it, and a log with neither passes.
+# or a resize shape fails it, and a log with neither passes. Last, it
+# checks that the check starts the applet five times, the edges run last,
+# and that through `flatpak run` it starts it four times, each with
+# --die-with-parent, and says that it skipped the edges run.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -285,6 +288,57 @@ if reason=$("$check" sh -c "$edge_resize" "$applet" 2>&1 >/dev/null); then
 	fail "the check passes for an applet that asks to resize its window at the edges"
 elif ! grep -q '^sway-check: run edges: after the press at the top edge ([0-9]*,[0-9]*), the applet asked to resize its window' <<<"$reason"; then
 	fail "the check fails for an applet that asks to resize its window at the edges, but not for that reason"
+fi
+
+# With no option the check starts the applet five times: plain, with the
+# popup, the settings and the About page asked for, and last the edges run,
+# the only one with WAYLAND_DEBUG. The real applet, started through a
+# wrapper that notes each start in a file outside the check's folder, has to
+# show exactly that order.
+starts="$logs/starts"
+note_start='printf "%s\n" "${SUNDOG_OPEN:-none}${WAYLAND_DEBUG:+ with WAYLAND_DEBUG}" >>"$1"
+exec "$0"'
+if ! "$check" sh -c "$note_start" "$applet" "$starts" >/dev/null; then
+	fail "the check fails for the real applet started through a wrapper"
+elif [ "$(cat "$starts")" != "$(printf '%s\n' none popup settings about 'none with WAYLAND_DEBUG')" ]; then
+	fail "the check does not run the applet five times with the edges run last: $(tr '\n' ',' <"$starts")"
+fi
+
+# A command that starts with `flatpak run` gets the four runs and no edges
+# run, and the check says that it skipped it. Every `flatpak run` it starts
+# has --die-with-parent, without which stopping one run would leave the
+# applet of the sandbox in the tree for the next. A stand-in `flatpak`, found
+# first on PATH, notes its arguments and starts the real applet with the
+# start option of its --env, so no bundle has to be installed.
+mkdir "$logs/bin"
+flatpak_args="$logs/flatpak-args"
+cat >"$logs/bin/flatpak" <<EOF
+#!/bin/sh
+printf '%s|' "\$@" >>"$flatpak_args"
+echo >>"$flatpak_args"
+for argument; do
+	case "\$argument" in
+	--env=SUNDOG_OPEN=*) export SUNDOG_OPEN="\${argument#--env=SUNDOG_OPEN=}" ;;
+	esac
+done
+exec "$applet"
+EOF
+chmod +x "$logs/bin/flatpak"
+if ! output=$(PATH="$logs/bin:$PATH" "$check" flatpak run io.github.elalonde.sundog); then
+	fail "the check fails for the real applet started through flatpak run"
+else
+	if ! grep -qx 'sway-check: the edges run is skipped under flatpak run' <<<"$output"; then
+		fail "the check under flatpak run does not say that it skipped the edges run"
+	fi
+	if [ "$(wc -l <"$flatpak_args")" -ne 4 ]; then
+		fail "the check under flatpak run does not start the applet four times: $(tr '\n' ' ' <"$flatpak_args")"
+	fi
+	if grep -v -- '|--die-with-parent|' "$flatpak_args" | grep -q .; then
+		fail "a flatpak run of the check lacks --die-with-parent: $(grep -v -- '--die-with-parent' "$flatpak_args" | head -n 1)"
+	fi
+	if [ "$(grep -o 'SUNDOG_OPEN=[a-z]*' "$flatpak_args" | tr '\n' ' ')" != 'SUNDOG_OPEN=popup SUNDOG_OPEN=settings SUNDOG_OPEN=about ' ]; then
+		fail "the check under flatpak run does not pass the start option of each run: $(tr '\n' ' ' <"$flatpak_args")"
+	fi
 fi
 
 if [ "$failures" -ne 0 ]; then
