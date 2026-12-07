@@ -952,8 +952,17 @@ fn refresh_in_turns() -> (Refresh, Turns) {
     (Refresh::with_providers(providers, None), turns)
 }
 
-/// A recorded 429 that asks for a wait of 60 s in its `Retry-After`.
+/// A recorded 429 of the other provider that asks for a wait of 60 s in
+/// its `Retry-After`.
 const TOO_MANY: &str = "om/hand/too-many-429";
+
+/// A recorded 429 of the US service that asks for a wait of 600 s in its
+/// `Retry-After`. The rounds of Denver are served this one, so that the
+/// wait comes from an answer of the service that the area checks also ask.
+const US_TOO_MANY: &str = "nws/hand/too-many-429";
+
+/// The wait that `US_TOO_MANY` asks for, in seconds.
+const US_WAIT: u64 = 600;
 
 /// A recorded 503 with no `Retry-After`, which asks for no wait.
 const UNAVAILABLE: &str = "alerts/live/bad-point-503";
@@ -1025,18 +1034,19 @@ fn a_wait_of_the_us_service_in_a_forecast_round_holds_back_the_checks() {
     let boulder = boulder_points();
     let (mut refresh, turns) = refresh_in_turns();
     let wall = denver_now().unix();
-    let failed = turns.serve(&denver_round(TOO_MANY, DENVER_ALERTS.1, &boulder));
+    let failed = turns.serve(&denver_round(US_TOO_MANY, DENVER_ALERTS.1, &boulder));
     let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
     assert!(refresh.tick(at(0)).is_none());
     let ran = drive_at(&mut refresh, load, at(0), wall);
     assert_eq!(ran, ["load", "round"]);
     assert!(refresh.error().is_some());
-    assert!(refresh.tick(at(59)).is_none());
+    assert!(refresh.tick(at(US_WAIT - 1)).is_none());
     assert!(!asked_an_area(&failed, &boulder));
 
     let answered = turns.serve(&denver_round(DENVER[1].1, DENVER_ALERTS.1, &boulder));
-    let job = refresh.tick(at(61));
-    let ran = drive_at(&mut refresh, job, at(61), wall + 61);
+    let after = US_WAIT + 1;
+    let job = refresh.tick(at(after));
+    let ran = drive_at(&mut refresh, job, at(after), wall + after as i64);
     assert_eq!(ran, ["round", "alerts", "check", "check"]);
     let urls = answered.urls();
     let tail: Vec<&str> = urls[urls.len() - 3..].iter().map(String::as_str).collect();
@@ -1089,7 +1099,7 @@ fn a_wait_of_the_other_provider_asks_the_areas_at_the_end_of_the_round() {
 fn a_wait_of_the_alerts_asks_the_areas_at_the_end_of_the_round() {
     let boulder = boulder_points();
     let (mut refresh, turns) = refresh_in_turns();
-    let scenario = turns.serve(&denver_round(DENVER[1].1, TOO_MANY, &boulder));
+    let scenario = turns.serve(&denver_round(DENVER[1].1, US_TOO_MANY, &boulder));
     let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
     let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
@@ -1107,7 +1117,7 @@ fn a_change_of_place_ends_the_hold_of_the_checks() {
     let boulder = boulder_points();
     let (london_url, london_file) = other_answer("om/london/forecast");
     let (mut refresh, turns) = refresh_in_turns();
-    let failed = turns.serve(&denver_round(TOO_MANY, DENVER_ALERTS.1, &boulder));
+    let failed = turns.serve(&denver_round(US_TOO_MANY, DENVER_ALERTS.1, &boulder));
     let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
     let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert_eq!(ran, ["load", "round"]);
