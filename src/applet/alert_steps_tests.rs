@@ -331,6 +331,20 @@ fn assert_step(applet: &Sundog, step: &Step, opened: &[String]) {
         .map(|card| card.id.clone())
         .collect();
     assert_eq!(expanded, step.expanded, "expanded, step {}", step.step);
+    // The page computed above prunes the cards against the alerts of its
+    // own moment, so the ids that the popup itself keeps are checked too:
+    // an ended alert must leave them at once, on any page.
+    let held: Vec<String> = match (applet.popup.surface(), applet.popup.opening()) {
+        (Some(_), Some(open)) => open
+            .cards
+            .cards
+            .iter()
+            .filter(|(_, state)| matches!(state, popup::CardState::Expanded))
+            .map(|(id, _)| id.clone())
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert_eq!(held, step.expanded, "held expanded, step {}", step.step);
     let on_forecast = applet
         .popup
         .surface()
@@ -529,13 +543,35 @@ fn opening_the_popup_reads_every_active_alert_and_a_press_still_opens_its_statem
 // shows the forecast page's cards as the user left them. Each step has
 // the page, the cards, the expanded ones, the line and the opened
 // statements of the recorded step; a change of page opens no statement,
-// and the popup opened again has every card collapsed.
+// and the popup opened again has every card collapsed. At the end, the
+// Coastal Flood Warning's card is expanded, the settings page is shown,
+// and the warning ends there: the expanded cards that the popup keeps
+// lose it at once, and `Back` draws the forecast page without its card.
 #[test]
 fn the_settings_and_about_pages_show_no_card_and_back_finds_the_cards_as_left() {
     let recorded = steps("settings-page");
+    assert_eq!(recorded.len(), 20);
     for page in ["settings", "about"] {
         assert!(recorded.iter().any(|step| step.page == page), "{page}");
     }
+    let ended = &recorded[17];
+    assert_eq!(
+        (ended.event.as_str(), ended.page.as_str()),
+        ("settings", "settings")
+    );
+    assert_eq!(ended.expanded.len(), 1);
+    let warning = ended.expanded[0].clone();
+    let passed = &recorded[18];
+    assert!(passed.event.starts_with("now "), "{}", passed.event);
+    assert_eq!(passed.page, "settings");
+    assert!(passed.expanded.is_empty());
+    let back = &recorded[19];
+    assert_eq!(
+        (back.event.as_str(), back.page.as_str()),
+        ("back", "forecast")
+    );
+    assert!(!back.visible.contains(&warning));
+
     let (_, played) = run_sequence("settings-page", "several", None);
     assert_eq!(played, recorded.len());
 }
