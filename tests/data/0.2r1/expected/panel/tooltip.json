@@ -1190,7 +1190,7 @@
     "input": {
       "model": "expected/om/london/model.json",
       "overrides": {},
-      "now": "2026-12-01T01:56:24Z",
+      "now": "2026-12-08T02:29:58Z",
       "latitude": 51.51,
       "longitude": -0.13,
       "unit": "celsius",
@@ -1202,12 +1202,12 @@
       "alert_line": null
     },
     "lines": [
-      "Light drizzle",
-      "11°C, feels like 8°C",
-      "Today: Drizzle, high 13°C",
+      "Overcast",
+      "7°C, feels like 4°C",
+      "Today: Overcast, high 9°C",
       "Updated just now"
     ],
-    "icon": "drizzle.svg"
+    "icon": "cloudy.svg"
   },
   {
     "case": "london-next-period-overcast",
@@ -1226,19 +1226,19 @@
       "alert_line": null
     },
     "lines": [
-      "Light drizzle",
-      "11°C, feels like 8°C",
-      "Tonight: Overcast, low 13°C",
-      "Updated 10 h ago"
+      "Overcast",
+      "7°C, feels like 4°C",
+      "Overnight: Overcast, low 6°C",
+      "Updated just now"
     ],
-    "icon": "drizzle.svg"
+    "icon": "cloudy.svg"
   },
   {
     "case": "om-wrong-types-unknown",
     "input": {
       "model": "expected/om/derived/wrong-types.json",
       "overrides": {},
-      "now": "2026-12-01T01:56:02Z",
+      "now": "2026-12-08T02:29:23Z",
       "latitude": 39.74,
       "longitude": -104.99,
       "unit": "fahrenheit",
@@ -1251,8 +1251,8 @@
     },
     "lines": [
       "Unknown",
-      "47°F, feels like 38°F",
-      "Tuesday: Overcast, high 58°F",
+      "29°F, feels like 22°F",
+      "Tuesday: Clear, high 39°F",
       "Updated just now"
     ],
     "icon": "unknown.svg"

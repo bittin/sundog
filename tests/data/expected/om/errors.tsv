@@ -8,6 +8,7 @@ om/derived/error-true.json	200	data
 om/derived/hour-repeated.json	200	data		
 om/derived/json-list.json	200	data		
 om/derived/list-short.json	200	data		
+om/derived/missing-hourly-variable.json	200	data		
 om/derived/missing-variable.json	200	data		
 om/derived/no-hourly-time.json	200	data		
 om/derived/no-is-day.json	200	none		

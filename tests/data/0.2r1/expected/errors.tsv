@@ -16,6 +16,8 @@ nws/derived/hourly-lower-z.json	200	data
 nws/derived/hourly-no-offset.json	200	data		
 nws/derived/hourly-offset-hours.json	200	data		
 nws/derived/hourly-second-60.json	200	data		
+nws/derived/leadville-griddata-no-layers.json	200	none		
+nws/derived/leadville-hourly-gaps.json	200	none		
 nws/derived/observation-graupel-thunder.json	200	none		
 nws/derived/observation-graupel.json	200	none		
 nws/derived/observation-ice-pellets.json	200	none		

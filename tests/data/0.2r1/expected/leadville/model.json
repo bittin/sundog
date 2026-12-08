@@ -36,7 +36,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 75.0,
         "precip_chance_pct": 69.0,
-        "snow_mm": 7.62
+        "snow_mm": 7.62,
+        "dew_point_c": -8.333333333333334,
+        "precip_mm": 0.4656666666666667,
+        "short_text": "Snow Showers Likely"
       },
       {
         "start": "2026-11-24T02:00:00Z",
@@ -50,7 +53,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 73.0,
         "precip_chance_pct": 65.0,
-        "snow_mm": 7.62
+        "snow_mm": 7.62,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.4656666666666667,
+        "short_text": "Snow Showers Likely"
       },
       {
         "start": "2026-11-24T03:00:00Z",
@@ -64,7 +70,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 72.0,
         "precip_chance_pct": 62.0,
-        "snow_mm": 7.62
+        "snow_mm": 7.62,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.4656666666666667,
+        "short_text": "Snow Showers Likely"
       },
       {
         "start": "2026-11-24T04:00:00Z",
@@ -78,7 +87,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 70.0,
         "precip_chance_pct": 49.0,
-        "snow_mm": 7.62
+        "snow_mm": 7.62,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.4656666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-24T05:00:00Z",
@@ -92,7 +104,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 68.0,
         "precip_chance_pct": 37.0,
-        "snow_mm": 7.62
+        "snow_mm": 7.62,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.4656666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-24T06:00:00Z",
@@ -106,7 +121,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 71.0,
         "precip_chance_pct": 25.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-24T07:00:00Z",
@@ -120,7 +138,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 71.0,
         "precip_chance_pct": 23.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-24T08:00:00Z",
@@ -134,7 +155,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 71.0,
         "precip_chance_pct": 21.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-24T09:00:00Z",
@@ -148,7 +172,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 74.0,
         "precip_chance_pct": 19.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-24T10:00:00Z",
@@ -162,7 +189,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 77.0,
         "precip_chance_pct": 14.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -11.11111111111111,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Mostly Cloudy"
       },
       {
         "start": "2026-11-24T11:00:00Z",
@@ -176,7 +206,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 74.0,
         "precip_chance_pct": 10.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -11.666666666666666,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-24T12:00:00Z",
@@ -190,7 +223,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 73.0,
         "precip_chance_pct": 5.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-24T13:00:00Z",
@@ -204,7 +240,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 77.0,
         "precip_chance_pct": 3.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-24T14:00:00Z",
@@ -218,7 +257,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 87.0,
         "precip_chance_pct": 2.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T15:00:00Z",
@@ -232,7 +274,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 77.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T16:00:00Z",
@@ -246,7 +291,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 62.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T17:00:00Z",
@@ -260,7 +308,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 48.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T18:00:00Z",
@@ -274,7 +325,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 46.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T19:00:00Z",
@@ -288,7 +342,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 39.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.777777777777779,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T20:00:00Z",
@@ -302,7 +359,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 32.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T21:00:00Z",
@@ -316,7 +376,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 32.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T22:00:00Z",
@@ -330,7 +393,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 34.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-24T23:00:00Z",
@@ -344,7 +410,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 39.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-25T00:00:00Z",
@@ -358,7 +427,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 40.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-25T01:00:00Z",
@@ -372,7 +444,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 48.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-25T02:00:00Z",
@@ -386,7 +461,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 56.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -14.444444444444445,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T03:00:00Z",
@@ -400,7 +478,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 58.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -15.0,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T04:00:00Z",
@@ -414,7 +495,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 61.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -15.0,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T05:00:00Z",
@@ -428,7 +512,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 64.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -15.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T06:00:00Z",
@@ -442,7 +529,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 61.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -16.11111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T07:00:00Z",
@@ -456,7 +546,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 58.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -16.666666666666668,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T08:00:00Z",
@@ -470,7 +563,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 58.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -16.666666666666668,
+        "precip_mm": 0.0,
+        "short_text": "Clear"
       },
       {
         "start": "2026-11-25T09:00:00Z",
@@ -484,7 +580,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 58.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -17.22222222222222,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T10:00:00Z",
@@ -498,7 +597,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 58.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -17.22222222222222,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T11:00:00Z",
@@ -512,7 +614,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 55.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -17.77777777777778,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T12:00:00Z",
@@ -526,7 +631,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 60.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -17.77777777777778,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-25T13:00:00Z",
@@ -540,7 +648,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 58.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -17.77777777777778,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-25T14:00:00Z",
@@ -554,7 +665,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 58.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -17.22222222222222,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-25T15:00:00Z",
@@ -568,7 +682,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 58.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -16.11111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-25T16:00:00Z",
@@ -582,7 +699,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 49.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -15.0,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-25T17:00:00Z",
@@ -596,7 +716,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 40.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-25T18:00:00Z",
@@ -610,7 +733,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 33.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-25T19:00:00Z",
@@ -624,7 +750,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 29.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.666666666666666,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-25T20:00:00Z",
@@ -638,7 +767,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 28.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.11111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-25T21:00:00Z",
@@ -652,7 +784,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 30.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-25T22:00:00Z",
@@ -666,7 +801,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 33.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-25T23:00:00Z",
@@ -680,7 +818,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 37.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-26T00:00:00Z",
@@ -694,7 +835,10 @@
         "wind_gust_kmh": 3.704,
         "humidity_pct": 43.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-26T01:00:00Z",
@@ -708,7 +852,10 @@
         "wind_gust_kmh": 3.704,
         "humidity_pct": 46.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.11111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T02:00:00Z",
@@ -722,7 +869,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 52.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.666666666666666,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T03:00:00Z",
@@ -736,7 +886,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 54.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T04:00:00Z",
@@ -750,7 +903,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 57.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.777777777777779,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T05:00:00Z",
@@ -764,7 +920,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 59.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.777777777777779,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T06:00:00Z",
@@ -778,7 +937,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 59.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T07:00:00Z",
@@ -792,7 +954,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 59.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T08:00:00Z",
@@ -806,7 +971,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 59.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T09:00:00Z",
@@ -820,7 +988,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 61.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T10:00:00Z",
@@ -834,7 +1005,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 61.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T11:00:00Z",
@@ -848,7 +1022,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 61.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T12:00:00Z",
@@ -862,7 +1039,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 64.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Cloudy"
       },
       {
         "start": "2026-11-26T13:00:00Z",
@@ -876,7 +1056,10 @@
         "wind_gust_kmh": 11.112,
         "humidity_pct": 67.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-26T14:00:00Z",
@@ -890,7 +1073,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 67.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-26T15:00:00Z",
@@ -904,7 +1090,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 64.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -13.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-26T16:00:00Z",
@@ -918,7 +1107,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 52.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.777777777777779,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Sunny"
       },
       {
         "start": "2026-11-26T17:00:00Z",
@@ -932,7 +1124,10 @@
         "wind_gust_kmh": 5.556,
         "humidity_pct": 44.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.666666666666666,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-26T18:00:00Z",
@@ -946,7 +1141,10 @@
         "wind_gust_kmh": 9.26,
         "humidity_pct": 36.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.11111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-26T19:00:00Z",
@@ -960,7 +1158,10 @@
         "wind_gust_kmh": 14.816,
         "humidity_pct": 33.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-26T20:00:00Z",
@@ -974,7 +1175,10 @@
         "wind_gust_kmh": 20.372,
         "humidity_pct": 33.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-26T21:00:00Z",
@@ -988,7 +1192,10 @@
         "wind_gust_kmh": 25.928,
         "humidity_pct": 34.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-26T22:00:00Z",
@@ -1002,7 +1209,10 @@
         "wind_gust_kmh": 27.78,
         "humidity_pct": 37.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-26T23:00:00Z",
@@ -1016,7 +1226,10 @@
         "wind_gust_kmh": 27.78,
         "humidity_pct": 43.0,
         "precip_chance_pct": 0.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-27T00:00:00Z",
@@ -1030,7 +1243,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 49.0,
         "precip_chance_pct": 1.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.0,
+        "short_text": "Sunny"
       },
       {
         "start": "2026-11-27T01:00:00Z",
@@ -1044,7 +1260,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 53.0,
         "precip_chance_pct": 1.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T02:00:00Z",
@@ -1058,7 +1277,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 60.0,
         "precip_chance_pct": 1.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T03:00:00Z",
@@ -1072,7 +1294,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 62.0,
         "precip_chance_pct": 1.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.11111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T04:00:00Z",
@@ -1086,7 +1311,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 62.0,
         "precip_chance_pct": 1.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.666666666666666,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T05:00:00Z",
@@ -1100,7 +1328,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 62.0,
         "precip_chance_pct": 1.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T06:00:00Z",
@@ -1114,7 +1345,10 @@
         "wind_gust_kmh": 38.892,
         "humidity_pct": 62.0,
         "precip_chance_pct": 5.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T07:00:00Z",
@@ -1128,7 +1362,10 @@
         "wind_gust_kmh": 38.892,
         "humidity_pct": 62.0,
         "precip_chance_pct": 5.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T08:00:00Z",
@@ -1142,7 +1379,10 @@
         "wind_gust_kmh": 38.892,
         "humidity_pct": 64.0,
         "precip_chance_pct": 5.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -12.222222222222221,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T09:00:00Z",
@@ -1156,7 +1396,10 @@
         "wind_gust_kmh": 38.892,
         "humidity_pct": 67.0,
         "precip_chance_pct": 5.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.666666666666666,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T10:00:00Z",
@@ -1170,7 +1413,10 @@
         "wind_gust_kmh": 38.892,
         "humidity_pct": 67.0,
         "precip_chance_pct": 5.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.666666666666666,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T11:00:00Z",
@@ -1184,7 +1430,10 @@
         "wind_gust_kmh": 38.892,
         "humidity_pct": 71.0,
         "precip_chance_pct": 5.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -11.11111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Mostly Clear"
       },
       {
         "start": "2026-11-27T12:00:00Z",
@@ -1198,7 +1447,10 @@
         "wind_gust_kmh": 42.596,
         "humidity_pct": 74.0,
         "precip_chance_pct": 23.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T13:00:00Z",
@@ -1212,7 +1464,10 @@
         "wind_gust_kmh": 42.596,
         "humidity_pct": 77.0,
         "precip_chance_pct": 23.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -10.0,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T14:00:00Z",
@@ -1226,7 +1481,10 @@
         "wind_gust_kmh": 42.596,
         "humidity_pct": 77.0,
         "precip_chance_pct": 23.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T15:00:00Z",
@@ -1240,7 +1498,10 @@
         "wind_gust_kmh": 42.596,
         "humidity_pct": 77.0,
         "precip_chance_pct": 23.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T16:00:00Z",
@@ -1254,7 +1515,10 @@
         "wind_gust_kmh": 42.596,
         "humidity_pct": 71.0,
         "precip_chance_pct": 23.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T17:00:00Z",
@@ -1268,7 +1532,10 @@
         "wind_gust_kmh": 42.596,
         "humidity_pct": 66.0,
         "precip_chance_pct": 23.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T18:00:00Z",
@@ -1282,7 +1549,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 61.0,
         "precip_chance_pct": 19.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -5.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T19:00:00Z",
@@ -1296,7 +1566,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 59.0,
         "precip_chance_pct": 19.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -5.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T20:00:00Z",
@@ -1310,7 +1583,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 59.0,
         "precip_chance_pct": 19.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -5.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T21:00:00Z",
@@ -1324,7 +1600,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 59.0,
         "precip_chance_pct": 19.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -5.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T22:00:00Z",
@@ -1338,7 +1617,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 59.0,
         "precip_chance_pct": 19.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -5.555555555555555,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-27T23:00:00Z",
@@ -1352,7 +1634,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 58.0,
         "precip_chance_pct": 19.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-28T00:00:00Z",
@@ -1366,7 +1651,10 @@
         "wind_gust_kmh": 56.32704,
         "humidity_pct": 61.0,
         "precip_chance_pct": 29.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T01:00:00Z",
@@ -1380,7 +1668,10 @@
         "wind_gust_kmh": 56.32704,
         "humidity_pct": 66.0,
         "precip_chance_pct": 29.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T02:00:00Z",
@@ -1394,7 +1685,10 @@
         "wind_gust_kmh": 56.32704,
         "humidity_pct": 69.0,
         "precip_chance_pct": 29.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T03:00:00Z",
@@ -1408,7 +1702,10 @@
         "wind_gust_kmh": 56.32704,
         "humidity_pct": 75.0,
         "precip_chance_pct": 29.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T04:00:00Z",
@@ -1422,7 +1719,10 @@
         "wind_gust_kmh": 56.32704,
         "humidity_pct": 78.0,
         "precip_chance_pct": 29.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T05:00:00Z",
@@ -1436,7 +1736,10 @@
         "wind_gust_kmh": 56.32704,
         "humidity_pct": 78.0,
         "precip_chance_pct": 29.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T06:00:00Z",
@@ -1450,7 +1753,10 @@
         "wind_gust_kmh": 40.744,
         "humidity_pct": 81.0,
         "precip_chance_pct": 31.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T07:00:00Z",
@@ -1464,7 +1770,10 @@
         "wind_gust_kmh": 40.744,
         "humidity_pct": 84.0,
         "precip_chance_pct": 31.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T08:00:00Z",
@@ -1478,7 +1787,10 @@
         "wind_gust_kmh": 40.744,
         "humidity_pct": 84.0,
         "precip_chance_pct": 31.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T09:00:00Z",
@@ -1492,7 +1804,10 @@
         "wind_gust_kmh": 40.744,
         "humidity_pct": 84.0,
         "precip_chance_pct": 31.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T10:00:00Z",
@@ -1506,7 +1821,10 @@
         "wind_gust_kmh": 40.744,
         "humidity_pct": 84.0,
         "precip_chance_pct": 31.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T11:00:00Z",
@@ -1520,7 +1838,10 @@
         "wind_gust_kmh": 40.744,
         "humidity_pct": 84.0,
         "precip_chance_pct": 31.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T12:00:00Z",
@@ -1534,7 +1855,10 @@
         "wind_gust_kmh": 44.448,
         "humidity_pct": 84.0,
         "precip_chance_pct": 39.0,
-        "snow_mm": 1.27
+        "snow_mm": 1.27,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.16933333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T13:00:00Z",
@@ -1548,7 +1872,10 @@
         "wind_gust_kmh": 44.448,
         "humidity_pct": 84.0,
         "precip_chance_pct": 39.0,
-        "snow_mm": 1.27
+        "snow_mm": 1.27,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.16933333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T14:00:00Z",
@@ -1562,7 +1889,10 @@
         "wind_gust_kmh": 44.448,
         "humidity_pct": 88.0,
         "precip_chance_pct": 39.0,
-        "snow_mm": 1.27
+        "snow_mm": 1.27,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.16933333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T15:00:00Z",
@@ -1576,7 +1906,10 @@
         "wind_gust_kmh": 44.448,
         "humidity_pct": 84.0,
         "precip_chance_pct": 39.0,
-        "snow_mm": 1.27
+        "snow_mm": 1.27,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.16933333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T16:00:00Z",
@@ -1590,7 +1923,10 @@
         "wind_gust_kmh": 44.448,
         "humidity_pct": 74.0,
         "precip_chance_pct": 39.0,
-        "snow_mm": 1.27
+        "snow_mm": 1.27,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.16933333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T17:00:00Z",
@@ -1604,7 +1940,10 @@
         "wind_gust_kmh": 44.448,
         "humidity_pct": 66.0,
         "precip_chance_pct": 39.0,
-        "snow_mm": 1.27
+        "snow_mm": 1.27,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.16933333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T18:00:00Z",
@@ -1618,7 +1957,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 56.0,
         "precip_chance_pct": 41.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T19:00:00Z",
@@ -1632,7 +1974,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 52.0,
         "precip_chance_pct": 41.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -6.111111111111111,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T20:00:00Z",
@@ -1646,7 +1991,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 48.0,
         "precip_chance_pct": 41.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T21:00:00Z",
@@ -1660,7 +2008,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 48.0,
         "precip_chance_pct": 41.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T22:00:00Z",
@@ -1674,7 +2025,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 50.0,
         "precip_chance_pct": 41.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-28T23:00:00Z",
@@ -1688,7 +2042,10 @@
         "wind_gust_kmh": 64.37376,
         "humidity_pct": 52.0,
         "precip_chance_pct": 41.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T00:00:00Z",
@@ -1702,7 +2059,10 @@
         "wind_gust_kmh": 46.3,
         "humidity_pct": 56.0,
         "precip_chance_pct": 38.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T01:00:00Z",
@@ -1716,7 +2076,10 @@
         "wind_gust_kmh": 46.3,
         "humidity_pct": 61.0,
         "precip_chance_pct": 38.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -6.666666666666667,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T02:00:00Z",
@@ -1730,7 +2093,10 @@
         "wind_gust_kmh": 46.3,
         "humidity_pct": 66.0,
         "precip_chance_pct": 38.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T03:00:00Z",
@@ -1744,7 +2110,10 @@
         "wind_gust_kmh": 46.3,
         "humidity_pct": 71.0,
         "precip_chance_pct": 38.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -7.222222222222222,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T04:00:00Z",
@@ -1758,7 +2127,10 @@
         "wind_gust_kmh": 46.3,
         "humidity_pct": 71.0,
         "precip_chance_pct": 38.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -7.777777777777778,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T05:00:00Z",
@@ -1772,7 +2144,10 @@
         "wind_gust_kmh": 46.3,
         "humidity_pct": 74.0,
         "precip_chance_pct": 38.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -7.777777777777778,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T06:00:00Z",
@@ -1786,7 +2161,10 @@
         "wind_gust_kmh": 31.484,
         "humidity_pct": 74.0,
         "precip_chance_pct": 26.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T07:00:00Z",
@@ -1800,7 +2178,10 @@
         "wind_gust_kmh": 31.484,
         "humidity_pct": 77.0,
         "precip_chance_pct": 26.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T08:00:00Z",
@@ -1814,7 +2195,10 @@
         "wind_gust_kmh": 31.484,
         "humidity_pct": 74.0,
         "precip_chance_pct": 26.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T09:00:00Z",
@@ -1828,7 +2212,10 @@
         "wind_gust_kmh": 31.484,
         "humidity_pct": 77.0,
         "precip_chance_pct": 26.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T10:00:00Z",
@@ -1842,7 +2229,10 @@
         "wind_gust_kmh": 31.484,
         "humidity_pct": 81.0,
         "precip_chance_pct": 26.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T11:00:00Z",
@@ -1856,7 +2246,10 @@
         "wind_gust_kmh": 31.484,
         "humidity_pct": 77.0,
         "precip_chance_pct": 26.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.0,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-29T12:00:00Z",
@@ -1870,7 +2263,10 @@
         "wind_gust_kmh": 22.224,
         "humidity_pct": 77.0,
         "precip_chance_pct": 20.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-29T13:00:00Z",
@@ -1884,7 +2280,10 @@
         "wind_gust_kmh": 22.224,
         "humidity_pct": 77.0,
         "precip_chance_pct": 20.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-29T14:00:00Z",
@@ -1898,7 +2297,10 @@
         "wind_gust_kmh": 22.224,
         "humidity_pct": 81.0,
         "precip_chance_pct": 20.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-29T15:00:00Z",
@@ -1912,7 +2314,10 @@
         "wind_gust_kmh": 22.224,
         "humidity_pct": 77.0,
         "precip_chance_pct": 20.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-29T16:00:00Z",
@@ -1926,7 +2331,10 @@
         "wind_gust_kmh": 22.224,
         "humidity_pct": 68.0,
         "precip_chance_pct": 20.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-29T17:00:00Z",
@@ -1940,7 +2348,10 @@
         "wind_gust_kmh": 22.224,
         "humidity_pct": 60.0,
         "precip_chance_pct": 20.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-29T18:00:00Z",
@@ -1954,7 +2365,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 51.0,
         "precip_chance_pct": 13.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Partly Sunny"
       },
       {
         "start": "2026-11-29T19:00:00Z",
@@ -1968,7 +2382,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 47.0,
         "precip_chance_pct": 13.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.333333333333334,
+        "precip_mm": 0.0,
+        "short_text": "Partly Sunny"
       },
       {
         "start": "2026-11-29T20:00:00Z",
@@ -1982,7 +2399,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 42.0,
         "precip_chance_pct": 13.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Sunny"
       },
       {
         "start": "2026-11-29T21:00:00Z",
@@ -1996,7 +2416,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 42.0,
         "precip_chance_pct": 13.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Sunny"
       },
       {
         "start": "2026-11-29T22:00:00Z",
@@ -2010,7 +2433,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 42.0,
         "precip_chance_pct": 13.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Sunny"
       },
       {
         "start": "2026-11-29T23:00:00Z",
@@ -2024,7 +2450,10 @@
         "wind_gust_kmh": 35.188,
         "humidity_pct": 45.0,
         "precip_chance_pct": 13.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Partly Sunny"
       },
       {
         "start": "2026-11-30T00:00:00Z",
@@ -2038,7 +2467,10 @@
         "wind_gust_kmh": 18.52,
         "humidity_pct": 49.0,
         "precip_chance_pct": 18.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-30T01:00:00Z",
@@ -2052,7 +2484,10 @@
         "wind_gust_kmh": 18.52,
         "humidity_pct": 55.0,
         "precip_chance_pct": 18.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-30T02:00:00Z",
@@ -2066,7 +2501,10 @@
         "wind_gust_kmh": 18.52,
         "humidity_pct": 63.0,
         "precip_chance_pct": 18.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-30T03:00:00Z",
@@ -2080,7 +2518,10 @@
         "wind_gust_kmh": 18.52,
         "humidity_pct": 68.0,
         "precip_chance_pct": 18.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-30T04:00:00Z",
@@ -2094,7 +2535,10 @@
         "wind_gust_kmh": 18.52,
         "humidity_pct": 71.0,
         "precip_chance_pct": 18.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-30T05:00:00Z",
@@ -2108,7 +2552,10 @@
         "wind_gust_kmh": 18.52,
         "humidity_pct": 71.0,
         "precip_chance_pct": 18.0,
-        "snow_mm": 0.0
+        "snow_mm": 0.0,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.0,
+        "short_text": "Slight Chance Snow Showers"
       },
       {
         "start": "2026-11-30T06:00:00Z",
@@ -2122,7 +2569,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 74.0,
         "precip_chance_pct": 30.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-30T07:00:00Z",
@@ -2136,7 +2586,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 77.0,
         "precip_chance_pct": 30.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-30T08:00:00Z",
@@ -2150,7 +2603,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 77.0,
         "precip_chance_pct": 30.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-30T09:00:00Z",
@@ -2164,7 +2620,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 81.0,
         "precip_chance_pct": 30.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-30T10:00:00Z",
@@ -2178,7 +2637,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 84.0,
         "precip_chance_pct": 30.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -9.444444444444445,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-30T11:00:00Z",
@@ -2192,7 +2654,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 88.0,
         "precip_chance_pct": 30.0,
-        "snow_mm": 0.8466666666666667
+        "snow_mm": 0.8466666666666667,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.08466666666666667,
+        "short_text": "Chance Snow Showers"
       },
       {
         "start": "2026-11-30T12:00:00Z",
@@ -2206,7 +2671,10 @@
         "wind_gust_kmh": 16.668,
         "humidity_pct": 88.0,
         "precip_chance_pct": 40.0,
-        "snow_mm": 0.42333333333333334
+        "snow_mm": 0.42333333333333334,
+        "dew_point_c": -8.88888888888889,
+        "precip_mm": 0.042333333333333334,
+        "short_text": "Chance Snow Showers"
       }
     ]
   },
