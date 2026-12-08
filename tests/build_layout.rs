@@ -200,6 +200,223 @@ fn toolchain_names_its_version_and_components() {
     assert_eq!(names, ["clippy", "rustfmt"]);
 }
 
+/// The inline table of the dependency `name` in Cargo.toml, such as
+/// `{ version = "1.1", features = ["std"] }`.
+fn dependency(manifest: &str, name: &str) -> String {
+    let section = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .expect("Cargo.toml has no [dependencies]");
+    let section = section.split("\n[").next().unwrap();
+    toml_string(section, name).unwrap_or_else(|| panic!("Cargo.toml does not ask for {name}"))
+}
+
+/// The value of `key = ...` inside an inline table, up to the next comma or
+/// the end of a list. The key must follow a space, so that `features` does
+/// not find the end of `default-features`.
+fn table_value(table: &str, key: &str) -> Option<String> {
+    let start = table.find(&format!(" {key} = "))? + key.len() + 4;
+    let rest = &table[start..];
+    let end = if rest.starts_with('[') {
+        rest.find(']')? + 1
+    } else {
+        rest.find([',', '}']).unwrap_or(rest.len())
+    };
+    Some(rest[..end].trim().trim_matches('"').to_string())
+}
+
+/// The names in the `features` list of an inline table, sorted.
+fn table_features(table: &str) -> Vec<String> {
+    let list = table_value(table, "features").unwrap_or_default();
+    let mut names: Vec<String> = list
+        .trim_matches(|c| c == '[' || c == ']')
+        .split(',')
+        .map(|name| name.trim().trim_matches('"').to_string())
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+// The two crates raised to a new major version keep the features they had,
+// and TLS is built on ring: ureq loses its default features, whose TLS
+// feature would build aws-lc-rs and its C library, and asks for no provider
+// of its own, while rustls is asked for directly with ring and with none
+// of the features that bring aws-lc-rs back.
+#[test]
+fn crates_ask_for_their_versions_and_tls_on_ring() {
+    let manifest = read("Cargo.toml");
+    for (name, version, features) in [
+        ("ashpd", "0.14", &["open_uri", "tokio"][..]),
+        (
+            "jiff",
+            "1.1",
+            &["std", "tz-system", "tzdb-bundle-always"][..],
+        ),
+    ] {
+        let table = dependency(&manifest, name);
+        assert_eq!(table_value(&table, "version").as_deref(), Some(version));
+        assert_eq!(
+            table_value(&table, "default-features").as_deref(),
+            Some("false"),
+            "{name} keeps its default features"
+        );
+        assert_eq!(table_features(&table), features, "{name}");
+    }
+
+    let ureq = dependency(&manifest, "ureq");
+    assert_eq!(
+        table_value(&ureq, "default-features").as_deref(),
+        Some("false")
+    );
+    let features = table_features(&ureq);
+    assert!(features.iter().any(|name| name == "rustls-no-provider"));
+    assert!(
+        !features.iter().any(|name| name == "rustls"),
+        "ureq turns on its TLS feature with its own provider"
+    );
+
+    let rustls = dependency(&manifest, "rustls");
+    assert_eq!(table_value(&rustls, "version").as_deref(), Some("0.23"));
+    assert_eq!(
+        table_value(&rustls, "default-features").as_deref(),
+        Some("false"),
+        "rustls keeps its default features, which build aws-lc-rs"
+    );
+    let features = table_features(&rustls);
+    assert!(features.iter().any(|name| name == "ring"));
+    for refused in ["aws_lc_rs", "aws-lc-rs", "fips"] {
+        assert!(
+            !features.iter().any(|name| name == refused),
+            "rustls has the feature {refused}"
+        );
+    }
+}
+
+// The packages that the binary is built from, as cargo lists them for the
+// target of the bundle, hold ring and neither crate of AWS-LC, whose C build
+// the bundle's build has never run.
+#[test]
+fn shipped_tree_holds_ring_and_no_aws_lc() {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let output = Command::new(cargo)
+        .args([
+            "tree",
+            "--locked",
+            "--offline",
+            "--edges",
+            "normal,build",
+            "--target",
+            "x86_64-unknown-linux-gnu",
+            "--prefix",
+            "none",
+            "--format",
+            "{p}",
+        ])
+        .current_dir(ROOT)
+        .output()
+        .expect("cannot run cargo tree");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    let names: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    assert!(names.contains(&"ring"), "the tree has no ring");
+    for refused in ["aws-lc-rs", "aws-lc-sys"] {
+        assert!(!names.contains(&refused), "the tree has {refused}");
+    }
+}
+
+/// The rows of the package table of THIRD-PARTY.md: name, version, licence
+/// and source.
+fn notice_rows(notices: &str) -> Vec<Vec<&str>> {
+    notices
+        .split("\n## ")
+        .next()
+        .unwrap()
+        .lines()
+        .filter(|line| line.starts_with("| ") && !line.starts_with("| Package |"))
+        .filter(|line| !line.starts_with("| ---"))
+        .map(|line| {
+            line.trim_matches('|')
+                .split(" | ")
+                .map(str::trim)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The version of each locked package named `name`.
+fn lock_versions(lock: &str, name: &str) -> Vec<String> {
+    lock_packages(lock, name)
+        .iter()
+        .filter_map(|block| toml_string(block, "version"))
+        .collect()
+}
+
+// The committed notices are those of the current lock: libcosmic at its
+// pinned commit, and ring, rustls, ureq and jiff each at its locked version,
+// with no crate of AWS-LC and not the settings daemon's crate, which is
+// locked but never built. Both copies are the same and end with the credit
+// of the weather data and the kept legal code of its licence. Notices left
+// from an older lock would name other versions and fail here.
+#[test]
+fn committed_notices_follow_the_lock_and_end_with_the_data_credit() {
+    let notices = read("THIRD-PARTY.md");
+    assert!(
+        read("THIRD-PARTY-NOTICES") == notices,
+        "THIRD-PARTY-NOTICES is not the same as THIRD-PARTY.md"
+    );
+    let rows = notice_rows(&notices);
+    let row = |name: &str| rows.iter().filter(|row| row[0] == name).collect::<Vec<_>>();
+
+    let libcosmic = row("libcosmic");
+    assert_eq!(libcosmic.len(), 1);
+    assert_eq!(
+        libcosmic[0][3],
+        format!("https://github.com/pop-os/libcosmic at {LIBCOSMIC_COMMIT}")
+    );
+    let lock = read("Cargo.lock");
+    for name in ["ring", "rustls", "ureq", "jiff"] {
+        let mut written: Vec<String> = row(name).iter().map(|row| row[1].to_string()).collect();
+        written.sort_unstable();
+        let mut locked = lock_versions(&lock, name);
+        locked.sort_unstable();
+        assert!(!written.is_empty(), "the notices do not name {name}");
+        assert!(
+            written.iter().all(|version| locked.contains(version)),
+            "the notices name {name} {written:?}, the lock {locked:?}"
+        );
+    }
+    let jiff = row("jiff");
+    assert!(
+        jiff.iter().any(|row| row[1].starts_with("1.")),
+        "the notices name no jiff 1"
+    );
+    for absent in ["aws-lc-rs", "aws-lc-sys", "cosmic-settings-config"] {
+        assert!(row(absent).is_empty(), "the notices name {absent}");
+    }
+
+    let legal_code =
+        std::fs::read_to_string(Path::new(ROOT).join("tools/licence-texts/CC-BY-4.0.txt"))
+            .expect("cannot read the kept legal code");
+    assert!(notices.ends_with(&legal_code));
+    assert_eq!(notices.matches("\n## Data\n").count(), 1);
+    let data = notices.find("\n## Data\n").unwrap();
+    assert!(notices.find("\n## Licence texts\n").unwrap() < data);
+    let section = &notices[data..notices.len() - legal_code.len()];
+    assert!(
+        section.contains("Sundog converts the\nunits of the values and rounds them."),
+        "{section}"
+    );
+    assert!(section.ends_with("The text of the licence CC BY 4.0 follows.\n\n"));
+}
+
 // The desktop entry holds exactly the keys that make COSMIC Settings list
 // the applet under the name Sundog with its own icon, and the panel start
 // it, and nothing else, such as the key that would hand the applet the

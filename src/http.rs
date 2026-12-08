@@ -273,6 +273,39 @@ mod tests {
         assert_client_settings(transport.agent().config());
     }
 
+    // The client of the real transport carries its own crypto provider, with
+    // the cipher suites and key exchanges of ring's default provider, while
+    // no provider is installed for the whole process. So a secure request
+    // never depends on which code ran first, and nothing falls back to
+    // another crypto library.
+    #[test]
+    fn the_real_client_carries_rings_provider_and_the_process_has_none() {
+        let transport = RealTransport::new();
+        let agent = transport.agent();
+        let provider = agent
+            .config()
+            .tls_config()
+            .unversioned_rustls_crypto_provider()
+            .as_ref()
+            .expect("the client sets no crypto provider");
+        let ring = ring_provider();
+        let suites = |provider: &rustls::crypto::CryptoProvider| {
+            let suites = provider.cipher_suites.iter().map(|suite| suite.suite());
+            suites.collect::<Vec<_>>()
+        };
+        let groups = |provider: &rustls::crypto::CryptoProvider| {
+            let groups = provider.kx_groups.iter().map(|group| group.name());
+            groups.collect::<Vec<_>>()
+        };
+        assert!(!suites(provider).is_empty());
+        assert_eq!(suites(provider), suites(&ring));
+        assert_eq!(groups(provider), groups(&ring));
+        assert!(
+            rustls::crypto::CryptoProvider::get_default().is_none(),
+            "a crypto provider is installed for the process"
+        );
+    }
+
     /// Fails unless a client has each setting that `client_config` gives.
     fn assert_client_settings(config: &Config) {
         assert_eq!(config.max_redirects(), 0);
