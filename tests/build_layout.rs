@@ -822,3 +822,49 @@ fn ci_runs_make_check_with_only_the_checkout_and_cache_actions() {
         ["push", "workflow_dispatch"]
     );
 }
+
+/// Adds every Rust file under `folder` to `files`.
+fn rust_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+// The tests run as a user, as root in the CI container and as root of a
+// user namespace in the offline release build, and each run must prove the
+// same. So no Rust file of the sources or the tests asks for the user ID,
+// calls the old helper with which three tests returned early as root, or
+// prints a line that starts with the word skipped. A test that needs a
+// refused write uses the read-only folder guard of the test helpers, which
+// refuses it for root too.
+#[test]
+fn no_test_skips_itself_by_the_account_that_runs_it() {
+    // Joined at run time, so that this file does not hold the words it
+    // looks for and can be checked with the others.
+    let words = [
+        ["read_only_folders_", "refuse_writes"].concat(),
+        ["get", "euid"].concat(),
+        ["get", "uid"].concat(),
+        ["\"skip", "ped"].concat(),
+        ["\\nskip", "ped"].concat(),
+    ];
+    let mut files = Vec::new();
+    rust_files(&Path::new(ROOT).join("src"), &mut files);
+    rust_files(&Path::new(ROOT).join("tests"), &mut files);
+    assert!(files.iter().any(|file| file.ends_with("src/testing.rs")));
+    let mut found = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        for (number, line) in text.lines().enumerate() {
+            for word in words.iter().filter(|word| line.contains(word.as_str())) {
+                found.push(format!("{}:{}: {word}", file.display(), number + 1));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
