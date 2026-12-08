@@ -842,3 +842,349 @@ fn a_computed_page_with_no_opening_changes_nothing() {
         assert_eq!(popup, state);
     }
 }
+
+/// The start of the hour `index` of the strip of `hours`.
+fn hour(index: i64) -> Time {
+    Time::from_unix(1_795_485_600 + index * 3600)
+}
+
+/// A strip of the four hours from 0 to 3.
+fn hours() -> Vec<Time> {
+    (0..4).map(hour).collect()
+}
+
+fn with(day: PressedDay, hour: Option<Time>) -> Selection {
+    Selection { day, hour }
+}
+
+const HOUR_INTO_VIEW: DayScrolls = DayScrolls {
+    strip: None,
+    body: Some(BodyScroll::HourIntoView),
+};
+
+// Each event, from a state with and without a selected hour, with the row
+// of five days and a strip of four hours, gives the next day, the next
+// hour and the scrolls of the table of the pressed day. A press on a
+// column selects, moves or closes the hour and keeps the day; a press on a
+// day of the row, `Back to now` and a day dropped by a computation close
+// the hour; a press outside the row, a computation that keeps the day and
+// a return to the page keep it, the computation only while the strip
+// still has its column. Only opening or moving the hour's text moves the
+// body, down into view, and a close or a computation moves nothing.
+#[test]
+fn each_event_gives_the_next_day_and_hour_and_their_scrolls() {
+    use DayEvent::{
+        BackToNow, ColumnPressed as Press, HourClosed, HourPressed, PageReturned, RowComputed,
+    };
+    use PressedDay::{Day, NoDay};
+    let row = five_days();
+    let strip = hours();
+    let short: Vec<Time> = strip[1..].to_vec();
+    let (words, plain, gone) = (date(24), date(25), date(30));
+    let (t, u, away) = (Some(hour(0)), Some(hour(1)), hour(9));
+    let cases: Vec<(Selection, DayEvent, &[Time], Selection, DayScrolls)> = vec![
+        // Selecting, moving and closing the hour, with no day and a day.
+        (
+            with(NoDay, None),
+            HourPressed(hour(0)),
+            &strip,
+            with(NoDay, t),
+            HOUR_INTO_VIEW,
+        ),
+        (
+            with(NoDay, t),
+            HourPressed(hour(0)),
+            &strip,
+            with(NoDay, None),
+            NO_SCROLL,
+        ),
+        (
+            with(NoDay, t),
+            HourPressed(hour(1)),
+            &strip,
+            with(NoDay, u),
+            HOUR_INTO_VIEW,
+        ),
+        (
+            with(Day(words), None),
+            HourPressed(hour(0)),
+            &strip,
+            with(Day(words), t),
+            HOUR_INTO_VIEW,
+        ),
+        (
+            with(Day(words), t),
+            HourPressed(hour(0)),
+            &strip,
+            with(Day(words), None),
+            NO_SCROLL,
+        ),
+        (
+            with(Day(words), t),
+            HourPressed(hour(1)),
+            &strip,
+            with(Day(words), u),
+            HOUR_INTO_VIEW,
+        ),
+        // A column that the strip no longer has changes nothing.
+        (
+            with(NoDay, None),
+            HourPressed(away),
+            &strip,
+            with(NoDay, None),
+            NO_SCROLL,
+        ),
+        (
+            with(Day(words), t),
+            HourPressed(away),
+            &strip,
+            with(Day(words), t),
+            NO_SCROLL,
+        ),
+        // Escape closes the hour and keeps the day, and with no hour
+        // changes nothing.
+        (
+            with(NoDay, t),
+            HourClosed,
+            &strip,
+            with(NoDay, None),
+            NO_SCROLL,
+        ),
+        (
+            with(Day(words), t),
+            HourClosed,
+            &strip,
+            with(Day(words), None),
+            NO_SCROLL,
+        ),
+        (
+            with(NoDay, None),
+            HourClosed,
+            &strip,
+            with(NoDay, None),
+            NO_SCROLL,
+        ),
+        (
+            with(Day(plain), None),
+            HourClosed,
+            &strip,
+            with(Day(plain), None),
+            NO_SCROLL,
+        ),
+        // A press on a day of the row, the pressed day included, closes
+        // the hour; a press outside the row keeps it.
+        (
+            with(NoDay, t),
+            Press(words),
+            &strip,
+            with(Day(words), None),
+            to_day(true),
+        ),
+        (
+            with(NoDay, t),
+            Press(plain),
+            &strip,
+            with(Day(plain), None),
+            to_day(false),
+        ),
+        (
+            with(Day(words), t),
+            Press(words),
+            &strip,
+            with(NoDay, None),
+            TO_LEFT_END,
+        ),
+        (
+            with(Day(words), t),
+            Press(plain),
+            &strip,
+            with(Day(plain), None),
+            to_day(false),
+        ),
+        (
+            with(Day(plain), t),
+            Press(words),
+            &strip,
+            with(Day(words), None),
+            to_day(true),
+        ),
+        (
+            with(NoDay, t),
+            Press(gone),
+            &strip,
+            with(NoDay, t),
+            NO_SCROLL,
+        ),
+        (
+            with(Day(words), t),
+            Press(gone),
+            &strip,
+            with(Day(words), t),
+            NO_SCROLL,
+        ),
+        // `Back to now` closes the hour, with a day and with none.
+        (
+            with(Day(words), t),
+            BackToNow,
+            &strip,
+            with(NoDay, None),
+            TO_LEFT_END,
+        ),
+        (
+            with(NoDay, t),
+            BackToNow,
+            &strip,
+            with(NoDay, None),
+            TO_LEFT_END,
+        ),
+        // A computation keeps the hour while the strip has it.
+        (
+            with(Day(words), t),
+            RowComputed,
+            &strip,
+            with(Day(words), t),
+            NO_SCROLL,
+        ),
+        (
+            with(NoDay, t),
+            RowComputed,
+            &strip,
+            with(NoDay, t),
+            NO_SCROLL,
+        ),
+        (
+            with(Day(words), t),
+            RowComputed,
+            &short,
+            with(Day(words), None),
+            NO_SCROLL,
+        ),
+        (
+            with(NoDay, t),
+            RowComputed,
+            &short,
+            with(NoDay, None),
+            NO_SCROLL,
+        ),
+        (
+            with(Day(gone), t),
+            RowComputed,
+            &strip,
+            with(NoDay, None),
+            TO_LEFT_END,
+        ),
+        // The return to the page keeps the hour.
+        (
+            with(Day(words), t),
+            PageReturned,
+            &strip,
+            with(Day(words), t),
+            RETURN_TO_DAY,
+        ),
+        (
+            with(NoDay, t),
+            PageReturned,
+            &strip,
+            with(NoDay, t),
+            RETURN_WITH_NO_DAY,
+        ),
+    ];
+    for (state, event, strip, next, scrolls) in cases {
+        assert_eq!(
+            state.step(event, &row, strip),
+            (next, scrolls),
+            "{state:?} {event:?}"
+        );
+    }
+}
+
+// A computation, from every state with and without an hour, against
+// strips that hold the hour, another hour or none, never selects an hour,
+// never moves the selection to another hour, and moves neither the strip
+// nor the body unless it drops the day.
+#[test]
+fn a_computation_never_selects_or_moves_an_hour() {
+    let row = five_days();
+    let strips = [hours(), vec![hour(1)], Vec::new()];
+    for day in every_state() {
+        for selected in [None, Some(hour(0))] {
+            for strip in &strips {
+                let state = with(day, selected);
+                let (next, scrolls) = state.step(DayEvent::RowComputed, &row, strip);
+                assert!(next.hour.is_none() || next.hour == selected, "{state:?}");
+                assert_eq!(scrolls.body, None, "{state:?}");
+                if next.day == day {
+                    assert_eq!(scrolls, NO_SCROLL, "{state:?}");
+                }
+            }
+        }
+    }
+}
+
+// In an open popup on the forecast page with an hour selected and the
+// note open, the first Escape closes the note alone; the second closes
+// the hour and keeps the day and the popup; the third closes the popup.
+// On the settings page with an hour kept, Escape closes the popup at once.
+// A popup opened after that has no hour.
+#[test]
+fn escape_closes_the_note_then_the_hour_then_the_popup() {
+    let mut popup = open_popup();
+    let id = surface_of(&popup).id;
+    opening(&mut popup).pressed_day = PressedDay::Day(date(24));
+    opening(&mut popup).hour = Some(hour(2));
+    popup.step(PopupEvent::Act(PageAct::MarkPressed));
+    assert!(opening(&mut popup).note.is_open());
+
+    popup.step(PopupEvent::Escape(id));
+    let open = opening(&mut popup);
+    assert!(!open.note.is_open());
+    assert_eq!(open.hour, Some(hour(2)));
+
+    popup.step(PopupEvent::Escape(id));
+    let open = opening(&mut popup);
+    assert_eq!(open.hour, None);
+    assert_eq!(open.pressed_day, PressedDay::Day(date(24)));
+
+    popup.step(PopupEvent::Escape(id));
+    assert!(popup.opening().is_none());
+
+    let mut popup = open_popup();
+    let id = surface_of(&popup).id;
+    assert_eq!(opening(&mut popup).hour, None);
+    opening(&mut popup).hour = Some(hour(2));
+    popup.step(PopupEvent::PageChosen(Page::Settings));
+    assert_eq!(opening(&mut popup).hour, Some(hour(2)));
+    popup.step(PopupEvent::Escape(id));
+    assert!(popup.opening().is_none());
+    popup.step(PopupEvent::ButtonPressed);
+    assert_eq!(opening(&mut popup).hour, None);
+}
+
+// A press on a column of the strip that reaches the popup while the
+// settings page is shown selects no hour, closes none, and leaves the
+// body's offset; back on the forecast page the same press selects it.
+#[test]
+fn a_press_on_a_column_while_the_settings_page_is_shown_changes_nothing() {
+    let page = super::tests::denver_page();
+    let start = page.hourly[3].start;
+    for selected in [None, Some(start)] {
+        let mut popup = open_popup();
+        let open = opening(&mut popup);
+        open.forecast = Some(page.clone());
+        open.hour = selected;
+        open.body_offset = 120.0;
+        popup.step(PopupEvent::PageChosen(Page::Settings));
+        let before = popup.clone();
+        popup.step(PopupEvent::Act(PageAct::HourPressed(start)));
+        assert_eq!(popup, before, "{selected:?}");
+        assert_eq!(opening(&mut popup).body_offset, 120.0);
+        popup.step(PopupEvent::PageChosen(Page::Forecast));
+        popup.step(PopupEvent::Act(PageAct::HourPressed(start)));
+        let expected = if selected.is_some() {
+            None
+        } else {
+            Some(start)
+        };
+        assert_eq!(opening(&mut popup).hour, expected, "{selected:?}");
+    }
+}

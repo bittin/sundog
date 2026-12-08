@@ -380,3 +380,94 @@ fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
     ))));
     assert_eq!(size.height, 816.0);
 }
+
+/// Gives the keyboard focus to the first widget that can take it, as Tab
+/// does from nothing focused, and takes it from every other.
+struct FocusFirst(bool);
+
+impl cosmic::iced::core::widget::Operation for FocusFirst {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn cosmic::iced::core::widget::Operation),
+    ) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&cosmic::iced::core::widget::Id>,
+        _bounds: cosmic::iced::Rectangle,
+        state: &mut dyn cosmic::iced::core::widget::operation::Focusable,
+    ) {
+        if self.0 {
+            state.unfocus();
+        } else {
+            state.focus();
+            self.0 = true;
+        }
+    }
+}
+
+/// The messages that the key `key` pressed once sends from `ui`.
+fn key_on(
+    ui: &mut cosmic::iced::runtime::user_interface::UserInterface<
+        '_,
+        Message,
+        cosmic::Theme,
+        cosmic::Renderer,
+    >,
+    renderer: &mut cosmic::Renderer,
+    key: cosmic::iced::keyboard::Key,
+) -> Vec<Message> {
+    use cosmic::iced::keyboard::{self, key};
+    let event = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::default(),
+        text: None,
+        repeat: false,
+    });
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[event],
+        cosmic::iced::mouse::Cursor::Unavailable,
+        renderer,
+        &mut cosmic::iced::core::clipboard::Null,
+        &mut messages,
+    );
+    messages
+}
+
+// A keyboard user presses Space with no column focused, which sends
+// nothing; then moves the focus to the first column of the strip, as Tab
+// does, and presses Enter and then Space. Each of the two sends that
+// column's hour, as a press of the pointer does.
+#[test]
+fn enter_and_space_on_the_focused_column_send_its_hour() {
+    use cosmic::iced::keyboard::{Key, key::Named};
+    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+    let shown = denver_page();
+    assert!(!shown.hours_back);
+    let mut renderer =
+        cosmic::Renderer::new(cosmic::iced::Font::default(), cosmic::iced::Pixels(14.0));
+    let mut ui = UserInterface::build(
+        hours_card(&shown),
+        card_room(),
+        Cache::default(),
+        &mut renderer,
+    );
+    let space = Key::Character(" ".into());
+    assert!(key_on(&mut ui, &mut renderer, space.clone()).is_empty());
+    ui.operate(&renderer, &mut FocusFirst(false));
+    let first = Message::HourPressed(shown.hourly[0].start);
+    for key in [Key::Named(Named::Enter), space] {
+        let sent = key_on(&mut ui, &mut renderer, key.clone());
+        assert_eq!(
+            sent.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>(),
+            [format!("{first:?}")],
+            "{key:?}"
+        );
+    }
+}
