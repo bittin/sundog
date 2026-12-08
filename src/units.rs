@@ -98,6 +98,28 @@ pub fn snow_text(mm: f64, unit: Unit) -> String {
     }
 }
 
+/// Rounds to two decimals, half away from zero on the value times a
+/// hundred, and writes it with no sign for zero (`0.00`, never `-0.00`).
+fn two_decimals(value: f64) -> String {
+    let hundredths = (value * 100.0).round() as i64;
+    let sign = if hundredths < 0 { "-" } else { "" };
+    let magnitude = hundredths.unsigned_abs();
+    format!("{sign}{}.{:02}", magnitude / 100, magnitude % 100)
+}
+
+/// The text of a liquid amount of the model, such as the rain of one hour,
+/// in mm, in the user's unit: `0.02 in` or `0.5 mm`. Inches take two
+/// decimals because the rain of one hour is mostly under a tenth of an
+/// inch, which one decimal would show as no rain at all. With Celsius the
+/// amount stays in millimetres, the unit in which forecasts give rain,
+/// unlike snow, which is given in centimetres.
+pub fn liquid_text(mm: f64, unit: Unit) -> String {
+    match unit {
+        Unit::Celsius => format!("{} mm", one_decimal(mm)),
+        Unit::Fahrenheit => format!("{} in", two_decimals(mm_to_in(mm))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

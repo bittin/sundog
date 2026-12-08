@@ -13,8 +13,9 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 /// Each file that defines a state, with the state it must define, so that
 /// the test cannot pass on a file the state has moved out of.
-const STATE_FILES: [(&str, &str); 4] = [
+const STATE_FILES: [(&str, &str); 5] = [
     ("src/popup.rs", "pub struct ForecastView {"),
+    ("src/hour_text.rs", "pub struct HourText {"),
     ("src/settings.rs", "pub struct SettingsView {"),
     ("src/about.rs", "pub struct AboutView {"),
     ("src/places.rs", "pub struct Row {"),
@@ -23,9 +24,10 @@ const STATE_FILES: [(&str, &str); 4] = [
 /// What the code of a file names when it uses the toolkit.
 const TOOLKIT: [&str; 3] = ["cosmic::", "cosmic_config", "iced"];
 
-// The files of the forecast, settings and About states, and of the rows of
-// My places, each define their state and name neither libcosmic nor iced
-// in any line of code; comments may still speak of them.
+// The files of the forecast, settings and About states, of the card of a
+// selected hour, and of the rows of My places, each define their state and
+// name neither libcosmic nor iced in any line of code; comments may still
+// speak of them.
 #[test]
 fn the_view_states_use_no_type_of_the_toolkit() {
     for (file, state) in STATE_FILES {

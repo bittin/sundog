@@ -11,6 +11,7 @@ mod config;
 mod data_tests;
 mod disk_cache;
 mod geocoder;
+mod hour_text;
 mod http;
 mod icons;
 #[cfg(test)]

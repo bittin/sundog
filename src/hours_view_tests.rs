@@ -8,8 +8,8 @@
 //! pressed in turn.
 
 use super::tests::{
-    FORECAST_CASES, date_of, each_forecast_case, each_press, model_of, page_of,
-    whole_page_differences,
+    FORECAST_CASES, date_of, each_forecast_case, each_press, model_of, page_of, page_with,
+    whole_page_differences, without_hour_fields,
 };
 use super::*;
 use crate::provider::sample_model;
@@ -46,7 +46,7 @@ fn differences_in(
     expected: &Value,
     name: &str,
 ) -> Vec<String> {
-    let page = to_json(view);
+    let page = without_hour_fields(view);
     let mut out = Vec::new();
     for field in fields {
         crate::testing::differences(
@@ -317,6 +317,7 @@ fn a_date_outside_the_row_is_no_pressed_day() {
         coordinates: None,
         expansions: Expansions {
             pressed: Some(date_of("2026-11-24")),
+            hour: None,
         },
         alert_source: &NO_ALERT_SOURCE,
         forecast_provider: None,
@@ -371,6 +372,7 @@ fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
         coordinates: None,
         expansions: Expansions {
             pressed: Some(first),
+            hour: None,
         },
         alert_source: &NO_ALERT_SOURCE,
         forecast_provider: None,
@@ -401,6 +403,73 @@ fn the_title_of_a_pressed_day_is_its_date_in_full() {
         ("2028-02-29", "Tuesday, February 29"),
     ] {
         assert_eq!(long_date(date_of(date)), title);
+    }
+}
+
+// With Denver's forecast in the evening, in both units, selecting each
+// hour of the expected texts of an hour in turn: exactly the 24 hours of
+// the strip give the card of the hour, one for each column, with that
+// start, the index of its column, and the expected title and text; only
+// that column is selected; every column has the expected name and
+// tooltip; and apart from those fields the strip and the rest of the page
+// are the expected page with no hour selected. An hour outside the strip
+// gives no card and selects no column.
+#[test]
+fn selecting_each_hour_gives_its_card_and_selects_only_its_column() {
+    let texts = crate::testing::read_tsv("expected/forecast/hour-text.tsv");
+    for unit in ["fahrenheit", "celsius"] {
+        let name = format!("denver-{unit}");
+        let file = file_of(&name);
+        // The recorded Denver forecast of the first provider: the rows of
+        // the case `denver` that are not of the other provider, `om`.
+        let rows: Vec<_> = texts
+            .iter()
+            .filter(|row| row["case"] == "denver" && row["source"] != "om" && row["unit"] == unit)
+            .collect();
+        let mut starts = vec![None; 24];
+        let mut cards = 0;
+        for row in &rows {
+            let start = time_of(&row["start"]);
+            let view = page_with(
+                &file,
+                Expansions {
+                    pressed: None,
+                    hour: Some(start),
+                },
+            );
+            let selected: Vec<usize> = (0..view.hourly.len())
+                .filter(|&i| view.hourly[i].selected)
+                .collect();
+            let Some(card) = &view.hour_text else {
+                assert!(selected.is_empty(), "{name} {start}");
+                continue;
+            };
+            cards += 1;
+            assert_eq!(card.start, start, "{name}");
+            assert_eq!(selected, [card.under], "{name} {start}");
+            assert_eq!(card.title, row["title"], "{name} {start}");
+            assert_eq!(card.text, row["text"], "{name} {start}");
+            assert_eq!(view.hourly[card.under].name, row["name"], "{name}");
+            assert_eq!(view.hourly[card.under].tooltip, row["tooltip"], "{name}");
+            assert_eq!(starts[card.under].replace(start), None, "{name}");
+            let mut plain = view.clone();
+            plain.hour_text = None;
+            plain.hourly[card.under].selected = false;
+            let out = whole_page_differences(&plain, &file["view"]);
+            assert!(out.is_empty(), "{name} {start}: {out:?}");
+        }
+        assert_eq!(cards, 24, "{name}");
+        // Each column's name and tooltip are those of its own hour, also on
+        // the page with no hour selected.
+        let view = page_of(&file, None);
+        assert_eq!(view.hour_text, None);
+        for (column, start) in view.hourly.iter().zip(&starts) {
+            let start = start.unwrap().to_string();
+            let row = rows.iter().find(|row| row["start"] == start).unwrap();
+            assert!(!column.selected, "{name}");
+            assert_eq!(column.name, row["name"], "{name} {start}");
+            assert_eq!(column.tooltip, row["tooltip"], "{name} {start}");
+        }
     }
 }
 

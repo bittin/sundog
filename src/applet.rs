@@ -2185,6 +2185,7 @@ impl Sundog {
             coordinates: state.place,
             expansions: popup::Expansions {
                 pressed: open.pressed_day.date(),
+                hour: None,
             },
             alert_source: &self.refresh.alert_source(),
             // A change of the place or of its provider drops the model at

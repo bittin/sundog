@@ -16,6 +16,7 @@ use jiff::Timestamp;
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 use serde::Serialize;
 
+use crate::hour_text::{self, HourText};
 use crate::icons;
 use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{
@@ -242,6 +243,10 @@ pub struct Expansions {
     /// in place of the next 24 hours. It is drawn as given: the applet
     /// keeps only a date that the row shows, through `PressedDay::step`.
     pub pressed: Option<Date>,
+    /// The start of the selected hour of the hours card, whose text the
+    /// page shows under the card. The page shows it only while the strip
+    /// has a column of that start, so a stale start shows nothing.
+    pub hour: Option<Time>,
 }
 
 /// The pressed day of the open popup, as the user left it: no day, or the
@@ -451,6 +456,9 @@ pub struct ForecastView {
     pub hourly: Vec<HourView>,
     /// With a forecast that has no hour to show, the note that says so.
     pub hourly_note: Option<&'static str>,
+    /// The card of the selected hour under the hours card, or none when no
+    /// hour is selected or the strip no longer shows the selected one.
+    pub hour_text: Option<HourText>,
     /// The columns of the row of the days ahead, tomorrow first.
     pub daily: Vec<DayView>,
     /// The text part under the row: the forecast's words for the pressed
@@ -490,6 +498,15 @@ pub struct HourView {
     pub temperature: String,
     /// The chance of precipitation, or none when it is 0 or unknown.
     pub precipitation: Option<String>,
+    /// Whether this is the column of the selected hour.
+    pub selected: bool,
+    /// What a screen reader says for the column, such as `Tuesday, 10 AM,
+    /// 36°F, 16% chance of precipitation`, since its short time and bare
+    /// degrees say little when heard alone.
+    pub name: String,
+    /// The words of the column's tooltip: the forecast's short words for
+    /// the hour.
+    pub tooltip: String,
 }
 
 /// One column of the row of the days ahead, its parts from top to bottom.
@@ -734,6 +751,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 hours_open_at: hours.open_at,
                 hourly_note: hours.columns.is_empty().then_some(NO_HOURLY),
                 hourly: hours.columns,
+                hour_text: hours.hour_text,
                 daily_note: days.is_empty().then_some(NO_DAILY),
                 daily,
                 daily_text,
@@ -753,6 +771,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             hours_open_at: 0,
             hourly: Vec::new(),
             hourly_note: None,
+            hour_text: None,
             daily: Vec::new(),
             daily_text: None,
             daily_note: None,
@@ -1106,11 +1125,13 @@ fn clock_24(time: Time, zone: &TimeZone) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
-/// The contents of the hours card apart from its note.
+/// The contents of the hours card apart from its note, with the card of
+/// the selected hour under it.
 struct HoursCard {
     title: String,
     open_at: usize,
     columns: Vec<HourView>,
+    hour_text: Option<HourText>,
 }
 
 /// The hours card: with no day pressed the next 24 hours under their own
@@ -1118,10 +1139,12 @@ struct HoursCard {
 /// hours under its date, opened at its morning.
 fn hours_card(model: &Forecast, inputs: &Inputs, pressed: Option<Date>) -> HoursCard {
     let Some(date) = pressed else {
+        let hours = hourly_columns(model, inputs);
         return HoursCard {
             title: HOURS_TITLE.to_owned(),
             open_at: 0,
-            columns: hourly_columns(model, inputs),
+            columns: hour_views(&hours, inputs),
+            hour_text: selected_hour(&hours, inputs),
         };
     };
     // The date of an hour is its date where the place is: by the UTC date,
@@ -1142,11 +1165,30 @@ fn hours_card(model: &Forecast, inputs: &Inputs, pressed: Option<Date>) -> Hours
     HoursCard {
         title: long_date(date),
         open_at,
-        columns: hours
-            .into_iter()
-            .map(|entry| hour_view(entry, inputs))
-            .collect(),
+        columns: hour_views(&hours, inputs),
+        hour_text: selected_hour(&hours, inputs),
     }
+}
+
+/// The columns of the strip for the hours `hours`, in their order.
+fn hour_views(hours: &[&HourlyEntry], inputs: &Inputs) -> Vec<HourView> {
+    hours.iter().map(|entry| hour_view(entry, inputs)).collect()
+}
+
+/// The card of the selected hour, when the strip of `hours` has a column
+/// of its start. A selected hour that the strip no longer shows, because
+/// it ended or a new forecast lacks it, gives no card rather than the text
+/// of an hour the user cannot see.
+fn selected_hour(hours: &[&HourlyEntry], inputs: &Inputs) -> Option<HourText> {
+    let start = inputs.expansions.hour?;
+    let under = hours.iter().position(|entry| entry.start == start)?;
+    let entry = hours[under];
+    Some(HourText {
+        start,
+        under,
+        title: hour_text::title(start, inputs.zone, inputs.clock),
+        text: hour_text::text(entry, inputs.unit, inputs.decimal_mark),
+    })
 }
 
 /// The hour of the day at which the strip of a pressed day opens, so that
@@ -1164,11 +1206,11 @@ pub fn long_date(date: Date) -> String {
     )
 }
 
-/// The columns of the strip of the hours ahead: the first hours, in time
+/// The hours of the strip of the hours ahead: the first hours, in time
 /// order, that have not ended at now. Hours that ended are left out, so
 /// that a forecast kept from long ago shows fewer columns rather than stale
 /// ones.
-fn hourly_columns(model: &Forecast, inputs: &Inputs) -> Vec<HourView> {
+fn hourly_columns<'a>(model: &'a Forecast, inputs: &Inputs) -> Vec<&'a HourlyEntry> {
     let mut ahead: Vec<&HourlyEntry> = model
         .hourly
         .entries
@@ -1178,9 +1220,6 @@ fn hourly_columns(model: &Forecast, inputs: &Inputs) -> Vec<HourView> {
     ahead.sort_by_key(|entry| entry.start);
     ahead.truncate(HOURLY_COLUMNS);
     ahead
-        .into_iter()
-        .map(|entry| hour_view(entry, inputs))
-        .collect()
 }
 
 /// One column of the strip. The values are the hour's own, not those of the
@@ -1205,6 +1244,9 @@ fn hour_view(entry: &HourlyEntry, inputs: &Inputs) -> HourView {
         icon: icons::entry(entry.condition, entry.is_day),
         temperature: degrees(entry.temperature_c, inputs.unit),
         precipitation: chance(entry.precip_chance_pct),
+        selected: inputs.expansions.hour == Some(entry.start),
+        name: hour_text::name(entry, inputs.zone, inputs.clock, inputs.unit),
+        tooltip: hour_text::tooltip(entry),
     }
 }
 
@@ -1796,6 +1838,18 @@ mod tests {
     /// The forecast page of the inputs of the expected forecast file
     /// `file`, with the day `pressed` pressed.
     pub(super) fn page_of(file: &Value, pressed: Option<Date>) -> ForecastView {
+        page_with(
+            file,
+            Expansions {
+                pressed,
+                hour: None,
+            },
+        )
+    }
+
+    /// The forecast page of the inputs of the expected forecast file
+    /// `file`, with what `expansions` opens on it.
+    pub(super) fn page_with(file: &Value, expansions: Expansions) -> ForecastView {
         let input = &file["input"];
         let model = input["model"].as_str().map(model_of);
         let error = error_of(&input["last_error"]);
@@ -1827,7 +1881,7 @@ mod tests {
                 input["latitude"].as_f64().unwrap(),
                 input["longitude"].as_f64().unwrap(),
             )),
-            expansions: Expansions { pressed },
+            expansions,
             alert_source: &NO_ALERT_SOURCE,
             forecast_provider: input["model"].as_str().map(provider_of_model),
         };
@@ -1952,7 +2006,30 @@ mod tests {
     /// The other fields of the forecast page: the alert block and the
     /// provider of the alerts, which the alert cases hold, the text of the
     /// one card without a forecast, and the menu.
-    const OTHER_FIELDS: [&str; 4] = ["alerts", "alert_provider", "message", "menu"];
+    const OTHER_FIELDS: [&str; 5] = ["alerts", "alert_provider", "message", "menu", "hour_text"];
+
+    /// The fields of a column of the strip that the expected forecast
+    /// files do not hold: whether it is the selected hour, its name for a
+    /// screen reader and its tooltip. The expected texts of an hour hold
+    /// the name and the tooltip instead.
+    pub(super) const HOUR_FIELDS: [&str; 3] = ["selected", "name", "tooltip"];
+
+    /// `page`, written out as plain data, with the fields `HOUR_FIELDS`
+    /// taken out of each column of the strip, to compare with an expected
+    /// forecast file. Each column must hold all three and be the column of
+    /// no selected hour, so that a page with a selected hour never passes
+    /// as one with none.
+    pub(super) fn without_hour_fields(view: &ForecastView) -> Value {
+        let mut page = to_json(view);
+        for column in page["hourly"].as_array_mut().unwrap() {
+            let fields = column.as_object_mut().unwrap();
+            assert_eq!(fields.remove("selected"), Some(Value::Bool(false)));
+            for field in &HOUR_FIELDS[1..] {
+                assert!(fields.remove(*field).is_some_and(|v| v.is_string()));
+            }
+        }
+        page
+    }
 
     /// The names of the fields of a page as plain data, in name order.
     fn field_names(page: &Value) -> Vec<String> {
@@ -1982,13 +2059,14 @@ mod tests {
                 field_names(expected)
             ));
         }
-        let mut page = to_json(view);
+        let mut page = without_hour_fields(view);
         let fields = page.as_object_mut().unwrap();
         for (field, value) in [
             ("alerts", to_json(&AlertsView::default())),
             ("alert_provider", Value::Null),
             ("message", Value::Null),
             ("menu", Value::Bool(true)),
+            ("hour_text", Value::Null),
         ] {
             if fields.get(field) != Some(&value) {
                 out.push(format!("{field}: {:?}", fields.get(field)));
@@ -2099,7 +2177,11 @@ mod tests {
     #[test]
     fn the_strips_of_denver_and_leadville_match_the_expected_forecast() {
         each_forecast_case(&["denver", "leadville"], |name, view, expected| {
-            assert_eq!(to_json(&view.hourly), expected["hourly"], "{name}");
+            assert_eq!(
+                without_hour_fields(&view)["hourly"],
+                expected["hourly"],
+                "{name}"
+            );
             assert_eq!(
                 to_json(&view.hourly_note),
                 expected["hourly_note"],
@@ -2122,7 +2204,8 @@ mod tests {
         let now = first.end;
         model.hourly.entries.reverse();
         let zone = place_zone(model.time_zone.as_deref(), None);
-        let columns = hourly_columns(&model, &inputs_of(&model, now, &zone));
+        let inputs = inputs_of(&model, now, &zone);
+        let columns = hour_views(&hourly_columns(&model, &inputs), &inputs);
         assert_eq!(columns.len(), 24);
         assert_eq!(columns[0].time, "Now");
         assert!(columns[1..].iter().all(|column| column.time != "Now"));
@@ -2155,7 +2238,11 @@ mod tests {
         let mut notes = BTreeSet::new();
         let mut dry = 0;
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
-            assert_eq!(to_json(&view.hourly), expected["hourly"], "{name}");
+            assert_eq!(
+                without_hour_fields(&view)["hourly"],
+                expected["hourly"],
+                "{name}"
+            );
             assert_eq!(
                 to_json(&view.hourly_note),
                 expected["hourly_note"],
