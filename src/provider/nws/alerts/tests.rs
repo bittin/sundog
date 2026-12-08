@@ -127,7 +127,7 @@ fn a_redirect_on_the_same_server_is_followed_to_the_alert_answer() {
 #[test]
 fn each_alert_answer_gives_its_expected_outcome() {
     let outcomes = outcome_files();
-    assert_eq!(outcomes.len(), 19);
+    assert_eq!(outcomes.len(), 20);
     for want in outcomes {
         let file = want["file"].as_str().unwrap();
         let url = want["url"].as_str().unwrap();
@@ -174,7 +174,7 @@ fn each_answer_that_reads_gives_its_alerts_field_by_field() {
         assert_eq!(alerts.cached_alerts(&place, &cache), Some(list), "{file}");
         assert!(provider.reads_as(alerts.alert_kind(), &recorded(name).body));
     }
-    assert_eq!(read, 11);
+    assert_eq!(read, 12);
 }
 
 // The answer of Ocean Shores with its Wind Advisory listed a second time
@@ -343,7 +343,7 @@ fn each_text_of_the_table_gives_its_paragraphs() {
 #[test]
 fn each_alert_answer_has_its_expected_lifetime() {
     let rows = read_tsv("expected/alerts/freshness.tsv");
-    assert_eq!(rows.len(), 18);
+    assert_eq!(rows.len(), 19);
     let not_a_number = rows
         .iter()
         .find(|row| row["file"] == "alerts/derived/max-age-not-a-number.json")
@@ -398,7 +398,7 @@ fn an_alert_answer_is_fresh_for_a_minute() {
 #[test]
 fn every_recorded_alert_answer_has_the_kind_of_the_alerts() {
     let metas = overlay_files("alerts", "meta");
-    assert_eq!(metas.len(), 19);
+    assert_eq!(metas.len(), 20);
     for name in ["what-line", "duplicate-id"] {
         assert!(
             metas.contains(&format!("alerts/derived/{name}.meta")),

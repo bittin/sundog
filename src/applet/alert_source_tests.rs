@@ -778,12 +778,15 @@ fn a_round_of_the_alerts_alone_abandons_a_check_and_a_lost_check_goes_on() {
 // alert file, with no request. With the switch off, the start does not
 // read the alert file and removes it. Every step runs a minute after the
 // date of the other provider's forecast, since a start drops a file
-// dated later than now.
+// dated later than now. The alert answer is one recorded the day before
+// that forecast, because a start also drops an alert file older than a
+// week.
 #[test]
 fn the_start_keeps_the_alert_file_only_while_the_place_gets_those_alerts() {
+    const RECENT_ALERT: &str = "alerts/hand/dallas-one-recent";
     let folder = scratch("alert-source-start");
     let mut pairs: Vec<(&str, &str)> = DENVER.to_vec();
-    pairs.push((DENVER_ALERTS.0, ONE_ALERT));
+    pairs.push((DENVER_ALERTS.0, RECENT_ALERT));
     let (mut applet, _) = applet_over(&pairs, Some(folder.clone()));
     let wall = dated(other_forecast().1) + 60;
     let now = Time::from_unix(wall);
@@ -802,7 +805,7 @@ fn the_start_keeps_the_alert_file_only_while_the_place_gets_those_alerts() {
     let forecast = other_forecast();
     let pairs = [
         (forecast.0.as_str(), forecast.1),
-        (DENVER_ALERTS.0, ONE_ALERT),
+        (DENVER_ALERTS.0, RECENT_ALERT),
     ];
     let other = denver(Some(OTHER), Area::Inside, true, vec![]);
     let (mut applet, _) = applet_over(&pairs, Some(folder.clone()));
