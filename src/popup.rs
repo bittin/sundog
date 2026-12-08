@@ -2375,7 +2375,7 @@ mod tests {
 
     // The London page in both units, from the recorded answer of a provider
     // that gives its own words for each condition: the conditions card names
-    // the current conditions by those words, `Light drizzle`, and each day's
+    // the current conditions by those words, `Overcast`, and each day's
     // icon tooltip names its day by them, so that a day of light drizzle
     // reads `Light drizzle` and not the condition's `Drizzle`. The expected
     // page after each press of a day holds the same words, since a press
@@ -2397,11 +2397,11 @@ mod tests {
                 .map(|day| (day.day.as_str(), day.tooltip.as_str()))
                 .collect();
             let hero = view.current.as_ref().unwrap().condition.as_str();
-            assert_eq!(hero, "Light drizzle", "{name}");
-            assert_eq!(tooltips.get("Wed"), Some(&"Moderate rain"), "{name}");
-            assert_eq!(tooltips.get("Thu"), Some(&"Drizzle"), "{name}");
-            assert_eq!(tooltips.get("Fri"), Some(&"Overcast"), "{name}");
-            assert_eq!(tooltips.get("Sat"), Some(&"Light drizzle"), "{name}");
+            assert_eq!(hero, "Overcast", "{name}");
+            assert_eq!(tooltips.get("Wed"), Some(&"Drizzle"), "{name}");
+            assert_eq!(tooltips.get("Thu"), Some(&"Light drizzle"), "{name}");
+            assert_eq!(tooltips.get("Fri"), Some(&"Light drizzle"), "{name}");
+            assert_eq!(tooltips.get("Sat"), Some(&"Overcast"), "{name}");
             assert_eq!(tooltips.get("Sun"), Some(&"Light drizzle"), "{name}");
             assert_eq!(tooltips.len(), 5, "{name}");
             let pages = std::iter::once(&file["view"]).chain(presses.iter().map(|p| &p["view"]));

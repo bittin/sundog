@@ -212,6 +212,8 @@ fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
     );
     pages.push("texts.tsv".to_owned());
     pages.push("body-scroll.tsv".to_owned());
+    // The written forecast of each hour, its title and its tooltip.
+    pages.push("hour-text.tsv".to_owned());
     assert_eq!(
         names_at("expected/forecast"),
         sorted(pages),
