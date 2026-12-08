@@ -853,7 +853,7 @@ mod tests {
 #[cfg(test)]
 mod step_tests {
     use super::*;
-    use crate::testing::{data, make_fifo, overlay, scratch};
+    use crate::testing::{ReadOnlyFolder, data, make_fifo, overlay, scratch};
     use std::os::unix::fs::PermissionsExt;
     use std::thread;
     use std::time::Duration;
@@ -1198,9 +1198,6 @@ mod step_tests {
     // line of the removal that failed.
     #[test]
     fn a_folder_that_cannot_be_written_keeps_every_entry_with_a_log_line() {
-        if !crate::testing::read_only_folders_refuse_writes("step-read-only") {
-            return;
-        }
         let folder = scratch("step-read-only");
         let disk = DiskCache::new(folder.clone(), provider());
         let hourly = folder.join(hourly_file());
@@ -1224,7 +1221,7 @@ mod step_tests {
             );
             let target_before = target.as_ref().map(|t| fs::read(t).unwrap());
             {
-                let _read_only = ReadOnly::new(&folder);
+                let _read_only = ReadOnlyFolder::new(&folder);
                 assert!(!changes(&disk, &[remove("hourly")], false).all_made);
                 assert_eq!(logged(), 1, "{setup}");
                 disk.remove_kinds(&["hourly"]);
@@ -1249,7 +1246,7 @@ mod step_tests {
             fs::remove_file(&hourly).unwrap();
         }
 
-        let _read_only = ReadOnly::new(&folder);
+        let _read_only = ReadOnlyFolder::new(&folder);
         assert!(!changes(&disk, &[write_hourly()], false).all_made);
         assert_eq!(logged(), 1);
         assert_eq!(state(&disk, hourly_file(), &denver()), FileState::Missing);
@@ -1384,15 +1381,12 @@ mod step_tests {
     // job to use.
     #[test]
     fn a_folder_that_cannot_be_written_leaves_the_job_its_answers() {
-        if !crate::testing::read_only_folders_refuse_writes("step-unwritable-job") {
-            return;
-        }
         let folder = scratch("step-unwritable-job");
         let disk = DiskCache::new(folder.clone(), provider());
         let mut cache = owing(&folder);
         crate::take_logged();
         {
-            let _read_only = ReadOnly::new(&folder);
+            let _read_only = ReadOnlyFolder::new(&folder);
             end_requests(Some(&disk), &mut cache, &AtomicBool::new(false));
         }
         assert_eq!(logged(), 1);
@@ -1527,22 +1521,5 @@ mod step_tests {
         assert_eq!(logged(), 0);
         let lent = read_kind(&lender, coast, "alerts", None);
         assert_eq!(lent.answers.len(), 1);
-    }
-
-    /// Makes a folder readable but not writable while it lives, so that
-    /// no entry in it can be made, renamed or removed.
-    struct ReadOnly<'a>(&'a Path);
-
-    impl<'a> ReadOnly<'a> {
-        fn new(folder: &'a Path) -> ReadOnly<'a> {
-            fs::set_permissions(folder, fs::Permissions::from_mode(0o500)).unwrap();
-            ReadOnly(folder)
-        }
-    }
-
-    impl Drop for ReadOnly<'_> {
-        fn drop(&mut self) {
-            let _ = fs::set_permissions(self.0, fs::Permissions::from_mode(0o700));
-        }
     }
 }

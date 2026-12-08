@@ -238,24 +238,138 @@ pub fn make_fifo(path: &std::path::Path) {
     assert!(path.symlink_metadata().unwrap().file_type().is_fifo());
 }
 
-/// Whether a folder of mode 0500 refuses a new file for this process. It
-/// does not when the tests run as root, as they do in some CI containers,
-/// because root writes past the mode bits. A test that makes a folder
-/// unwritable that way cannot set up its case there, and calls this first
-/// to skip itself with a line on stderr instead of failing.
-pub fn read_only_folders_refuse_writes(test: &str) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    let folder = scratch(&format!("{test}-mode-probe"));
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let written = std::fs::write(folder.join("probe"), b"").is_ok();
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
-    if written {
-        eprintln!(
-            "skipped {test}: a folder of mode 0500 does not refuse a write here, \
-             which happens when the tests run as root"
-        );
+/// While it lives, a folder in which the test's own thread can make no new
+/// file, rename nothing in and remove nothing, whichever account runs the
+/// tests.
+///
+/// Mode 0500 alone refuses root nothing, because root writes past the mode
+/// bits, and the tests also run as root (in the CI container) and as root
+/// of a user namespace (in the offline build of a release). So the guard
+/// also takes `CAP_DAC_OVERRIDE` and `CAP_FOWNER`, the two capabilities
+/// that write past the mode bits, out of the effective set of the calling
+/// thread. Linux keeps capabilities per thread, so tests that run at the
+/// same time on other threads keep theirs; for a user the effective set is
+/// already empty and nothing changes. The code under test must therefore
+/// run on the thread that made the guard.
+///
+/// It then tries a probe file in the folder and fails the test when the
+/// write is made: a test whose refused write cannot be set up fails rather
+/// than passing without its case. When the guard ends, also by a panic, the
+/// effective set comes back from the permitted set and the mode goes back
+/// to 0700.
+pub struct ReadOnlyFolder {
+    folder: PathBuf,
+}
+
+impl ReadOnlyFolder {
+    pub fn new(folder: &std::path::Path) -> ReadOnlyFolder {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o500))
+            .unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+        // Made before the capabilities change, so that a panic from here on
+        // still puts the capabilities and the mode back.
+        let guard = ReadOnlyFolder {
+            folder: folder.to_path_buf(),
+        };
+        let mut sets = thread_capabilities().expect("read the thread's capabilities");
+        sets[0].effective &= !(1 << CAP_DAC_OVERRIDE | 1 << CAP_FOWNER);
+        set_thread_capabilities(&sets).expect("drop the capabilities that write past modes");
+        match std::fs::write(folder.join("read-only-probe"), b"") {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => guard,
+            Err(error) => panic!("{}: the probe write failed: {error}", folder.display()),
+            Ok(()) => panic!(
+                "{} took a probe file at mode 0500 with the capabilities that \
+                 write past the mode bits dropped, so a refused write cannot \
+                 be set up here",
+                folder.display()
+            ),
+        }
     }
-    !written
+}
+
+impl Drop for ReadOnlyFolder {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let restored = thread_capabilities().and_then(|mut sets| {
+            for set in &mut sets {
+                set.effective = set.permitted;
+            }
+            set_thread_capabilities(&sets)
+        });
+        let reopened =
+            std::fs::set_permissions(&self.folder, std::fs::Permissions::from_mode(0o700));
+        // A second panic while the test already unwinds would abort the
+        // whole test binary and hide the first one.
+        if !std::thread::panicking() {
+            restored.expect("put the thread's capabilities back");
+            reopened.unwrap_or_else(|error| panic!("{}: {error}", self.folder.display()));
+        }
+    }
+}
+
+/// The bit numbers of the two capabilities, from `linux/capability.h`.
+const CAP_DAC_OVERRIDE: u32 = 1;
+const CAP_FOWNER: u32 = 3;
+/// The layout version of the kernel's capability structures whose sets
+/// are 64 bits wide, split over two entries of 32 bits.
+const CAPABILITY_VERSION_3: u32 = 0x2008_0522;
+
+#[repr(C)]
+struct CapabilityHeader {
+    version: u32,
+    // Zero names the calling thread.
+    pid: libc::c_int,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct CapabilitySets {
+    effective: u32,
+    permitted: u32,
+    inheritable: u32,
+}
+
+/// The capability sets of the calling thread, low bits first. The libc
+/// crate has no wrapper for these calls, so they go through `syscall`.
+fn thread_capabilities() -> std::io::Result<[CapabilitySets; 2]> {
+    let mut header = CapabilityHeader {
+        version: CAPABILITY_VERSION_3,
+        pid: 0,
+    };
+    let mut sets = [CapabilitySets::default(); 2];
+    // SAFETY: the header and the two entries have the layout that the
+    // kernel reads and writes for version 3, and both live for the call.
+    let status = unsafe {
+        libc::syscall(
+            libc::SYS_capget,
+            &mut header as *mut CapabilityHeader,
+            sets.as_mut_ptr(),
+        )
+    };
+    match status {
+        0 => Ok(sets),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+/// Sets the capability sets of the calling thread only.
+fn set_thread_capabilities(sets: &[CapabilitySets; 2]) -> std::io::Result<()> {
+    let mut header = CapabilityHeader {
+        version: CAPABILITY_VERSION_3,
+        pid: 0,
+    };
+    // SAFETY: as in `thread_capabilities`; the kernel only reads the sets.
+    let status = unsafe {
+        libc::syscall(
+            libc::SYS_capset,
+            &mut header as *mut CapabilityHeader,
+            sets.as_ptr(),
+        )
+    };
+    match status {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
 }
 
 fn read(resolve: Resolve, name: &str) -> Vec<u8> {
@@ -783,5 +897,45 @@ mod tests {
             out[0].starts_with("$.hourly.entries[10].temperature_c"),
             "{out:?}"
         );
+    }
+
+    // While the guard of a folder lives, this thread can neither make a new
+    // file in it, rename a file into it nor remove a file from it, as a
+    // user and as root. Once the guard ends, the folder has mode 0700 again
+    // and takes all three.
+    #[test]
+    fn a_read_only_folder_refuses_every_write_until_its_guard_ends() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = scratch("read-only-guard");
+        let outside = scratch("read-only-guard-outside");
+        std::fs::write(folder.join("kept"), b"kept").unwrap();
+        std::fs::write(outside.join("moved"), b"moved").unwrap();
+        let writes = || {
+            [
+                std::fs::write(folder.join("new"), b"new"),
+                std::fs::rename(outside.join("moved"), folder.join("moved")),
+                std::fs::remove_file(folder.join("kept")),
+            ]
+        };
+
+        {
+            let _read_only = ReadOnlyFolder::new(&folder);
+            for (index, write) in writes().into_iter().enumerate() {
+                let error = write.expect_err(&format!("write {index} was made"));
+                assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+            }
+        }
+
+        let mode = std::fs::metadata(&folder).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        for (index, write) in writes().into_iter().enumerate() {
+            write.unwrap_or_else(|error| panic!("write {index}: {error}"));
+        }
+        let mut names: Vec<String> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["moved", "new"]);
     }
 }

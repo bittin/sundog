@@ -480,11 +480,6 @@ fn file_in(folder: &std::path::Path) -> std::path::PathBuf {
     folder.join(crate::viewed::FILE_NAME)
 }
 
-fn set_mode(path: &std::path::Path, mode: u32) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
-}
-
 // The writes of the file, one at a time from the number of the last change
 // that reached the disk. A later write replaces the file with the entries
 // that fit it (an alert ID up to 1024 bytes, a place text up to 64), mode
@@ -496,9 +491,6 @@ fn set_mode(path: &std::path::Path, mode: u32) {
 fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
     use crate::viewed::Done;
     use std::os::unix::fs::PermissionsExt;
-    if !crate::testing::read_only_folders_refuse_writes("viewed-gate-rows") {
-        return;
-    }
     let folder = crate::testing::scratch("viewed-gate-rows");
     crate::take_logged();
 
@@ -513,9 +505,10 @@ fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
     assert_eq!(mode & 0o777, 0o600);
     assert!(crate::take_logged().is_empty());
 
-    set_mode(&folder, 0o500);
-    let refused = Done(1).step(&folder, &Effect::Write(2, set_of(&[("three", HERE)])));
-    set_mode(&folder, 0o700);
+    let refused = {
+        let _read_only = crate::testing::ReadOnlyFolder::new(&folder);
+        Done(1).step(&folder, &Effect::Write(2, set_of(&[("three", HERE)])))
+    };
     assert_eq!(refused, Done(1));
     let logged = crate::take_logged();
     assert_eq!(logged.len(), 1, "{logged:?}");
