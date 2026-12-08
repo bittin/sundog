@@ -150,7 +150,21 @@ pub struct HourlyEntry {
     pub wind_gust_kmh: Option<f64>,
     pub humidity_pct: Option<f64>,
     pub precip_chance_pct: Option<f64>,
+    /// Snow depth that falls in the hour, in mm.
     pub snow_mm: Option<f64>,
+    pub dew_point_c: Option<f64>,
+    /// All precipitation of the hour as liquid water, in mm: rain, snow and
+    /// ice together, melted. It is not in the same measure as `snow_mm`,
+    /// which is the depth of the snow itself (10 mm of snow is about 1 mm
+    /// of water). Rain alone is not kept, because one provider gives no
+    /// amount of rain alone.
+    pub precip_mm: Option<f64>,
+    /// The provider's own words for the hour, such as
+    /// `Slight Chance Light Snow`. Only the written forecast of an hour
+    /// reads them; the hours card, the tooltip and the days keep the words
+    /// of `condition_text` or of the condition, so that a provider's words
+    /// here change no other text.
+    pub short_text: Option<String>,
 }
 
 /// The forecast of one day, from the start of its daytime to the end of

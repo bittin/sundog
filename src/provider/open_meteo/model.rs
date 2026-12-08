@@ -97,6 +97,9 @@ fn hourly_entry(hourly: &Table<OffsetTime>, row: usize, is_day: bool) -> HourlyE
         humidity_pct: number("relative_humidity_2m"),
         precip_chance_pct: number("precipitation_probability"),
         snow_mm: snow_mm(number("snowfall")),
+        dew_point_c: None,
+        precip_mm: None,
+        short_text: None,
     }
 }
 

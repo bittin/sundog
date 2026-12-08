@@ -451,6 +451,9 @@ fn hourly_entry(p: &Period, grid: &Grid) -> HourlyEntry {
         humidity_pct: p.humidity_pct.or_else(|| grid.relative_humidity.at(start)),
         precip_chance_pct: p.precip_chance_pct,
         snow_mm: grid.snowfall_amount.amount_over(start, end),
+        dew_point_c: None,
+        precip_mm: None,
+        short_text: None,
     }
 }
 
