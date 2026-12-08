@@ -868,3 +868,103 @@ fn no_test_skips_itself_by_the_account_that_runs_it() {
     }
     assert!(found.is_empty(), "{found:#?}");
 }
+
+/// Every command of the `build-commands` of `module` and of the modules
+/// nested in it, in order.
+fn build_commands(module: &serde_json::Value, commands: &mut Vec<String>) {
+    for command in module["build-commands"].as_array().into_iter().flatten() {
+        let command = command.as_str().expect("a build command is no string");
+        commands.push(command.to_owned());
+    }
+    for nested in module["modules"].as_array().into_iter().flatten() {
+        build_commands(nested, commands);
+    }
+}
+
+/// Adds every file under `folder` to `files`, except the compiled copies
+/// that Python leaves in `__pycache__`, which are no part of the tree.
+fn tree_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.ends_with("__pycache__") {
+            continue;
+        }
+        if path.is_dir() {
+            tree_files(&path, files);
+        } else {
+            files.push(path);
+        }
+    }
+}
+
+/// The arguments with which the CI workflow starts the rustup installer.
+/// rustup's own `--profile` picks which components it installs; it is no
+/// cargo build profile, so this one line may hold the flag.
+const RUSTUP_INSTALL: &str = "sh -s -- -y --profile minimal --default-toolchain none";
+
+// A release builds the release profile once: in the one cargo command of
+// the Flatpak manifest, which `make package` runs. A second build of it in
+// a make target, a tool or CI would cost a release about ten more minutes
+// and could ship a binary that the bundle's check never ran. So the
+// manifest holds exactly that one cargo command, no other file of the
+// build names a cargo release profile, and `make flatpak` prints the same
+// commands as `make package package-check`, which is what a release runs.
+// The test expects each of these to hold.
+#[test]
+fn only_the_bundle_builds_the_release_profile() {
+    let manifest: serde_json::Value =
+        serde_json::from_str(&read("flatpak/io.github.elalonde.sundog.json")).unwrap();
+    let mut commands = Vec::new();
+    build_commands(&manifest, &mut commands);
+    assert!(!commands.is_empty(), "the manifest has no build commands");
+    let cargo: Vec<&String> = commands
+        .iter()
+        .filter(|command| command.starts_with("cargo"))
+        .collect();
+    assert_eq!(cargo, ["cargo build --release --locked"]);
+
+    let root = Path::new(ROOT);
+    let workflow = root.join(".github/workflows/ci.yml");
+    let mut files = vec![root.join("Makefile"), workflow.clone()];
+    tree_files(&root.join("tools"), &mut files);
+    for tool in ["tools/flatpak.sh", "tools/source-archive.py"] {
+        assert!(files.contains(&root.join(tool)), "{tool} was not read");
+    }
+    let mut found = Vec::new();
+    for file in &files {
+        let bytes = std::fs::read(file).unwrap();
+        for (number, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+            let rustup = *file == workflow && line.trim() == RUSTUP_INSTALL;
+            if line.contains("--release") || (line.contains("--profile") && !rustup) {
+                let place = format!("{}:{}", file.display(), number + 1);
+                found.push(format!("{place}: {}", line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+
+    let dry_run = |targets: &[&str]| -> Vec<String> {
+        let output = Command::new("make")
+            .args(["--dry-run", "--no-print-directory"])
+            .args(targets)
+            .current_dir(ROOT)
+            .env_remove("MAKEFLAGS")
+            .env_remove("MFLAGS")
+            .env_remove("MAKELEVEL")
+            .output()
+            .expect("cannot run make");
+        assert!(output.status.success(), "make --dry-run {targets:?} fails");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let flatpak = dry_run(&["flatpak"]);
+    for command in ["tools/flatpak.sh package", "tools/flatpak.sh check"] {
+        assert!(
+            flatpak.iter().any(|line| line.trim() == command),
+            "make flatpak does not run {command}"
+        );
+    }
+    assert_eq!(flatpak, dry_run(&["package", "package-check"]));
+}
