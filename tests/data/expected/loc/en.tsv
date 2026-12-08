@@ -381,6 +381,7 @@ alert-issued-by	Issued by { $sender }
 alert-more-one	and 1 more alert
 alert-more	and { $n } more alerts
 alert-error	Alerts could not be updated: { $message }
+alert-tooltip-more-one	{ $title } and 1 more
 alert-tooltip-more	{ $title } and { $n } more
 alert-unsupported-line	Alerts are not supported by { $name }
 alert-unsupported	Alerts are not supported by { $name }.
