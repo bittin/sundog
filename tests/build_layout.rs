@@ -968,3 +968,89 @@ fn only_the_bundle_builds_the_release_profile() {
     }
     assert_eq!(flatpak, dry_run(&["package", "package-check"]));
 }
+
+/// Writes the shell script `name` with `body` into `folder` and makes it
+/// executable.
+fn stand_in(folder: &Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = folder.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+// The Flatpak builder keeps its downloads and caches in its state folder.
+// At a fixed path outside the tree, that folder would be shared by a
+// release built from a fresh clone and a build by hand, so one build could
+// pass on what the other left there. The test copies the build script into
+// an empty tree, puts stand-ins for flatpak, flatpak-builder and bwrap
+// first on the PATH, and runs the step that builds the bundle with a home
+// folder outside the tree. It expects the builder to get the state folder
+// target/flatpak/state of that tree, every path the builder is handed to
+// be inside the tree, and the Flatpak installation to stay in the
+// project's cache folder of that home.
+#[test]
+fn flatpak_builder_keeps_its_state_inside_the_tree() {
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("builder-state");
+    if scratch.exists() {
+        std::fs::remove_dir_all(&scratch).unwrap();
+    }
+    for folder in ["tree/tools", "home", "stand-ins"] {
+        std::fs::create_dir_all(scratch.join(folder)).unwrap();
+    }
+    // The script names its tree by its own resolved path, so the expected
+    // paths are resolved too.
+    let scratch = std::fs::canonicalize(&scratch).unwrap();
+    let (tree, home, stand_ins) = (
+        scratch.join("tree"),
+        scratch.join("home"),
+        scratch.join("stand-ins"),
+    );
+    for file in ["tools/flatpak.sh", "VERSION"] {
+        std::fs::copy(Path::new(ROOT).join(file), tree.join(file)).unwrap();
+    }
+    // The builder's stand-in writes down the Flatpak folder it sees and its
+    // arguments, one to a line, and then fails, so that the script stops
+    // before it looks for a bundle.
+    let record = scratch.join("builder");
+    let body = format!(
+        "printf '%s\\n' \"$FLATPAK_USER_DIR\" \"$@\" > '{}'\nexit 1",
+        record.display()
+    );
+    stand_in(&stand_ins, "flatpak-builder", &body);
+    stand_in(&stand_ins, "flatpak", "exit 0");
+    stand_in(&stand_ins, "bwrap", "exit 0");
+    let path = std::env::var("PATH").unwrap_or_default();
+    let output = Command::new("bash")
+        .arg(tree.join("tools/flatpak.sh"))
+        .arg("package")
+        .env("PATH", format!("{}:{path}", stand_ins.display()))
+        .env("HOME", &home)
+        .env_remove("FLATPAK_USER_DIR")
+        .output()
+        .expect("cannot run bash");
+    let record = std::fs::read_to_string(&record).unwrap_or_else(|error| {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        panic!("the builder was not started ({error}): {stderr}")
+    });
+    let mut lines = record.lines();
+    let user_dir = lines.next().unwrap_or_default();
+    let arguments: Vec<&str> = lines.collect();
+    assert_eq!(
+        Path::new(user_dir),
+        home.join(".cache/jig/sundog/flatpak-user")
+    );
+    let state = tree.join("target/flatpak/state");
+    let state = format!("--state-dir={}", state.display());
+    assert!(arguments.contains(&state.as_str()), "{arguments:#?}");
+    let mut paths = 0;
+    for argument in &arguments {
+        let value = argument.split_once('=').map_or(*argument, |pair| pair.1);
+        if value.starts_with('/') {
+            paths += 1;
+            let inside = Path::new(value).starts_with(&tree);
+            assert!(inside, "{argument} is outside the tree");
+        }
+    }
+    // The state folder, the repo, the build folder and the manifest.
+    assert_eq!(paths, 4, "{arguments:#?}");
+}

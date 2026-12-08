@@ -14,10 +14,12 @@
 # and runs the applet from it in sway, once with no place and once with
 # a saved forecast. make flatpak runs both.
 #
-# The runtimes, the builder's state and the installed bundle all stay under
-# ~/.cache/jig/sundog/, so the account's own Flatpak installation is never
-# touched. The repo, the build folder and the bundle are under
-# target/flatpak/. The cargo step of the build has network access to fetch
+# The runtimes and the installed bundle stay under ~/.cache/jig/sundog/, so
+# the account's own Flatpak installation is never touched. The builder's
+# state, the repo, the build folder and the bundle are under target/flatpak/
+# of this tree, so that two builds from two clones, such as a release built
+# from a fresh clone and one built by hand, never share the builder's
+# downloads and caches, and cleaning target/ clears them. The cargo step of the build has network access to fetch
 # the crates of Cargo.lock; the bundle is for a local install and not for
 # Flathub, which builds offline.
 #
@@ -61,7 +63,7 @@ mkdir -p "$FLATPAK_USER_DIR" "$out"
 if [[ $step == package ]]; then
 	flatpak remote-add --user --if-not-exists flathub "$flathub"
 	flatpak-builder --user --install-deps-from=flathub --force-clean \
-		--state-dir="$cache_root/flatpak-builder" --repo="$out/repo" \
+		--state-dir="$out/state" --repo="$out/repo" \
 		"$out/build" "$root/flatpak/$app_id.json"
 	flatpak build-bundle --runtime-repo="$flathub" "$out/repo" "$bundle" "$app_id"
 	mkdir -p "$root/dist"
