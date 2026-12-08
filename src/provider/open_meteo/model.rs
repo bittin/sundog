@@ -88,7 +88,7 @@ fn hourly_entry(hourly: &Table<OffsetTime>, row: usize, is_day: bool) -> HourlyE
         end: start.plus(HOUR),
         is_day,
         condition,
-        condition_text,
+        condition_text: condition_text.clone(),
         temperature_c: number("temperature_2m"),
         feels_like_c: number("apparent_temperature"),
         wind_speed_kmh: number("wind_speed_10m"),
@@ -97,9 +97,13 @@ fn hourly_entry(hourly: &Table<OffsetTime>, row: usize, is_day: bool) -> HourlyE
         humidity_pct: number("relative_humidity_2m"),
         precip_chance_pct: number("precipitation_probability"),
         snow_mm: snow_mm(number("snowfall")),
-        dew_point_c: None,
-        precip_mm: None,
-        short_text: None,
+        dew_point_c: number("dew_point_2m"),
+        // Already in mm of water, unlike the snowfall, which comes in cm of
+        // snow.
+        precip_mm: number("precipitation"),
+        // The words of the code serve both as the words of the condition
+        // and as the words of the hour.
+        short_text: condition_text,
     }
 }
 

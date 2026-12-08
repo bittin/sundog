@@ -213,6 +213,37 @@ fn a_cold_round_asks_only_the_seven_daily_values_that_the_model_reads() {
     assert!(cache.get(&url(&denver())).is_none());
 }
 
+// The request of each recorded place asks twelve values of each hour, the
+// dew point and the amount of all precipitation last, and is the URL of
+// the place's recorded answer. An answer without the hourly dew point is a
+// data error and is not kept, as an answer without any other value the
+// request asks.
+#[test]
+fn a_cold_round_asks_the_dew_point_and_amount_of_each_hour() {
+    let hourly = "&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,\
+                  wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code,is_day,\
+                  precipitation_probability,snowfall,dew_point_2m,precipitation&";
+    for (name, latitude, longitude) in PLACES {
+        let place = Place::new(latitude, longitude);
+        let asked = url(&place);
+        assert!(asked.contains(hourly), "{name}: {asked}");
+        assert_eq!(
+            asked,
+            recorded(&format!("om/{name}/forecast")).meta["url"],
+            "{name}"
+        );
+    }
+
+    let file = "om/derived/missing-hourly-variable";
+    let body: serde_json::Value = serde_json::from_slice(&recorded(file).body).unwrap();
+    assert!(body["hourly"].get("dew_point_2m").is_none());
+    assert!(body["hourly"].get("precipitation").is_some());
+    let mut cache = MemoryCache::new();
+    let (result, _) = round_with(file, &denver(), date_of(DENVER), &mut cache);
+    assert!(matches!(result, Err(ProviderError::Data(_))), "{result:?}");
+    assert!(cache.get(&url(&denver())).is_none());
+}
+
 // Each recorded answer, asked by a round of Denver an hour after the
 // Denver answer was kept, gives its row of the error table: no error for a
 // 200 that reads, `data` for one that does not, `service` with its status
@@ -223,7 +254,7 @@ fn a_cold_round_asks_only_the_seven_daily_values_that_the_model_reads() {
 #[test]
 fn each_answer_gives_its_row_of_the_error_table() {
     let rows = read_tsv("expected/om/errors.tsv");
-    assert_eq!(rows.len(), 32);
+    assert_eq!(rows.len(), 33);
     let place = denver();
     for row in rows {
         let file = row["file"].strip_suffix(".json").unwrap();
@@ -453,24 +484,24 @@ fn each_body_with_absent_values_reads_each_value_by_its_type() {
     let body = answer::read(&recorded(file).body).unwrap();
     assert_eq!(body.offset_seconds, -25200);
     assert_eq!(body.time_zone, "America/Denver");
-    let three = hourly_row(file, "2026-12-01T03:00");
+    let three = hourly_row(file, "2026-12-08T03:00");
     assert_eq!(body.hourly.integer("weather_code", three), Some(3));
-    let eight_pm = hourly_row(file, "2026-11-30T20:00");
+    let eight_pm = hourly_row(file, "2026-12-07T20:00");
     assert_eq!(body.hourly.integer("weather_code", eight_pm), None);
     assert_eq!(body.hourly.is_day(eight_pm), None);
     assert_eq!(body.hourly.number("temperature_2m", eight_pm), None);
-    let nine_pm = hourly_row(file, "2026-11-30T21:00");
+    let nine_pm = hourly_row(file, "2026-12-07T21:00");
     assert_eq!(body.hourly.is_day(nine_pm), None);
     assert_eq!(body.current.integer("weather_code"), None);
     assert_eq!(body.current.is_day(), Some(false));
-    assert_eq!(body.current.number("temperature_2m"), Some(8.3));
+    assert_eq!(body.current.number("temperature_2m"), Some(-1.7));
 
-    // The instants come from the one offset: 2026-11-30T18:00 local in
-    // Denver is 2026-12-01T01:00:00Z, and the rows are an hour apart.
-    let six_pm = hourly_row(file, "2026-11-30T18:00");
+    // The instants come from the one offset: 2026-12-07T18:00 local in
+    // Denver is 2026-12-08T01:00:00Z, and the rows are an hour apart.
+    let six_pm = hourly_row(file, "2026-12-07T18:00");
     assert_eq!(
         body.hourly.times[six_pm].time.to_string(),
-        "2026-12-01T01:00:00Z"
+        "2026-12-08T01:00:00Z"
     );
     assert_eq!(body.hourly.times[six_pm].offset_seconds, -25200);
 

@@ -26,8 +26,13 @@ pub const CURRENT: [&str; 8] = [
 ];
 
 /// The values of each hour: those of the current conditions, then the
-/// chance of rain and the snow that falls in the hour.
-pub const HOURLY: [&str; 10] = [
+/// chance of rain, the snow that falls in the hour, the dew point and the
+/// amount of all precipitation as water.
+///
+/// The amount is `precipitation`, the sum of rain, showers and snowfall as
+/// water, and not `rain` or `showers`: the other provider gives only an
+/// amount of all precipitation, and both must measure the same thing.
+pub const HOURLY: [&str; 12] = [
     "temperature_2m",
     "apparent_temperature",
     "relative_humidity_2m",
@@ -38,6 +43,8 @@ pub const HOURLY: [&str; 10] = [
     "is_day",
     "precipitation_probability",
     "snowfall",
+    "dew_point_2m",
+    "precipitation",
 ];
 
 /// The values of each day, only those that a daily entry of the model
