@@ -1188,3 +1188,127 @@ fn a_press_on_a_column_while_the_settings_page_is_shown_changes_nothing() {
         assert_eq!(opening(&mut popup).hour, expected, "{selected:?}");
     }
 }
+
+/// The selected hour of the open popup, after checking that the page
+/// drawn now marks its column alone and shows its text, or marks none and
+/// shows no text when there is none.
+fn hour_of(applet: &Sundog) -> Option<Time> {
+    let hour = applet.popup.opening().expect("the popup is open").hour;
+    let page = page_of(applet);
+    let marked: Vec<Time> = page
+        .hourly
+        .iter()
+        .filter(|column| column.selected)
+        .map(|column| column.start)
+        .collect();
+    assert_eq!(marked, hour.into_iter().collect::<Vec<_>>());
+    assert_eq!(page.hour_text.map(|text| text.start), hour);
+    hour
+}
+
+// On the Denver page with no day pressed, a press on a column selects its
+// hour and shows `Back to now`; a second press on it closes it, as do
+// `Back to now`, Escape and a press on a day, each leaving no hour and,
+// with no day pressed, no `Back to now`. A press on another column moves
+// the hour there.
+#[test]
+fn a_press_selects_an_hour_and_each_close_lets_it_go() {
+    let mut applet = open_applet();
+    let id = applet.popup.surface().expect("the popup is open").id;
+    let page = page_of(&applet);
+    assert!(!page.hours_back);
+    let (second, fourth) = (page.hourly[1].start, page.hourly[3].start);
+    let third = page.daily[2].date;
+
+    apply(&mut applet, &[Message::HourPressed(second)]);
+    assert_eq!(hour_of(&applet), Some(second));
+    assert!(page_of(&applet).hours_back, "no `Back to now` with an hour");
+    apply(&mut applet, &[Message::HourPressed(fourth)]);
+    assert_eq!(hour_of(&applet), Some(fourth));
+
+    let closes = [
+        ("second press", Message::HourPressed(second)),
+        ("back to now", Message::BackToNow),
+        ("escape", Message::Escape(id)),
+        ("press on a day", Message::DayPressed(third)),
+    ];
+    for (name, close) in closes {
+        apply(&mut applet, &[Message::HourPressed(second)]);
+        assert_eq!(hour_of(&applet), Some(second), "{name}");
+        apply(&mut applet, &[close]);
+        assert!(applet.popup.opening().is_some(), "{name} closed the popup");
+        assert_eq!(hour_of(&applet), None, "{name}");
+        let pressed = page_of(&applet).pressed;
+        assert_eq!(page_of(&applet).hours_back, pressed.is_some(), "{name}");
+    }
+    assert_eq!(page_of(&applet).pressed, Some(third));
+}
+
+// With Friday pressed, a press on its 6 AM column shows the text of the
+// hour and the text of the day at once.
+#[test]
+fn an_hour_of_the_pressed_day_shows_with_the_text_of_the_day() {
+    let mut applet = open_applet();
+    // Friday is the fourth day of the Denver row.
+    let friday = page_of(&applet).daily[3].date;
+    apply(&mut applet, &[Message::DayPressed(friday)]);
+    let page = page_of(&applet);
+    assert!(
+        page.hours_title.starts_with("Friday"),
+        "{}",
+        page.hours_title
+    );
+    let six = &page.hourly[page.hours_open_at];
+    assert_eq!(six.time, "6 AM");
+    apply(&mut applet, &[Message::HourPressed(six.start)]);
+    assert_eq!(hour_of(&applet), Some(six.start));
+    let page = page_of(&applet);
+    assert_eq!(page.pressed, Some(friday));
+    assert!(page.daily_text.is_some(), "the text of the day is gone");
+    assert!(page.hour_text.is_some(), "the text of the hour is missing");
+}
+
+// A selected hour stays through the 30 s tick, a change of the unit and a
+// visit to the settings page and back. The popup opened again after a
+// close has no hour. The first hour selected again goes at the first tick
+// after it ends, when the strip no longer shows its column.
+#[test]
+fn a_selected_hour_lasts_while_the_popup_is_open_and_the_strip_shows_it() {
+    let mut applet = open_applet();
+    let second = page_of(&applet).hourly[1].start;
+    apply(&mut applet, &[Message::HourPressed(second)]);
+
+    let now = crate::provider::sample_model().now;
+    set_wall(now.plus(30));
+    apply(&mut applet, &[Message::Tick]);
+    assert_eq!(hour_of(&applet), Some(second), "the tick let the hour go");
+
+    let celsius = Settings {
+        unit: crate::config::UnitSetting::Celsius,
+        ..crate::refresh::tests::denver_settings()
+    };
+    apply(&mut applet, &[Message::Settings(celsius)]);
+    assert!(page_of(&applet).hourly[0].temperature.ends_with('°'));
+    assert_eq!(hour_of(&applet), Some(second), "the unit let the hour go");
+
+    apply(
+        &mut applet,
+        &[Message::Show(Page::Settings), Message::Show(Page::Forecast)],
+    );
+    assert_eq!(hour_of(&applet), Some(second), "the settings let it go");
+
+    let press = Message::Pressed(button());
+    apply(&mut applet, &[press.clone(), press]);
+    assert_eq!(hour_of(&applet), None, "a new opening kept the hour");
+
+    let first = page_of(&applet).hourly[0].start;
+    apply(&mut applet, &[Message::HourPressed(first)]);
+    assert_eq!(hour_of(&applet), Some(first));
+    set_wall(first.plus(3600 + 30));
+    apply(&mut applet, &[Message::Tick]);
+    assert!(
+        page_of(&applet).hourly.iter().all(|h| h.start != first),
+        "the strip still shows the hour"
+    );
+    assert_eq!(hour_of(&applet), None, "an ended hour stayed");
+}
