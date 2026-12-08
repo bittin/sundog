@@ -1,0 +1,24 @@
+case	LC_ALL	LC_MESSAGES	LANG	LANGUAGE	catalogs	chosen
+lang	-	-	de_DE.UTF-8	-	en,de,pt-BR,sv	de,en
+lc-all-first	sv_SE.UTF-8	-	de_DE.UTF-8	-	en,de,pt-BR,sv	sv,en
+lc-messages-second	-	fr_FR.UTF-8	de_DE.UTF-8	-	en,de,fr	fr,en
+empty-is-unset		-	de_DE.UTF-8	-	en,de	de,en
+c	-	-	C	-	en,de	en
+posix	POSIX	-	de_DE.UTF-8	-	en,de	en
+c-utf8-language-not-read	-	-	C.UTF-8	de	en,de	en
+territory-takes-language	-	-	de_AT.UTF-8	-	en,de	de,en
+territory-catalog-first	-	-	de_AT.UTF-8	-	en,de,de-AT	de-AT,de,en
+pt-pt-takes-pt-br	-	-	pt_PT.UTF-8	-	en,pt-BR	pt-BR,en
+pt-takes-pt-br	-	-	pt	-	en,pt-BR	pt-BR,en
+case-of-tag	-	-	pt_br.UTF-8	-	en,pt-BR	pt-BR,en
+modifier-dropped	-	-	sv_SE.ISO-8859-15@euro	-	en,sv	sv,en
+language-after-locale	-	-	ja_JP.UTF-8	fr:de	en,de,fr	fr,de,en
+language-alone	-	-	-	it	en,it	it,en
+language-empty-entries	-	-	-	:it::sv:	en,it,sv	it,sv,en
+language-c-entry	-	-	ja_JP.UTF-8	C:de	en,de	en,de
+nothing-set	-	-	-	-	en,de	en
+no-catalog	-	-	ja_JP.UTF-8	-	en,de	en
+not-a-tag	-	-	x!y	-	en,de	en
+english-territory	-	-	en_US.UTF-8	-	en,de	en
+test-catalog	-	-	eo	-	en,eo	eo,en
+test-catalog-territory	-	-	eo_XX.UTF-8	-	en,eo	eo,en

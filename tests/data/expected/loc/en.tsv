@@ -1,0 +1,388 @@
+id	text
+panel-text-stale	{ $temp } · { $age }
+panel-age-minutes	{ $n }m
+panel-age-hours	{ $n }h
+panel-age-days	{ $n }d
+panel-waiting	Waiting for the forecast
+panel-no-place	No place set
+panel-error-network	Unable to reach the weather service
+panel-error-network-since	Unable to reach the weather service since { $when }
+panel-error-service	The weather service did not answer (HTTP { $status })
+panel-error-not-covered	The weather service has no forecast for this place
+panel-error-data	The weather service sent an answer that could not be read
+panel-condition-moon	{ $condition }, { $moon }
+panel-moon-new	new moon
+panel-moon-waxing-crescent	waxing crescent moon
+panel-moon-first-quarter	first quarter moon
+panel-moon-waxing-gibbous	waxing gibbous moon
+panel-moon-full	full moon
+panel-moon-waning-gibbous	waning gibbous moon
+panel-moon-last-quarter	last quarter moon
+panel-moon-waning-crescent	waning crescent moon
+panel-condition-sunrise	{ $condition }, sunrise { $time }
+panel-condition-sunset	{ $condition }, sunset { $time }
+panel-feels-like	{ $temp }, feels like { $feels }
+panel-period-named-high	{ $name }: { $condition }, high { $temp }
+panel-period-named-low	{ $name }: { $condition }, low { $temp }
+panel-period-named	{ $name }: { $condition }
+panel-period-high	{ $condition }, high { $temp }
+panel-period-low	{ $condition }, low { $temp }
+panel-period-today	Today
+panel-period-tonight	Tonight
+panel-period-overnight	Overnight
+panel-period-weekday-night	{ $weekday } Night
+panel-updated-just-now	Updated just now
+panel-updated-minutes	Updated { $n } min ago
+panel-updated-hours	Updated { $n } h ago
+panel-updated-days	Updated { $n } d ago
+popup-menu-settings	Settings
+popup-menu-about	About Sundog
+popup-back	Back
+popup-warning-error-stale	Out of date: { $message }
+popup-warning-stale-just-now	Out of date, updated just now
+popup-warning-stale-minutes	Out of date, updated { $n } min ago
+popup-warning-stale-hours	Out of date, updated { $n } h ago
+popup-warning-stale-days	Out of date, updated { $n } d ago
+popup-since-weekday	{ $weekday } { $time }
+popup-since-date	{ $month } { $day } { $time }
+popup-high	High { $temp }
+popup-low	Low { $temp }
+popup-tile-feels-like	Feels like
+popup-tile-wind	Wind
+popup-tile-humidity	Humidity
+popup-tile-precipitation	Precipitation
+popup-tile-snow	Snow
+popup-tile-updated	Updated
+popup-wind-value	{ $direction } { $speed }
+popup-wind-gusts	gusts { $speed }
+popup-age-just-now	just now
+popup-age-minutes	{ $n } min ago
+popup-age-hours	{ $n } h ago
+popup-age-days	{ $n } d ago
+popup-source-measured	Measured at { $station } at { $time }
+popup-source-measured-no-station	Measured at { $time }
+popup-source-forecast	From the forecast for { $time }
+popup-source-model	From the forecast model for { $time } · { $credit }
+popup-source-credit	Weather data by Open-Meteo.com
+popup-no-current	No current conditions
+popup-no-model-no-place	Choose a place in the settings
+popup-back-to-now	Back to now
+popup-days-title	5 days
+popup-days-none	No daily forecast
+popup-period-night	Night
+hour-card-title	Next 24 hours
+hour-day-title	{ $weekday }, { $month } { $day }
+hour-now	Now
+hour-none	No hourly forecast
+hour-title	{ $weekday }, { $time }
+hour-text-words	{ $words }.
+hour-text-temp	Temperature { $temp }.
+hour-text-temp-feels	Temperature { $temp }, feels like { $feels }.
+hour-text-wind-calm	Calm wind.
+hour-text-wind-calm-gusts	Calm wind, gusts { $gust }.
+hour-text-wind	Wind { $speed }.
+hour-text-wind-gusts	Wind { $speed }, gusts { $gust }.
+hour-text-wind-from	{ $direction } wind { $speed }.
+hour-text-wind-from-gusts	{ $direction } wind { $speed }, gusts { $gust }.
+hour-text-chance-rain	Chance of rain { $chance }%.
+hour-text-chance-rain-amount	Chance of rain { $chance }%, { $amount }.
+hour-text-chance-snow	Chance of snow { $chance }%.
+hour-text-chance-snow-amount	Chance of snow { $chance }%, { $amount }.
+hour-text-chance-rain-snow	Chance of rain and snow { $chance }%.
+hour-text-chance-rain-snow-amount	Chance of rain and snow { $chance }%, { $amount }.
+hour-text-chance-precip	Chance of precipitation { $chance }%.
+hour-text-chance-precip-amount	Chance of precipitation { $chance }%, { $amount }.
+hour-text-humidity-dew	Humidity { $humidity }%, dew point { $dew }.
+hour-text-humidity	Humidity { $humidity }%.
+hour-text-dew	Dew point { $dew }.
+hour-text-none	No details for this hour.
+hour-name	{ $title }, { $temp }
+hour-name-chance	{ $title }, { $temp }, { $chance }% chance of precipitation
+date-weekday-monday	Monday
+date-weekday-tuesday	Tuesday
+date-weekday-wednesday	Wednesday
+date-weekday-thursday	Thursday
+date-weekday-friday	Friday
+date-weekday-saturday	Saturday
+date-weekday-sunday	Sunday
+date-weekday-short-mon	Mon
+date-weekday-short-tue	Tue
+date-weekday-short-wed	Wed
+date-weekday-short-thu	Thu
+date-weekday-short-fri	Fri
+date-weekday-short-sat	Sat
+date-weekday-short-sun	Sun
+date-month-january	January
+date-month-february	February
+date-month-march	March
+date-month-april	April
+date-month-may	May
+date-month-june	June
+date-month-july	July
+date-month-august	August
+date-month-september	September
+date-month-october	October
+date-month-november	November
+date-month-december	December
+date-month-short-jan	Jan
+date-month-short-feb	Feb
+date-month-short-mar	Mar
+date-month-short-apr	Apr
+date-month-short-may	May
+date-month-short-jun	Jun
+date-month-short-jul	Jul
+date-month-short-aug	Aug
+date-month-short-sep	Sep
+date-month-short-oct	Oct
+date-month-short-nov	Nov
+date-month-short-dec	Dec
+date-time-am	{ $hour } AM
+date-time-am-minutes	{ $hour }:{ $minute } AM
+date-time-pm	{ $hour } PM
+date-time-pm-minutes	{ $hour }:{ $minute } PM
+date-time-24	{ $hour }:{ $minute }
+cond-clear	Clear
+cond-mostly-clear	Mostly clear
+cond-partly-cloudy	Partly cloudy
+cond-mostly-cloudy	Mostly cloudy
+cond-cloudy	Cloudy
+cond-clear-and-windy	Clear and windy
+cond-mostly-clear-and-windy	Mostly clear and windy
+cond-partly-cloudy-and-windy	Partly cloudy and windy
+cond-mostly-cloudy-and-windy	Mostly cloudy and windy
+cond-cloudy-and-windy	Cloudy and windy
+cond-fog	Fog
+cond-haze	Haze
+cond-smoke	Smoke
+cond-dust	Dust
+cond-showers	Showers
+cond-showers-mostly-clear	Showers, mostly clear
+cond-hot	Hot
+cond-cold	Cold
+cond-unknown	Unknown
+cond-rain	Rain
+cond-freezing-rain	Freezing rain
+cond-rain-and-freezing-rain	Rain and freezing rain
+cond-snow	Snow
+cond-rain-and-snow	Rain and snow
+cond-blizzard	Blizzard
+cond-sleet	Sleet
+cond-rain-and-sleet	Rain and sleet
+cond-snow-and-sleet	Snow and sleet
+cond-snow-and-freezing-rain	Snow and freezing rain
+cond-graupel	Graupel
+cond-thunderstorm	Thunderstorm
+cond-thunderstorm-partly-cloudy	Thunderstorm, partly cloudy
+cond-thunderstorm-mostly-clear	Thunderstorm, mostly clear
+cond-tornado	Tornado
+cond-hurricane	Hurricane
+cond-tropical-storm	Tropical storm
+cond-severe-weather	Severe weather
+cond-drizzle	Drizzle
+cond-snow-showers	Snow showers
+cond-snow-grains	Snow grains
+cond-thunderstorm-with-hail	Thunderstorm with hail
+cond-overcast	Overcast
+cond-freezing-fog	Freezing fog
+cond-light-drizzle	Light drizzle
+cond-heavy-drizzle	Heavy drizzle
+cond-light-freezing-drizzle	Light freezing drizzle
+cond-heavy-freezing-drizzle	Heavy freezing drizzle
+cond-light-rain	Light rain
+cond-moderate-rain	Moderate rain
+cond-heavy-rain	Heavy rain
+cond-light-freezing-rain	Light freezing rain
+cond-heavy-freezing-rain	Heavy freezing rain
+cond-light-snow	Light snow
+cond-moderate-snow	Moderate snow
+cond-heavy-snow	Heavy snow
+cond-light-rain-showers	Light rain showers
+cond-rain-showers	Rain showers
+cond-violent-rain-showers	Violent rain showers
+cond-light-snow-showers	Light snow showers
+cond-heavy-snow-showers	Heavy snow showers
+cond-heavy-thunderstorm	Heavy thunderstorm
+cond-thunderstorm-with-heavy-hail	Thunderstorm with heavy hail
+compass-n	N
+compass-nne	NNE
+compass-ne	NE
+compass-ene	ENE
+compass-e	E
+compass-ese	ESE
+compass-se	SE
+compass-sse	SSE
+compass-s	S
+compass-ssw	SSW
+compass-sw	SW
+compass-wsw	WSW
+compass-w	W
+compass-wnw	WNW
+compass-nw	NW
+compass-nnw	NNW
+compass-n-words	North
+compass-nne-words	North-northeast
+compass-ne-words	Northeast
+compass-ene-words	East-northeast
+compass-e-words	East
+compass-ese-words	East-southeast
+compass-se-words	Southeast
+compass-sse-words	South-southeast
+compass-s-words	South
+compass-ssw-words	South-southwest
+compass-sw-words	Southwest
+compass-wsw-words	West-southwest
+compass-w-words	West
+compass-wnw-words	West-northwest
+compass-nw-words	Northwest
+compass-nnw-words	North-northwest
+unit-temp-f	{ $n }°F
+unit-temp-c	{ $n }°C
+unit-degrees	{ $n }°
+unit-speed-mph	{ $n } mph
+unit-speed-kmh	{ $n } km/h
+unit-length-in	{ $n } in
+unit-length-cm	{ $n } cm
+unit-length-mm	{ $n } mm
+unit-percent	{ $n }%
+unit-temp-absent-f	--°F
+unit-temp-absent-c	--°C
+unit-degrees-absent	--°
+unit-absent	--
+settings-title	Settings
+settings-group-places	My places
+settings-group-add	Add a place
+settings-group-units	Units and formats
+settings-group-refresh	Refresh
+settings-group-alerts	Alerts
+settings-group-defaults	Defaults
+settings-places-empty	No places yet: search for one or type its coordinates
+settings-place-typed	Typed coordinates
+settings-place-subtitle-current	{ $subtitle } · current place
+settings-places-full	My places holds 10 places: remove one to add another
+settings-search-placeholder	Search for a town or city
+settings-search	Search
+settings-search-short	Type at least 2 letters
+settings-searching	Searching…
+settings-search-none	No place found for "{ $text }"
+settings-search-error-network	No connection to the place search
+settings-search-error-service	The place search did not answer (HTTP { $status })
+settings-search-error-data	The place search sent an answer that could not be read
+settings-result-label-region-country	{ $name }, { $region }, { $country }
+settings-result-label-region	{ $name }, { $region }
+settings-result-label-country	{ $name }, { $country }
+settings-attribution-geocoder	Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)
+settings-coords-placeholder	Latitude, longitude
+settings-add	Add
+settings-coords-error-form	Write the place as 39.74, -104.99 or as 39.74°N 104.99°W
+settings-coords-error-order	Write the latitude first, with N or S, then the longitude, with E or W
+settings-coords-error-latitude	The latitude is a number from -90 to 90
+settings-coords-error-longitude	The longitude is a number from -180 to 180
+settings-source-default	Default
+settings-source-closed-default	{ $source } (default)
+settings-source-closed-unsupported	{ $source } · alerts not supported
+settings-source-closed-default-unsupported	{ $source } (default) · alerts not supported
+settings-source-note-default-inside	US National Weather Service here
+settings-source-note-default-outside	Open-Meteo here
+settings-source-note-default-unknown	US National Weather Service where it has a forecast, Open-Meteo elsewhere
+settings-source-note-nws	forecast and alerts
+settings-source-note-nws-outside	United States only
+settings-source-note-om-inside	forecast only; alerts as set in Alerts
+settings-source-note-om-outside	forecast only; alerts not supported
+settings-source-note-om-unknown	forecast only
+settings-new-places-use	New places use
+settings-units	Units
+settings-clock	Clock
+settings-decimal-mark	Decimal mark
+settings-system	System settings · { $value }
+settings-units-fahrenheit	°F, mph, in
+settings-units-celsius	°C, km/h, cm
+settings-clock-12	12-hour (6:10 PM)
+settings-clock-24	24-hour (18:10)
+settings-clock-12-short	12-hour
+settings-clock-24-short	24-hour
+settings-system-line	Each follows COSMIC Settings until you choose a value.
+settings-refresh-every	Refresh every
+settings-refresh-minutes	{ $n } min
+settings-refresh-hours	{ $n } h
+settings-switch-label	Show US NWS alerts with other weather sources
+settings-switch-on	US places get US NWS alerts with any weather source. US NWS has no alerts outside the United States.
+settings-switch-off	US places get alerts only when their source is US NWS. US NWS has no alerts outside the United States.
+settings-alert-mark	Alert mark on the panel
+settings-alert-mark-blink	Blink every { $seconds } s
+settings-alert-mark-steady	Steady (no blink)
+settings-alert-mark-off	Off
+settings-alert-mark-line-alerts	For places with alerts from { $provider }: { $places }.
+settings-alert-mark-line-unsupported	{ $groups }: alerts not supported.
+settings-alert-mark-group	{ $places } ({ $provider })
+settings-alert-mark-none	No place in My places has alerts.
+settings-list-separator	{ ", " }
+settings-list-and	{ $items } and { $last }
+settings-restore-title	Restore Defaults
+settings-restore-subtitle	Reset all Sundog settings to factory values
+settings-restore-button	Restore…
+settings-restore-question	Restore every setting and the saved places to their defaults? This cannot be undone.
+settings-restore-cancel	Cancel
+settings-restore-confirm	Restore
+settings-restore-done	Settings restored to their defaults.
+about-title	About
+about-version	Version { $version }
+about-summary	Weather and alerts in the panel
+about-fact-package	Package
+about-fact-license	License
+about-fact-copyright	Copyright
+about-package-debian	Debian package
+about-package-source	Built from source
+about-data-sources	Data sources
+about-links	Links
+about-source-forecast-alerts	Forecast and alerts
+about-source-forecast	Forecast
+about-source-place-search	Place search
+about-source-name-om	Open-Meteo forecast API (alerts not supported)
+about-source-name-geocoder	Open-Meteo geocoder
+about-attribution-nws	Data from the U.S. National Weather Service.
+about-attribution-om	{ $credit }, licensed under { $licence }. Units converted and values rounded by Sundog.
+about-state-not-in-use	Not in use: no place set
+about-state-waiting	Waiting for the first answer
+about-state-in-use-last	In use for { $places } · last answer { $age }
+about-state-in-use-waiting	In use for { $places } · waiting for the first answer
+about-state-forecast-alerts-last	Forecast for { $forecast } · alerts for { $alerts } · last answer { $age }
+about-state-forecast-alerts-waiting	Forecast for { $forecast } · alerts for { $alerts } · waiting for the first answer
+about-state-alerts-last	Alerts for { $places } · last answer { $age }
+about-state-alerts-waiting	Alerts for { $places } · waiting for the first answer
+about-search-last	Last search { $age }
+about-search-none	No search since start
+about-link-homepage	Homepage
+about-link-source	Source code
+about-link-report	Report a problem
+about-link-notices	Third-party notices
+about-copy-details	Copy details
+alert-severity-extreme	Severity: Extreme
+alert-severity-severe	Severity: Severe
+alert-severity-moderate	Severity: Moderate
+alert-severity-minor	Severity: Minor
+alert-severity-unknown	Severity: Unknown
+alert-title-fallback	Weather alert
+alert-until	Until { $end }
+alert-until-further	Until further notice
+alert-from-until	From { $start } · Until { $end }
+alert-from-until-further	From { $start } · Until further notice
+alert-time	{ $weekday } { $month } { $day }, { $time }
+alert-show-statement	Show the full { $source } statement
+alert-hide-statement	Hide full statement
+alert-label-what-says	What { $source } says
+alert-label-what-to-do	What to do
+alert-label-when	When
+alert-label-area	Area
+alert-when-from	From
+alert-when-until	Until
+alert-when-issued	Issued
+alert-when-further	further notice
+alert-issued-by	Issued by { $sender }
+alert-more-one	and 1 more alert
+alert-more	and { $n } more alerts
+alert-error	Alerts could not be updated: { $message }
+alert-tooltip-more	{ $title } and { $n } more
+alert-unsupported-line	Alerts are not supported by { $name }
+alert-unsupported	Alerts are not supported by { $name }.
+alert-unsupported-switch-off	US NWS alerts are off for other sources: Settings, Alerts.
+alert-unsupported-follow	For weather warnings, follow your national weather service.

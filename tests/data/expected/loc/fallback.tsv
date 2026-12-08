@@ -1,0 +1,19 @@
+case	folders	chosen	id	text
+good	eo	eo,en	hour-text-none	Neniuj detaloj por ĉi tiu horo.
+good	eo	eo,en	hour-now	Nun
+missing-entry	eo	eo,en	hour-text-none	No details for this hour.
+missing-entry	eo	eo,en	hour-now	Nun
+unknown-variable	eo	eo,en	hour-text-none	No details for this hour.
+unknown-variable	eo	eo,en	hour-now	Nun
+unknown-term	eo	eo,en	hour-text-none	No details for this hour.
+unknown-term	eo	eo,en	hour-now	Nun
+broken-line	eo	eo,en	hour-text-none	No details for this hour.
+broken-line	eo	eo,en	hour-now	Nun
+unknown-id	eo	eo,en	hour-text-none	Neniuj detaloj por ĉi tiu horo.
+unknown-id	eo	eo,en	hour-now	Nun
+not-a-tag	eo,not_a_tag!	eo,en	hour-text-none	Neniuj detaloj por ĉi tiu horo.
+not-a-tag	eo,not_a_tag!	eo,en	hour-now	Nun
+no-file	eo,xx	eo,en	hour-text-none	Neniuj detaloj por ĉi tiu horo.
+no-file	eo,xx	eo,en	hour-now	Nun
+not-utf8	eo	eo,en	hour-text-none	No details for this hour.
+not-utf8	eo	eo,en	hour-now	Now
