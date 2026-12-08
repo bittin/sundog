@@ -35,12 +35,15 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
             sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - uses: actions/checkout@v4
+      # These versions of the checkout and cache actions run on Node 24, which
+      # needs the Actions runner 2.327.1 or newer. The runner that GitHub hosts
+      # has it; a self-hosted runner must be updated before it can run them.
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # A cold build of libcosmic takes about ten minutes; the cache keeps the
       # downloaded crates and the build of the same Cargo.lock.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry

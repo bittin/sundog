@@ -1,7 +1,8 @@
 //! Checks of the build setup: the package, the libcosmic pin, the toolchain,
-//! the desktop entry, the metainfo file and the stages of `make check`. A
-//! wrong value in any of these builds fine on one machine and breaks the
-//! panel or a clean clone on another, so the tests pin each one.
+//! the desktop entry, the metainfo file, the stages of `make check` and the CI
+//! workflow that runs them. A wrong value in any of these builds fine on one
+//! machine and breaks the panel or a clean clone on another, so the tests pin
+//! each one.
 
 use std::path::Path;
 use std::process::Command;
@@ -772,5 +773,52 @@ fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
             .lines()
             .any(|line| line.trim() == "tools/flatpak.sh check"),
         "make package also runs the check of the bundle"
+    );
+}
+
+/// The keys directly under the top-level key `key` of a YAML file, in their
+/// order, with comment lines left out. The workflow is read line by line,
+/// since the tests have no YAML parser and the file is written in this one
+/// plain layout.
+fn yaml_children(text: &str, key: &str) -> Vec<String> {
+    let header = format!("{key}:");
+    text.lines()
+        .skip_while(|line| *line != header)
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with(' '))
+        .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once(':').map(|(name, _)| name.to_string()))
+        .collect()
+}
+
+// CI runs `make check` on every push and when the owner starts it by hand, in
+// the Debian container on the runner that GitHub hosts. It uses only the
+// checkout and cache actions, each at its major version, so a minor release
+// reaches CI by itself while a new major one waits until its inputs are
+// checked. An old major version, a third action or a lost `make check` step
+// would change what a green run proves, so the test expects the exact list.
+#[test]
+fn ci_runs_make_check_with_only_the_checkout_and_cache_actions() {
+    let workflow = read(".github/workflows/ci.yml");
+    let lines: Vec<&str> = workflow.lines().map(str::trim).collect();
+    let actions: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| line.trim_start_matches("- ").strip_prefix("uses:"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(actions, ["actions/checkout@v7", "actions/cache@v6"]);
+    for line in [
+        "runs-on: ubuntu-latest",
+        "container: debian:13",
+        "contents: read",
+        "run: make check",
+    ] {
+        assert!(lines.contains(&line), "the workflow has no line {line}");
+    }
+    assert_eq!(
+        yaml_children(&workflow, "on"),
+        ["push", "workflow_dispatch"]
     );
 }
