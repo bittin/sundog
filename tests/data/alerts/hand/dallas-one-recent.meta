@@ -1,0 +1,8 @@
+status: 200
+source: handwritten
+kind: alerts
+url: https://api.weather.gov/alerts/active?point=32.78,-96.80
+content-type: application/geo+json
+date: Mon, 07 Dec 2026 20:36:49 GMT
+cache-control: public, max-age=5, s-maxage=5
+expires: Mon, 07 Dec 2026 20:36:54 GMT

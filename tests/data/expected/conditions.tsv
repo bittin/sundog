@@ -97,7 +97,6 @@ icon	https://api.weather.gov/icons/land/night/wind_sct?size=medium	partly_cloudy
 icon	https://api.weather.gov/icons/land/night/wind_skc?size=medium	clear	false
 icon	https://api.weather.gov/icons/marine/day/skc?size=medium	none	
 text		unknown	
-text	 	 	unknown	
 text	Blizzard	snow	
 text	Chance Rain And Snow	sleet	
 text	Chance Snow Showers	snow	

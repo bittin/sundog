@@ -7,6 +7,7 @@ alerts/derived/mixed.json	200	5
 alerts/derived/no-cache-headers.json	200	60
 alerts/derived/no-end.json	200	5
 alerts/derived/truncated.json	200	5
+alerts/hand/dallas-one-recent.json	200	5
 alerts/hand/server-error-500.json	500	0
 alerts/hand/unavailable-503.json	503	0
 alerts/live/bad-point-503.json	503	0
