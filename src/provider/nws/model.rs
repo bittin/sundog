@@ -123,6 +123,7 @@ struct Period {
     wind_gust_kmh: Option<f64>,
     humidity_pct: Option<f64>,
     precip_chance_pct: Option<f64>,
+    dew_point_c: Option<f64>,
     /// The period's name, such as `Tuesday Night`.
     name: Option<String>,
     /// The short words for the period, such as `Mostly Sunny`.
@@ -190,6 +191,7 @@ impl Period {
             wind_gust_kmh: period_speed(period, "windGust"),
             humidity_pct: quantity(&period["relativeHumidity"], Kind::Percent),
             precip_chance_pct: quantity(&period["probabilityOfPrecipitation"], Kind::Percent),
+            dew_point_c: quantity(&period["dewpoint"], Kind::Temperature),
             name: period_text(&period["name"]),
             short: period_text(&period["shortForecast"]),
             detailed: period_text(&period["detailedForecast"]),
@@ -430,8 +432,13 @@ fn periods_ahead(periods: &[Period], now: Time) -> Vec<ForecastPeriod> {
 }
 
 /// An hourly entry: the period's own fields, with the feels-like
-/// temperature and the snow from the grid, and the gust and humidity from
-/// the grid when the period lacks them.
+/// temperature and the amounts of snow and of all precipitation from the
+/// grid, and the gust, the humidity and the dew point from the grid when
+/// the period lacks them.
+///
+/// An amount of the grid covers an interval of several hours, so each
+/// hour gets only its share of it; a whole 6-hour amount in each of its
+/// hours would count the same precipitation six times.
 fn hourly_entry(p: &Period, grid: &Grid) -> HourlyEntry {
     let (start, end) = (p.start.time, p.end.time);
     HourlyEntry {
@@ -451,9 +458,12 @@ fn hourly_entry(p: &Period, grid: &Grid) -> HourlyEntry {
         humidity_pct: p.humidity_pct.or_else(|| grid.relative_humidity.at(start)),
         precip_chance_pct: p.precip_chance_pct,
         snow_mm: grid.snowfall_amount.amount_over(start, end),
-        dew_point_c: None,
-        precip_mm: None,
-        short_text: None,
+        dew_point_c: p.dew_point_c.or_else(|| grid.dewpoint.at(start)),
+        precip_mm: grid.quantitative_precipitation.amount_over(start, end),
+        // The service's words for the hour go here and not into
+        // `condition_text`, which would replace the applet's words for the
+        // condition in the hours card, the tooltip and the days.
+        short_text: p.short.clone(),
     }
 }
 

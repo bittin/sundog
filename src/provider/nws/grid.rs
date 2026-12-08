@@ -1,7 +1,7 @@
 //! The raw grid data of NWS: layers of values, each valid over a time
 //! interval, from which the provider takes what the two forecasts lack (the
-//! feels-like temperature, the snow amount, and often the gust and the
-//! humidity).
+//! feels-like temperature, the amounts of snow and of all precipitation,
+//! and often the gust, the humidity and the dew point).
 
 use super::quantity::{Kind, convert};
 use crate::time::{Time, parse_duration, parse_iso};
@@ -14,13 +14,16 @@ pub struct Layer {
     values: Vec<(Time, Time, f64)>,
 }
 
-/// The four layers the model uses. A layer that the answer lacks is empty.
+/// The six layers the model uses. A layer that the answer lacks is empty.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Grid {
     pub apparent_temperature: Layer,
     pub wind_gust: Layer,
     pub snowfall_amount: Layer,
     pub relative_humidity: Layer,
+    pub dewpoint: Layer,
+    /// All precipitation as liquid water, rain, snow and ice together.
+    pub quantitative_precipitation: Layer,
 }
 
 /// Reads a `validTime` of the form `<start>/<duration>` into its interval.
@@ -80,7 +83,7 @@ impl Layer {
     }
 
     /// The amount that falls over [start, end), for a layer of amounts such
-    /// as snowfall: each amount is spread evenly over its interval, and the
+    /// as snowfall or all precipitation: each amount is spread evenly over its interval, and the
     /// span gets the share of each interval that lies in it.
     ///
     /// Nothing is known before the layer's first start or from its last end
@@ -108,7 +111,7 @@ impl Layer {
 }
 
 impl Grid {
-    /// Reads the four layers from a grid answer's body.
+    /// Reads the six layers from a grid answer's body.
     pub fn read(body: &Value) -> Grid {
         let properties = &body["properties"];
         Grid {
@@ -116,6 +119,12 @@ impl Grid {
             wind_gust: Layer::read(properties, "windGust", Kind::Speed),
             snowfall_amount: Layer::read(properties, "snowfallAmount", Kind::Length),
             relative_humidity: Layer::read(properties, "relativeHumidity", Kind::Percent),
+            dewpoint: Layer::read(properties, "dewpoint", Kind::Temperature),
+            quantitative_precipitation: Layer::read(
+                properties,
+                "quantitativePrecipitation",
+                Kind::Length,
+            ),
         }
     }
 }

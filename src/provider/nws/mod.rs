@@ -262,6 +262,81 @@ mod tests {
         assert_matches_expected(&to_json(&model), &expected("expected/leadville/model.json"));
     }
 
+    // The Leadville round, whose grid holds amounts of precipitation over
+    // 6-hour intervals, gives each hour the dew point and the words of its
+    // own period and a sixth of the amount of the interval that holds it,
+    // read from the layer of all precipitation and not from the snowfall.
+    // The Denver round, with no precipitation in its grid, gives every hour
+    // an amount of 0. In both, the current conditions and the daily
+    // entries have none of the three fields of the hour.
+    #[test]
+    fn each_hour_has_the_dew_point_words_and_share_of_the_amount() {
+        let body = |name: &str| -> serde_json::Value {
+            serde_json::from_slice(&recorded(name).body).unwrap()
+        };
+        let model = leadville();
+        let hourly = body("nws/leadville/hourly");
+        let periods = hourly["properties"]["periods"].as_array().unwrap();
+        for entry in &model.hourly.entries {
+            let period = periods
+                .iter()
+                .find(|p| {
+                    crate::time::parse_iso(p["startTime"].as_str().unwrap())
+                        .unwrap()
+                        .time
+                        == entry.start
+                })
+                .unwrap();
+            assert_eq!(entry.dew_point_c, period["dewpoint"]["value"].as_f64());
+            assert_eq!(
+                entry.short_text.as_deref(),
+                period["shortForecast"].as_str()
+            );
+        }
+        let grid = body("nws/leadville/griddata");
+        let amounts = grid["properties"]["quantitativePrecipitation"]["values"]
+            .as_array()
+            .unwrap();
+        let mut shared = 0;
+        for value in amounts {
+            let (Some(valid), Some(amount)) =
+                (value["validTime"].as_str(), value["value"].as_f64())
+            else {
+                continue;
+            };
+            let Some(start) = valid.strip_suffix("/PT6H") else {
+                continue;
+            };
+            let start = crate::time::parse_iso(start).unwrap().time;
+            for entry in &model.hourly.entries {
+                if entry.start >= start && entry.start < start.plus(6 * 3600) {
+                    let got = entry.precip_mm.unwrap();
+                    assert!((got - amount / 6.0).abs() < 1e-9, "{}: {got}", entry.start);
+                    shared += 1;
+                }
+            }
+        }
+        assert!(shared >= 12, "{shared}");
+        let denver = denver();
+        assert!(
+            denver
+                .hourly
+                .entries
+                .iter()
+                .all(|e| e.precip_mm == Some(0.0))
+        );
+        for model in [&model, &denver] {
+            let json = to_json(model);
+            let mut others = vec![&json["current"]];
+            others.extend(json["daily"]["entries"].as_array().unwrap());
+            for other in others {
+                for key in ["dew_point_c", "precip_mm", "short_text"] {
+                    assert!(other.get(key).is_none(), "{key}: {other}");
+                }
+            }
+        }
+    }
+
     // The hourly entries of Denver are those of the expected model, and the
     // hour that ended before now is not among them.
     #[test]
@@ -788,7 +863,7 @@ mod tests {
     #[test]
     fn every_recorded_answer_has_the_form_of_a_recorded_answer() {
         let files = crate::testing::overlay_files("nws", "meta");
-        assert_eq!(files.len(), 58);
+        assert_eq!(files.len(), 60);
         assert!(files.contains(&"nws/derived/observation-ice-pellets.meta".to_owned()));
         for name in files {
             let (_, _, kind, _) = meta_form(&crate::testing::overlay(&name));
