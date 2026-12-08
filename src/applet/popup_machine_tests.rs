@@ -1207,41 +1207,45 @@ fn hour_of(applet: &Sundog) -> Option<Time> {
 }
 
 // On the Denver page with no day pressed, a press on a column selects its
-// hour and shows `Back to now`; a second press on it closes it, as do
-// `Back to now`, Escape and a press on a day, each leaving no hour and,
-// with no day pressed, no `Back to now`. A press on another column moves
-// the hour there.
+// hour and shows `Back to now`, and a press on another column moves the
+// hour there. The hour is the last column, tomorrow afternoon, which the
+// strip still shows after each close: a second press on it, `Back to
+// now`, Escape and a press on tomorrow each leave no hour, and with no
+// day pressed no `Back to now`.
 #[test]
 fn a_press_selects_an_hour_and_each_close_lets_it_go() {
     let mut applet = open_applet();
     let id = applet.popup.surface().expect("the popup is open").id;
     let page = page_of(&applet);
     assert!(!page.hours_back);
-    let (second, fourth) = (page.hourly[1].start, page.hourly[3].start);
-    let third = page.daily[2].date;
+    let (second, last) = (page.hourly[1].start, page.hourly.last().unwrap().start);
+    let tomorrow = page.daily[0].date;
 
     apply(&mut applet, &[Message::HourPressed(second)]);
     assert_eq!(hour_of(&applet), Some(second));
     assert!(page_of(&applet).hours_back, "no `Back to now` with an hour");
-    apply(&mut applet, &[Message::HourPressed(fourth)]);
-    assert_eq!(hour_of(&applet), Some(fourth));
+    apply(&mut applet, &[Message::HourPressed(last)]);
+    assert_eq!(hour_of(&applet), Some(last));
+    apply(&mut applet, &[Message::HourPressed(last)]);
+    assert_eq!(hour_of(&applet), None, "a second press");
+    assert!(!page_of(&applet).hours_back);
 
     let closes = [
-        ("second press", Message::HourPressed(second)),
         ("back to now", Message::BackToNow),
         ("escape", Message::Escape(id)),
-        ("press on a day", Message::DayPressed(third)),
+        ("press on a day", Message::DayPressed(tomorrow)),
     ];
     for (name, close) in closes {
-        apply(&mut applet, &[Message::HourPressed(second)]);
-        assert_eq!(hour_of(&applet), Some(second), "{name}");
+        apply(&mut applet, &[Message::HourPressed(last)]);
+        assert_eq!(hour_of(&applet), Some(last), "{name}");
         apply(&mut applet, &[close]);
         assert!(applet.popup.opening().is_some(), "{name} closed the popup");
+        let page = page_of(&applet);
+        assert!(page.hourly.iter().any(|hour| hour.start == last), "{name}");
         assert_eq!(hour_of(&applet), None, "{name}");
-        let pressed = page_of(&applet).pressed;
-        assert_eq!(page_of(&applet).hours_back, pressed.is_some(), "{name}");
+        assert_eq!(page.hours_back, page.pressed.is_some(), "{name}");
     }
-    assert_eq!(page_of(&applet).pressed, Some(third));
+    assert_eq!(page_of(&applet).pressed, Some(tomorrow));
 }
 
 // With Friday pressed, a press on its 6 AM column shows the text of the
