@@ -80,6 +80,190 @@ pub(super) const RESTORE: Class = Class::Destructive;
 /// line with no fill, and libcosmic draws its hover, pressed and focus
 /// states.
 pub(super) const BACK_TO_NOW: Class = Class::Link;
+/// A column of the hours strip, which selects its hour. It has no fill at
+/// rest, so the strip looks as it did before its columns took a press.
+pub(super) const HOUR: Class = Class::Text;
+
+/// Wraps `content` so that Space pressed on a focused button inside it
+/// presses that button, as Enter does.
+///
+/// libcosmic's buttons take Enter alone, while a keyboard user also
+/// expects Space to press a button. The wrapper hands its content Enter in
+/// place of each Space, so only a button that has the focus acts on it,
+/// with the same press as for Enter.
+pub(super) fn space_presses<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(SpacePresses {
+        content: content.into(),
+    })
+}
+
+struct SpacePresses<'a, Message> {
+    content: Element<'a, Message>,
+}
+
+mod space_presses {
+    use super::SpacePresses;
+    use cosmic::iced::core::keyboard::{self, key::Named};
+    use cosmic::iced::core::widget::{Operation, Tree};
+    use cosmic::iced::core::{
+        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
+        overlay, renderer,
+    };
+
+    /// Enter in place of `event` when it is Space pressed, else none, and
+    /// the event goes on as it is. Space comes as the character of a space
+    /// rather than as a named key.
+    pub(super) fn as_enter(event: &Event) -> Option<Event> {
+        match event {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key,
+                physical_key,
+                location,
+                modifiers,
+                repeat,
+                ..
+            }) if key.as_ref() == keyboard::Key::Character(" ") => {
+                Some(Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(Named::Enter),
+                    modified_key: keyboard::Key::Named(Named::Enter),
+                    physical_key: *physical_key,
+                    location: *location,
+                    modifiers: *modifiers,
+                    text: None,
+                    repeat: *repeat,
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    impl<'a, Message: 'a> Widget<Message, cosmic::Theme, cosmic::Renderer>
+        for SpacePresses<'a, Message>
+    {
+        fn size(&self) -> Size<Length> {
+            self.content.as_widget().size()
+        }
+
+        fn size_hint(&self) -> Size<Length> {
+            self.content.as_widget().size_hint()
+        }
+
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            renderer: &cosmic::Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            self.content
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, limits)
+        }
+
+        fn draw(
+            &self,
+            tree: &Tree,
+            renderer: &mut cosmic::Renderer,
+            theme: &cosmic::Theme,
+            style: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
+        }
+
+        fn children(&self) -> Vec<Tree> {
+            vec![Tree::new(&self.content)]
+        }
+
+        fn diff(&mut self, tree: &mut Tree) {
+            tree.diff_children(std::slice::from_mut(&mut self.content));
+        }
+
+        fn operate(
+            &mut self,
+            tree: &mut Tree,
+            layout: Layout<'_>,
+            renderer: &cosmic::Renderer,
+            operation: &mut dyn Operation,
+        ) {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                operation,
+            );
+        }
+
+        fn update(
+            &mut self,
+            tree: &mut Tree,
+            event: &Event,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            renderer: &cosmic::Renderer,
+            clipboard: &mut dyn Clipboard,
+            shell: &mut Shell<'_, Message>,
+            viewport: &Rectangle,
+        ) {
+            let enter = as_enter(event);
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                enter.as_ref().unwrap_or(event),
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+
+        fn mouse_interaction(
+            &self,
+            tree: &Tree,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+            renderer: &cosmic::Renderer,
+        ) -> mouse::Interaction {
+            self.content.as_widget().mouse_interaction(
+                &tree.children[0],
+                layout,
+                cursor,
+                viewport,
+                renderer,
+            )
+        }
+
+        fn overlay<'b>(
+            &'b mut self,
+            tree: &'b mut Tree,
+            layout: Layout<'b>,
+            renderer: &cosmic::Renderer,
+            viewport: &Rectangle,
+            translation: Vector,
+        ) -> Option<overlay::Element<'b, Message, cosmic::Theme, cosmic::Renderer>> {
+            self.content.as_widget_mut().overlay(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            )
+        }
+    }
+}
 
 /// The glyph `bytes` at `size` inside a button: the menu's `gear` and
 /// `info` and the `go-previous` of `Back to now` are all made here.

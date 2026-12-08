@@ -452,9 +452,12 @@ fn selecting_each_hour_gives_its_card_and_selects_only_its_column() {
             assert_eq!(view.hourly[card.under].name, row["name"], "{name}");
             assert_eq!(view.hourly[card.under].tooltip, row["tooltip"], "{name}");
             assert_eq!(starts[card.under].replace(start), None, "{name}");
+            // `Back to now`, which closes the hour, shows with it.
+            assert!(view.hours_back, "{name} {start}");
             let mut plain = view.clone();
             plain.hour_text = None;
             plain.hourly[card.under].selected = false;
+            plain.hours_back = false;
             let out = whole_page_differences(&plain, &file["view"]);
             assert!(out.is_empty(), "{name} {start}: {out:?}");
         }

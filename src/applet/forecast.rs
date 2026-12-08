@@ -617,7 +617,7 @@ pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
         None => {
             let mut row = widget::row::with_capacity(shown.hourly.len()).spacing(HOUR_GAP);
             for hour in &shown.hourly {
-                row = row.push(hour_column(hour));
+                row = row.push(hour_button(hour));
             }
             // The bar gets a row of its own under the columns, as the body's
             // bar gets a strip of its own at its side. libcosmic draws the
@@ -683,6 +683,19 @@ fn back_to_now() -> Element<'static, Message> {
         .class(buttons::BACK_TO_NOW.style())
         .on_press(Message::BackToNow)
         .into()
+}
+
+/// One column of the strip as a button of the class that `buttons` names
+/// for it, which a press of the pointer, or Enter or Space while it has the
+/// keyboard focus, sends for the column's hour. The button adds no padding,
+/// so the whole column takes the press and the strip keeps its size.
+pub(super) fn hour_button(hour: &HourView) -> Element<'static, Message> {
+    buttons::space_presses(
+        widget::button::custom(hour_column(hour))
+            .padding(0)
+            .class(buttons::HOUR.style())
+            .on_press(Message::HourPressed(hour.start)),
+    )
 }
 
 /// One column of the strip: the time, the icon, the temperature, and the

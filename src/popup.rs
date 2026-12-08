@@ -290,6 +290,12 @@ impl ForecastView {
             })
             .collect()
     }
+
+    /// The starts of the columns of the hours strip of this page, which a
+    /// selected hour must be one of; empty with no forecast.
+    pub fn strip(&self) -> Vec<Time> {
+        self.hourly.iter().map(|hour| hour.start).collect()
+    }
 }
 
 /// What can change the pressed day.
@@ -306,6 +312,12 @@ pub enum DayEvent {
     RowComputed,
     /// The forecast page is shown again after another page of the popup.
     PageReturned,
+    /// The user pressed the column of the hours strip that starts at this
+    /// time, with the pointer, or with Enter or Space while it had the
+    /// keyboard focus.
+    HourPressed(Time),
+    /// Escape closed the text of the selected hour.
+    HourClosed,
 }
 
 /// Where the strip of the hours moves.
@@ -323,6 +335,10 @@ pub enum BodyScroll {
     /// Far enough to bring the text under the row into view, which opens
     /// at the bottom of the body and can open out of sight.
     TextIntoView,
+    /// Far enough to bring the text of the selected hour into view, which
+    /// opens under the hours card and can open below the bottom of the
+    /// body.
+    HourIntoView,
     /// Back to the offset it had when the forecast page was left.
     ToKeptOffset,
 }
@@ -401,6 +417,91 @@ impl PressedDay {
                     body: Some(BodyScroll::ToKeptOffset),
                 },
             ),
+            // The hour is the other part of `Selection`, which handles
+            // these; the day never changes with them.
+            (_, DayEvent::HourPressed(_) | DayEvent::HourClosed) => (self, nothing),
+        }
+    }
+}
+
+/// What the user has selected on the forecast page of the open popup: the
+/// pressed day and the selected hour, whose text opens under the hours
+/// card. The hour is the start of a column of the strip that the day part
+/// shows: the next 24 hours, or the pressed day's hours.
+///
+/// The two change together in `step`, since a press on a day, `Back to
+/// now` and a day dropped by a computation each also close the text of
+/// the hour. Kept apart, one place could clear the hour while another
+/// still showed it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub day: PressedDay,
+    pub hour: Option<Time>,
+}
+
+impl Selection {
+    /// The selection after `event`, and the scrolls it asks for. `row` is
+    /// as for `PressedDay::step`; `strip` is the starts of the columns of
+    /// the hours strip of the same page.
+    ///
+    /// A press on a column selects its hour, or closes it when it already
+    /// was the selected one; a press on a column that the strip no longer
+    /// has changes nothing. A press on a day of the row, `Back to now` and
+    /// the drop of the day by a computation close the hour. A computation
+    /// keeps the hour only while the new strip still has its column, so
+    /// that the text of an hour that ended does not stay open with no
+    /// column under it, and it never selects an hour. Only opening or
+    /// moving the text moves the body, so that a close leaves the body
+    /// where the user reads it.
+    pub fn step(self, event: DayEvent, row: &[RowDay], strip: &[Time]) -> (Selection, DayScrolls) {
+        let nothing = DayScrolls::default();
+        let in_strip = |start: Time| strip.contains(&start);
+        match event {
+            DayEvent::HourPressed(start) if !in_strip(start) => (self, nothing),
+            DayEvent::HourPressed(start) if self.hour == Some(start) => {
+                (Selection { hour: None, ..self }, nothing)
+            }
+            DayEvent::HourPressed(start) => (
+                Selection {
+                    hour: Some(start),
+                    ..self
+                },
+                DayScrolls {
+                    strip: None,
+                    body: Some(BodyScroll::HourIntoView),
+                },
+            ),
+            DayEvent::HourClosed => (Selection { hour: None, ..self }, nothing),
+            DayEvent::ColumnPressed(_)
+            | DayEvent::BackToNow
+            | DayEvent::RowComputed
+            | DayEvent::PageReturned => {
+                let (day, scrolls) = self.day.step(event, row);
+                let keeps_hour = match event {
+                    // A press on a date that the row no longer shows is
+                    // dropped whole, the hour included.
+                    DayEvent::ColumnPressed(date) => !row.iter().any(|shown| shown.date == date),
+                    DayEvent::RowComputed => day == self.day && self.hour.is_some_and(in_strip),
+                    DayEvent::PageReturned => true,
+                    _ => false,
+                };
+                let hour = self.hour.filter(|_| keeps_hour);
+                // With no day pressed, `Back to now` is shown only for the
+                // hour; it closes the hour and puts the strip back at its
+                // left end, as it does for a day.
+                let scrolls = if event == DayEvent::BackToNow
+                    && self.day == PressedDay::NoDay
+                    && self.hour.is_some()
+                {
+                    DayScrolls {
+                        strip: Some(StripScroll::ToLeftEnd),
+                        body: None,
+                    }
+                } else {
+                    scrolls
+                };
+                (Selection { day, hour }, scrolls)
+            }
         }
     }
 }
@@ -484,6 +585,10 @@ pub struct ForecastView {
 /// bottom.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HourView {
+    /// The start of the hour, which a press on the column selects. The
+    /// expected pages of the tests do not hold it.
+    #[serde(skip)]
+    pub start: Time,
     /// `Now` for the hour under way, else its start on the clock, or for an
     /// hour that starts at midnight the short weekday of the day it starts.
     pub time: String,
@@ -747,7 +852,9 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 alert_provider,
                 current: Some(current_view(model, inputs)),
                 hours_title: hours.title,
-                hours_back: pressed.is_some(),
+                // `Back to now` also closes a selected hour, so it shows
+                // while the strip shows that hour, with no day pressed too.
+                hours_back: pressed.is_some() || hours.hour_text.is_some(),
                 hours_open_at: hours.open_at,
                 hourly_note: hours.columns.is_empty().then_some(NO_HOURLY),
                 hourly: hours.columns,
@@ -1239,6 +1346,7 @@ fn hour_view(entry: &HourlyEntry, inputs: &Inputs) -> HourView {
         time_on(entry.start, inputs.zone, inputs.clock)
     };
     HourView {
+        start: entry.start,
         time,
         day_start,
         icon: icons::entry(entry.condition, entry.is_day),

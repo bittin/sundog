@@ -199,8 +199,9 @@ fn the_hours_are_drawn_in_their_own_card_and_not_in_the_conditions() {
 // the title of the view state in capitals and no button, then one column
 // for each hour with its time, temperature and chance, in time order, the
 // chance an empty text for an hour that has none. The columns are wider
-// than the card, so the strip scrolls sideways; a press on a column, a
-// drag along the strip and a drag out of it send nothing.
+// than the card, so the strip scrolls sideways. A press on a column sends
+// that column's hour and nothing else, while a drag along the strip and a
+// drag out of it send nothing.
 // With no hour left the card holds the title and the note in place of the
 // columns.
 #[test]
@@ -224,7 +225,11 @@ fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
     let column = middle_of(&placed, &shown.hourly[1].time);
     let along = Point::new(column.x + 150.0, column.y);
     let below = Point::new(column.x, column.y + 400.0);
-    for events in [click(column), drag(along, column), drag(column, below)] {
+    assert_eq!(
+        send(hours_card(&shown), card_room(), &click(column)),
+        [format!("{:?}", Message::HourPressed(shown.hourly[1].start))]
+    );
+    for events in [drag(along, column), drag(column, below)] {
         assert_eq!(
             send(hours_card(&shown), card_room(), &events),
             Vec::<String>::new()

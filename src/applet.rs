@@ -28,7 +28,7 @@ use crate::links;
 use crate::panel::{Anchor, Metrics, PanelInputs, TextStyle};
 use crate::places;
 use crate::popup::{
-    self, BodyScroll, DayEvent, DayScrolls, ForecastView, Page, PressedDay, StripScroll,
+    self, BodyScroll, DayEvent, DayScrolls, ForecastView, Page, PressedDay, Selection, StripScroll,
 };
 use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
@@ -128,6 +128,10 @@ struct Opening {
     cards: popup::AlertCards,
     /// The pressed day of the row of days.
     pressed_day: PressedDay,
+    /// The start of the selected hour of the hours strip, whose text opens
+    /// under the hours card. It changes only with the pressed day, in
+    /// `step_day`.
+    hour: Option<Time>,
     /// Where the body of the forecast page stands, as its scrollable last
     /// reported it. The page is built anew when it comes back from another
     /// page, and is put back here.
@@ -145,8 +149,8 @@ struct Opening {
 impl Opening {
     /// A new opening on `page`, with every part in its start state: the
     /// note closed, the settings page empty, every card collapsed with the
-    /// line of the others in place, no day pressed and the body at its
-    /// top. Its forecast page is computed from the inputs of the moment,
+    /// line of the others in place, no day pressed, no hour selected and
+    /// the body at its top. Its forecast page is computed from the inputs of the moment,
     /// never kept from an earlier opening.
     fn new(page: Page, grab: bool) -> Opening {
         Opening {
@@ -157,6 +161,7 @@ impl Opening {
             settings: SettingsPage::default(),
             cards: popup::AlertCards::START,
             pressed_day: PressedDay::NoDay,
+            hour: None,
             body_offset: 0.0,
             forecast: None,
             logged_body: None,
@@ -171,6 +176,23 @@ impl Opening {
             .as_ref()
             .map(ForecastView::row)
             .unwrap_or_default()
+    }
+
+    /// The starts of the columns of the hours strip as last computed, which
+    /// a press on a column is checked against.
+    fn strip(&self) -> Vec<Time> {
+        self.forecast
+            .as_ref()
+            .map(ForecastView::strip)
+            .unwrap_or_default()
+    }
+
+    /// The pressed day and the selected hour together.
+    fn selection(&self) -> Selection {
+        Selection {
+            day: self.pressed_day,
+            hour: self.hour,
+        }
     }
 }
 
@@ -212,6 +234,7 @@ enum PopupEvent {
 enum PageAct {
     DayPressed(crate::time::Date),
     BackToNow,
+    HourPressed(Time),
     CardPressed(String),
     HideStatement(String),
     ShowAllAlerts,
@@ -303,8 +326,8 @@ impl Popup {
     /// An opening never meets one already open: a press or the panel
     /// window shown while a popup is open opens no second one. Escape
     /// closes the innermost thing open: a source list on the settings
-    /// page, the note on the forecast page, and the popup only when
-    /// neither is. A close or an Escape of another surface, such as the
+    /// page, the note on the forecast page, then the text of a selected
+    /// hour there, and the popup only when none of them is. A close or an Escape of another surface, such as the
     /// late close of an earlier popup, changes nothing. A change of a part
     /// is applied only while a popup is open; with none it is dropped, so
     /// that nothing done then shows in the next opening.
@@ -398,6 +421,13 @@ impl Popup {
             Page::Forecast if opening.note.is_open() => {
                 opening.note = opening.note.step(NoteEvent::Escape);
             }
+            // The text of the hour is inside the popup, so it closes before
+            // the popup does. Another page does not show it, and there
+            // Escape closes the popup.
+            Page::Forecast if opening.hour.is_some() => {
+                let effects = opening.step_day(DayEvent::HourClosed);
+                return (Popup::Open(opening), effects);
+            }
             Page::Forecast | Page::Settings | Page::About => {
                 return (Popup::Closed, vec![PopupEffect::DestroySurface(opening.id)]);
             }
@@ -434,8 +464,9 @@ impl Opening {
     }
 
     fn step_day(&mut self, event: DayEvent) -> Vec<PopupEffect> {
-        let (day, scrolls) = self.pressed_day.step(event, &self.row());
-        self.pressed_day = day;
+        let (next, scrolls) = self.selection().step(event, &self.row(), &self.strip());
+        self.pressed_day = next.day;
+        self.hour = next.hour;
         vec![PopupEffect::Scrolls(scrolls)]
     }
 
@@ -468,6 +499,14 @@ impl Opening {
             // computed, which drops a press on a column that is gone.
             PageAct::DayPressed(date) => return self.step_day(DayEvent::ColumnPressed(date)),
             PageAct::BackToNow => return self.step_day(DayEvent::BackToNow),
+            // The strip is drawn on the forecast page alone, so a press on
+            // a column that arrives while another page is shown was made
+            // before the change of page, and selects nothing.
+            PageAct::HourPressed(start) => {
+                if self.page == Page::Forecast {
+                    return self.step_day(DayEvent::HourPressed(start));
+                }
+            }
             PageAct::CardPressed(id) => return self.step_cards(popup::CardsEvent::CardPressed(id)),
             PageAct::HideStatement(id) => {
                 return self.step_cards(popup::CardsEvent::HidePressed(id));
@@ -527,16 +566,19 @@ impl Opening {
         Vec::new()
     }
 
-    /// The forecast page was computed again. The pressed day reads its row
-    /// first: once midnight has made the day today, or a new forecast has
-    /// no column for it, it is gone for good, and the page is computed once
-    /// more without it before anything else reads it.
+    /// The forecast page was computed again. The pressed day and the
+    /// selected hour read its row and its strip first: once midnight has
+    /// made the day today, or a new forecast has no column for it, it is
+    /// gone for good, and so is an hour that the strip no longer has. The
+    /// page is then computed once more without them before anything else
+    /// reads it.
     fn computed(&mut self, page: Box<ForecastView>) -> Vec<PopupEffect> {
-        let row = page.row();
+        let (row, strip) = (page.row(), page.strip());
         self.forecast = Some(*page);
-        let (day, scrolls) = self.pressed_day.step(DayEvent::RowComputed, &row);
-        if day != self.pressed_day {
-            self.pressed_day = day;
+        let (next, scrolls) = self.selection().step(DayEvent::RowComputed, &row, &strip);
+        if next != self.selection() {
+            self.pressed_day = next.day;
+            self.hour = next.hour;
             return vec![PopupEffect::Scrolls(scrolls), PopupEffect::ComputeAgain];
         }
         let Some(page) = &self.forecast else {
@@ -892,9 +934,14 @@ pub enum Message {
     /// day becomes the pressed day, whose hours the hours card shows, or,
     /// when it already was, the press lets it go.
     DayPressed(crate::time::Date),
-    /// `Back to now` was pressed: no day is pressed any more, and the
-    /// hours card shows the next 24 hours again.
+    /// `Back to now` was pressed: no day is pressed and no hour selected
+    /// any more, and the hours card shows the next 24 hours again.
     BackToNow,
+    /// The column of the hours strip that starts at this time was pressed,
+    /// with the pointer or with Enter or Space: its hour becomes the
+    /// selected hour, whose text opens under the hours card, or, when it
+    /// already was, the press closes that text.
+    HourPressed(Time),
     /// The body of the forecast page now stands at this offset from the
     /// top of its content, after a scroll by the user or by the applet.
     BodyScrolled(f32),
@@ -1166,6 +1213,9 @@ impl cosmic::Application for Sundog {
                 }));
                 moves.extend(scroll.body.map(|body| match body {
                     BodyScroll::TextIntoView => body_scroll::bring_text_into_view(),
+                    // The page draws no card for the text of an hour yet,
+                    // so there is nothing for the body to bring into view.
+                    BodyScroll::HourIntoView => Task::none(),
                     BodyScroll::ToKeptOffset => body_scroll::scroll_body_to(open.body_offset),
                 }));
             }
@@ -1576,6 +1626,7 @@ impl Sundog {
             Message::DayPressed(date) => return self.page_act(PageAct::DayPressed(date)),
             Message::BodyScrolled(offset) => return self.page_act(PageAct::BodyScrolled(offset)),
             Message::BackToNow => return self.page_act(PageAct::BackToNow),
+            Message::HourPressed(start) => return self.page_act(PageAct::HourPressed(start)),
             Message::ShowAllAlerts => return self.page_act(PageAct::ShowAllAlerts),
             Message::NoAlertsMarkPressed => return self.page_act(PageAct::MarkPressed),
             Message::NoAlertsMarkFocused(focused) => {
@@ -2185,7 +2236,7 @@ impl Sundog {
             coordinates: state.place,
             expansions: popup::Expansions {
                 pressed: open.pressed_day.date(),
-                hour: None,
+                hour: open.hour,
             },
             alert_source: &self.refresh.alert_source(),
             // A change of the place or of its provider drops the model at
