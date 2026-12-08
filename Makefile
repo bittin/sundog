@@ -4,7 +4,7 @@ SHELL := /bin/bash
 
 # The Rust version that rust-toolchain.toml names; deps checks that rustc in
 # this tree is that version, so that a build never silently uses another one.
-RUST_VERSION := 1.95
+RUST_VERSION := 1.98.1
 
 # The tests must never reach the network. Pointing every proxy variable at a
 # closed local port makes any request that slips past the recorded answers
@@ -25,7 +25,7 @@ deps:
 	@for tool in python3 cargo rustc pkg-config $(if $(wildcard .git),git); do \
 		command -v "$$tool" >/dev/null || { echo "make: $$tool is missing" >&2; exit 1; }; \
 	done
-	@rustc --version | grep -q '^rustc $(RUST_VERSION)\.' || \
+	@rustc --version | grep -q '^rustc $(RUST_VERSION) ' || \
 		{ echo "make: rustc is not $(RUST_VERSION): $$(rustc --version)" >&2; exit 1; }
 	@cargo fmt --version >/dev/null 2>&1 || { echo "make: rustfmt is missing" >&2; exit 1; }
 	@cargo clippy --version >/dev/null 2>&1 || { echo "make: clippy is missing" >&2; exit 1; }

@@ -430,7 +430,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
         i8::try_from(first.month).unwrap(),
         i8::try_from(first.day).unwrap(),
     )
-    .to_zoned(zone)
+    .to_zoned_datetime(zone)
     .unwrap()
     .timestamp()
     .as_second();

@@ -7,9 +7,10 @@
 
 use crate::schedule::{Clocks, suspended_between};
 use crate::time::Time;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use ureq::config::{AutoHeaderValue, Config};
+use ureq::tls::{TlsConfig, TlsProvider};
 
 /// The headers of an answer that a provider or the cache may read. Every
 /// other header is dropped when the answer arrives, so that nothing else
@@ -125,9 +126,17 @@ pub trait Transport: Send + Sync {
 ///   identifies the user;
 /// - the proxy comes from `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and
 ///   `NO_PROXY` of the environment, in upper or lower case;
-/// - certificates are checked against the root store of the TLS crate.
+/// - certificates are checked against the root store of the TLS crate;
+/// - TLS runs on ring's default crypto provider, set on this client rather
+///   than for the whole process, so that every client built here has it
+///   whatever else ran first, and no build pulls in another crypto library.
 pub fn client_config() -> Config {
+    let tls = TlsConfig::builder()
+        .provider(TlsProvider::Rustls)
+        .unversioned_rustls_crypto_provider(Arc::new(ring_provider()))
+        .build();
     Config::builder()
+        .tls_config(tls)
         .max_redirects(0)
         .max_redirects_will_error(false)
         .http_status_as_error(false)
@@ -139,6 +148,19 @@ pub fn client_config() -> Config {
         .accept(AutoHeaderValue::None)
         .accept_encoding(AutoHeaderValue::None)
         .build()
+}
+
+/// The crypto provider of every secure connection: ring with its default
+/// cipher suites and key exchanges.
+///
+/// rustls marks this provider deprecated because ring offers no
+/// post-quantum key exchange. The applet keeps it anyway, with the same
+/// suites it has always used, because the other provider that rustls offers
+/// compiles a large C library during the build, which the bundle's build
+/// has never done.
+#[expect(deprecated)]
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 /// The transport of the applet: one HTTP client, shared by every request so

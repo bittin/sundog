@@ -2371,7 +2371,7 @@ fn panel_button(
     .padding([vertical, horizontal])
     .class(button_class())
     // The popup toggles on the press, not on the release.
-    .on_press_down_with_rectange(|_, bounds| Message::Pressed(bounds))
+    .on_press_down_with_rectangle(|_, bounds| Message::Pressed(bounds))
 }
 
 /// The icon size and paddings that the button is drawn with. A weather

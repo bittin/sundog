@@ -2,7 +2,7 @@
 name = "cosmic-applet-sundog"
 version = "0.4.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.98.1"
 license = "MIT"
 description = "A weather applet for the COSMIC panel"
 repository = "https://github.com/elalonde/sundog"
@@ -15,16 +15,22 @@ path = "src/main.rs"
 [dependencies]
 # The links of the About page open through the desktop portal, which is
 # how a Flatpak reaches the browser; only that portal is built.
-ashpd = { version = "0.13", default-features = false, features = ["tokio", "open_uri"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "open_uri"] }
 # The time zone database is built into the binary, so that finding the zone
 # of a place reads no file while the popup is drawn.
-jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 libc = "0.2"
 ron = "0.12"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }
-ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+# TLS uses ring, which the bundle has always built, rather than the
+# crypto library that ureq picks by default, which compiles a large C
+# library during the build. The HTTP client sets the provider itself.
+# Certificates are still checked against the root store that ureq bundles;
+# without that feature ureq would panic at the first secure connection.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 
 # The libcosmic commit is pinned in Cargo.lock, and every build uses --locked.
 # The dependency names no rev here on purpose: the settings daemon's crate,

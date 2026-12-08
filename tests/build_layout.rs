@@ -7,7 +7,11 @@ use std::path::Path;
 use std::process::Command;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const LIBCOSMIC_COMMIT: &str = "dd108aa99d7306110eef06da43eafc109e1ab151";
+const LIBCOSMIC_COMMIT: &str = "3479b2fdd44c91d573628afd28888beefbb62ddc";
+/// The Rust version of the Flatpak SDK's compiler. The toolchain file, the
+/// package and the Makefile must all name it, since cargo refuses a crate
+/// that needs a newer compiler than the one that builds the bundle.
+const RUST_VERSION: &str = "1.98.1";
 
 fn read(name: &str) -> String {
     std::fs::read_to_string(Path::new(ROOT).join(name))
@@ -43,7 +47,7 @@ fn package_has_its_name_edition_licence_and_rust_version() {
     assert_eq!(toml_string(&manifest, "license").as_deref(), Some("MIT"));
     assert_eq!(
         toml_string(&manifest, "rust-version").as_deref(),
-        Some("1.95")
+        Some(RUST_VERSION)
     );
     assert_eq!(env!("CARGO_PKG_NAME"), "cosmic-applet-sundog");
     assert!(
@@ -165,11 +169,26 @@ fn libcosmic_has_exactly_its_features() {
 }
 
 // The toolchain file names the Rust version and both components that the
-// fmt and clippy stages need, which the minimal profile leaves out.
+// fmt and clippy stages need, which the minimal profile leaves out. The
+// Makefile names the same full version, and its deps stage accepts only a
+// rustc of exactly that version, so that 1.98.10 or 1.99 does not pass.
 #[test]
 fn toolchain_names_its_version_and_components() {
     let toolchain = read("rust-toolchain.toml");
-    assert_eq!(toml_string(&toolchain, "channel").as_deref(), Some("1.95"));
+    assert_eq!(
+        toml_string(&toolchain, "channel").as_deref(),
+        Some(RUST_VERSION)
+    );
+    let makefile = read("Makefile");
+    let setting = makefile
+        .lines()
+        .find_map(|line| line.strip_prefix("RUST_VERSION :="))
+        .expect("the Makefile sets no RUST_VERSION");
+    assert_eq!(setting.trim(), RUST_VERSION);
+    assert!(
+        makefile.contains("rustc --version | grep -q '^rustc $(RUST_VERSION) '"),
+        "the deps stage does not check the exact rustc version"
+    );
     let components = toml_string(&toolchain, "components").expect("no components line");
     let mut names: Vec<&str> = components
         .trim_matches(|c| c == '[' || c == ']')
