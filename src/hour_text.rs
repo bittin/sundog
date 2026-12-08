@@ -264,3 +264,7 @@ fn humidity_sentence(entry: &HourlyEntry, unit: Unit) -> Option<String> {
         (None, None) => None,
     }
 }
+
+#[cfg(test)]
+#[path = "hour_text_tests.rs"]
+mod tests;
