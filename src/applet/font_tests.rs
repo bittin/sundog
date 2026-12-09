@@ -21,7 +21,9 @@ use super::forecast::{
     LARGE_LINE, LARGE_LINE_ROOM, SOURCE_SIZE, line_for, menu_line, source_text, text_at, text_in,
 };
 use super::settings_ui::top_row_height;
+use super::tests::CONTENT_WIDTH;
 use super::*;
+use crate::popup::HourView;
 
 /// A font family of the tests and the Debian package that installs it.
 pub(super) struct Family {
@@ -437,6 +439,348 @@ fn the_source_line_stands_on_the_body_line_in_each_family() {
                     assert_close(line_for(source, SOURCE_SIZE, font), expected);
                     assert_close(node.size().height, expected);
                     assert_close(expected, 21.0);
+                }
+            },
+        );
+    }
+}
+
+/// The Denver forecast page, as the popup first shows it, with times on
+/// `clock`.
+fn denver_on(clock: popup::Clock) -> crate::popup::ForecastView {
+    let model = crate::provider::sample_model();
+    let zone = popup::place_zone(model.time_zone.as_deref(), None);
+    popup::forecast_view(&popup::Inputs {
+        model: Some(&model),
+        now: model.now,
+        unit: Unit::Fahrenheit,
+        refresh_minutes: 15,
+        place_name: None,
+        place: Some("39.74,-104.99"),
+        error: None,
+        zone: &zone,
+        alerts: None,
+        alert_error: None,
+        cards: &popup::AlertCards::START,
+        clock,
+        decimal_mark: popup::DecimalMark::Point,
+        coordinates: None,
+        expansions: popup::Expansions::default(),
+        alert_source: &popup::NO_ALERT_SOURCE,
+        forecast_provider: None,
+    })
+}
+
+/// The width of `text` at `size` in `font` as the layout of a text of the
+/// view measures it.
+fn laid_width(text: &str, size: u16, font: cosmic::font::Font) -> f32 {
+    drawn(text_in(text, size, font).into()).0.size().width
+}
+
+/// Each text of `element`, laid out at `width` with the measuring
+/// renderer, with the rectangle it is drawn in, after the strip of the
+/// hours, if the element holds it, was scrolled to `strip_x`; and how far
+/// the strip stands scrolled.
+fn texts_laid_out(
+    element: Element<'_, Message>,
+    width: f32,
+    strip_x: f32,
+) -> (Vec<(String, Rectangle)>, f32) {
+    use cosmic::iced::core::Vector;
+    use cosmic::iced::core::widget::{Id, Operation, operation};
+    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+
+    #[derive(Default)]
+    struct Texts {
+        texts: Vec<(String, Rectangle)>,
+        strip: f32,
+    }
+    impl Operation for Texts {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+        fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+            self.texts.push((text.to_owned(), bounds));
+        }
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            _bounds: Rectangle,
+            _content_bounds: Rectangle,
+            translation: Vector,
+            _state: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&*forecast::HOURS_STRIP) {
+                self.strip = translation.x;
+            }
+        }
+    }
+
+    let mut renderer = measuring_renderer();
+    let room = Size::new(width, 100_000.0);
+    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
+    let mut scroll = operation::scrollable::scroll_to(
+        forecast::HOURS_STRIP.clone(),
+        operation::scrollable::AbsoluteOffset {
+            x: Some(strip_x),
+            y: None,
+        },
+    );
+    ui.operate(&renderer, &mut scroll);
+    let mut found = Texts::default();
+    ui.operate(&renderer, &mut found);
+    (found.texts, found.strip)
+}
+
+/// The rectangle of the first text of `texts` that is `text` and takes
+/// room in the layout.
+fn bounds_of(texts: &[(String, Rectangle)], text: &str) -> Rectangle {
+    texts
+        .iter()
+        .find(|(drawn, bounds)| drawn == text && bounds.width > 0.0)
+        .unwrap_or_else(|| panic!("{text:?} is not laid out"))
+        .1
+}
+
+// Given measures, each size of the popup that holds a text is its least
+// value while the measure fits in it and grows with a larger measure: the
+// popup's width with the row of the days and the menu, an hour column, the
+// open source list up to the content of its card, the most height of the
+// popup, and the top row of the settings and About pages.
+#[test]
+fn each_size_keeps_its_least_value_and_grows_with_its_measure() {
+    assert_close(forecast::popup_width_for(66.0, 151.0), 480.0);
+    assert_close(forecast::popup_width_for(90.0, 151.0), 546.0);
+    assert_close(forecast::popup_width_for(66.0, 240.0), 520.0);
+    assert_close(forecast::hour_column_for(36.0), 52.0);
+    assert_close(forecast::hour_column_for(40.0), 56.0);
+    assert_close(settings_ui::source_menu_width_for(200.0, 416.0), 280.0);
+    assert_close(settings_ui::source_menu_width_for(300.0, 416.0), 324.0);
+    assert_close(settings_ui::source_menu_width_for(500.0, 416.0), 416.0);
+    assert_close(applet_window::popup_cap(Some(812.8)), 816.0);
+    assert_close(applet_window::popup_cap(Some(860.0)), 860.0);
+    assert_close(applet_window::popup_cap(None), 816.0);
+    assert_close(settings_ui::top_row_for(32.0), 40.0);
+    assert_close(settings_ui::top_row_for(44.0), 44.0);
+}
+
+// The least sizes of the popup that hold a text are named constants with
+// the values that the default font was judged with, and each is only the
+// floor of its size: with no measure the size is the constant, and with a
+// measure above it the size follows the measure.
+#[test]
+fn each_least_size_is_a_named_floor_under_its_measure() {
+    assert_eq!(forecast::HOUR_COLUMN, 52.0);
+    assert_eq!(applet_window::POPUP_WIDTH, 480.0);
+    assert_eq!(applet_window::POPUP_MAX_HEIGHT, 816.0);
+    assert_eq!(forecast::BODY_LINE, 21.0);
+    assert_eq!(forecast::MENU_LINE, 20.0);
+    assert_eq!(forecast::TOP_ROW, 40.0);
+    assert_eq!(settings_ui::SOURCE_MENU_WIDTH, 280.0);
+
+    assert_eq!(forecast::popup_width_for(0.0, 0.0), 480.0);
+    assert_eq!(forecast::hour_column_for(0.0), 52.0);
+    assert_eq!(settings_ui::source_menu_width_for(0.0, 416.0), 280.0);
+    assert_eq!(applet_window::popup_cap(Some(0.0)), 816.0);
+    assert_eq!(settings_ui::top_row_for(0.0), 40.0);
+    assert!(forecast::popup_width_for(200.0, 0.0) > 480.0);
+    assert!(forecast::hour_column_for(100.0) > 52.0);
+    assert!(settings_ui::source_menu_width_for(400.0, 416.0) > 280.0);
+    assert!(applet_window::popup_cap(Some(900.0)) > 816.0);
+    assert!(settings_ui::top_row_for(50.0) > 40.0);
+}
+
+// In each family, on the 12-hour and the 24-hour clock, every hour column
+// of the Denver strip has the one width of its widest text with 8 px at
+// each side, or 52 px when that is wider: the times of the clock, `Now`
+// and the weekdays in the regular and the bold weight, and the
+// temperatures and chances of all its columns, each measured as the view
+// lays it out. The width is the same with an hour selected and with the
+// strip scrolled to either end. A selected column of `12 AM` has 8 px at
+// each side of its bold time, and in the test font that column is wider
+// than 52 px.
+#[test]
+fn every_hour_column_holds_its_widest_text_on_either_clock() {
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "every_hour_column_holds_its_widest_text_on_either_clock",
+            || {
+                let (regular, bold) = (cosmic::font::default(), cosmic::font::bold());
+                for clock in [popup::Clock::Twelve, popup::Clock::TwentyFour] {
+                    let shown = denver_on(clock);
+                    let mut widest = 0.0_f32;
+                    for time in popup::strip_times(clock) {
+                        for font in [regular, bold] {
+                            widest = widest.max(laid_width(&time, 12, font));
+                        }
+                    }
+                    for hour in &shown.hourly {
+                        widest = widest.max(laid_width(&hour.temperature, 14, bold));
+                        if let Some(chance) = &hour.precipitation {
+                            let semibold = cosmic::font::semibold();
+                            widest = widest.max(laid_width(chance, 11, semibold));
+                        }
+                    }
+                    let expected = (widest + 16.0).max(52.0);
+                    let width = forecast::hour_column_width(&shown);
+                    assert_close(width, expected);
+
+                    let mut selected = shown.clone();
+                    selected.hourly[2].selected = true;
+                    assert_close(forecast::hour_column_width(&selected), expected);
+
+                    for strip_x in [0.0, 100_000.0] {
+                        let card = forecast::hours_card(&shown);
+                        let (texts, strip) = texts_laid_out(card, CONTENT_WIDTH, strip_x);
+                        if strip_x > 0.0 {
+                            assert!(strip > 0.0, "the strip did not scroll");
+                        }
+                        let mut centres = Vec::new();
+                        let mut rest = texts.as_slice();
+                        for hour in &shown.hourly {
+                            let at = rest
+                                .iter()
+                                .position(|(text, b)| *text == hour.time && b.width > 0.0)
+                                .unwrap_or_else(|| panic!("{} is not laid out", hour.time));
+                            centres.push(rest[at].1.center_x());
+                            rest = &rest[at + 1..];
+                        }
+                        for pair in centres.windows(2) {
+                            assert_close(pair[1] - pair[0], expected + forecast::HOUR_GAP);
+                        }
+                    }
+
+                    if clock == popup::Clock::Twelve {
+                        let twelve = HourView {
+                            time: "12 AM".to_owned(),
+                            day_start: false,
+                            selected: true,
+                            ..shown.hourly[2].clone()
+                        };
+                        let (texts, _) =
+                            texts_laid_out(forecast::hour_button(&twelve, width), width, 0.0);
+                        let time = bounds_of(&texts, "12 AM");
+                        assert_close(time.width, laid_width("12 AM", 12, bold));
+                        assert_close(time.x, 8.0);
+                        assert_close(width - time.x - time.width, 8.0);
+                        if family.name == FAMILIES[0].name {
+                            assert!(laid_width("12 AM", 12, regular) > 36.0);
+                            assert!(width > 52.0, "{width}");
+                        }
+                    }
+                }
+            },
+        );
+    }
+}
+
+// In each family the popup is as wide as the larger of 480 px, the row of
+// the five Denver days and the menu, each from its texts as the view lays
+// them out: a day column as wide as its widest text, five of them 8 px
+// apart inside the card's and the page's padding, and two menu buttons of
+// the glyph, its gap, the widest label and the theme's side padding, 8 px
+// apart inside the page's padding. At that width every text of a day lies
+// inside its column.
+#[test]
+fn the_popup_is_as_wide_as_its_row_of_days_and_its_menu() {
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "the_popup_is_as_wide_as_its_row_of_days_and_its_menu",
+            || {
+                let (regular, bold) = (cosmic::font::default(), cosmic::font::bold());
+                let shown = denver_on(popup::Clock::Twelve);
+                let column = shown
+                    .daily
+                    .iter()
+                    .map(|day| {
+                        let chance = day.precipitation.as_deref().unwrap_or_default();
+                        laid_width(&day.day, 12, bold)
+                            .max(
+                                laid_width(&day.high, 15, bold)
+                                    + 4.0
+                                    + laid_width(&day.low, 13, regular),
+                            )
+                            .max(laid_width(chance, 11, cosmic::font::semibold()))
+                    })
+                    .fold(0.0, f32::max);
+                let label = popup::MENU
+                    .iter()
+                    .map(|(label, _, _)| laid_width(label, 14, regular))
+                    .fold(0.0, f32::max);
+                let side = f32::from(cosmic::theme::spacing().space_s);
+                let button = 16.0 + 8.0 + label + 2.0 * side;
+                let expected = 480.0_f32
+                    .max(5.0 * column + 4.0 * 8.0 + 32.0 + 32.0)
+                    .max(2.0 * button + 8.0 + 32.0);
+                let width = forecast::popup_width(&shown);
+                assert_close(width, expected);
+
+                let row = width - 2.0 * POPUP_PADDING - 2.0 * forecast::CARD_PADDING;
+                let day = (row - 4.0 * forecast::DAY_GAP) / 5.0;
+                let (texts, _) = texts_laid_out(forecast::days_row(&shown.daily), row, 0.0);
+                let laid: Vec<_> = texts.iter().filter(|(_, b)| b.width > 0.0).collect();
+                assert!(laid.len() >= 15, "{laid:?}");
+                for (text, bounds) in laid {
+                    let index = (bounds.center_x() / (day + forecast::DAY_GAP)).floor();
+                    let left = index * (day + forecast::DAY_GAP);
+                    assert!(bounds.x >= left - 0.5, "{text} {bounds:?} {left}");
+                    assert!(
+                        bounds.x + bounds.width <= left + day + 0.5,
+                        "{text} {bounds:?}"
+                    );
+                }
+            },
+        );
+    }
+}
+
+// In each family the open source list of Denver is as wide as its widest
+// name at 13 px, in semibold for the chosen source, with 12 px at each
+// side, or 280 px when that is wider, and each name stands on one line
+// 12 px from the list's left edge with at least 12 px to its right edge.
+#[test]
+fn the_source_list_holds_each_name_on_one_line() {
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "the_source_list_holds_each_name_on_one_line",
+            || {
+                let denver = crate::config::PlaceEntry {
+                    name: Some("Denver".to_owned()),
+                    latitude: 39.74,
+                    longitude: -104.99,
+                    source: None,
+                    area: crate::provider::Area::Inside,
+                };
+                let list = crate::settings::source_list(&denver, true, true);
+                assert!(list.entries.len() >= 2, "{:?}", list.entries);
+                let font_of = |chosen: bool| {
+                    if chosen {
+                        cosmic::font::semibold()
+                    } else {
+                        cosmic::font::default()
+                    }
+                };
+                let widest = list
+                    .entries
+                    .iter()
+                    .map(|entry| laid_width(entry.name, 13, font_of(entry.chosen)))
+                    .fold(0.0, f32::max);
+                let expected = (widest + 24.0).clamp(280.0, 416.0);
+                let width = settings_ui::source_menu_width(&list.entries);
+                assert_close(width, expected);
+
+                let menu = settings_ui::source_menu(0, &list.entries);
+                let (texts, _) = texts_laid_out(menu, CONTENT_WIDTH, 0.0);
+                for entry in &list.entries {
+                    let name = bounds_of(&texts, entry.name);
+                    let font = font_of(entry.chosen);
+                    assert_close(name.x, 12.0);
+                    assert!(name.x + name.width <= width - 12.0 + 0.5, "{name:?}");
+                    let one_line = widget::text(entry.name).size(13).font(font);
+                    assert_close(name.height, drawn(one_line.into()).0.size().height);
                 }
             },
         );

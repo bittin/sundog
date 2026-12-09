@@ -12,6 +12,7 @@ use cosmic::{Element, theme};
 use super::buttons;
 use super::forecast::{
     SCROLLBAR_GAP, TOP_ROW, card_divider_style, divider_style, glyph, line_for, text_at, text_in,
+    text_width,
 };
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, POPUP_PADDING, Page, card_muted, card_muted_text, on_background, on_card};
@@ -19,7 +20,7 @@ use crate::icons::glyphs;
 use crate::places::Row;
 use crate::popup;
 use crate::settings::{self as page, SettingsView};
-use crate::window::POPUP_MAX_HEIGHT;
+use crate::window::{POPUP_MAX_HEIGHT, POPUP_WIDTH};
 
 /// The room between `Back` and the title in the top row.
 pub(super) const TOP_ROW_GAP: f32 = SPACE_XXS;
@@ -98,12 +99,12 @@ const SOURCE_NOTE_TEXT: u16 = 12;
 const SOURCE_ENTRY_PADDING: [f32; 2] = [8.0, 12.0];
 const SOURCE_MENU_RADIUS: f32 = 10.0;
 const GREYED_ALPHA: f32 = 0.45;
-/// The width of the open source list. The popover lays its list out with
-/// no width of its own, so a list that only shrinks to its entries, which
-/// fill their width so that the whole entry takes the press, would be
-/// drawn one pixel wide. This width holds each name, and each note but
-/// the longest, on one line.
-const SOURCE_MENU_WIDTH: f32 = 280.0;
+/// The least width of the open source list. The popover lays its list out
+/// with no width of its own, so a list that only shrinks to its entries,
+/// which fill their width so that the whole entry takes the press, would
+/// be drawn one pixel wide. In the default font this width holds each
+/// name, and each note but the longest, on one line.
+pub(super) const SOURCE_MENU_WIDTH: f32 = 280.0;
 /// The size of the line under the label of an item of `Alerts`.
 const ITEM_LINE_TEXT: u16 = 12;
 /// The rows of the group `Add a place` with a field: their padding, the
@@ -620,9 +621,42 @@ pub(super) fn source_menu(
         );
     }
     let menu = widget::container(column)
-        .width(Length::Fixed(SOURCE_MENU_WIDTH))
+        .width(Length::Fixed(source_menu_width(entries)))
         .class(theme::Container::custom(source_menu_style));
     cosmic::iced::widget::mouse_area(menu).into()
+}
+
+/// The width of the open source list of `entries`, measured in the theme's
+/// font: the widest name, in semibold for the place's own source, with the
+/// side padding of an entry. A font that draws the names wider than the
+/// default one widens the list, so that no name has to wrap.
+pub(super) fn source_menu_width(entries: &[page::SourceEntry]) -> f32 {
+    let widest = entries
+        .iter()
+        .map(|entry| {
+            let font = if entry.chosen {
+                cosmic::font::semibold()
+            } else {
+                cosmic::font::default()
+            };
+            text_width(entry.name, SOURCE_TEXT, font)
+        })
+        .fold(0.0, f32::max);
+    // The content of a settings card in the popup at its least width, so
+    // that the list never reaches past the card it opens from, whatever
+    // width the popup takes.
+    let room = POPUP_WIDTH - 2.0 * POPUP_PADDING - 2.0 * ROW_PADDING[1];
+    source_menu_width_for(widest, room)
+}
+
+/// The width of an open source list whose widest name is `widest_name`
+/// wide, in a card whose content is `room` wide: that name with the side
+/// padding of an entry, never less than `SOURCE_MENU_WIDTH` and never more
+/// than `room`, where a longer name wraps instead.
+pub(super) fn source_menu_width_for(widest_name: f32, room: f32) -> f32 {
+    (widest_name + 2.0 * SOURCE_ENTRY_PADDING[1])
+        .max(SOURCE_MENU_WIDTH)
+        .min(room)
 }
 
 /// A function that gives the style of a text from the theme.
