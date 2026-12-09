@@ -31,7 +31,8 @@
 # the sandbox.
 #
 # Then the popup run is made again once for each translation that ships, each
-# a folder of i18n/ other than the English one: the run named lang-<tag> sets
+# a folder of the catalog folder other than the English one, named by its
+# tag, that holds the file sundog.ftl: the run named lang-<tag> sets
 # LC_ALL to the folder's tag, with `_` in place of `-`, and SUNDOG_OPEN=popup.
 # It passes as the popup run does. Opened by the start option, the applet lays
 # the page out at the popup's least width and logs `text cut: <id>` for each
