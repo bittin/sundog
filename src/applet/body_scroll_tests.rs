@@ -7,6 +7,7 @@
 use super::*;
 
 use crate::applet::expansion_tests::open_applet;
+use crate::applet::font_tests::{FAMILIES, in_family};
 use crate::applet::tests::{CONTENT_WIDTH, applet_with_model, button, page_of, set_wall};
 use crate::applet::{Message, POPUP_PADDING, Sundog, forecast};
 use crate::popup::Page;
@@ -25,6 +26,19 @@ pub(super) const MEASURED: f32 = 0.5;
 /// The room of the popup's content at the largest height of the popup.
 pub(super) fn room_at_cap() -> Size {
     Size::new(CONTENT_WIDTH, POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING)
+}
+
+/// The room of the popup's content for the forecast page that `applet`
+/// shows, at the width and the most height that the popup takes for it in
+/// the theme's font. A test that runs in each font family takes its room
+/// from here, so that the view of the body is the one that the popup has
+/// in that family and not the one of the font the fixed sizes came from.
+fn room_in_font(applet: &Sundog) -> Size {
+    let shown = applet.shown_forecast();
+    Size::new(
+        forecast::popup_width(&shown) - 2.0 * POPUP_PADDING,
+        applet.popup_cap(&shown) - 2.0 * POPUP_PADDING,
+    )
 }
 
 /// What a walk of the forecast page finds: the box of the body's view, the
@@ -252,16 +266,30 @@ fn the_offset_for_a_text_part_matches_every_case_of_the_table() {
 }
 
 // The Denver forecast in a popup at its largest height, its body at the
-// top. A press on Friday, the fourth day, opens a text part that ends
-// below the view: the body moves at once by the least amount, so that the
-// text part's bottom is at the view's bottom and its top still in view.
-// A press on Saturday then, whose text part is in view already, leaves
-// the offset; so does the 30 s tick. A second press on Saturday, and
-// `Back to now` after a new press on it, close the text part and leave
-// the offset, held within the shorter content.
+// top, in each font family, whose lines differ in height and so give
+// another view and other edges of the text part. A press on Friday, the
+// fourth day, opens a text part that ends below the view: the body moves
+// at once by the least amount, so that the text part's bottom is at the
+// view's bottom and its top still in view. A press on Saturday then,
+// whose text part is in view already, leaves the offset; so does the 30 s
+// tick. A second press on Saturday, and `Back to now` after a new press
+// on it, close the text part and leave the offset, held within the
+// shorter content.
 #[test]
 fn a_press_brings_the_text_part_into_view_by_the_least_move() {
-    let mut popup = Popup::new(open_applet(), room_at_cap());
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "applet::body_scroll::tests::a_press_brings_the_text_part_into_view_by_the_least_move",
+            press_brings_the_text_part_into_view,
+        );
+    }
+}
+
+fn press_brings_the_text_part_into_view() {
+    let applet = open_applet();
+    let room = room_in_font(&applet);
+    let mut popup = Popup::new(applet, room);
     assert_eq!(popup.look().offset, 0.0);
     let (friday, saturday) = (popup.day(3), popup.day(4));
 
@@ -315,9 +343,20 @@ fn a_press_brings_the_text_part_into_view_by_the_least_move() {
 // body's view held at 400 px and the body scrolled to 100 px by hand. A
 // press on each day of the row in turn opens no text part and leaves the
 // body at 100 px, and so do a second press on the pressed day and a press
-// on another day followed by `Back to now`.
+// on another day followed by `Back to now`. It runs in each font family,
+// in the width that the popup takes in that family.
 #[test]
 fn a_press_on_a_day_without_text_leaves_the_body_where_it_is() {
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "applet::body_scroll::tests::a_press_on_a_day_without_text_leaves_the_body_where_it_is",
+            press_on_a_day_without_text_leaves_the_body,
+        );
+    }
+}
+
+fn press_on_a_day_without_text_leaves_the_body() {
     let london = crate::provider::sample_model_with_own_words("om/london/forecast");
     let open = || {
         let (mut applet, _) = applet_with_model(london.clone());
@@ -327,10 +366,11 @@ fn a_press_on_a_day_without_text_leaves_the_body_where_it_is() {
     // While the body scrolls, its view takes what the room leaves under
     // the header and over the menu, so a room shorter by the view's excess
     // over 400 px gives a view of 400 px.
-    let half = Size::new(CONTENT_WIDTH, room_at_cap().height / 2.0);
+    let at_cap = room_in_font(&open());
+    let half = Size::new(at_cap.width, at_cap.height / 2.0);
     let found = Popup::new(open(), half).look();
     assert!(found.largest_offset() > 0.0, "{found:?}");
-    let room = Size::new(CONTENT_WIDTH, half.height - (found.view.height - 400.0));
+    let room = Size::new(at_cap.width, half.height - (found.view.height - 400.0));
     let mut popup = Popup::new(open(), room);
     let found = popup.look();
     assert!((found.view.height - 400.0).abs() <= MEASURED, "{found:?}");
