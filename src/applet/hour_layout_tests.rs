@@ -339,9 +339,242 @@ fn card_under_the_hours_card(mut popup: Popup) -> f32 {
         "{text:?}"
     );
 
+    // The body moved by the least amount that shows the card from the tip
+    // of its point to its last line, from where it stood at the top.
+    let (top, bottom) = shown_part(&boxes);
+    let wanted = super::offset_for_text(0.0, boxes.view.height, top, bottom);
+    assert!(near(boxes.offset, wanted), "{boxes:?}, {wanted}");
+
     let column = boxes.columns()[3];
     assert_point_under(&mut popup, column);
     text_lines
+}
+
+/// The edges, within the body's content, of the part of the hour's card
+/// that a press brings into view: the tip of its point, above the card's
+/// top edge, and the bottom of its last line, the padding above the card's
+/// bottom edge.
+fn shown_part(boxes: &Boxes) -> (f32, f32) {
+    let card = boxes.hour_card.expect("the hour's card is open");
+    let top = card.y - forecast::hour_point_reach() - boxes.content.y;
+    let bottom = card.y + card.height - CARD_PADDING - boxes.content.y;
+    (top, bottom)
+}
+
+/// The popup of the recorded Denver forecast at its largest height, with
+/// the alerts of the recorded Ocean Shores answer above its hours, so that
+/// its body is taller than the view and scrolls.
+fn denver_with_alerts_at_cap() -> Popup {
+    use cosmic::Application;
+    let (mut applet, _) = crate::applet::tests::denver_applet();
+    let now = crate::provider::sample_model().now;
+    let alerts = crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", now);
+    applet.refresh.hold_alerts(Some(alerts), None);
+    let _ = applet.update(Message::Tick);
+    let _ = applet.update(Message::Pressed(crate::applet::tests::button()));
+    let popup = Popup::new(applet, room_at_cap());
+    assert!(!shown(&popup).alerts.cards.is_empty(), "no alert card");
+    popup
+}
+
+// The Denver forecast with alert cards above its hours, the body scrolled
+// by hand so that the hours card ends at the bottom of the view. A press
+// on the fourth column opens the hour's card below the view; the body
+// moves at once by the least amount that brings the card's last line to
+// the bottom of the view, and the tip of its point stays in view.
+#[test]
+fn a_press_brings_the_hours_card_into_view_by_the_least_move() {
+    let mut popup = denver_with_alerts_at_cap();
+    let boxes = walk(&mut popup);
+    let hours = boxes.hours_card.expect("the hours card is drawn");
+    let end = hours.y + hours.height - boxes.content.y - boxes.view.height;
+    assert!(end > 0.0, "the hours card ends in view: {boxes:?}");
+    popup.scroll_by_hand(end);
+    assert!(near(walk(&mut popup).offset, end));
+
+    let fourth = shown(&popup).hourly[3].start;
+    popup.send(Message::HourPressed(fourth));
+    let boxes = walk(&mut popup);
+    let (top, bottom) = shown_part(&boxes);
+    assert!(bottom > end + boxes.view.height, "the card opened in view");
+    assert!(
+        near(boxes.offset, bottom - boxes.view.height),
+        "{boxes:?}, {bottom}"
+    );
+    let wanted = super::offset_for_text(end, boxes.view.height, top, bottom);
+    assert!(near(boxes.offset, wanted), "{boxes:?}, {wanted}");
+    assert!(top >= boxes.offset, "the point's tip left the view");
+}
+
+// The same page with the hour's card opened and brought into view. Each
+// way to close the card, a second press on its column, `Back to now` and
+// Escape, leaves the body's offset where it was, held within the shorter
+// content. A press on a day closes the card too and opens the day's text,
+// which moves the body only as far as that text needs.
+#[test]
+fn a_close_of_the_hours_card_keeps_the_bodys_offset() {
+    let largest = |boxes: &Boxes| (boxes.content.height - boxes.view.height).max(0.0);
+    type Close = fn(&Popup) -> Message;
+    let closes: [(&str, Close); 3] = [
+        ("second press", |popup| {
+            Message::HourPressed(shown(popup).hourly[3].start)
+        }),
+        ("back to now", |_| Message::BackToNow),
+        ("escape", |popup| {
+            Message::Escape(popup.applet.popup.surface().expect("open").id)
+        }),
+    ];
+    for (way, close) in closes {
+        let mut popup = denver_with_alerts_at_cap();
+        let fourth = shown(&popup).hourly[3].start;
+        popup.send(Message::HourPressed(fourth));
+        let before = walk(&mut popup).offset;
+        assert!(before > 0.0, "{way}: the body did not scroll");
+        popup.send(close(&popup));
+        assert_eq!(shown(&popup).hour_text, None, "{way}");
+        let boxes = walk(&mut popup);
+        let held = before.min(largest(&boxes));
+        assert!(near(boxes.offset, held), "{way}: {boxes:?}, {held}");
+    }
+
+    let mut popup = denver_with_alerts_at_cap();
+    popup.send(Message::HourPressed(shown(&popup).hourly[3].start));
+    let before = walk(&mut popup).offset;
+    let day = shown(&popup).daily[0].date;
+    popup.send(Message::DayPressed(day));
+    assert_eq!(shown(&popup).hour_text, None);
+    let boxes = walk(&mut popup);
+    let held = before.min(largest(&boxes));
+    let days_text = popup.with_page(|ui, renderer| {
+        let mut found = TextPart::default();
+        ui.operate(renderer, &mut found);
+        found.0.expect("the day's text is open")
+    });
+    let (top, bottom) = (
+        days_text.y - boxes.content.y,
+        days_text.y + days_text.height - boxes.content.y,
+    );
+    let wanted = super::offset_for_text(held, boxes.view.height, top, bottom);
+    assert!(near(boxes.offset, wanted), "{boxes:?}, {wanted}");
+}
+
+/// Moves the keyboard focus to the next widget that takes it, as Tab
+/// does, and draws a frame after the move. The toolkit's move first counts
+/// the widgets and then focuses one, so its steps run until it ends.
+fn focus_next(popup: &mut Popup) {
+    use cosmic::iced::core::widget::operation::{Outcome, focusable};
+    popup.with_page(|ui, renderer| {
+        let mut step: Box<dyn Operation> = Box::new(focusable::focus_next());
+        loop {
+            ui.operate(renderer, step.as_mut());
+            match step.finish() {
+                Outcome::Chain(next) => step = next,
+                _ => break,
+            }
+        }
+    });
+    popup.frame(Task::none());
+}
+
+/// Finds the box of the day's text part.
+#[derive(Default)]
+struct TextPart(Option<Rectangle>);
+
+impl Operation for TextPart {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&*super::TEXT_PART) {
+            self.0 = Some(bounds);
+        }
+    }
+}
+
+// The recorded Denver page is shorter than the popup's cap of 816 px; with
+// an hour selected the page grows by the hour's card and the popup stands
+// at the cap, its body scrolling.
+#[test]
+fn the_popup_grows_to_its_cap_with_an_hour_selected() {
+    use crate::applet::forecast::tests::forecast_page;
+    use crate::applet::tests::popup_layout;
+    let mut popup = denver_at_cap();
+    let (closed, _) = popup_layout(forecast_page(shown(&popup)));
+    assert!(
+        closed.height < crate::window::POPUP_MAX_HEIGHT,
+        "{closed:?}"
+    );
+    popup.send(Message::HourPressed(shown(&popup).hourly[3].start));
+    let (open, _) = popup_layout(forecast_page(shown(&popup)));
+    assert_eq!(open.height, crate::window::POPUP_MAX_HEIGHT);
+    let boxes = walk(&mut popup);
+    assert!(boxes.content.height > boxes.view.height, "{boxes:?}");
+}
+
+// The Denver forecast with the strip at its left end. The keyboard focus
+// moves forward, as Tab moves it, one widget at a time until the 20th
+// column has it. Each move to a column out of the strip's view scrolls the
+// strip by the least amount: at the end the 20th column's right edge is at
+// the right edge of the view. Enter on it then selects its hour, and the
+// point of the card stands under the column's middle where it now is.
+#[test]
+fn the_strip_follows_the_focus_to_a_column_out_of_its_view() {
+    use cosmic::iced::keyboard::{self, Key, key};
+    let mut popup = denver_at_cap();
+    let boxes = walk(&mut popup);
+    assert_eq!(boxes.strip_offset, 0.0);
+    let twentieth = boxes.columns()[19];
+    assert!(
+        twentieth.x + twentieth.width > boxes.strip_view.x + boxes.strip_view.width,
+        "the 20th column is in view: {boxes:?}"
+    );
+    let mut moves = 0;
+    while !walk(&mut popup)
+        .focusables
+        .iter()
+        .any(|(bounds, focused)| *focused && *bounds == twentieth)
+    {
+        moves += 1;
+        assert!(moves < 100, "the focus never reached the 20th column");
+        focus_next(&mut popup);
+    }
+    let boxes = walk(&mut popup);
+    let column = boxes.in_strip(twentieth);
+    let view = boxes.strip_view;
+    assert!(
+        near(column.x + column.width, view.x + view.width),
+        "{column:?} in {view:?}"
+    );
+
+    let enter = Key::Named(key::Named::Enter);
+    let messages = popup.with_page(|ui, renderer| {
+        let event = cosmic::iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: enter.clone(),
+            modified_key: enter.clone(),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::default(),
+            text: None,
+            repeat: false,
+        });
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[event],
+            mouse::Cursor::Unavailable,
+            renderer,
+            &mut cosmic::iced::core::clipboard::Null,
+            &mut messages,
+        );
+        messages
+    });
+    let start = shown(&popup).hourly[19].start;
+    assert!(
+        matches!(messages.as_slice(), [Message::HourPressed(sent)] if *sent == start),
+        "{messages:?}"
+    );
+    popup.send(Message::HourPressed(start));
+    assert_point_under(&mut popup, twentieth);
 }
 
 // The Denver forecast with the fourth hour selected. While the strip is
