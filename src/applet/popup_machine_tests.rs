@@ -1189,6 +1189,58 @@ fn a_press_on_a_column_while_the_settings_page_is_shown_changes_nothing() {
     }
 }
 
+/// The body's offset of the forecast page in the open popup.
+fn body_offset_of(applet: &Sundog) -> f32 {
+    applet
+        .popup
+        .opening()
+        .expect("the popup is open")
+        .body_offset
+}
+
+// Through the applet, on the Denver page with the second day pressed and
+// the body scrolled to 80 px, the settings page is shown. A press on the
+// fourth day and a scroll of the body, sent from the forecast page drawn
+// before, change nothing there, and after `Back` the forecast page shows
+// the second day pressed and the body at 80 px. On the forecast page a
+// scroll of the body sets the offset of the opening, and `Copy details`
+// asks for the copy and leaves the opening as it was.
+#[test]
+fn an_act_of_the_forecast_page_counts_only_while_it_is_shown() {
+    let mut applet = open_applet();
+    let daily = page_of(&applet).daily;
+    let (second, fourth) = (daily[1].date, daily[3].date);
+    apply(
+        &mut applet,
+        &[Message::DayPressed(second), Message::BodyScrolled(80.0)],
+    );
+    assert_eq!(day_of(&applet), PressedDay::Day(second));
+    assert_eq!(body_offset_of(&applet), 80.0);
+
+    apply(&mut applet, &[Message::Show(Page::Settings)]);
+    let before = applet.popup.clone();
+    apply(
+        &mut applet,
+        &[Message::DayPressed(fourth), Message::BodyScrolled(0.0)],
+    );
+    assert_eq!(applet.popup, before);
+    apply(&mut applet, &[Message::Show(Page::Forecast)]);
+    assert_eq!(page_of(&applet).pressed, Some(second));
+    assert_eq!(day_of(&applet), PressedDay::Day(second));
+    assert_eq!(body_offset_of(&applet), 80.0);
+
+    apply(&mut applet, &[Message::BodyScrolled(140.0)]);
+    assert_eq!(body_offset_of(&applet), 140.0);
+    let before = applet.popup.clone();
+    let _ = applet.update(Message::CopyDetails);
+    assert_eq!(applet.popup, before);
+    assert_eq!(
+        applet.popup.step(PopupEvent::Act(PageAct::CopyDetails)),
+        [PopupEffect::CopyDetails]
+    );
+    assert_eq!(applet.popup, before);
+}
+
 /// The selected hour of the open popup, after checking that the page
 /// drawn now marks its column alone and shows its text, or marks none and
 /// shows no text when there is none.

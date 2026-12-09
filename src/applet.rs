@@ -248,6 +248,8 @@ enum PageAct {
     OutsideNote,
     BodyScrolled(f32),
     HoursScrolled(f32),
+    /// `Copy details` of the About page.
+    CopyDetails,
     /// An act on the settings page.
     Settings(page::PageEvent),
 }
@@ -289,6 +291,8 @@ enum PopupEffect {
     Scrolls(DayScrolls),
     /// The user opened the full statement of the alert with this ID.
     StatementOpened(String),
+    /// The text of the About page goes to the clipboard.
+    CopyDetails,
     /// The page was computed with a pressed day that is now gone, and is
     /// computed once more without it.
     ComputeAgain,
@@ -475,21 +479,14 @@ impl Opening {
         vec![PopupEffect::Scrolls(scrolls)]
     }
 
-    /// Moves the note under the mark by an act of the user, which counts
-    /// only while the forecast page, the one that draws the mark, is shown.
+    /// Moves the note under the mark by an act of the user.
     fn step_note(&mut self, event: NoteEvent) {
-        if self.page == Page::Forecast {
-            self.note = self.note.step(event);
-        }
+        self.note = self.note.step(event);
     }
 
-    /// Moves the alert cards by a press of the user, which counts only
-    /// while the forecast page, the one that draws the cards, is shown. A
-    /// press that expands a card opens its alert's statement.
+    /// Moves the alert cards by a press of the user. A press that expands
+    /// a card opens its alert's statement.
     fn step_cards(&mut self, event: popup::CardsEvent) -> Vec<PopupEffect> {
-        if self.page != Page::Forecast {
-            return Vec::new();
-        }
         let (cards, opened) = self.cards.step(event);
         self.cards = cards;
         opened
@@ -499,41 +496,34 @@ impl Opening {
     }
 
     fn act(&mut self, act: PageAct) -> Vec<PopupEffect> {
+        // The days, the strip, the cards, the mark and the body are drawn
+        // on the forecast page alone, so an act of one of them that
+        // arrives while another page is shown was made before the change
+        // of page. It changes nothing, so that the forecast page comes
+        // back with the day and the offset it had when it was left.
+        let of_forecast = !matches!(act, PageAct::Settings(_) | PageAct::CopyDetails);
+        if of_forecast && self.page != Page::Forecast {
+            return Vec::new();
+        }
         match act {
             // A press is checked against the row of the page last
             // computed, which drops a press on a column that is gone.
             PageAct::DayPressed(date) => return self.step_day(DayEvent::ColumnPressed(date)),
             PageAct::BackToNow => return self.step_day(DayEvent::BackToNow),
-            // The strip is drawn on the forecast page alone, so a press on
-            // a column that arrives while another page is shown was made
-            // before the change of page, and selects nothing.
-            PageAct::HourPressed(start) => {
-                if self.page == Page::Forecast {
-                    return self.step_day(DayEvent::HourPressed(start));
-                }
-            }
+            PageAct::HourPressed(start) => return self.step_day(DayEvent::HourPressed(start)),
             PageAct::CardPressed(id) => return self.step_cards(popup::CardsEvent::CardPressed(id)),
             PageAct::HideStatement(id) => {
                 return self.step_cards(popup::CardsEvent::HidePressed(id));
             }
             PageAct::ShowAllAlerts => return self.step_cards(popup::CardsEvent::LinePressed),
-            // The mark is drawn on the forecast page alone, so a late
-            // message from it while another page is shown changes nothing.
             PageAct::MarkPressed => self.step_note(NoteEvent::Pressed),
             PageAct::MarkFocused(focused) => self.step_note(NoteEvent::FocusSeen(focused)),
             PageAct::OutsideNote => self.step_note(NoteEvent::PressedOutside),
-            // Only the forecast page's body reports, and only while it is
-            // shown.
-            PageAct::BodyScrolled(offset) => {
-                if self.page == Page::Forecast {
-                    self.body_offset = offset;
-                }
-            }
-            PageAct::HoursScrolled(offset) => {
-                if self.page == Page::Forecast {
-                    self.hours_offset = offset;
-                }
-            }
+            PageAct::BodyScrolled(offset) => self.body_offset = offset,
+            PageAct::HoursScrolled(offset) => self.hours_offset = offset,
+            // The copy changes nothing of the opening; it only writes the
+            // text of the About page to the clipboard.
+            PageAct::CopyDetails => return vec![PopupEffect::CopyDetails],
             // Only the settings page draws its widgets, so an act of it
             // that arrives while another page is shown was sent before the
             // change of page, and changes nothing: no field, no part and no
@@ -1660,9 +1650,7 @@ impl Sundog {
             Message::LinkFailed(address, error) => {
                 crate::log(&format!("could not open {address}: {error}"));
             }
-            Message::CopyDetails => {
-                return cosmic::iced::clipboard::write(self.about_view().copy);
-            }
+            Message::CopyDetails => return self.page_act(PageAct::CopyDetails),
             Message::Blink => {}
             Message::Surface(action) => {
                 return surface_task(action);
@@ -1735,6 +1723,9 @@ impl Sundog {
                 PopupEffect::StatementOpened(id) => tasks.push(cosmic::task::message(
                     cosmic::Action::App(Message::StatementOpened(id)),
                 )),
+                PopupEffect::CopyDetails => {
+                    tasks.push(cosmic::iced::clipboard::write(self.about_view().copy));
+                }
                 // Only the update's pass after each message asks for it,
                 // and computes the page again itself.
                 PopupEffect::ComputeAgain => {}
