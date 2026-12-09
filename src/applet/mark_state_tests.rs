@@ -191,6 +191,34 @@ fn an_open_of_a_new_alert_before_the_oldest_keeps_both_read() {
     assert_eq!(effect, Some(Effect::Write(5, set.clone())));
 }
 
+// With 100 read alerts, an open of the popup that shows 100 new alerts and
+// then the 100 read ones. The new ones push out every read one, and the
+// read ones then push out every new one, so the set ends as it started.
+// Each alert was added on its turn, so the open is still one change and
+// the set is written once.
+#[test]
+fn an_open_that_ends_at_the_set_it_started_from_still_writes() {
+    let old: Vec<String> = (0..100).map(|n| format!("id-{n}")).collect();
+    let mut set = Viewed::default();
+    for id in &old {
+        set.open(id, HERE);
+    }
+    let start = set.clone();
+    let mut shown: Vec<String> = (0..100).map(|n| format!("new-{n}")).collect();
+    shown.extend(old.iter().cloned());
+    let event = Event::PopupOpened {
+        place: HERE.to_owned(),
+        ids: shown,
+    };
+    let (state, effect) = read(set, 4).step(event);
+    let State::Read { set, change } = &state else {
+        panic!("the state is read");
+    };
+    assert_eq!(*set, start);
+    assert_eq!(*change, 5);
+    assert_eq!(effect, Some(Effect::Write(5, start)));
+}
+
 // An open of the popup whose active alerts are all read, and one with no
 // alert, change nothing and write nothing.
 #[test]

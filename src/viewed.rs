@@ -100,9 +100,16 @@ impl Viewed {
         true
     }
 
-    /// Each alert of `ids`, of the alert list of `place`, was read: those
-    /// not in the set go last, in the order of `ids`, and past the bound
-    /// the oldest are dropped. Gives whether the set changed.
+    /// Each alert of `ids`, of the alert list of `place`, was read. The IDs
+    /// are looked up one at a time, in the order of `ids`: each one that is
+    /// not in the set at its turn goes last, and the set is then cut back
+    /// to its bound by dropping the oldest. So an ID of `ids` that a new ID
+    /// before it pushed out comes back, last; when `ids` holds no more IDs
+    /// than the bound, every one of them is in the set after the call, so
+    /// no alert the popup shows is left unread. Gives whether an ID was
+    /// added, which counts as a change even when more IDs than the bound
+    /// leave the set as it started; writing that same set again does no
+    /// harm.
     pub fn add(&mut self, place: &str, ids: &[String]) -> bool {
         let mut changed = false;
         for id in ids {
