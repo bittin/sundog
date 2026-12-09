@@ -666,6 +666,74 @@ fn a_reading_that_waits_through_a_restore_brings_nothing_back() {
     assert_eq!(applet.refresh.settings(), Some(&Settings::default()));
 }
 
+// From settings in Fahrenheit, Restore Defaults is confirmed and the user
+// then chooses Celsius. The watch then reads the defaults, whose unit
+// follows the system: that is the restore's own write coming back, taken
+// before the choice. After its quiet time the applet still shows Celsius,
+// since the restore told the watch that it wrote every key.
+#[test]
+fn the_write_of_a_restore_coming_back_keeps_a_later_choice() {
+    let fahrenheit = Settings {
+        unit: UnitSetting::Fahrenheit,
+        ..denver_settings()
+    };
+    let mut applet = applet_with(fahrenheit, &[]);
+    start_watch(&mut applet);
+    open_settings(&mut applet);
+    let _ = applet.update(Message::RestoreAsked);
+    let _ = applet.update(Message::Restore);
+    let _ = applet.update(Message::Unit(UnitSetting::Celsius));
+    let defaults = Settings::default();
+    assert_eq!(defaults.unit, UnitSetting::System);
+
+    let quiet = quiet_time_of(applet.update(Message::Watched(defaults)));
+    let _ = applet.update(quiet);
+    assert_eq!(
+        applet.refresh.settings().unwrap().unit,
+        UnitSetting::Celsius
+    );
+}
+
+// With Denver as the current place of a list of two, the user chooses
+// Leadville and then Denver again. The watch then reads the config as the
+// first choice wrote it, with Leadville. After its quiet time the applet
+// still has Denver, since each choice told the watch the keys of the place
+// that it wrote.
+#[test]
+fn the_write_of_an_earlier_place_coming_back_keeps_the_later_place() {
+    let listed = |name: &str, latitude, longitude| PlaceEntry {
+        name: Some(name.to_owned()),
+        latitude,
+        longitude,
+        ..PlaceEntry::default()
+    };
+    let start = Settings {
+        place_name: Some("Denver".to_owned()),
+        places: vec![
+            listed("Denver", 39.7392, -104.9903),
+            listed("Leadville", 39.2508, -106.2925),
+        ],
+        ..denver_settings()
+    };
+    let mut applet = applet_with(start, &[]);
+    start_watch(&mut applet);
+    open_settings(&mut applet);
+    let _ = applet.update(Message::ChoosePlace(1));
+    let leadville = applet.refresh.settings().unwrap().clone();
+    assert_eq!(leadville.place_name(), Some("Leadville"));
+    let _ = applet.update(Message::ChoosePlace(0));
+    assert_eq!(
+        applet.refresh.settings().unwrap().place_name(),
+        Some("Denver")
+    );
+
+    let quiet = quiet_time_of(applet.update(Message::Watched(leadville)));
+    let _ = applet.update(quiet);
+    let settings = applet.refresh.settings().unwrap();
+    assert_eq!(settings.place_name(), Some("Denver"));
+    assert_eq!(settings.latitude, Some(39.7392));
+}
+
 /// Writes a named Denver to the applet's config folder as its earlier
 /// place and list, and gives the folder of the key files.
 fn write_denver(applet: &Sundog) -> std::path::PathBuf {
