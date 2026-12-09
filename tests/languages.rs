@@ -257,6 +257,90 @@ fn the_english_catalog_holds_exactly_the_english_messages() {
     assert_eq!(messages, expected);
 }
 
+/// The source files under a folder of the product, in every folder below
+/// it, in a stable order.
+fn rust_files(folder: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(folder)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", folder.display()))
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            files.extend(rust_files(&path));
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// The message IDs that the `fl!` calls of a source text name: the string
+/// that opens the call, after any spaces and line breaks. Comment lines are
+/// left out, so that an ID named only in an explanation counts as unused.
+/// A call whose first argument is not a string, as inside the macro itself,
+/// names no ID.
+fn ids_of_calls(source: &str) -> Vec<String> {
+    let code: String = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ids = Vec::new();
+    for (_, after) in code
+        .match_indices("fl!(")
+        .map(|(at, _)| code.split_at(at + 4))
+    {
+        let Some(literal) = after.trim_start().strip_prefix('"') else {
+            continue;
+        };
+        let (id, _) = literal.split_once('"').unwrap();
+        ids.push(id.to_owned());
+    }
+    ids
+}
+
+// Every message of the English catalog is shown somewhere: the IDs that
+// the fl! calls of every file under src/ name, in each folder below it,
+// are exactly the IDs of the table of English texts. An ID that no call
+// uses fails here, and so does a call whose ID the table lacks, which the
+// build check of fl! refuses already. Reading the calls of only some
+// folders would leave the IDs of the others unused.
+#[test]
+fn the_fl_calls_of_the_code_use_exactly_the_english_messages() {
+    let table = read("tests/data/expected/loc/en.tsv");
+    let english: std::collections::BTreeSet<String> = table
+        .lines()
+        .skip(1)
+        .map(|row| row.split_once('\t').unwrap().0.to_owned())
+        .collect();
+    assert_eq!(english.len(), 388);
+
+    let files = rust_files(&Path::new(ROOT).join("src"));
+    let mut used = std::collections::BTreeSet::new();
+    for file in &files {
+        used.extend(ids_of_calls(&std::fs::read_to_string(file).unwrap()));
+    }
+    let unused: Vec<&String> = english.difference(&used).collect();
+    let unknown: Vec<&String> = used.difference(&english).collect();
+    assert!(unused.is_empty(), "no fl! call uses {unused:?}");
+    assert!(unknown.is_empty(), "the English table lacks {unknown:?}");
+}
+
+// The reading of the calls finds an ID after a line break, in a call that
+// names its macro by path, and with variables; it finds none in a comment
+// line or in a call whose first argument is not a string.
+#[test]
+fn the_ids_of_the_calls_are_read_from_code_only() {
+    let source = "let a = fl!(\n    \"hour-text-temp\",\n    temp = t,\n);\n\
+                  let b = crate::i18n::fl!(\"hour-now\");\n\
+                  /// as `fl!(\"popup-back-to-now\")`\n\
+                  // fl!(\"settings-title\")\n\
+                  i18n_embed_fl::fl!($crate::i18n::language(), $id)\n";
+    assert_eq!(ids_of_calls(source), ["hour-text-temp", "hour-now"]);
+}
+
 // Started in the C locale with a value in LANGUAGE, the applet logs that it
 // chose English alone, whatever catalogs exist: LANGUAGE is not read in the
 // C locale.
