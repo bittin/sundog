@@ -115,14 +115,9 @@ fn the_hours_card_with_no_day_pressed_matches_the_expected_page() {
     );
 }
 
-// For every case of the expected forecast pages in both units, with no day
-// pressed, the row of days equals the expected one with no column marked,
-// and it starts tomorrow at the place: in the evening, in the morning and
-// after midnight alike. The bars are those of the days shown, and the card
-// of the current conditions keeps today's high and low.
-/// With the Esperanto test catalog chosen, the column of the hour under way
-/// reads the catalog's word for now, and the card's title, which that
-/// catalog lacks, keeps its English text: both come from their messages.
+// With the Esperanto test catalog chosen, the column of the hour under way
+// reads the catalog's word for now, and the card's title, which that
+// catalog lacks, keeps its English text: both come from their messages.
 #[test]
 fn the_texts_of_the_hours_card_come_from_their_messages() {
     crate::i18n::testing::esperanto();
@@ -136,6 +131,11 @@ fn the_texts_of_the_hours_card_come_from_their_messages() {
     assert!(under_way.get() > 0);
 }
 
+// For every case of the expected forecast pages in both units, with no day
+// pressed, the row of days equals the expected one with no column marked,
+// and it starts tomorrow at the place: in the evening, in the morning and
+// after midnight alike. The bars are those of the days shown, and the card
+// of the current conditions keeps today's high and low.
 #[test]
 fn the_row_of_days_starts_tomorrow_with_no_day_marked() {
     crate::i18n::testing::english();

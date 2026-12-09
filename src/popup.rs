@@ -760,7 +760,7 @@ pub struct CurrentView {
     /// one, and it stays whatever the warning line says, since the credit
     /// belongs next to the data for as long as the data is shown.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_link: Option<(&'static str, &'static str)>,
+    pub source_link: Option<(String, &'static str)>,
 }
 
 /// One tile of the card of the current conditions: a small glyph and a
@@ -1711,11 +1711,16 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
     };
     let time = time_on(current.time, inputs.zone, inputs.clock);
     let words = source_words(inputs.forecast_provider);
+    // The credit is written once in the language in use, so that the text
+    // of the link is the same as the end of the line it is found in.
+    let credit = words
+        .credit
+        .map(|credit| ((credit.words)(), credit.address));
     // Each kind of line is one message, the credit inside it, so that a
     // language never has to join pieces of one sentence. Only a provider
     // that asks for a credit gives its current conditions from its forecast
     // model, and it has no stations, so a measurement has no credit.
-    let source = match (current.source, &current.station, words.credit) {
+    let source = match (current.source, &current.station, &credit) {
         (Source::Observation, Some(station), _) => fl!(
             "popup-source-measured",
             station = station.clone(),
@@ -1725,7 +1730,7 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
         // still worth showing.
         (Source::Observation, None, _) => fl!("popup-source-measured-no-station", time = time),
         (Source::Forecast, _, Some((credit, _))) => {
-            fl!("popup-source-model", time = time, credit = credit)
+            fl!("popup-source-model", time = time, credit = credit.clone())
         }
         (Source::Forecast, _, None) => fl!("popup-source-forecast", time = time),
     };
@@ -1778,7 +1783,7 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
             updated,
         ],
         source: Some(source),
-        source_link: words.credit,
+        source_link: credit,
     }
 }
 

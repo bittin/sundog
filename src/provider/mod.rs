@@ -811,35 +811,46 @@ pub fn short_name(identity: &str) -> &'static str {
     }
 }
 
-/// How the line under the tiles of the current conditions names the
-/// forecast that its values were taken from, for one provider. The words
-/// live here, so that the popup names no service.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What the line under the tiles of the current conditions takes from one
+/// provider. It lives here, so that the popup names no service; the words
+/// of the line itself are messages of the popup.
+#[derive(Clone, Copy, Debug)]
 pub struct SourceWords {
-    /// The words before the time of the forecast hour.
-    pub forecast: &'static str,
-    /// The credit that the provider's licence asks for next to its data,
-    /// as the text of a link and the address it opens; it follows the time
-    /// after a middle dot.
-    pub credit: Option<(&'static str, &'static str)>,
+    /// The credit that the provider's licence asks for next to its data;
+    /// it follows the time after a middle dot.
+    pub credit: Option<Credit>,
 }
 
-/// The words of the source line for the forecast of the provider with
-/// `identity`. A forecast whose provider is not known, as while the
-/// default waits for its area, comes from the provider asked first, which
-/// asks for no credit, so it takes the plain words.
+/// A credit that a provider's licence asks for, shown as a link. It has no
+/// equality, since two function pointers to the same function may differ.
+#[derive(Clone, Copy, Debug)]
+pub struct Credit {
+    /// Gives the text of the link in the language in use. It is a function
+    /// and not the text, so that the text is written in the language
+    /// chosen when the line is made.
+    pub words: fn() -> String,
+    /// The address that the link opens, the same in every language.
+    pub address: &'static str,
+}
+
+/// The credit line of the provider for places outside the US area.
+fn outside_credit() -> String {
+    fl!("popup-source-credit")
+}
+
+/// What the source line takes from the provider with `identity`. A
+/// forecast whose provider is not known, as while the default waits for
+/// its area, comes from the provider asked first, which asks for no
+/// credit, so its line has none.
 pub fn source_words(identity: Option<&str>) -> SourceWords {
     match identity {
         Some(OUTSIDE) => SourceWords {
-            // Its current conditions are the values of its forecast model
-            // for the hour, never a station's measurement.
-            forecast: "From the forecast model for",
-            credit: Some(("Weather data by Open-Meteo.com", "https://open-meteo.com/")),
+            credit: Some(Credit {
+                words: outside_credit,
+                address: "https://open-meteo.com/",
+            }),
         },
-        _ => SourceWords {
-            forecast: "From the forecast for",
-            credit: None,
-        },
+        _ => SourceWords { credit: None },
     }
 }
 

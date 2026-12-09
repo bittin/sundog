@@ -186,6 +186,7 @@ fn open(address: &str) -> String {
 // pressed, since a pressed day changes only the hours and the day's text.
 #[test]
 fn the_source_line_of_the_other_provider_has_its_credit_and_link() {
+    crate::i18n::testing::english();
     for unit in ["fahrenheit", "celsius"] {
         let expected = london_expected(unit);
         let mut applet = london_applet(&expected, None);
@@ -220,6 +221,7 @@ fn the_source_line_of_the_other_provider_has_its_credit_and_link() {
 // and nothing in the drawn card opens an address.
 #[test]
 fn a_place_of_the_us_provider_has_a_source_line_with_no_link() {
+    crate::i18n::testing::english();
     let applet = denver_applet();
     let current = current_of(&applet);
     let source = current
@@ -355,11 +357,13 @@ fn the_source_line_takes_its_line_from_the_body_line_function() {
 // text is drawn whole as one plain part, never with a word twice.
 #[test]
 fn the_credit_is_drawn_as_a_link_in_the_accent_colour_and_underlined() {
+    crate::i18n::testing::english();
     let accent = Color::from_rgb(0.1, 0.5, 0.9);
     let expected = london_expected("fahrenheit");
     let current = current_of(&london_applet(&expected, None));
     let source = current.source.clone().unwrap();
-    let link = current.source_link.expect("the line has a link");
+    let (text, address) = current.source_link.expect("the line has a link");
+    let link = (text.as_str(), address);
     let spans = forecast::source_spans(&source, link, accent);
     let text: String = spans.iter().map(|span| span.text.as_ref()).collect();
     assert_eq!(text, source);
@@ -385,6 +389,7 @@ fn the_credit_is_drawn_as_a_link_in_the_accent_colour_and_underlined() {
 // source of a place never changes because its data is old.
 #[test]
 fn the_link_stays_while_the_warning_line_shows() {
+    crate::i18n::testing::english();
     let expected = london_expected("celsius");
     let applet = london_applet(&expected, Some(SOURCES[1]));
     set_wall(Time::from_unix(
@@ -396,7 +401,7 @@ fn the_link_stays_while_the_warning_line_shows() {
     let (credit, address) = expected_link(&expected);
     assert_eq!(
         current.source_link,
-        Some((credit.as_str(), address.as_str()))
+        Some((credit.clone(), address.as_str()))
     );
     assert!(current.source.as_deref().unwrap().ends_with(&credit));
     assert!(card_presses(&current).contains(&open(&address)));

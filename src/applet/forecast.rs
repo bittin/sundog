@@ -1005,7 +1005,11 @@ pub(super) fn conditions_card(current: &CurrentView) -> Element<'static, Message
         // 1.3 times its size, about 14 px. The plain form starts from the
         // toolkit's bare text, not the body preset, so that its line, too,
         // comes from the height set here and not from the preset's own.
-        let line = source_text(source, current.source_link);
+        let link = current
+            .source_link
+            .as_ref()
+            .map(|(text, address)| (text.as_str(), *address));
+        let line = source_text(source, link);
         column = column.push(widget::container(line).padding([SOURCE_ABOVE, 0.0, 0.0, 0.0]));
     }
     card(column.width(Length::Fill).into())
@@ -1015,7 +1019,7 @@ pub(super) fn conditions_card(current: &CurrentView) -> Element<'static, Message
 /// when there is none.
 pub(super) fn source_text(
     source: &str,
-    link: Option<(&'static str, &'static str)>,
+    link: Option<(&str, &'static str)>,
 ) -> Element<'static, Message> {
     match link {
         Some(link) => source_line(source, link),
@@ -1037,7 +1041,7 @@ pub(super) type SourceSpan = Span<'static, &'static str, cosmic::font::Font>;
 /// the accent colour and underlined, and a press on it opens its address
 /// as the links of the About page do; the rest keeps the muted style of
 /// the line.
-fn source_line(source: &str, link: (&'static str, &'static str)) -> Element<'static, Message> {
+fn source_line(source: &str, link: (&str, &'static str)) -> Element<'static, Message> {
     rich_text(source_spans(source, link, accent(&cosmic::theme::active())))
         .size(SOURCE_SIZE)
         .line_height(LineHeight::Absolute(
@@ -1055,13 +1059,16 @@ fn source_line(source: &str, link: (&'static str, &'static str)) -> Element<'sta
 /// as one plain part, so that no word is lost or drawn twice.
 pub(super) fn source_spans(
     source: &str,
-    (text, address): (&'static str, &'static str),
+    (text, address): (&str, &'static str),
     accent: Color,
 ) -> Vec<SourceSpan> {
     match source.strip_suffix(text) {
         Some(before) if !text.is_empty() => vec![
             span(before.to_owned()),
-            span(text).link(address).color(accent).underline(true),
+            span(text.to_owned())
+                .link(address)
+                .color(accent)
+                .underline(true),
         ],
         _ => vec![span(source.to_owned())],
     }
