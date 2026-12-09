@@ -257,6 +257,8 @@ pub struct Language {
     tags: Vec<String>,
     loaders: Vec<FluentLanguageLoader>,
     english: Option<usize>,
+    /// The tag of the first catalog that loaded, which gives most texts.
+    first: Option<String>,
 }
 
 impl Language {
@@ -266,6 +268,7 @@ impl Language {
         let tags = choose(environment, &catalogs.tags());
         let mut loaders = Vec::new();
         let mut english = None;
+        let mut first = None;
         for tag in &tags {
             let Some(loader) = catalogs.load(tag) else {
                 continue;
@@ -273,18 +276,36 @@ impl Language {
             if tag == ENGLISH {
                 english = Some(loaders.len());
             }
+            first.get_or_insert_with(|| tag.clone());
             loaders.push(loader);
         }
         Self {
             tags,
             loaders,
             english,
+            first,
         }
     }
 
     /// The tags of the catalogs in use, the most preferred first.
     pub fn tags(&self) -> &[String] {
         &self.tags
+    }
+
+    /// The language that a search for a place asks its names in: the
+    /// language part of the first catalog in use, in lower case, as `pt`
+    /// for `pt-BR`. The geocoder documents no region forms, so the region
+    /// is left out. It is the language that the applet shows, not the one
+    /// the locale names, so that a locale with no catalog of its own gets
+    /// the names in English, as the rest of the page.
+    pub fn search_language(&self) -> String {
+        self.first
+            .as_deref()
+            .and_then(|tag| tag.parse::<LanguageIdentifier>().ok())
+            .map_or_else(
+                || ENGLISH.to_owned(),
+                |tag| tag.language.as_str().to_ascii_lowercase(),
+            )
     }
 
     /// The text of a message, from the first catalog in use that holds it.
@@ -629,5 +650,35 @@ mod tests {
             crate::i18n::fl!("hour-text-temp", temp = "37°F"),
             "Temperature 37°F."
         );
+    }
+
+    // A search for a place asks the names in the language part of the
+    // first catalog in use. With stand-in Brazilian and Austrian catalogs
+    // beside English, a Brazilian locale asks Portuguese and an Austrian
+    // one German, with no region; a Japanese locale, which has no catalog,
+    // asks English, as the page it sees. The Esperanto test catalog asks
+    // Esperanto, and English asks English.
+    #[test]
+    fn a_search_asks_the_language_of_the_first_catalog_in_use() {
+        let english = Embedded::get(&format!("{ENGLISH}/{CATALOG_FILE}"))
+            .unwrap()
+            .data
+            .into_owned();
+        let catalogs = Catalogs::from_paths(
+            [ENGLISH, "pt-BR", "de-AT"]
+                .into_iter()
+                .map(|tag| (format!("{tag}/{CATALOG_FILE}"), english.clone())),
+        );
+        for (locale, tags, asked) in [
+            ("pt_BR.UTF-8", vec!["pt-BR", ENGLISH], "pt"),
+            ("de_AT.UTF-8", vec!["de-AT", ENGLISH], "de"),
+            ("ja_JP.UTF-8", vec![ENGLISH], ENGLISH),
+        ] {
+            let language = Language::new(&catalogs, &lang(locale));
+            assert_eq!(language.tags(), tags, "{locale}");
+            assert_eq!(language.search_language(), asked, "{locale}");
+        }
+        assert_eq!(testing::esperanto().search_language(), "eo");
+        assert_eq!(testing::english().search_language(), ENGLISH);
     }
 }

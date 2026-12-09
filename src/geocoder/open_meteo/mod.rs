@@ -13,9 +13,11 @@ use crate::http::{Transport, TransportError, USER_AGENT};
 /// The start of every search URL; the text follows it.
 const SEARCH: &str = "https://geocoding-api.open-meteo.com/v1/search?name=";
 
-/// The parameters after the text, in the order they are sent: at most 10
-/// results, names in English, a JSON answer.
-const PARAMETERS: &str = "&count=10&language=en&format=json";
+/// The parameter after the text: at most 10 results.
+const COUNT: &str = "&count=10";
+
+/// The last parameter: a JSON answer.
+const FORMAT: &str = "&format=json";
 
 /// The credit line that the service's terms and the GeoNames licence ask
 /// for, in the language in use.
@@ -75,7 +77,8 @@ impl Geocoder for OpenMeteo {
 /// The URL of a search for `text`. Every byte of the text in UTF-8 is
 /// percent-encoded except letters, digits and `-._~`, so that a space, a
 /// comma or a letter outside ASCII reaches the service as typed, and no
-/// character of the text can add a parameter of its own.
+/// character of the text can add a parameter of its own. The names come
+/// back in the language that the applet shows, where the service has them.
 fn url(text: &str) -> String {
     let mut url = String::from(SEARCH);
     for byte in text.bytes() {
@@ -85,7 +88,10 @@ fn url(text: &str) -> String {
             url.push_str(&format!("%{byte:02X}"));
         }
     }
-    url.push_str(PARAMETERS);
+    url.push_str(COUNT);
+    url.push_str("&language=");
+    url.push_str(&crate::i18n::language().search_language());
+    url.push_str(FORMAT);
     url
 }
 
@@ -213,6 +219,7 @@ mod tests {
     // gives the table's message.
     #[test]
     fn each_typed_text_is_sent_at_its_url_or_refused() {
+        crate::i18n::testing::english();
         let rows = read_tsv("expected/geo/searches.tsv");
         assert!(rows.len() >= 15);
         for row in rows {
@@ -238,6 +245,7 @@ mod tests {
     // with a Location gives a service error after one request.
     #[test]
     fn a_search_sends_two_headers_and_follows_no_redirect() {
+        crate::i18n::testing::english();
         let denver = url("Denver");
         let (geocoder, scenario) = geocoder_over(&[(denver.as_str(), "geo/live/denver")]);
         assert_eq!(geocoder.search("Denver").map(|r| r.len()), Ok(10));
@@ -292,6 +300,7 @@ mod tests {
     // past them are left out.
     #[test]
     fn the_ends_of_both_ranges_are_kept_and_past_them_left_out() {
+        crate::i18n::testing::english();
         let want = crate::testing::v02::expected("expected/geo/outcomes/bounds.json");
         let text = want["text"].as_str().unwrap();
         let geocoder = geocoder_over_v02(&[(url(text).as_str(), "geo/derived/bounds")]);
@@ -336,6 +345,7 @@ mod tests {
     // answer served at the Denver URL gives the Kremmling results.
     #[test]
     fn the_test_transport_serves_only_its_scenario() {
+        crate::i18n::testing::english();
         let (geocoder, scenario) = geocoder_over(&[(url("Denver").as_str(), "geo/live/denver")]);
         let outside = catch_unwind(AssertUnwindSafe(|| geocoder.search("Paris")));
         assert!(outside.is_err(), "a URL outside the scenario was answered");
@@ -361,6 +371,30 @@ mod tests {
     // it has one, has the form of a recorded answer, in order, with the
     // kind of a search and the URL of the search it answers; the
     // handwritten and derived ones say so.
+    // With the Esperanto test catalog in use, the search for Denver asks
+    // the names in Esperanto, at the English URL with only the language
+    // changed. The recorded answer served at that URL gives the expected
+    // outcome of Denver, as with English: the language changes what is
+    // asked, not how the answer is read. The test transport answers no
+    // other URL, so the outcome also shows which URL was asked.
+    #[test]
+    fn a_search_in_another_language_asks_for_its_names_and_reads_as_before() {
+        crate::i18n::testing::english();
+        let english = url("Denver");
+        assert!(english.ends_with("&language=en&format=json"), "{english}");
+        let want = crate::testing::v02::expected("expected/geo/outcomes/denver.json");
+
+        crate::i18n::testing::esperanto();
+        let esperanto = url("Denver");
+        assert_eq!(esperanto, english.replace("&language=en&", "&language=eo&"));
+        let geocoder = geocoder_over_v02(&[(esperanto.as_str(), "geo/live/denver")]);
+        let outcome = geocoder.search("Denver");
+
+        // The expected outcome holds the settings page's English message.
+        crate::i18n::testing::english();
+        assert_matches_expected(&outcome_value("Denver", &outcome), &want);
+    }
+
     #[test]
     fn every_recorded_search_answer_has_the_recorded_form() {
         let mut checked = 0;

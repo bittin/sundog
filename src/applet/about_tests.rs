@@ -78,6 +78,7 @@ fn applet_in_case_searched(
 // place was found.
 #[test]
 fn a_search_that_finds_no_place_leaves_only_its_age_on_the_about_page() {
+    crate::i18n::testing::english();
     let typed = "Qxzvbnmk";
     let url = crate::testing::v02::recorded("geo/live/no-match").meta["url"].clone();
     let applet = applet_in_case_searched("no-result", |applet, error| {
