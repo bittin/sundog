@@ -90,45 +90,33 @@ const DAILY_COLUMNS: usize = 5;
 #[cfg(test)]
 pub const NIGHT: &str = "Night";
 
-/// The short weekday names in English, Monday first, for the times of an
-/// alert. The forecast page takes the names of the language in use from
-/// `short_weekday`.
+/// The short weekday names in English, Monday first, which the tests
+/// compare the English texts of the page with.
+#[cfg(test)]
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-/// The short month names, January first, for the times of an alert.
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-/// The end of an alert whose event has no end, after `Until`. The message's
-/// expiry is not shown in its place: it says when the service stops
-/// sending the message, not when the weather ends.
-pub const FURTHER_NOTICE: &str = "further notice";
-
-/// Between the start and the end on the time line of an alert that has not
-/// started yet.
-const TIME_SEPARATOR: &str = " \u{b7} ";
 
 /// The button text of an alert card while its full statement is hidden,
 /// with the short name of the service that wrote the statement.
 pub fn show_statement(source: &str) -> String {
-    format!("Show the full {source} statement")
+    fl!("alert-show-statement", source = source.to_owned())
 }
 
 /// The button text of an alert card while its full statement is shown.
+pub fn hide_statement() -> String {
+    fl!("alert-hide-statement")
+}
+
+/// The English text of [`hide_statement`], which the tests that choose
+/// English compare a card's button with.
+#[cfg(test)]
 pub const HIDE_STATEMENT: &str = "Hide full statement";
 
 /// The label of the description in an alert's full statement, with the
-/// short name of the service.
+/// short name of the service. The card draws every label of the statement
+/// in capitals.
 fn source_says(source: &str) -> String {
-    format!("What {source} says")
+    fl!("alert-label-what-says", source = source.to_owned())
 }
-
-/// The other labels of the parts of an alert's full statement. The card
-/// draws every label in capitals.
-pub const WHAT_TO_DO: &str = "What to do";
-pub const WHEN: &str = "When";
-pub const AREA: &str = "Area";
 
 /// How many alert cards are shown before the line that stands for the
 /// others, so that a long list of alerts does not push the forecast out of
@@ -823,7 +811,7 @@ pub struct AlertCard {
     pub title: String,
     /// The text of the chip on the right of the title, such as `Severity:
     /// Moderate`.
-    pub level: &'static str,
+    pub level: String,
     pub tint: Tint,
     /// The line under the title that says what the alert is.
     pub what: Option<String>,
@@ -865,7 +853,7 @@ pub struct Statement {
     pub instruction: Vec<String>,
     /// The table of times: `From` with the start when there is one, `Until`
     /// always, `Issued` when the alert was sent at a known time.
-    pub times: Vec<(&'static str, String)>,
+    pub times: Vec<(String, String)>,
     pub area: Option<String>,
     /// `Issued by <sender>`, when the alert names its sender.
     pub issued_by: Option<String>,
@@ -1161,8 +1149,8 @@ fn alerts_view(inputs: &Inputs) -> AlertsView {
 /// The line that stands for the hidden cards.
 pub fn more_line(others: usize) -> String {
     match others {
-        1 => "and 1 more alert".to_owned(),
-        n => format!("and {n} more alerts"),
+        1 => fl!("alert-more-one"),
+        n => fl!("alert-more", n = n.to_string()),
     }
 }
 
@@ -1172,9 +1160,9 @@ pub fn more_line(others: usize) -> String {
 /// is no time to give.
 fn alert_error_line(error: &ProviderError, inputs: &Inputs) -> String {
     let last_good = inputs.alerts.map(|list| list.fetched_at);
-    format!(
-        "Alerts could not be updated: {}",
-        message_since(error, last_good, inputs)
+    fl!(
+        "alert-error",
+        message = message_since(error, last_good, inputs)
     )
 }
 
@@ -1182,21 +1170,36 @@ fn alert_error_line(error: &ProviderError, inputs: &Inputs) -> String {
 /// its state in the alert cards says.
 fn alert_card(alert: &Alert, source: &str, state: CardState, inputs: &Inputs) -> AlertCard {
     let time = |at: Time| alert_time(at, inputs.zone, inputs.clock);
-    let until = alert.end.map_or_else(|| FURTHER_NOTICE.to_owned(), time);
+    // An alert whose event has no end runs until further notice. The
+    // message's expiry is not shown in its place: it says when the service
+    // stops sending the message, not when the weather ends.
+    let until = alert.end.map(time);
     // The start is shown only before the alert starts: once it is under
     // way, only its end still matters to the reader.
-    let when = match alert.start {
-        Some(start) if start > inputs.now => {
-            format!("From {}{TIME_SEPARATOR}Until {until}", time(start))
-        }
-        _ => format!("Until {until}"),
+    let start = alert.start.filter(|start| *start > inputs.now).map(time);
+    let when = match (start, &until) {
+        (Some(start), Some(end)) => fl!("alert-from-until", start = start, end = end.clone()),
+        (Some(start), None) => fl!("alert-from-until-further", start = start),
+        (None, Some(end)) => fl!("alert-until", end = end.clone()),
+        (None, None) => fl!("alert-until-further"),
     };
     let expanded = state == CardState::Expanded;
     let hidden = state == CardState::Hidden;
     let mut times = Vec::with_capacity(3);
-    times.extend(alert.start.map(|start| ("From", time(start))));
-    times.push(("Until", until));
-    times.extend(alert.sent.map(|sent| ("Issued", time(sent))));
+    times.extend(
+        alert
+            .start
+            .map(|start| (fl!("alert-when-from"), time(start))),
+    );
+    times.push((
+        fl!("alert-when-until"),
+        until.unwrap_or_else(|| fl!("alert-when-further")),
+    ));
+    times.extend(
+        alert
+            .sent
+            .map(|sent| (fl!("alert-when-issued"), time(sent))),
+    );
     AlertCard {
         id: alert.id.clone(),
         title: alert.title.clone(),
@@ -1207,7 +1210,7 @@ fn alert_card(alert: &Alert, source: &str, state: CardState, inputs: &Inputs) ->
         expanded,
         hidden,
         button: if expanded {
-            HIDE_STATEMENT.to_owned()
+            hide_statement()
         } else {
             show_statement(source)
         },
@@ -1218,7 +1221,10 @@ fn alert_card(alert: &Alert, source: &str, state: CardState, inputs: &Inputs) ->
             instruction: alert.instruction.clone(),
             times,
             area: alert.area.clone(),
-            issued_by: alert.sender.as_ref().map(|s| format!("Issued by {s}")),
+            issued_by: alert
+                .sender
+                .as_ref()
+                .map(|sender| fl!("alert-issued-by", sender = sender.clone())),
         },
     }
 }
@@ -1235,13 +1241,13 @@ pub fn tint(level: Level) -> Tint {
 /// The text of the chip of an alert card for a level. It names what the
 /// level measures, since a bare `Moderate` or `Minor` beside a title can be
 /// read as the size of the event rather than how serious the alert is.
-pub fn level_text(level: Level) -> &'static str {
+pub fn level_text(level: Level) -> String {
     match level {
-        Level::Extreme => "Severity: Extreme",
-        Level::Severe => "Severity: Severe",
-        Level::Moderate => "Severity: Moderate",
-        Level::Minor => "Severity: Minor",
-        Level::Unknown => "Severity: Unknown",
+        Level::Extreme => fl!("alert-severity-extreme"),
+        Level::Severe => fl!("alert-severity-severe"),
+        Level::Moderate => fl!("alert-severity-moderate"),
+        Level::Minor => fl!("alert-severity-minor"),
+        Level::Unknown => fl!("alert-severity-unknown"),
     }
 }
 
@@ -1253,12 +1259,12 @@ pub fn alert_time(time: Time, zone: &TimeZone, on: Clock) -> String {
         // A time this far from the present cannot come from an alert.
         return "--".to_owned();
     };
-    format!(
-        "{} {} {}, {}",
-        WEEKDAYS[date.weekday_from_monday()],
-        MONTHS[date.month as usize - 1],
-        date.day,
-        time_on(time, zone, on),
+    fl!(
+        "alert-time",
+        weekday = short_weekday(date),
+        month = short_month(date),
+        day = date.day.to_string(),
+        time = time_on(time, zone, on)
     )
 }
 
@@ -2372,6 +2378,7 @@ mod tests {
     // and no other.
     #[test]
     fn every_alert_case_is_the_alert_block_of_the_forecast_page() {
+        crate::i18n::testing::english();
         let denver = sample_model();
         for (name, case) in alert_cases() {
             for model in [None, Some(&denver)] {
@@ -3821,6 +3828,7 @@ mod tests {
     // alerts, so the block changes nothing else.
     #[test]
     fn each_alert_case_has_its_alert_block() {
+        crate::i18n::testing::english();
         let denver = sample_model();
         let mut alone = 0;
         for (name, case) in alert_cases() {
@@ -3888,6 +3896,7 @@ mod tests {
     // hold all three tints.
     #[test]
     fn each_card_of_each_case_has_the_tint_of_its_level() {
+        crate::i18n::testing::english();
         let mut seen = BTreeSet::new();
         for (name, case) in alert_cases() {
             let page = alert_page(&case["input"], None, &[]);
@@ -3895,7 +3904,7 @@ mod tests {
             assert_eq!(page.alerts.cards.len(), expected.len(), "{name}");
             for (card, want) in page.alerts.cards.iter().zip(expected) {
                 assert_eq!(to_json(&card.tint), want["tint"], "{name} {}", card.id);
-                let by_level = match card.level {
+                let by_level = match card.level.as_str() {
                     "Severity: Extreme" | "Severity: Severe" => Tint::Destructive,
                     "Severity: Moderate" => Tint::Warning,
                     _ => Tint::Plain,
@@ -3913,6 +3922,7 @@ mod tests {
     // with two cards or fewer.
     #[test]
     fn each_case_has_its_line_of_the_others_and_its_hidden_cards() {
+        crate::i18n::testing::english();
         let mut with_line = 0;
         for (name, case) in alert_cases() {
             let page = alert_page(&case["input"], None, &[]);
@@ -3955,6 +3965,7 @@ mod tests {
     // two, and no card for an ID that has no alert.
     #[test]
     fn the_view_draws_each_card_as_its_state_says() {
+        crate::i18n::testing::english();
         use CardState::{Collapsed, Expanded, Hidden};
         let case = v02::expected("expected/alerts/view/several.json");
         let ids = card_ids(&case);
@@ -4000,6 +4011,7 @@ mod tests {
     // or fewer the line is never shown, and with three it counts one alert.
     #[test]
     fn the_line_of_the_others_hides_every_card_after_the_second() {
+        crate::i18n::testing::english();
         let case = v02::expected("expected/alerts/view/several.json");
         let ids = card_ids(&case);
         let press = CardsEvent::CardPressed(ids[3].clone());
@@ -4028,6 +4040,7 @@ mod tests {
     // turn of a year: never the time in UTC.
     #[test]
     fn alert_times_match_the_expected_texts() {
+        crate::i18n::testing::english();
         let mut rows = [0, 0];
         for row in v02::read_tsv("expected/alerts/texts.tsv") {
             let (zone, clock, count) = if let Some(zone) = row["rule"].strip_prefix("when24 ") {
@@ -4054,6 +4067,7 @@ mod tests {
     // file, and with no system zone the same instants in UTC.
     #[test]
     fn with_no_forecast_the_alert_times_are_in_the_system_zone() {
+        crate::i18n::testing::english();
         let case = v02::expected("expected/alerts/view/one.json");
         let input = &case["input"];
         let alerts = crate::provider::sample_alerts_v02(

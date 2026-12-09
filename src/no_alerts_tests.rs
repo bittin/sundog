@@ -99,6 +99,7 @@ fn outside() -> Unsupported {
 // alerts, have the same line.
 #[test]
 fn each_case_of_a_place_without_alerts_ends_its_tooltip_with_the_line() {
+    crate::i18n::testing::english();
     let providers = Providers::over(Box::new(Silent), Box::new(Silent));
     let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/sources"))
         .unwrap()
@@ -176,6 +177,7 @@ fn each_case_of_a_place_without_alerts_ends_its_tooltip_with_the_line() {
 // of the forecast part, which it leaves as it was.
 #[test]
 fn the_line_comes_last_also_after_a_failed_round() {
+    crate::i18n::testing::english();
     let model = sample_model();
     let error = ProviderError::Network;
     let unsupported = outside();

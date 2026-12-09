@@ -19,6 +19,7 @@ use cosmic::{Element, theme};
 use super::forecast::{CARD_SPACING, TOOLTIP_TEXT, bare_text, text_at, text_in, text_width};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, card_muted, card_muted_text, muted_text, on_background};
+use crate::i18n::fl;
 use crate::icons::glyphs;
 use crate::popup::{self, AlertCard, AlertsView, Statement, Tint};
 
@@ -256,7 +257,8 @@ fn prompt(label: String, chevron: &'static [u8], tint: Tint) -> Element<'static,
 pub(super) fn alert_card(card: &AlertCard) -> Element<'static, Message> {
     let tint = card.tint;
     let chip = widget::container(
-        text_in(card.level, CHIP_SIZE, cosmic::font::bold()).class(theme::Text::Custom(chip_text)),
+        text_in(card.level.clone(), CHIP_SIZE, cosmic::font::bold())
+            .class(theme::Text::Custom(chip_text)),
     )
     .padding(CHIP_PADDING)
     .class(theme::Container::custom(move |theme| container::Style {
@@ -384,20 +386,20 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
         parts.push((PARAGRAPH, bold.into()));
     }
     for (name, paragraphs) in [
-        (statement.description_label.as_str(), &statement.description),
-        (popup::WHAT_TO_DO, &statement.instruction),
+        (statement.description_label.clone(), &statement.description),
+        (fl!("alert-label-what-to-do"), &statement.instruction),
     ] {
         if !paragraphs.is_empty() {
-            parts.push((LABEL, label(name)));
+            parts.push((LABEL, label(&name)));
             for text in paragraphs {
                 parts.push((PARAGRAPH, paragraph(text.clone())));
             }
         }
     }
-    parts.push((LABEL, label(popup::WHEN)));
+    parts.push((LABEL, label(&fl!("alert-label-when"))));
     parts.push((TABLE, times_table(&statement.times, tint)));
     if let Some(area) = &statement.area {
-        parts.push((LABEL, label(popup::AREA)));
+        parts.push((LABEL, label(&fl!("alert-label-area"))));
         parts.push((PARAGRAPH, paragraph(area.clone())));
     }
     if let Some(issued_by) = &statement.issued_by {
@@ -447,11 +449,11 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
 
 /// The table of times of a card of `tint`: the labels in the muted style
 /// in one column and the times in the next.
-fn times_table(times: &[(&'static str, String)], tint: Tint) -> Element<'static, Message> {
+fn times_table(times: &[(String, String)], tint: Tint) -> Element<'static, Message> {
     let mut labels = widget::column::with_capacity(times.len());
     let mut values = widget::column::with_capacity(times.len());
     for (name, time) in times {
-        labels = labels.push(text_at(*name, TIMES_SIZE).class(muted_in(tint)));
+        labels = labels.push(text_at(name.clone(), TIMES_SIZE).class(muted_in(tint)));
         values = values.push(text_at(time.clone(), TIMES_SIZE).width(Length::Fill));
     }
     widget::row::with_capacity(2)
@@ -1003,6 +1005,7 @@ pub(super) mod tests {
     // chevron 8 px under the sender.
     #[test]
     fn a_card_has_its_sizes_and_its_room() {
+        crate::i18n::testing::english();
         let wide = 100_000.0;
         let card = card_of(Tint::Destructive);
         let what = card.what.clone().expect("the warning says what it is");
@@ -1019,7 +1022,7 @@ pub(super) mod tests {
         assert_eq!((glyph.x, glyph.width, glyph.height), (inset, 18.0, 18.0));
         assert_eq!(title.x, right(&glyph) + 8.0);
         assert_text(&drawn, &title, &card.title, 15, bold, true);
-        assert_text(&drawn, &chip, card.level, 11, bold, false);
+        assert_text(&drawn, &chip, &card.level, 11, bold, false);
         assert_eq!(right(&chip) + CHIP_PADDING[1], wide - inset);
         let top_line = title.y.min(glyph.y).min(chip.y - CHIP_PADDING[0]);
         assert_eq!(top_line, CARD_PADDING_Y + CARD_BORDER);
@@ -1063,7 +1066,7 @@ pub(super) mod tests {
         let mut last = headline;
         for (name, paragraphs) in [
             (statement.description_label.as_str(), &statement.description),
-            (popup::WHAT_TO_DO, &statement.instruction),
+            ("What to do", &statement.instruction),
         ] {
             let label = next();
             assert_eq!(label.y, bottom(&last) + 12.0, "{name}");
@@ -1118,6 +1121,26 @@ pub(super) mod tests {
         assert!(rest.next().is_none());
     }
 
+    // With the Esperanto test catalog chosen, the open card of a warning
+    // that says what to do labels that part with the catalog's text, drawn
+    // in capitals as every label of the statement is, and draws no English
+    // label in its place.
+    #[test]
+    fn an_open_card_labels_what_to_do_in_the_language_in_use() {
+        crate::i18n::testing::esperanto();
+        let card = AlertCard {
+            expanded: true,
+            ..card_of(Tint::Destructive)
+        };
+        assert!(!card.statement.instruction.is_empty());
+        let drawn: Vec<String> = texts_in(alert_card(&card), 100_000.0)
+            .into_iter()
+            .map(|text| text.content)
+            .collect();
+        assert!(drawn.iter().any(|text| text == "KION FARI"), "{drawn:?}");
+        assert!(!drawn.iter().any(|text| text == "WHAT TO DO"), "{drawn:?}");
+    }
+
     // Every card of every expected alert view, laid out at the width of
     // the popup's content, once collapsed and once expanded. The chevron
     // is the last part of the card, 14 px square, and it starts 2 px after
@@ -1126,6 +1149,7 @@ pub(super) mod tests {
     // statement` in the expanded one.
     #[test]
     fn the_chevron_stands_2_px_after_the_button_text() {
+        crate::i18n::testing::english();
         use std::collections::BTreeSet;
 
         let width = crate::applet::tests::CONTENT_WIDTH;

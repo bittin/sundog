@@ -11,6 +11,7 @@
 use super::request::{Kind, ORIGIN, Requests};
 use crate::cache::{MemoryCache, Moment, Use};
 use crate::http::Transport;
+use crate::i18n::fl;
 use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{Answer, Place, ProviderError};
 use crate::time::{Time, parse_iso};
@@ -127,7 +128,7 @@ fn alert(count: usize, item: &Value) -> Option<Alert> {
             .unwrap_or_else(|| format!("alert-{count}")),
         title: one_line(field("event"))
             .or_else(|| one_line(field("headline")))
-            .unwrap_or_else(|| "Weather alert".to_owned()),
+            .unwrap_or_else(|| fl!("alert-title-fallback")),
         level: level(field("severity")),
         start: alert_time(field("onset")).or_else(|| alert_time(field("effective"))),
         // NWS gives the end of the event in `ends` and the end of the

@@ -472,6 +472,41 @@ fn a_timeout_of_the_alerts_keeps_the_card_and_shows_the_line() {
     assert_eq!(page.alert_provider, Some(US));
 }
 
+// The same timeout with no alert list held and the Esperanto test catalog
+// chosen: the alert line names the error in Esperanto, while the line that
+// the applet logs for the failure stays the English line that the
+// maintainer and the checks read, and no logged line holds the Esperanto
+// text of the error.
+#[test]
+fn the_log_line_of_a_network_failure_stays_english_in_another_language() {
+    crate::i18n::testing::esperanto();
+    let translated = crate::view::error_message(&ProviderError::Network);
+    assert_eq!(translated, "Ne eblas atingi la veterservon");
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), forecast.1),
+        (DENVER_ALERTS.0, TIMEOUT),
+    ];
+    let (mut applet, _scenario) = applet_over(&pairs, None);
+    let wall = dated(ONE_ALERT);
+    let refresh = &mut applet.refresh;
+    let load = refresh.settings_changed(denver(Some(OTHER), Area::Inside, true, vec![]), at(0));
+    let round = refresh.finished(load.unwrap().run_at(alert_time()), at(0));
+    crate::take_logged();
+    drive(refresh, round, 0, wall);
+    let logged = crate::take_logged();
+    assert!(
+        logged.iter().any(|line| line == "alerts failed: network"),
+        "{logged:?}"
+    );
+    assert!(
+        !logged.iter().any(|line| line.contains(&translated)),
+        "{logged:?}"
+    );
+    let line = applet.forecast_view().alerts.error.unwrap();
+    assert!(line.contains(&translated), "{line}");
+}
+
 // With the card shown, the switch turned off drops the alert list at once,
 // before any round, and the page shows the mark of a place without alerts;
 // the rounds after it ask no alerts. The switch turned on starts a round at

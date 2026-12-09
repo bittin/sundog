@@ -126,6 +126,7 @@ fn a_redirect_on_the_same_server_is_followed_to_the_alert_answer() {
 // that does not read is not kept.
 #[test]
 fn each_alert_answer_gives_its_expected_outcome() {
+    crate::i18n::testing::english();
     let outcomes = outcome_files();
     assert_eq!(outcomes.len(), 20);
     for want in outcomes {
@@ -149,6 +150,7 @@ fn each_alert_answer_gives_its_expected_outcome() {
 // same list again with no request.
 #[test]
 fn each_answer_that_reads_gives_its_alerts_field_by_field() {
+    crate::i18n::testing::english();
     let mut read = 0;
     for want in outcome_files() {
         if want["outcome"] != "alerts" {

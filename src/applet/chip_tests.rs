@@ -78,6 +78,7 @@ pub(super) fn cards_of(input: &Value) -> Vec<AlertCard> {
 // shows that whole text at 11 px bold, right after the title.
 #[test]
 fn the_chip_names_the_severity_of_each_level() {
+    crate::i18n::testing::english();
     let mixed = case("mixed");
     let cards = cards_of(&mixed["input"]);
     let expected = mixed["alerts"]["cards"].as_array().unwrap();
@@ -91,8 +92,8 @@ fn the_chip_names_the_severity_of_each_level() {
             "{}",
             card.title
         );
-        assert!(CHIP_TEXTS.contains(&card.level), "{}", card.level);
-        seen.insert(card.level);
+        assert!(CHIP_TEXTS.contains(&card.level.as_str()), "{}", card.level);
+        seen.insert(card.level.as_str());
 
         let drawn = texts_in(alert_card(card), CARD_WIDTH);
         assert_eq!(drawn[0].content, card.title);
@@ -196,6 +197,7 @@ fn near(got: f32, want: f32, what: &str) {
 // height of the top line, which is the height of the title's lines.
 #[test]
 fn a_long_title_wraps_by_word_beside_the_whole_chip() {
+    crate::i18n::testing::english();
     let severe = cards_of(&case("mixed")["input"])
         .into_iter()
         .find(|card| card.level == "Severity: Severe")
@@ -232,7 +234,7 @@ fn a_long_title_wraps_by_word_beside_the_whole_chip() {
 
     let (_, short_title, short_chip) = top_line(&severe);
     near(short_title.height, line_height, "the short title");
-    let chip_line = one_line(severe.level, CHIP_SIZE, bold);
+    let chip_line = one_line(&severe.level, CHIP_SIZE, bold);
     near(chip.width, short_chip.width, "the chip's width");
     near(chip.width, chip_line.width, "the chip's text on one line");
     near(chip.height, chip_line.height, "the chip's height");

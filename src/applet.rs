@@ -4386,6 +4386,7 @@ mod tests {
     // press starts a round.
     #[test]
     fn an_alert_card_opens_alone_and_every_card_is_closed_at_the_next_opening() {
+        crate::i18n::testing::english();
         let mut applet = idle_applet(Anchor::Top);
         applet.wall = test_wall;
         let fetched = at("2026-11-24T20:36:49Z");

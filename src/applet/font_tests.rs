@@ -840,7 +840,7 @@ fn mixed_cards() -> Vec<crate::popup::AlertCard> {
         ("Severity: Moderate", crate::popup::Tint::Warning),
     ]
     .map(|(level, tint)| crate::popup::AlertCard {
-        level,
+        level: level.to_owned(),
         tint,
         ..base.clone()
     })

@@ -480,6 +480,7 @@ fn active_ids(applet: &Sundog) -> Vec<String> {
 // one, stops its blink at the first opening.
 #[test]
 fn opening_the_popup_reads_every_active_alert_and_a_press_still_opens_its_statement() {
+    crate::i18n::testing::english();
     for name in ["forecast-page", "settings-page", "one-alert"] {
         let case = if name == "one-alert" {
             "one"
@@ -549,6 +550,7 @@ fn opening_the_popup_reads_every_active_alert_and_a_press_still_opens_its_statem
 // lose it at once, and `Back` draws the forecast page without its card.
 #[test]
 fn the_settings_and_about_pages_show_no_card_and_back_finds_the_cards_as_left() {
+    crate::i18n::testing::english();
     let recorded = steps("settings-page");
     assert_eq!(recorded.len(), 20);
     for page in ["settings", "about"] {
@@ -584,6 +586,7 @@ fn the_settings_and_about_pages_show_no_card_and_back_finds_the_cards_as_left() 
 // it was.
 #[test]
 fn with_an_alert_error_the_settings_and_about_pages_show_no_error_line() {
+    crate::i18n::testing::english();
     for (case, with_cards) in [
         ("several-after-network-error", true),
         ("no-answer-service-error", false),

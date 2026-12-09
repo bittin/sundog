@@ -513,6 +513,7 @@ fn active_in_case(input: &Value) -> Vec<String> {
 // them, by ID and in order.
 #[test]
 fn each_view_case_has_its_active_alerts_in_order() {
+    crate::i18n::testing::english();
     let names = overlay_names("expected/alerts/view");
     assert_eq!(names.len(), 22);
     for name in names {
