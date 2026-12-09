@@ -1527,6 +1527,48 @@ fn a_round_that_can_ask_nothing_at_a_fraction_of_a_second_waits_out_the_hold() {
     assert!(scenario.urls().is_empty());
 }
 
+// Denver at the provider without alerts, with the switch for the US
+// alerts off so that no alert request follows a round. Its round ends with
+// no forecast and no area answer, as a round that asked nothing would:
+// once while the first model is awaited, and once while a model is shown.
+// The model and the error stay as they were, with no error made up for
+// the view, and the round counts as one failed round.
+#[test]
+fn a_round_that_ended_with_no_forecast_and_no_area_error_changes_no_data() {
+    let (forecast, file) = other_answer(OTHER_DENVER);
+    let (mut refresh, _) = refresh_over(&[(forecast.as_str(), file)], None);
+    let now = Time::from_unix(dated(OTHER_DENVER));
+    let settings = Settings {
+        alerts_with_other_sources: false,
+        refresh_minutes: 5,
+        ..listing(vec![denver(Some(OTHER), Area::Inside)])
+    };
+    let load = refresh.settings_changed(settings, at(0)).unwrap();
+    let first = refresh.finished(load.run_at(now), at(0)).unwrap();
+    let ask = |refresh: &mut Refresh, job: Job, label: &str| {
+        assert!(matches!(job.work, Work::Round), "{label}: {job:?}");
+        let mut done = job.run_at(now);
+        done.given = Given::Round {
+            area: None,
+            forecast: None,
+            used: None,
+        };
+        let shown = refresh.model().map(Forecast::fetched_at);
+        let failures = refresh.failures();
+        let _ = refresh.finished(done, at(1));
+        assert_eq!(refresh.model().map(Forecast::fetched_at), shown, "{label}");
+        assert_eq!(refresh.error(), None, "{label}");
+        assert_eq!(refresh.failures(), failures + 1, "{label}");
+    };
+    ask(&mut refresh, first, "no model yet");
+
+    let round = refresh.poll(at(600)).expect("the next round");
+    assert!(refresh.finished(round.run_at(now), at(600)).is_none());
+    assert!(refresh.model().is_some());
+    let round = refresh.poll(at(1200)).expect("the round after it");
+    ask(&mut refresh, round, "a model shown");
+}
+
 // Denver at the provider without alerts gets the US alerts, and a round
 // leaves the alert file of the US service with one alert in it. At the
 // next start the switch is turned off after the read of the cache files

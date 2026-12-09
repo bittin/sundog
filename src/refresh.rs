@@ -838,7 +838,9 @@ impl Refresh {
             .collect()
     }
 
-    /// The error of the last round, when it failed.
+    /// The error of the last round, when it failed. The view reads it from
+    /// the forecast data; tests read it here.
+    #[cfg(test)]
     pub fn error(&self) -> Option<&ProviderError> {
         self.data.error()
     }
@@ -1381,6 +1383,18 @@ impl Refresh {
                 // that very provider.
                 let current = done.alerts_number == self.alerts_number;
                 let gives = area.and_then(|area| self.alerts_with_area(&done.place.text, area));
+                // Below, the refresh takes it that the state applied the
+                // area whenever the number was current. The state applies
+                // it only while the place has no alert provider, which
+                // holds because the read finds an area only for a place
+                // with no forecast provider. A load that finds one for
+                // another place would change the alert provider with no
+                // new number and no reset.
+                debug_assert!(
+                    gives.is_none() || !current || self.alerts == PlaceAlerts::NoAlertProvider,
+                    "a load found an area in {:?}",
+                    self.alerts
+                );
                 self.alerts_step(AlertEvent::LoadDone {
                     number: done.alerts_number,
                     list: alerts,
@@ -1456,29 +1470,39 @@ impl Refresh {
                     _ => None,
                 };
                 let result = match (forecast, area) {
-                    (Some(result), _) => result,
-                    (None, Some(Err(error))) => Err(error),
-                    // No provider and no check that could be made: the
-                    // round fails with the error that the view already
-                    // shows, if any.
-                    (None, _) => Err(self.error().cloned().unwrap_or(ProviderError::Network)),
+                    (Some(result), _) => Some(result),
+                    (None, Some(Err(error))) => Some(Err(error)),
+                    // No forecast was asked and no area request failed:
+                    // the round asked nothing that the view could show.
+                    // As with a round that can ask nothing, the model and
+                    // the error stay as they were.
+                    (None, _) => None,
                 };
                 // The forecast is applied now, before the alert request,
                 // and the view shows it while that request runs.
                 let event = match &result {
-                    Ok(model) => RunEvent::RoundAnswered(self.of_this_run(model.fetched_at())),
-                    Err(error) => RunEvent::RoundFailed(error.clone()),
+                    Some(Ok(model)) => Some(RunEvent::RoundAnswered(
+                        self.of_this_run(model.fetched_at()),
+                    )),
+                    Some(Err(error)) => Some(RunEvent::RoundFailed(error.clone())),
+                    None => None,
                 };
-                if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
+                if let (Some(event), Some(state)) =
+                    (event, asked.and_then(|index| self.sources.get_mut(index)))
+                {
                     *state = std::mem::take(state).step(event);
                 }
                 let outcome = match result {
-                    Ok(model) => {
+                    // It still counts as one failed round, so that the
+                    // schedule does not ask again at once; no service asked
+                    // for a wait.
+                    None => Outcome::Failure { wait_seconds: None },
+                    Some(Ok(model)) => {
                         let effect = self.data_step(DataEvent::Succeeded(model));
                         debug_assert!(effect.is_none());
                         Outcome::Success
                     }
-                    Err(error) => {
+                    Some(Err(error)) => {
                         let wait_seconds = error.wait_seconds();
                         crate::log(&format!("round failed: {}", error.kind()));
                         // Every area check is a point request to the
