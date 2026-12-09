@@ -757,3 +757,19 @@ fn each_kind_of_mark_gives_its_frame() {
     }
     assert_eq!(BlinkCycle::Off.timer(), None);
 }
+
+// A blink of 2 s whose view reads the clock 1 s and 3 s before the start
+// of its cycle, as after the wall clock was set back. No whole period has
+// passed, so both readings show the badged frame, the first of the cycle.
+#[test]
+fn a_reading_before_the_start_of_the_blink_shows_the_badged_frame() {
+    let cycle = blinking(T, 2);
+    for millis in [T - 1_000, T - 3_000] {
+        assert_eq!(
+            cycle.frame(Some(Frames::Blink), millis),
+            Frame::Badged,
+            "{} ms before the start",
+            T - millis
+        );
+    }
+}

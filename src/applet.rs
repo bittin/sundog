@@ -1062,8 +1062,13 @@ impl BlinkCycle {
             // clock: the badged frame, the first of every cycle, until the
             // next message starts the cycle and its timer.
             (Some(Frames::Blink), BlinkCycle::Off) => Frame::Badged,
+            // A reading before `since`, after the wall clock was set back,
+            // counts no whole period and shows the badged frame. Counted
+            // backward, the periods would show the plain frame for half of
+            // that time, and an alert's "!" could be hidden at once.
             (Some(Frames::Blink), BlinkCycle::Blinking { since, seconds }) => {
-                let periods = (millis - since).div_euclid(seconds.max(1).saturating_mul(1000));
+                let span = millis.saturating_sub(since).max(0);
+                let periods = span / seconds.max(1).saturating_mul(1000);
                 if periods.rem_euclid(2) == 0 {
                     Frame::Badged
                 } else {
