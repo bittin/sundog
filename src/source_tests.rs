@@ -1416,6 +1416,45 @@ fn the_switch_turned_off_drops_the_alert_answer_in_flight() {
     assert!(!names.iter().any(|n| n == ALERT_FILE), "{names:?}");
 }
 
+// Denver at the provider without alerts gets the US alerts. While the
+// alert request of its round runs, either the place changes to Leadville
+// or the switch is turned off; the request then fails with a 503 and a
+// wait. That failure belongs to a place or an alert provider that is no
+// longer current: it is dropped, starts no wait, and writes no line to
+// the log, which would otherwise report a failure that the applet
+// ignored.
+#[test]
+fn an_alert_error_of_an_earlier_place_or_provider_writes_no_log_line() {
+    let (forecast, file) = other_answer(OTHER_DENVER);
+    let pairs = [(forecast.as_str(), file), (DENVER_ALERTS.0, PAUSE)];
+    let now = Time::from_unix(dated(ONE_ALERT));
+    let switched_off = Settings {
+        alerts_with_other_sources: false,
+        ..denver_with_us_alerts()
+    };
+    let changes = [
+        ("a change of place", listing(vec![leadville()])),
+        ("the switch turned off", switched_off),
+    ];
+    for (label, change) in changes {
+        let (mut refresh, _) = refresh_over(&pairs, None);
+        let load = refresh.settings_changed(denver_with_us_alerts(), at(0));
+        let round = refresh.finished(load.unwrap().run_at(now), at(0));
+        let alerts = refresh.finished(round.unwrap().run_at(now), at(1)).unwrap();
+        assert!(matches!(alerts.work, Work::Alerts), "{label}");
+        let _ = refresh.settings_changed(change, at(2));
+        let done = alerts.run_at(now);
+        assert!(matches!(done.given, Given::Alerts(Err(_))), "{label}");
+
+        crate::take_logged();
+        let _ = refresh.finished(done, at(3));
+        let logged = crate::take_logged();
+        assert!(logged.is_empty(), "{label}: {logged:?}");
+        assert!(refresh.alert_error().is_none(), "{label}");
+        assert_eq!(refresh.alerts.wait(), None, "{label}");
+    }
+}
+
 // Leadville is current at the default and its area is not known, while a
 // wait that the US service asked for holds back the area checks for 600 s.
 // The round that comes due after the load can ask nothing: with no model

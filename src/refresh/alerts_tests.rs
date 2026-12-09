@@ -243,6 +243,20 @@ fn the_read_of_the_files_holds_its_list_and_applies_its_area_after_the_check() {
         step(PlaceAlerts::NoAlertProvider, load(N, None, gives)),
         (PlaceAlerts::NotAsked, N + 1, None)
     );
+    // An area that gives a forecast provider with no alert provider is a
+    // change to a place without alerts: the state says so at once, with
+    // the number raised, and a list that the load read is not held.
+    let not_supported = Some(AlertsFrom::NotSupported(unsupported()));
+    for read in [None, Some(list(3))] {
+        assert_eq!(
+            step(
+                PlaceAlerts::NoAlertProvider,
+                load(N, read.clone(), not_supported.clone())
+            ),
+            (PlaceAlerts::NotSupported(unsupported()), N + 1, None),
+            "{read:?}"
+        );
+    }
 
     // No list and no area that gives alerts, or a state that reads no
     // file or already has a list or an error: nothing changes.

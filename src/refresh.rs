@@ -1603,12 +1603,17 @@ impl Refresh {
     /// The alert request of the configured place ended. A list that reads
     /// replaces the one before it whole and ends the alert error; an error
     /// leaves the list as it was, and the wait it asks for holds back the
-    /// alert requests alone, at most a day.
+    /// alert requests alone, at most a day. An error of a request made for
+    /// an earlier place or alert provider is dropped by the step, and so
+    /// writes no line either: the log would report a failure that the
+    /// applet ignored.
     fn alerts_ended(&mut self, number: u64, result: Result<AlertList, ProviderError>, now: Clocks) {
         let event = match result {
             Ok(list) => AlertEvent::Answer { number, list },
             Err(error) => {
-                crate::log(&format!("alerts failed: {}", error.kind()));
+                if number == self.alerts_number {
+                    crate::log(&format!("alerts failed: {}", error.kind()));
+                }
                 let wait = error.wait_seconds().map(|seconds| {
                     let seconds = u64::try_from(seconds).unwrap_or(0);
                     now.boot + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
