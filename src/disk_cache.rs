@@ -72,25 +72,60 @@ pub fn cache_folder(xdg_cache_home: Option<&OsStr>, home: Option<&OsStr>) -> Opt
     Some(base.join(crate::applet::APP_ID))
 }
 
+/// What an entry of the cache folder is by its type alone, looked at
+/// without following a link. Both the judgement of a cache file and the
+/// removal of the store of the read alerts start from it, so that the two
+/// agree on which entries the applet may take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum EntryType {
+    /// No entry of that name.
+    Missing,
+    /// A plain file, the only kind of entry that the applet writes.
+    Plain,
+    /// A symbolic link. Removing or replacing it changes only the link,
+    /// never the file it points to, so the applet may do either.
+    Link,
+    /// Any other entry, such as a folder, a named pipe or a socket. The
+    /// applet did not make it and never reads, writes over or removes it.
+    NotMade,
+}
+
+/// The type of the entry at `path`; an error other than a missing entry
+/// is the caller's to report.
+fn entry_type(path: &Path) -> io::Result<EntryType> {
+    let kind = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata.file_type(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(EntryType::Missing),
+        Err(e) => return Err(e),
+    };
+    Ok(if kind.is_symlink() {
+        EntryType::Link
+    } else if kind.is_file() {
+        EntryType::Plain
+    } else {
+        EntryType::NotMade
+    })
+}
+
 /// Removes one of the applet's files from the cache folder. A plain file
 /// goes, and so does a symbolic link, the link itself and never the file
-/// it points to. Any other entry of that name, such as a folder, a named
-/// pipe or a socket, was not made by the applet, which never reads such an
-/// entry either, so it stays and the removal fails with an error that the
-/// caller logs. A name with no entry counts as removed.
+/// it points to. An entry that the applet did not make stays, and the
+/// removal fails with an error that the caller logs. A name with no entry
+/// counts as removed.
 pub fn remove_own_file(path: &Path) -> io::Result<()> {
-    let metadata = match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        other => other?,
-    };
-    let kind = metadata.file_type();
-    if !kind.is_file() && !kind.is_symlink() {
-        return Err(io::Error::other("not a plain file, left in place"));
+    match entry_type(path)? {
+        EntryType::Missing => Ok(()),
+        EntryType::NotMade => Err(not_ours()),
+        EntryType::Plain | EntryType::Link => match fs::remove_file(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        },
     }
-    match fs::remove_file(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        other => other,
-    }
+}
+
+/// The error of a change of a name whose entry the applet did not make.
+fn not_ours() -> io::Error {
+    io::Error::other("not a plain file, left in place")
 }
 
 /// One cache file, with its fields in the order in which they are written.
@@ -129,7 +164,10 @@ pub struct DiskCache {
 /// The queue of `folder`, the same for every copy of the cache of every
 /// provider that keeps its files there. A queue for each provider would
 /// let the removals of one provider's files run between the decision of
-/// another provider's job to write and its write.
+/// another provider's job to write and its write. The queue is found by
+/// the path exactly as it is given, so two spellings of one folder would
+/// get two queues; the applet makes every `DiskCache` from the one path
+/// that `account_folder()` gives, so its folder has one queue.
 fn queue_of(folder: &Path) -> Arc<Mutex<()>> {
     static QUEUES: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
         LazyLock::new(Default::default);
@@ -202,11 +240,6 @@ pub struct FileOutcome {
     pub answers: Vec<Cached>,
     /// Whether every write and removal that the step tried was made.
     pub all_made: bool,
-}
-
-/// The error of a change of a name whose entry the applet did not make.
-fn not_ours() -> io::Error {
-    io::Error::other("not a plain file, left in place")
 }
 
 /// Gives one log line for a change of the file `name` that was not made,
@@ -332,17 +365,16 @@ impl DiskCache {
     /// for a change, it is only a plain file.
     pub fn classify(&self, name: &OsStr, judge: Option<&Judge<'_>>) -> FileState {
         let path = self.folder.join(name);
-        let kind = match fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata.file_type(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return FileState::Missing,
+        match entry_type(&path) {
+            Ok(EntryType::Plain) => {}
+            Ok(EntryType::Missing) => return FileState::Missing,
+            Ok(EntryType::Link) => return FileState::Link,
+            Ok(EntryType::NotMade) => return FileState::NotOurs,
             Err(e) => return FileState::Unusable(format!("cannot be read ({e})")),
-        };
-        if kind.is_symlink() {
-            return FileState::Link;
         }
         // The store of the read alerts has a name of the same form, but it
         // is no cache file and must survive every start.
-        if !kind.is_file() || name == crate::viewed::FILE_NAME {
+        if name == crate::viewed::FILE_NAME {
             return FileState::NotOurs;
         }
         match judge {
@@ -405,16 +437,13 @@ impl DiskCache {
         logged(&name, result)
     }
 
-    /// Removes the plain file or the link of one name; a name with no
-    /// entry counts as removed.
+    /// Removes the plain file or the link of one name, as
+    /// `remove_own_file` does, except that the store of the read alerts is
+    /// never taken as a cache file; a name with no entry counts as removed.
     fn remove_name(&self, name: &str) -> bool {
         let result = match self.classify(OsStr::new(name), None) {
-            FileState::Missing => Ok(()),
             FileState::NotOurs => Err(not_ours()),
-            _ => match fs::remove_file(self.folder.join(name)) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-                other => other,
-            },
+            _ => remove_own_file(&self.folder.join(name)),
         };
         logged(name, result)
     }
