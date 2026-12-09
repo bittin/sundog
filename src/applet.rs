@@ -1600,10 +1600,8 @@ impl Sundog {
                     // as a mark whether or not there is a forecast.
                     crate::log(&match shown.mark {
                         Some(mark) => format!(
-                            "at start the panel shows the alert mark: {}, {}, {}",
-                            mark.level.name(),
-                            mark.badge,
-                            mark.frames.name()
+                            "at start the panel shows the alert mark: {}",
+                            mark_words(&mark)
                         ),
                         None => "at start the panel shows no alert mark".to_owned(),
                     });
@@ -1713,7 +1711,12 @@ impl Sundog {
                 // that a popup the compositor never shows still silences
                 // the alerts the user asked to see. Closing the popup and
                 // the tooltip read nothing.
-                PopupEffect::PopupOpened => self.refresh.popup_opened((self.wall)()),
+                PopupEffect::PopupOpened => {
+                    let now = (self.wall)();
+                    let before = self.mark_frames(now);
+                    self.refresh.popup_opened(now);
+                    self.log_mark_changed_by_open(before, now);
+                }
                 PopupEffect::DestroySurface(id) => {
                     tasks.push(surface_task(cosmic::surface::action::destroy_popup(id)));
                 }
@@ -1834,6 +1837,26 @@ impl Sundog {
     fn mark_frames(&self, now: Time) -> Option<Frames> {
         let state = self.refresh.view_state();
         view::mark_at(&state, now).map(|mark| mark.frames)
+    }
+
+    /// Logs the alert mark after an open of the popup that changed its
+    /// frames from `before`, in the words of the line at start. The line at
+    /// start is written when the read of the saved answers ends, and an
+    /// open by the start option may come before or after that read; without
+    /// this line, a read that ended first would leave the blinking mark as
+    /// the last one logged, and the headless check could not see that the
+    /// open stopped the blink. Before the read there is no mark to change,
+    /// so an early open logs nothing here.
+    fn log_mark_changed_by_open(&self, before: Option<Frames>, now: Time) {
+        let state = self.refresh.view_state();
+        if let Some(mark) = view::mark_at(&state, now)
+            && before != Some(mark.frames)
+        {
+            crate::log(&format!(
+                "the open of the popup changes the alert mark: {}",
+                mark_words(&mark)
+            ));
+        }
     }
 
     /// The badged frame of the icon file `file` for an alert of `level`,
@@ -2398,6 +2421,17 @@ fn surface_task(action: cosmic::surface::Action<Message>) -> Task<Message> {
     cosmic::task::message(cosmic::Action::Surface(action))
 }
 
+/// The alert mark in the words of the log: its level, the colour of its
+/// badge and its frames, such as `severe, #E5484D, blink`.
+fn mark_words(mark: &view::Mark) -> String {
+    format!(
+        "{}, {}, {}",
+        mark.level.name(),
+        mark.badge,
+        mark.frames.name()
+    )
+}
+
 /// The opacity of the muted style, in which secondary texts such as the
 /// line of a failed alert request are drawn: low enough to set them apart
 /// from the texts they follow, high enough to stay readable.
@@ -2652,6 +2686,8 @@ mod source_line_tests;
 mod source_tests;
 #[cfg(test)]
 mod spacing_tests;
+#[cfg(test)]
+mod start_log_tests;
 #[cfg(test)]
 mod wake_tests;
 #[cfg(test)]
