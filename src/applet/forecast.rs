@@ -591,6 +591,13 @@ fn large_line(own: f32, size: f32) -> f32 {
 /// a text of plain words has.
 pub(super) fn tallest_own_line(text: &str, size: f32, font: cosmic::font::Font) -> f32 {
     let text = if text.is_empty() { " " } else { text };
+    remembered(Measure::OwnLine, text, size, font, || {
+        own_line_measured(text, size, font)
+    })
+}
+
+/// The tallest own line of the faces that draw `text`, measured anew.
+fn own_line_measured(text: &str, size: f32, font: cosmic::font::Font) -> f32 {
     laid_out(text, size, font, |buffer, fonts| {
         let mut faces = Vec::new();
         for run in buffer.layout_runs() {
@@ -616,12 +623,70 @@ pub(super) fn tallest_own_line(text: &str, size: f32, font: cosmic::font::Font) 
 /// with no wrap: the widest of its lines as the font system lays them out
 /// with the faces that draw its glyphs, as the toolkit measures a text.
 pub(super) fn text_width(text: &str, size: u16, font: cosmic::font::Font) -> f32 {
-    laid_out(text, f32::from(size), font, |buffer, _| {
-        buffer
-            .layout_runs()
-            .map(|run| run.line_w)
-            .fold(0.0, f32::max)
+    let size = f32::from(size);
+    remembered(Measure::Width, text, size, font, || {
+        laid_out(text, size, font, |buffer, _| {
+            buffer
+                .layout_runs()
+                .map(|run| run.line_w)
+                .fold(0.0, f32::max)
+        })
     })
+}
+
+/// What a remembered measure of a text is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Measure {
+    OwnLine,
+    Width,
+}
+
+/// The most measures that one thread keeps before it forgets them all, so
+/// that texts that change with the time, such as the hours of the strip,
+/// do not grow the store without end.
+const MEASURES_KEPT: usize = 4096;
+
+/// The measure `what` of `text` at `size` in `font`, from the measures
+/// taken before when there is one, else from `measure`, which is kept.
+///
+/// Every view of the popup measures its texts to size its lines and boxes,
+/// and a layout through the shared font system for each of them made
+/// opening the popup or its settings slow enough to be felt. A measure
+/// depends only on the text, the size, the font and the fonts installed,
+/// so it is kept under those, with the font system's version standing for
+/// the fonts installed: a font loaded later starts new measures.
+fn remembered(
+    what: Measure,
+    text: &str,
+    size: f32,
+    font: cosmic::font::Font,
+    measure: impl FnOnce() -> f32,
+) -> f32 {
+    use cosmic::iced::advanced::graphics::text::{Version, font_system};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    type Key = (Measure, String, u32, cosmic::font::Font, Version);
+    thread_local! {
+        static MEASURES: RefCell<HashMap<Key, f32>> = RefCell::new(HashMap::new());
+    }
+
+    let version = font_system()
+        .read()
+        .expect("the font system is usable")
+        .version();
+    let key = (what, text.to_owned(), size.to_bits(), font, version);
+    if let Some(found) = MEASURES.with_borrow(|measures| measures.get(&key).copied()) {
+        return found;
+    }
+    let found = measure();
+    MEASURES.with_borrow_mut(|measures| {
+        if measures.len() >= MEASURES_KEPT {
+            measures.clear();
+        }
+        measures.insert(key, found);
+    });
+    found
 }
 
 /// Lays out `text` at `size` in `font` on lines of no width limit, with the
