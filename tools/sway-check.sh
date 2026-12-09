@@ -30,6 +30,15 @@
 # --die-with-parent, so that stopping one run also stops the applet inside
 # the sandbox.
 #
+# Then the popup run is made again once for each translation that ships, each
+# a folder of i18n/ other than the English one: the run named lang-<tag> sets
+# LC_ALL to the folder's tag, with `_` in place of `-`, and SUNDOG_OPEN=popup.
+# It passes as the popup run does. Opened by the start option, the applet lays
+# the page out at the popup's least width and logs `text cut: <id>` for each
+# text that the translation makes too long for it; such a line fails any run
+# of the check. SWAY_CHECK_CATALOGS names another folder to read the tags
+# from; the test of the check uses it to choose its runs.
+#
 # Last, with no place, the edges run presses the panel button at its edges.
 # The window must have no resize border: inside one, the pointer takes a
 # resize shape and a press becomes a request to resize the window, which the
@@ -91,6 +100,8 @@ settle_seconds=${SWAY_CHECK_SETTLE_SECONDS:-30}
 here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 # The weather icons that the binary holds, as files of the source tree.
 weather_icons="$here/../data/icons/weather"
+# The catalog folder: one folder for each language, named by its tag.
+catalogs=${SWAY_CHECK_CATALOGS:-$here/../i18n}
 
 # The size in bytes of the weather icon file $1.
 icon_size() {
@@ -410,7 +421,7 @@ for n in nodes(json.load(sys.stdin)):
 	# shows, with where it comes from and, for a built-in file, the number of
 	# bytes the binary gives for it, which has to be the size of the file.
 	case "$name" in
-	plain | popup | settings | about)
+	plain | popup | settings | about | lang-*)
 		if ! grep -q "panel icon: unknown.svg, built in, $(icon_size unknown.svg) bytes\$" "$log"; then
 			lacking="the panel did not show the built-in unknown.svg"
 			return 0
@@ -596,9 +607,10 @@ for n in nodes(json.load(sys.stdin)):
 # One run of the applet: start it, wait, check its window and its log, and
 # stop it, so that the next run starts in the same sway with no window of
 # this one left. The name is the run's name in messages and in the name of
-# its log; the page is the value of SUNDOG_OPEN, or empty for none.
+# its log; the page is the value of SUNDOG_OPEN, or empty for none; the
+# locale, when given, is the value of LC_ALL.
 run() {
-	local name=$1 page=$2
+	local name=$1 page=$2 locale=${3:-}
 	local log="$base/applet-$name.log"
 	local start=("${command[@]}")
 	local open_env=()
@@ -608,9 +620,11 @@ run() {
 		# when the next run looks for exactly one.
 		local options=(--die-with-parent)
 		[ -n "$page" ] && options+=("--env=SUNDOG_OPEN=$page")
+		[ -n "$locale" ] && options+=("--env=LC_ALL=$locale")
 		start=(flatpak run "${options[@]}" "${start[@]:2}")
-	elif [ -n "$page" ]; then
-		open_env=(SUNDOG_OPEN="$page")
+	else
+		[ -n "$page" ] && open_env+=(SUNDOG_OPEN="$page")
+		[ -n "$locale" ] && open_env+=(LC_ALL="$locale")
 	fi
 	# The edges run reads the applet's Wayland requests from its log.
 	if [ "$name" = edges ]; then
@@ -648,8 +662,15 @@ run() {
 	# have shown it.
 	fail_if_exited "$name" "$log" "after its window and its log lines were complete"
 
+	# The applet logs every text that its language cuts before the line that
+	# the popup was shown, so by now each one is in the log.
+	local cut
+	if cut=$(grep -m 1 'text cut: ' "$log"); then
+		fail_run "$name" "$log" "the translation cuts a text of the popup: $cut"
+	fi
+
 	case "$name" in
-	plain | popup | settings | about)
+	plain | popup | settings | about | lang-*)
 		echo "sway-check: with no place the panel shows the built-in unknown.svg and no theme icon"
 		;;
 	edges)
@@ -691,6 +712,14 @@ else
 	run popup popup
 	run settings settings
 	run about about
+	for folder in "$catalogs"/*/; do
+		tag=$(basename -- "$folder")
+		# A folder with no catalog file is no translation, and English is
+		# the language of the runs above.
+		if [ -f "$folder/sundog.ftl" ] && [ "$tag" != en ]; then
+			run "lang-$tag" popup "${tag//-/_}"
+		fi
+	done
 	if [ -n "$edges" ]; then
 		# The helper stays connected for the whole run; the seat has a
 		# pointer only while it does.

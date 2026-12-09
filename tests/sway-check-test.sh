@@ -18,8 +18,11 @@
 # log lines in each form that the Wayland library writes: a resize request
 # or a resize shape fails it, and a log with neither passes. Last, it
 # checks that the check starts the applet five times, the edges run last,
-# and that through `flatpak run` it starts it four times, each with
-# --die-with-parent, and says that it skipped the edges run.
+# and once more for each translation in its catalog folder under that
+# translation's LC_ALL, that it fails for an applet that logs a text cut
+# by a translation, and that through `flatpak run` it starts it four times
+# and once for each translation, each with --die-with-parent, and says
+# that it skipped the edges run.
 #
 # usage: sway-check-test.sh    (from any folder; the binary must be built)
 set -euo pipefail
@@ -63,6 +66,24 @@ mkdir -p "$cache_root"
 marker=$(mktemp "$cache_root/sway-check-test.XXXXXX")
 logs=$(mktemp -d "$cache_root/sway-check-test-logs.XXXXXX")
 trap 'rm -f -- "$marker"; rm -rf -- "$logs"' EXIT
+
+# The check makes one run of the popup for each translation of the catalog
+# folder. The cases that are not about translations read a folder with
+# English alone, so that each starts the applet as often as it says whatever
+# translations the tree ships. The cases about translations read a folder
+# with English, two translations, and a folder with no catalog file, which
+# is no translation. The account's own LC_ALL would be noted by the cases
+# that note each start, so it is removed.
+unset LC_ALL
+english_only="$logs/catalogs-en"
+mkdir -p "$english_only/en"
+: >"$english_only/en/sundog.ftl"
+export SWAY_CHECK_CATALOGS="$english_only"
+translations="$logs/catalogs"
+mkdir -p "$translations/en" "$translations/eo" "$translations/pt-BR" "$translations/notes"
+for tag in en eo pt-BR; do
+	: >"$translations/$tag/sundog.ftl"
+done
 
 # The edges run fails when the applet's Wayland log holds a resize request of
 # its window or a cursor shape of 18 to 29, the arrows of a resize border.
@@ -352,7 +373,7 @@ fi
 # wrapper that notes each start in a file outside the check's folder, has to
 # show exactly that order.
 starts="$logs/starts"
-note_start='printf "%s\n" "${SUNDOG_OPEN:-none}${WAYLAND_DEBUG:+ with WAYLAND_DEBUG}" >>"$1"
+note_start='printf "%s\n" "${SUNDOG_OPEN:-none}${LC_ALL:+ in $LC_ALL}${WAYLAND_DEBUG:+ with WAYLAND_DEBUG}" >>"$1"
 exec "$0"'
 if ! "$check" sh -c "$note_start" "$applet" "$starts" >/dev/null; then
 	fail "the check fails for the real applet started through a wrapper"
@@ -360,12 +381,36 @@ elif [ "$(cat "$starts")" != "$(printf '%s\n' none popup settings about 'none wi
 	fail "the check does not run the applet five times with the edges run last: $(tr '\n' ',' <"$starts")"
 fi
 
-# A command that starts with `flatpak run` gets the four runs and no edges
-# run, and the check says that it skipped it. Every `flatpak run` it starts
-# has --die-with-parent, without which stopping one run would leave the
-# applet of the sandbox in the tree for the next. A stand-in `flatpak`, found
-# first on PATH, notes its arguments and starts the real applet with the
-# start option of its --env, so no bundle has to be installed.
+# With the two translations in the catalog folder, the check makes one more
+# run of the popup for each of them, after the About run and before the
+# edges run, with LC_ALL set to its tag and `_` in place of `-`.
+lang_starts="$logs/lang-starts"
+if ! SWAY_CHECK_CATALOGS="$translations" "$check" sh -c "$note_start" "$applet" "$lang_starts" >/dev/null; then
+	fail "the check fails for the real applet with two translations"
+elif [ "$(cat "$lang_starts")" != "$(printf '%s\n' none popup settings about 'popup in eo' 'popup in pt_BR' 'none with WAYLAND_DEBUG')" ]; then
+	fail "the check does not run the popup once in each translation: $(tr '\n' ',' <"$lang_starts")"
+fi
+
+# The real applet whose log under LC_ALL=eo holds a line `text cut:` before
+# the line that the popup was shown looks like an applet whose Esperanto
+# translation is too long for the popup. The runs before it pass, and the
+# check fails in the run of Esperanto, for that reason.
+cut_in_eo='[ "${LC_ALL:-}" = eo ] || exec "$0"
+exec "$0" > >(sed -u "s/^\(.*\)popup shown: forecast\$/\1text cut: popup-back-to-now\n&/") 2>&1'
+if reason=$(SWAY_CHECK_CATALOGS="$translations" "$check" bash -c "$cut_in_eo" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet that cuts a text in Esperanto"
+elif ! grep -q '^sway-check: run lang-eo: the translation cuts a text of the popup: .*text cut: popup-back-to-now$' <<<"$reason"; then
+	fail "the check fails for an applet that cuts a text in Esperanto, but not in its run for that reason"
+fi
+
+# A command that starts with `flatpak run` gets the four runs and the run of
+# each of the two translations, and no edges run, and the check says that it
+# skipped it. Every `flatpak run` it starts has --die-with-parent, without
+# which stopping one run would leave the applet of the sandbox in the tree
+# for the next, and the locale of a translation's run is an --env option, so
+# that it holds inside the sandbox. A stand-in `flatpak`, found first on
+# PATH, notes its arguments and starts the real applet with the start option
+# and the locale of its --env, so no bundle has to be installed.
 mkdir "$logs/bin"
 flatpak_args="$logs/flatpak-args"
 cat >"$logs/bin/flatpak" <<EOF
@@ -375,25 +420,29 @@ echo >>"$flatpak_args"
 for argument; do
 	case "\$argument" in
 	--env=SUNDOG_OPEN=*) export SUNDOG_OPEN="\${argument#--env=SUNDOG_OPEN=}" ;;
+	--env=LC_ALL=*) export LC_ALL="\${argument#--env=LC_ALL=}" ;;
 	esac
 done
 exec "$applet"
 EOF
 chmod +x "$logs/bin/flatpak"
-if ! output=$(PATH="$logs/bin:$PATH" "$check" flatpak run io.github.elalonde.sundog); then
+if ! output=$(PATH="$logs/bin:$PATH" SWAY_CHECK_CATALOGS="$translations" "$check" flatpak run io.github.elalonde.sundog); then
 	fail "the check fails for the real applet started through flatpak run"
 else
 	if ! grep -qx 'sway-check: the edges run is skipped under flatpak run' <<<"$output"; then
 		fail "the check under flatpak run does not say that it skipped the edges run"
 	fi
-	if [ "$(wc -l <"$flatpak_args")" -ne 4 ]; then
-		fail "the check under flatpak run does not start the applet four times: $(tr '\n' ' ' <"$flatpak_args")"
+	if [ "$(wc -l <"$flatpak_args")" -ne 6 ]; then
+		fail "the check under flatpak run does not start the applet six times: $(tr '\n' ' ' <"$flatpak_args")"
 	fi
 	if grep -v -- '|--die-with-parent|' "$flatpak_args" | grep -q .; then
 		fail "a flatpak run of the check lacks --die-with-parent: $(grep -v -- '--die-with-parent' "$flatpak_args" | head -n 1)"
 	fi
-	if [ "$(grep -o 'SUNDOG_OPEN=[a-z]*' "$flatpak_args" | tr '\n' ' ')" != 'SUNDOG_OPEN=popup SUNDOG_OPEN=settings SUNDOG_OPEN=about ' ]; then
+	if [ "$(grep -o 'SUNDOG_OPEN=[a-z]*' "$flatpak_args" | tr '\n' ' ')" != 'SUNDOG_OPEN=popup SUNDOG_OPEN=settings SUNDOG_OPEN=about SUNDOG_OPEN=popup SUNDOG_OPEN=popup ' ]; then
 		fail "the check under flatpak run does not pass the start option of each run: $(tr '\n' ' ' <"$flatpak_args")"
+	fi
+	if [ "$(grep -o -- '--env=LC_ALL=[A-Za-z_]*' "$flatpak_args" | tr '\n' ' ')" != '--env=LC_ALL=eo --env=LC_ALL=pt_BR ' ]; then
+		fail "the check under flatpak run does not pass the locale of each translation: $(tr '\n' ' ' <"$flatpak_args")"
 	fi
 fi
 
