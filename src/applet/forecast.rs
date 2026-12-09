@@ -346,9 +346,7 @@ pub(super) fn header(
     unsupported: Option<&Unsupported>,
     note: MarkNote,
 ) -> Element<'static, Message> {
-    let place = text_at(shown.place.clone(), PLACE_SIZE)
-        .font(cosmic::font::bold())
-        .width(Length::Fill);
+    let place = text_in(shown.place.clone(), PLACE_SIZE, cosmic::font::bold()).width(Length::Fill);
     let place_line: Element<'static, Message> = match unsupported {
         Some(mark) => widget::row::with_capacity(2)
             .push(place)
@@ -361,8 +359,7 @@ pub(super) fn header(
     let mut column = widget::column::with_capacity(2).push(place_line);
     if let Some(warning) = &shown.warning {
         column = column.push(
-            widget::text::body(warning.clone())
-                .size(WARNING_SIZE)
+            text_at(warning.clone(), WARNING_SIZE)
                 .class(theme::Text::Custom(warning_text))
                 .width(Length::Fill),
         );
@@ -483,9 +480,7 @@ pub(super) fn heading_line(
 ) -> Element<'static, Message> {
     let mut row = widget::row::with_capacity(3)
         .push(
-            widget::text::body(title.to_uppercase())
-                .size(HEADING_SIZE)
-                .font(cosmic::font::bold())
+            text_in(title.to_uppercase(), HEADING_SIZE, cosmic::font::bold())
                 .class(theme::Text::Custom(card_muted_text)),
         )
         .push(widget::space::horizontal())
@@ -502,7 +497,7 @@ pub(super) fn heading_line(
 /// The one card of a page with no forecast: the text that says why. It
 /// takes no press.
 fn message_card(message: String) -> Element<'static, Message> {
-    card(widget::text::body(message).width(Length::Fill).into())
+    card(text_at(message, NOTE_SIZE).width(Length::Fill).into())
 }
 
 /// A divider of 1 px across a card, in the divider colour of the card's
@@ -525,23 +520,111 @@ pub(super) fn card_divider_style(theme: &cosmic::Theme) -> container::Style {
     }
 }
 
-/// The line of a body text, which libcosmic's body preset sets for its
-/// 14 px text, and the line of any larger text as a multiple of its size.
+/// The least line of a text on the body line: the line that libcosmic's
+/// body preset sets for its 14 px text.
 pub(super) const BODY_LINE: f32 = 21.0;
-pub(super) const LINE_HEIGHT: f32 = 1.4;
+/// The largest text size that is drawn on the body line.
+pub(super) const BODY_TEXT_LARGEST: u16 = 15;
+/// The line of a larger text as a multiple of its size, libcosmic's own.
+pub(super) const LARGE_LINE: f32 = 1.3;
+/// The tallest own line of a font, as a multiple of the size, that the
+/// line of a larger text holds without crowding: the ratio of the body
+/// line to the largest body text.
+pub(super) const LARGE_LINE_ROOM: f32 = 1.4;
 
-/// A text at `size`. libcosmic's body preset keeps its 21 px line whatever
-/// the size, and the glyphs of a larger text, centred on that line, then
-/// reach out of it over the text above or under it. Here the line grows
-/// with the size, 1.4 times it, so a text up to 15 px keeps the body's
-/// line and a larger one gets a line that holds its glyphs.
+/// The height of the line that `text` at `size` in `font` is drawn on.
+///
+/// The user chooses the font in COSMIC, and a font with a taller line than
+/// the default one would have its lines crowded, or its glyphs cut, on a
+/// line sized for the default. So a text up to 15 px gets the body line of
+/// 21 px or the own line of its font when that is taller, and a larger
+/// text gets libcosmic's 1.3 times its size, or the own line of its font
+/// when that is taller than 1.4 times the size. The own line is taken from
+/// the faces that actually draw the glyphs, since a font that lacks a
+/// character or a weight has it drawn by another face, which may be
+/// taller. The one height holds for every line of the text, so that a
+/// wrapped text keeps even lines.
+pub(super) fn line_for(text: &str, size: u16, font: cosmic::font::Font) -> f32 {
+    let pixels = f32::from(size);
+    let own = tallest_own_line(text, pixels, font);
+    if size <= BODY_TEXT_LARGEST {
+        own.max(BODY_LINE)
+    } else if own > pixels * LARGE_LINE_ROOM {
+        own
+    } else {
+        pixels * LARGE_LINE
+    }
+}
+
+/// The tallest own line at `size`, the ascent, the descent and the line
+/// gap of the face scaled to the size, of the faces that the font system
+/// picks to draw `text` in `font`. An empty text draws no glyph, so a
+/// space stands in for it, which gives the line of the font's own face, as
+/// a text of plain words has.
+pub(super) fn tallest_own_line(text: &str, size: f32, font: cosmic::font::Font) -> f32 {
+    use cosmic::iced::advanced::graphics::text::{
+        cosmic_text, font_system, to_attributes, to_shaping,
+    };
+
+    let text = if text.is_empty() { " " } else { text };
+    let mut system = font_system().write().expect("the font system is usable");
+    let fonts = system.raw();
+    let mut buffer = cosmic_text::Buffer::new(fonts, cosmic_text::Metrics::new(size, size));
+    buffer.set_size(None, None);
+    buffer.set_text(
+        text,
+        &to_attributes(font),
+        to_shaping(cosmic::iced::core::text::Shaping::default(), text),
+        None,
+    );
+    buffer.shape_until_scroll(fonts, false);
+    let mut faces = Vec::new();
+    for run in buffer.layout_runs() {
+        for glyph in run.glyphs {
+            if !faces.contains(&(glyph.font_id, glyph.font_weight)) {
+                faces.push((glyph.font_id, glyph.font_weight));
+            }
+        }
+    }
+    faces
+        .into_iter()
+        .filter_map(|(id, weight)| fonts.get_font(id, weight))
+        .map(|face| {
+            let metrics = face.metrics();
+            let height = metrics.ascent - metrics.descent + metrics.leading;
+            height / f32::from(metrics.units_per_em) * size
+        })
+        .fold(0.0, f32::max)
+}
+
+/// The line of the menu button label `label`: libcosmic's 20 px line of a
+/// button's text, or the own line of the faces that draw the label when
+/// that is taller.
+pub(super) fn menu_line(label: &str) -> f32 {
+    tallest_own_line(label, f32::from(MENU_TEXT), cosmic::font::default()).max(MENU_LINE)
+}
+
+/// A text at `size` in the theme's regular font, on the line of
+/// [`line_for`].
 pub(super) fn text_at(
     text: impl Into<String>,
     size: u16,
 ) -> cosmic::iced::widget::Text<'static, cosmic::Theme, cosmic::Renderer> {
-    let line = (f32::from(size) * LINE_HEIGHT).max(BODY_LINE);
-    widget::text::body(text.into())
+    text_in(text, size, cosmic::font::default())
+}
+
+/// A text at `size` in `font`, a weight of the theme's font, on the line
+/// of [`line_for`] measured in that weight.
+pub(super) fn text_in(
+    text: impl Into<String>,
+    size: u16,
+    font: cosmic::font::Font,
+) -> cosmic::iced::widget::Text<'static, cosmic::Theme, cosmic::Renderer> {
+    let text = text.into();
+    let line = line_for(&text, size, font);
+    widget::text::body(text)
         .size(size)
+        .font(font)
         .line_height(LineHeight::Absolute(line.into()))
 }
 
@@ -556,13 +639,16 @@ fn muted_line(text: impl Into<String>, size: u16) -> Element<'static, Message> {
 /// empty line of the same height, so that the columns of a row stay
 /// aligned whether a day has a chance or not.
 fn chance_line(chance: Option<&str>) -> Element<'static, Message> {
-    text_at(chance.unwrap_or_default(), CHANCE_SIZE)
-        .font(cosmic::font::semibold())
-        .class(theme::Text::Custom(|_| text::Style {
-            color: Some(CHANCE_COLOUR),
-            ..Default::default()
-        }))
-        .into()
+    text_in(
+        chance.unwrap_or_default(),
+        CHANCE_SIZE,
+        cosmic::font::semibold(),
+    )
+    .class(theme::Text::Custom(|_| text::Style {
+        color: Some(CHANCE_COLOUR),
+        ..Default::default()
+    }))
+    .into()
 }
 
 /// The card of the current conditions: the hero row, the tiles and the
@@ -574,24 +660,35 @@ pub(super) fn conditions_card(current: &CurrentView) -> Element<'static, Message
         .push(hero_row(current))
         .push(tile_grid(&current.tiles));
     if let Some(source) = &current.source {
-        // Both forms of the line stand on the body's line of 21 px, set on
-        // each, so that a line with a link sits at the same place under the
-        // tiles and takes the same height as a plain one. Without it the
+        // Both forms of the line stand on the body line of `line_for`, set
+        // on each, so that a line with a link sits at the same place under
+        // the tiles and takes the same height as a plain one. Without it the
         // paragraph with a link would take the toolkit's default line of
         // 1.3 times its size, about 14 px. The plain form starts from the
         // toolkit's bare text, not the body preset, so that its line, too,
         // comes from the height set here and not from the preset's own.
-        let line: Element<'static, Message> = match current.source_link {
-            Some(link) => source_line(source, link),
-            None => widget::text(source.clone())
-                .size(SOURCE_SIZE)
-                .line_height(LineHeight::Absolute(BODY_LINE.into()))
-                .class(theme::Text::Custom(card_muted_text))
-                .into(),
-        };
+        let line = source_text(source, current.source_link);
         column = column.push(widget::container(line).padding([SOURCE_ABOVE, 0.0, 0.0, 0.0]));
     }
     card(column.width(Length::Fill).into())
+}
+
+/// The source line `source` in its form with the link `link`, or plain
+/// when there is none.
+pub(super) fn source_text(
+    source: &str,
+    link: Option<(&'static str, &'static str)>,
+) -> Element<'static, Message> {
+    match link {
+        Some(link) => source_line(source, link),
+        None => widget::text(source.to_owned())
+            .size(SOURCE_SIZE)
+            .line_height(LineHeight::Absolute(
+                line_for(source, SOURCE_SIZE, cosmic::font::default()).into(),
+            ))
+            .class(theme::Text::Custom(card_muted_text))
+            .into(),
+    }
 }
 
 /// A part of the source line, whose link is the address it opens.
@@ -605,7 +702,9 @@ pub(super) type SourceSpan = Span<'static, &'static str, cosmic::font::Font>;
 fn source_line(source: &str, link: (&'static str, &'static str)) -> Element<'static, Message> {
     rich_text(source_spans(source, link, accent(&cosmic::theme::active())))
         .size(SOURCE_SIZE)
-        .line_height(LineHeight::Absolute(BODY_LINE.into()))
+        .line_height(LineHeight::Absolute(
+            line_for(source, SOURCE_SIZE, cosmic::font::default()).into(),
+        ))
         .class(theme::Text::Custom(card_muted_text))
         .on_link_click(|address: &'static str| Message::OpenLink(address.to_owned()))
         .into()
@@ -724,7 +823,11 @@ pub(super) fn hour_point_reach() -> f32 {
 /// the band. `hours_offset` is how far the strip stands scrolled.
 pub(super) fn hour_text_part(hour_text: &HourText, hours_offset: f32) -> Element<'static, Message> {
     let lines = widget::column::with_capacity(3)
-        .push(text_at(hour_text.title.clone(), HOUR_TITLE_SIZE).font(cosmic::font::bold()))
+        .push(text_in(
+            hour_text.title.clone(),
+            HOUR_TITLE_SIZE,
+            cosmic::font::bold(),
+        ))
         .push(widget::space::vertical().height(Length::Fixed(HOUR_TITLE_BELOW)))
         .push(text_at(hour_text.text.clone(), HOUR_TEXT_SIZE).width(Length::Fill))
         .width(Length::Fill);
@@ -1110,11 +1213,11 @@ mod follow_focus {
 fn back_to_now() -> Element<'static, Message> {
     let content = widget::row::with_capacity(2)
         .push(buttons::glyph(glyphs::GO_PREVIOUS, HEADING_CHEVRON))
-        .push(
-            widget::text::body(popup::BACK_TO_NOW)
-                .size(HEADING_SIZE)
-                .font(cosmic::font::semibold()),
-        )
+        .push(text_in(
+            popup::BACK_TO_NOW,
+            HEADING_SIZE,
+            cosmic::font::semibold(),
+        ))
         .spacing(HEADING_CHEVRON_GAP)
         .align_y(Alignment::Center);
     widget::button::custom(content)
@@ -1183,20 +1286,19 @@ pub(super) fn hour_column(hour: &HourView) -> Element<'static, Message> {
                 }))
             }
         };
-    let time = widget::text::body(hour.time.clone()).size(HOUR_TIME_SIZE);
     let time = if mark {
-        time.font(cosmic::font::bold())
+        text_in(hour.time.clone(), HOUR_TIME_SIZE, cosmic::font::bold())
     } else {
-        time
+        text_at(hour.time.clone(), HOUR_TIME_SIZE)
     };
     let column = widget::column::with_capacity(4)
         .push(marked(time))
         .push(widget::container(file_icon(hour.icon, HOUR_ICON)).padding([HOUR_ICON_MARGIN, 0.0]))
-        .push(marked(
-            widget::text::body(hour.temperature.clone())
-                .size(HOUR_TEMPERATURE_SIZE)
-                .font(cosmic::font::bold()),
-        ))
+        .push(marked(text_in(
+            hour.temperature.clone(),
+            HOUR_TEMPERATURE_SIZE,
+            cosmic::font::bold(),
+        )))
         .align_x(Alignment::Center)
         .width(Length::Fixed(HOUR_COLUMN));
     // An hour with no chance still gets the line, empty, so that every
@@ -1242,7 +1344,11 @@ fn hero_row(current: &CurrentView) -> Element<'static, Message> {
                 .line_height(LineHeight::Relative(TEMPERATURE_LINE))
                 .font(cosmic::font::light()),
         )
-        .push(text_at(current.condition.clone(), CONDITION_SIZE).font(cosmic::font::semibold()));
+        .push(text_in(
+            current.condition.clone(),
+            CONDITION_SIZE,
+            cosmic::font::semibold(),
+        ));
     let mut range = widget::column::with_capacity(2).align_x(Alignment::End);
     for line in [&current.high, &current.low].into_iter().flatten() {
         range = range.push(range_line(line));
@@ -1263,16 +1369,12 @@ fn hero_row(current: &CurrentView) -> Element<'static, Message> {
 fn range_line(line: &str) -> Element<'static, Message> {
     let (word, value) = line.split_once(' ').unwrap_or((line, ""));
     widget::row::with_capacity(2)
-        .push(
-            widget::text::body(format!("{word} "))
-                .size(RANGE_SIZE)
-                .class(theme::Text::Custom(card_muted_text)),
-        )
-        .push(
-            widget::text::body(value.to_owned())
-                .size(RANGE_SIZE)
-                .font(cosmic::font::semibold()),
-        )
+        .push(text_at(format!("{word} "), RANGE_SIZE).class(theme::Text::Custom(card_muted_text)))
+        .push(text_in(
+            value.to_owned(),
+            RANGE_SIZE,
+            cosmic::font::semibold(),
+        ))
         .into()
 }
 
@@ -1301,24 +1403,17 @@ fn tile_grid(tiles: &[Tile]) -> Element<'static, Message> {
 fn tile_view(tile: &Tile) -> Element<'static, Message> {
     let label = widget::row::with_capacity(2)
         .push(named_glyph(tile.glyph, TILE_GLYPH, card_muted))
-        .push(
-            widget::text::body(tile.label)
-                .size(TILE_LABEL_SIZE)
-                .class(theme::Text::Custom(card_muted_text)),
-        )
+        .push(text_at(tile.label, TILE_LABEL_SIZE).class(theme::Text::Custom(card_muted_text)))
         .spacing(TILE_GLYPH_GAP)
         .align_y(Alignment::Center);
-    let mut column = widget::column::with_capacity(3).push(label).push(
-        widget::text::body(tile.value.clone())
-            .size(TILE_VALUE_SIZE)
-            .font(cosmic::font::semibold()),
-    );
+    let mut column = widget::column::with_capacity(3).push(label).push(text_in(
+        tile.value.clone(),
+        TILE_VALUE_SIZE,
+        cosmic::font::semibold(),
+    ));
     if let Some(sub) = &tile.sub {
-        column = column.push(
-            widget::text::body(sub.clone())
-                .size(TILE_SUB_SIZE)
-                .class(theme::Text::Custom(card_muted_text)),
-        );
+        column = column
+            .push(text_at(sub.clone(), TILE_SUB_SIZE).class(theme::Text::Custom(card_muted_text)));
     }
     widget::container(column)
         .padding(TILE_PADDING)
@@ -1405,12 +1500,16 @@ pub(super) fn pressed_day_style(theme: &cosmic::Theme, marked: bool) -> containe
 /// column do not crowd each other.
 fn day_column(day: &DayView) -> Element<'static, Message> {
     let high_low = widget::row::with_capacity(2)
-        .push(text_at(day.high.clone(), HIGH_SIZE).font(cosmic::font::bold()))
+        .push(text_in(day.high.clone(), HIGH_SIZE, cosmic::font::bold()))
         .push(muted_line(day.low.clone(), LOW_SIZE))
         .spacing(HIGH_LOW_GAP)
         .align_y(Alignment::Center);
     let column = widget::column::with_capacity(5)
-        .push(text_at(day.day.clone(), DAY_NAME_SIZE).font(cosmic::font::bold()))
+        .push(text_in(
+            day.day.clone(),
+            DAY_NAME_SIZE,
+            cosmic::font::bold(),
+        ))
         .push(widget::container(day_icon(day)).padding([DAY_ICON_MARGIN, 0.0]))
         .push(high_low)
         .push(widget::container(bar_track(day.bar)).padding([BAR_ABOVE, 0.0, BAR_BELOW, 0.0]))
@@ -1550,7 +1649,11 @@ pub(super) fn text_part(daily_text: &DailyText, columns: usize) -> Element<'stat
     for period in &daily_text.periods {
         periods = periods.push(
             widget::column::with_capacity(2)
-                .push(text_at(period.name.clone(), PERIOD_SIZE).font(cosmic::font::bold()))
+                .push(text_in(
+                    period.name.clone(),
+                    PERIOD_SIZE,
+                    cosmic::font::bold(),
+                ))
                 .push(text_at(period.text.clone(), PERIOD_SIZE).width(Length::Fill))
                 .width(Length::Fill),
         );
@@ -1694,13 +1797,15 @@ pub(super) fn divider_style(theme: &cosmic::Theme) -> container::Style {
 /// with another density sizes these buttons as it sizes every other
 /// button. The class gives the corners, the fill of each state and the
 /// colour of the label; the glyph has no colour of its own, so it takes
-/// the label's.
+/// the label's. A font with a taller line than the default gets a taller
+/// label line, and the button grows with it rather than cut the label.
 fn menu_button(
     label: &'static str,
     glyph_name: &str,
     page: Page,
     spacing: &Spacing,
 ) -> Element<'static, Message> {
+    let line = menu_line(label);
     let content = widget::row::with_capacity(2)
         .push(buttons::glyph(
             glyphs::bytes(glyph_name).unwrap_or_default(),
@@ -1709,7 +1814,7 @@ fn menu_button(
         .push(
             widget::text::body(label)
                 .size(MENU_TEXT)
-                .line_height(LineHeight::Absolute(MENU_LINE.into())),
+                .line_height(LineHeight::Absolute(line.into())),
         )
         .spacing(MENU_GLYPH_GAP)
         .align_y(Alignment::Center);
@@ -1718,7 +1823,7 @@ fn menu_button(
             .center_x(Length::Fill)
             .center_y(Length::Fill),
     )
-    .height(Length::Fixed(spacing.space_l.into()))
+    .height(Length::Fixed(f32::from(spacing.space_l).max(line)))
     .padding([0, spacing.space_s])
     .width(Length::Fill)
     .class(buttons::MENU.style())

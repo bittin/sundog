@@ -10,7 +10,9 @@ use cosmic::widget::text_input;
 use cosmic::{Element, theme};
 
 use super::buttons;
-use super::forecast::{SCROLLBAR_GAP, TOP_ROW, card_divider_style, divider_style, glyph};
+use super::forecast::{
+    SCROLLBAR_GAP, TOP_ROW, card_divider_style, divider_style, glyph, line_for, text_at, text_in,
+};
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, POPUP_PADDING, Page, card_muted, card_muted_text, on_background, on_card};
 use crate::icons::glyphs;
@@ -152,6 +154,26 @@ pub(super) fn settings_body(
     body
 }
 
+/// The size of the word `Back`, libcosmic's size of a button's text.
+const BACK_TEXT: u16 = 14;
+/// The size of a text of the settings page that sets no size of its own:
+/// libcosmic's body size, drawn on the measured line of `line_for` so that
+/// a font with a taller line does not crowd it.
+const BODY_TEXT: u16 = 14;
+/// The room around the content of `Back`, libcosmic's own for a button,
+/// set here so that the height of the top row can count it.
+const BACK_PADDING: f32 = 5.0;
+
+/// The height of the top row of the page titled `title`: 40 px, or the
+/// `Back` button or the title on its measured line when one is taller, so
+/// that a font with a taller line moves the divider down instead of
+/// cutting the row's text.
+pub(super) fn top_row_height(title: &str) -> f32 {
+    let back = line_for(popup::BACK, BACK_TEXT, cosmic::font::default()) + 2.0 * BACK_PADDING;
+    let title = line_for(title, TITLE_SIZE, cosmic::font::bold());
+    TOP_ROW.max(back).max(title)
+}
+
 /// The frame of the settings and the About page: a top row with the way
 /// back and the title over a divider, then `body`, which scrolls inside
 /// the popup's largest height, as on the forecast page.
@@ -162,28 +184,26 @@ pub(super) fn page_frame(
     let back = widget::button::custom(
         widget::row::with_capacity(2)
             .push(glyph(glyphs::GO_PREVIOUS, BACK_GLYPH, on_background))
-            .push(widget::text::body(popup::BACK))
+            .push(text_at(popup::BACK, BACK_TEXT))
             .spacing(BACK_GLYPH_GAP)
             .align_y(Alignment::Center),
     )
+    .padding(BACK_PADDING)
     .class(buttons::BACK.style())
     .on_press(Message::Show(Page::Forecast));
+    let top_row = top_row_height(title);
     let top = widget::row::with_capacity(2)
         .push(back)
-        .push(
-            widget::text(title)
-                .size(TITLE_SIZE)
-                .font(cosmic::font::bold()),
-        )
+        .push(text_in(title, TITLE_SIZE, cosmic::font::bold()))
         .spacing(TOP_ROW_GAP)
-        .height(Length::Fixed(TOP_ROW))
+        .height(Length::Fixed(top_row))
         .align_y(Alignment::Center);
     let divider = widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
         .width(Length::Fill)
         .height(Length::Fixed(1.0))
         .class(theme::Container::custom(divider_style));
 
-    let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - TOP_ROW - 1.0 - 2.0 * TOP_GAP;
+    let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - top_row - 1.0 - 2.0 * TOP_GAP;
     let body = widget::container(
         widget::scrollable(body.width(Length::Fill))
             .spacing(SCROLLBAR_GAP)
@@ -379,7 +399,7 @@ fn small_text(text: &'static str) -> Element<'static, Message> {
 fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
     if let Some(note) = shown.places_note {
         return vec![
-            widget::text::body(note)
+            text_at(note, BODY_TEXT)
                 .class(theme::Text::Custom(card_muted_text))
                 .into(),
         ];
@@ -404,12 +424,12 @@ fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
 fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'static, Message> {
     let lines = widget::column::with_capacity(3)
         .push(
-            widget::text::body(row.title.clone())
-                .font(cosmic::font::semibold())
-                .class(theme::Text::Custom(|theme| text::Style {
+            text_in(row.title.clone(), BODY_TEXT, cosmic::font::semibold()).class(
+                theme::Text::Custom(|theme| text::Style {
                     color: Some(on_card(theme)),
                     ..Default::default()
-                })),
+                }),
+            ),
         )
         .push(
             widget::text(row.subtitle.clone())
@@ -665,7 +685,7 @@ fn alerts_item(
     greyed: bool,
     control: Element<'static, Message>,
 ) -> Element<'static, Message> {
-    let title = widget::text::body(label);
+    let title = text_at(label, BODY_TEXT);
     let title = if greyed {
         title.class(theme::Text::Custom(card_muted_text))
     } else {
@@ -712,7 +732,7 @@ fn alert_mark_item(shown: &SettingsView) -> Element<'static, Message> {
         let value = choice.entries[choice.shown].clone();
         widget::button::custom(
             widget::row::with_capacity(2)
-                .push(widget::text::body(value).class(theme::Text::Custom(card_muted_text)))
+                .push(text_at(value, BODY_TEXT).class(theme::Text::Custom(card_muted_text)))
                 .push(glyph(glyphs::CHEVRON_DOWN, SOURCE_TEXT, card_muted))
                 .spacing(SOURCE_CHEVRON_GAP)
                 .align_y(Alignment::Center),
@@ -757,7 +777,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     column = column.push(padded(search.into(), FIELD_ROW_PADDING.into()));
     if let Some(message) = &shown.search_message {
         column = column.push(padded(
-            widget::text::body(message.clone()).into(),
+            text_at(message.clone(), BODY_TEXT).into(),
             MESSAGE_PADDING.into(),
         ));
     }
@@ -795,7 +815,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     column = column.push(padded(coordinates.into(), FIELD_ROW_PADDING.into()));
     if let Some(message) = shown.coordinates_message {
         column = column.push(padded(
-            widget::text::body(message).into(),
+            text_at(message, BODY_TEXT).into(),
             MESSAGE_PADDING.into(),
         ));
     }
@@ -860,9 +880,9 @@ pub(super) fn field_appearance(theme: &cosmic::Theme, focused: bool) -> text_inp
 pub(super) fn result_button(index: usize, label: &str, place: &str) -> Element<'static, Message> {
     let content = widget::row::with_capacity(3)
         .push(glyph(glyphs::LIST_ADD, BACK_GLYPH, on_card))
-        .push(widget::text::body(label.to_owned()).font(cosmic::font::bold()))
+        .push(text_in(label, BODY_TEXT, cosmic::font::bold()))
         .push(
-            widget::text::body(place.replacen(',', ", ", 1))
+            text_at(place.replacen(',', ", ", 1), BODY_TEXT)
                 .class(theme::Text::Custom(card_muted_text)),
         )
         .spacing(RESULT_GAP)

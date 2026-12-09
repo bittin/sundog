@@ -295,12 +295,13 @@ fn source_line_box(current: &CurrentView) -> (Rectangle, f32) {
 }
 
 // The plain source line of Denver and the source line of London with its
-// link each stand on the body's line of 21 px: in the width of the card,
-// each is one line 21 px tall, and both start at the same distance under
-// the grid of tiles. A paragraph with a link left at the toolkit's own
-// line height would be about 14 px tall.
+// link each stand on the body line that the view computes for its words in
+// the theme's font: in the width of the card, each is one line of that
+// height, and both start at the same distance under the grid of tiles. A
+// paragraph with a link left at the toolkit's own line height would be
+// about 14 px tall.
 #[test]
-fn both_forms_of_the_source_line_stand_on_a_line_of_21_px() {
+fn both_forms_of_the_source_line_stand_on_the_body_line() {
     let denver = current_of(&denver_applet());
     assert!(denver.source_link.is_none());
     let expected = london_expected("celsius");
@@ -308,10 +309,15 @@ fn both_forms_of_the_source_line_stand_on_a_line_of_21_px() {
     assert!(london.source_link.is_some());
     let (plain, plain_gap) = source_line_box(&denver);
     let (linked, linked_gap) = source_line_box(&london);
-    for (label, line) in [("plain", plain), ("with a link", linked)] {
+    for (label, current, line) in [("plain", &denver, plain), ("with a link", &london, linked)] {
+        let source = current
+            .source
+            .as_deref()
+            .expect("the card has a source line");
+        let body_line = forecast::line_for(source, forecast::SOURCE_SIZE, cosmic::font::default());
         assert!(
-            (line.height - 21.0).abs() <= 0.5,
-            "{label}: {} px tall",
+            (line.height - body_line).abs() <= 0.5,
+            "{label}: {} px tall, not {body_line} px",
             line.height
         );
     }
@@ -319,6 +325,27 @@ fn both_forms_of_the_source_line_stand_on_a_line_of_21_px() {
         (plain_gap - linked_gap).abs() <= 0.5,
         "{plain_gap} and {linked_gap} px under the grid"
     );
+}
+
+// Both builders of the source line, the plain one and the one with a link,
+// take their line from the view's one function of the body line and set
+// no line of their own. At the line's 11 px that function gives 21 px in
+// every font the tests have, so a fixed 21 px would draw the same today
+// and only fail a user whose font has a taller line; the source of the
+// two builders is what shows it. The test expects each builder to call the
+// function and to name neither the body line's least height nor 21 px.
+#[test]
+fn the_source_line_takes_its_line_from_the_body_line_function() {
+    let source = include_str!("forecast.rs");
+    for name in ["fn source_text(", "fn source_line("] {
+        let start = source.find(name).unwrap_or_else(|| panic!("no {name}"));
+        let body = &source[start..];
+        let body = &body[..body.find("\n}\n").expect("the function ends")];
+        assert!(body.contains("line_for("), "{name} does not call line_for");
+        for fixed in ["BODY_LINE", "21.0", "21_f32"] {
+            assert!(!body.contains(fixed), "{name} sets its own line: {fixed}");
+        }
+    }
 }
 
 // The source line of London is drawn as one paragraph of two parts: the

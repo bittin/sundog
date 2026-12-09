@@ -281,7 +281,12 @@ fn a_press_brings_the_text_part_into_view_by_the_least_move() {
     popup.send(Message::DayPressed(saturday));
     let found = popup.look();
     let (top, bottom) = found.text_edges();
-    assert!(top >= at_friday && bottom <= at_friday + found.view.height);
+    // The offset that Friday's press gave stands within half a pixel of the
+    // computed one, so Saturday's text counts as in view within as much.
+    assert!(
+        top >= at_friday - MEASURED && bottom <= at_friday + found.view.height + MEASURED,
+        "Saturday's text from {top} to {bottom} px is not in view at {at_friday} px: {found:?}"
+    );
     let wanted = offset_for_text(at_friday, found.view.height, top, bottom);
     assert!((found.offset - wanted).abs() <= MEASURED, "{found:?}");
     assert!((found.offset - at_friday).abs() <= MEASURED, "{found:?}");
