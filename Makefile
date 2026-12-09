@@ -14,10 +14,10 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
-.PHONY: check deps hook fmt clippy test licences lint-a build sway-check flatpak \
+.PHONY: check deps hook fmt clippy test licences lint-a catalog-report build sway-check flatpak \
 	version-bump package package-check source-archive
 
-check: deps hook fmt clippy test licences lint-a
+check: deps hook fmt clippy test licences lint-a catalog-report
 
 # git is needed only in a clone: an unpacked source archive builds and checks
 # without it.
@@ -55,6 +55,12 @@ licences:
 
 lint-a:
 	tools/lint-a.sh
+
+# One line on how complete each translated catalog is. It never fails: the
+# applet shows English for whatever a translation lacks, so a contributor's
+# unfinished catalog must not block the build.
+catalog-report:
+	tools/catalog-report.sh
 
 build:
 	cargo build --locked

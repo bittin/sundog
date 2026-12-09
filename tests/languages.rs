@@ -337,3 +337,64 @@ fn a_build_without_debug_assertions_reads_no_catalog_file() {
     let output = start(&binary, &[("LANG", "eo")]);
     assert_eq!(logged_tags(&output), "eo, en");
 }
+
+/// The rows of a tab-separated table of the recorded data, each as its
+/// cells, without the header.
+fn table_rows(file: &str) -> Vec<Vec<String>> {
+    read(&format!("tests/data/{file}"))
+        .lines()
+        .skip(1)
+        .map(|line| line.split('\t').map(str::to_owned).collect())
+        .collect()
+}
+
+// Each faulty catalog is laid out beside the product's English catalog in a
+// folder of its own, as the table of faulty cases lists its folders; a
+// folder that git cannot keep, because it holds no file, is made empty. The
+// catalog report then exits 0 for every case, a broken line and a file that
+// is not UTF-8 included, and prints exactly the one line of the report
+// table: the folders that are no tag or hold no catalog print nothing.
+#[test]
+fn the_catalog_report_prints_one_line_and_passes_for_each_faulty_catalog() {
+    let mut cases: Vec<(String, String)> = table_rows("expected/loc/fallback.tsv")
+        .into_iter()
+        .map(|row| (row[0].clone(), row[1].clone()))
+        .collect();
+    cases.dedup();
+    let expected = table_rows("expected/loc/report.tsv");
+    assert_eq!(expected.len(), 9);
+    assert_eq!(cases.len(), expected.len());
+
+    for row in expected {
+        let (case, line) = (&row[0], &row[1]);
+        let folders = &cases.iter().find(|(name, _)| name == case).unwrap().1;
+        let folder = scratch(&format!("catalog-report-{case}"));
+        std::fs::create_dir(folder.join("en")).unwrap();
+        std::fs::copy(
+            Path::new(ROOT).join("i18n/en/sundog.ftl"),
+            folder.join("en/sundog.ftl"),
+        )
+        .unwrap();
+        let source = Path::new(ROOT).join("tests/data/loc/faulty").join(case);
+        for name in folders.split(',') {
+            std::fs::create_dir(folder.join(name)).unwrap();
+            let file = source.join(name).join("sundog.ftl");
+            if file.exists() {
+                std::fs::copy(&file, folder.join(name).join("sundog.ftl")).unwrap();
+            }
+        }
+
+        let output = Command::new("bash")
+            .arg(Path::new(ROOT).join("tools/catalog-report.sh"))
+            .arg(&folder)
+            .output()
+            .expect("cannot run the catalog report");
+        assert!(output.status.success(), "case {case}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("{line}\n"),
+            "case {case}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
