@@ -1722,7 +1722,16 @@ impl Sundog {
                 }
                 // The sway check reads this line to see that the popup
                 // reached the screen, since sway's tree lists no popups.
+                // An opening by the start option has no grab. The sway check
+                // opens each translation's popup that way and fails on a cut
+                // text, so the cut texts come first: when the check sees the
+                // popup shown, every one of them is in the log already.
                 PopupEffect::LogShown(page) => {
+                    if self.popup.opening().is_some_and(|open| !open.grab) {
+                        for cut in self.cut_texts(page) {
+                            crate::log(&format!("text cut: {}", cut.id));
+                        }
+                    }
                     crate::log(&format!("popup shown: {}", page.name()));
                 }
                 // The sway check reads these lines to see that the alert
@@ -2342,6 +2351,33 @@ impl Sundog {
         }
     }
 
+    /// The texts of `page` that the language in use makes too long for the
+    /// popup at its least width, each built anew from the applet's state.
+    fn cut_texts(&self, page: Page) -> Vec<fit::Cut> {
+        fit::cut_texts(|| match page {
+            Page::Forecast => {
+                let shown = self.forecast_view();
+                fit::Shown {
+                    element: forecast::forecast_page_with(
+                        shown.clone(),
+                        MarkNote::START,
+                        0.0,
+                        fit::NO_CAP,
+                    ),
+                    forecast: Some(shown),
+                }
+            }
+            Page::Settings => fit::Shown {
+                element: settings_page(self.settings_view()),
+                forecast: None,
+            },
+            Page::About => fit::Shown {
+                element: about_ui::about_page(self.about_view()),
+                forecast: None,
+            },
+        })
+    }
+
     /// The forecast page as the open popup shows it, or as it would open.
     fn shown_forecast(&self) -> ForecastView {
         self.popup
@@ -2628,6 +2664,7 @@ mod about_ui;
 mod alerts;
 mod body_scroll;
 mod buttons;
+mod fit;
 mod forecast;
 mod settings_ui;
 mod spacing;
@@ -2662,6 +2699,8 @@ mod buttons_tests;
 mod day_text_tests;
 #[cfg(test)]
 mod expansion_tests;
+#[cfg(test)]
+mod fit_tests;
 #[cfg(test)]
 mod font_tests;
 #[cfg(test)]

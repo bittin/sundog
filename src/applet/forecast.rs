@@ -861,8 +861,14 @@ pub(super) fn hour_column_for(widest: f32) -> f32 {
 /// pages take the same width, so that the popup keeps its width from page
 /// to page.
 pub(super) fn popup_width(shown: &ForecastView) -> f32 {
+    popup_width_for(day_column_width(shown), menu_button_width())
+}
+
+/// The width of a column of the row of days of `shown`: the widest text
+/// of a day's column, measured in the theme's font.
+pub(super) fn day_column_width(shown: &ForecastView) -> f32 {
     let bold = cosmic::font::bold();
-    let day_column = shown
+    shown
         .daily
         .iter()
         .map(|day| {
@@ -876,7 +882,12 @@ pub(super) fn popup_width(shown: &ForecastView) -> f32 {
             ])
             .max(high_low)
         })
-        .fold(0.0, f32::max);
+        .fold(0.0, f32::max)
+}
+
+/// The width of a menu button: the glyph, its gap and the widest label,
+/// with the side padding of the theme in use.
+pub(super) fn menu_button_width() -> f32 {
     let side = f32::from(cosmic::theme::spacing().space_s);
     let labels: Vec<String> = popup::MENU
         .iter()
@@ -887,8 +898,7 @@ pub(super) fn popup_width(shown: &ForecastView) -> f32 {
             .iter()
             .map(|label| (label.as_str(), MENU_TEXT, cosmic::font::default())),
     );
-    let menu_button = f32::from(MENU_GLYPH) + MENU_GLYPH_GAP + label + 2.0 * side;
-    popup_width_for(day_column, menu_button)
+    f32::from(MENU_GLYPH) + MENU_GLYPH_GAP + label + 2.0 * side
 }
 
 /// The width of every hour column of the strip of `shown`, measured in

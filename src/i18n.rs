@@ -33,7 +33,7 @@ struct Embedded;
 const CATALOG_FILE: &str = "sundog.ftl";
 
 /// The tag of the English catalog.
-const ENGLISH: &str = "en";
+pub const ENGLISH: &str = "en";
 
 /// The variables that decide the language, as the process has them: `None`
 /// for a variable that is not set.
@@ -255,11 +255,18 @@ impl I18nAssets for OneCatalog<'_> {
 /// The language in use: the catalogs chosen, each loaded on its own.
 pub struct Language {
     tags: Vec<String>,
-    loaders: Vec<FluentLanguageLoader>,
+    /// Each catalog that loaded, with its tag.
+    loaders: Vec<(String, FluentLanguageLoader)>,
     english: Option<usize>,
     /// The tag of the first catalog that loaded, which gives most texts.
     first: Option<String>,
+    /// How wide a text is drawn, when each message takes the widest of the
+    /// texts of all the catalogs instead of the first that holds it.
+    widest: Option<Width>,
 }
+
+/// How wide a text is drawn, in pixels.
+pub type Width = Box<dyn Fn(&str) -> f32 + Send + Sync>;
 
 impl Language {
     /// Chooses the catalogs for the environment among those given, and
@@ -277,13 +284,14 @@ impl Language {
                 english = Some(loaders.len());
             }
             first.get_or_insert_with(|| tag.clone());
-            loaders.push(loader);
+            loaders.push((tag.clone(), loader));
         }
         Self {
             tags,
             loaders,
             english,
             first,
+            widest: None,
         }
     }
 
@@ -314,25 +322,61 @@ impl Language {
     /// reference in braces, as `{$x}`; such a text is never shown, and the
     /// English text is shown instead.
     pub fn text(&self, id: &str, args: &[(&str, &str)]) -> String {
-        for (index, loader) in self.loaders.iter().enumerate() {
+        let (tag, text) = match &self.widest {
+            None => self.first_text(id, args),
+            Some(width) => self.widest_text(id, args, width),
+        };
+        SAID.with_borrow_mut(|said| {
+            if let Some(said) = said {
+                said.push(Said {
+                    id: id.to_owned(),
+                    tag: tag.to_owned(),
+                    text: text.clone(),
+                });
+            }
+        });
+        text
+    }
+
+    /// The text of a message from the first catalog in use that holds it,
+    /// with the tag of the catalog that gave it.
+    fn first_text(&self, id: &str, args: &[(&str, &str)]) -> (&str, String) {
+        for (index, (tag, loader)) in self.loaders.iter().enumerate() {
             match format(loader, id, args) {
                 None => continue,
-                Some(Ok(text)) => return text,
+                Some(Ok(text)) => return (tag, text),
                 Some(Err(faulty)) => {
                     let english = self
                         .english
                         .filter(|english| *english != index)
-                        .and_then(|english| format(&self.loaders[english], id, args));
+                        .and_then(|english| format(&self.loaders[english].1, id, args));
                     return match english {
-                        Some(Ok(text) | Err(text)) => text,
-                        None => faulty,
+                        Some(Ok(text) | Err(text)) => (ENGLISH, text),
+                        None => (tag, faulty),
                     };
                 }
             }
         }
         // The English catalog holds every message that fl! accepts, so this
         // is reached only for an ID that no code can name.
-        id.to_owned()
+        (ENGLISH, id.to_owned())
+    }
+
+    /// The widest text of a message among the catalogs that format it
+    /// without an error, with the tag of the catalog that gave it.
+    fn widest_text(&self, id: &str, args: &[(&str, &str)], width: &Width) -> (&str, String) {
+        let mut found = self.first_text(id, args);
+        let mut widest = width(&found.1);
+        for (tag, loader) in &self.loaders {
+            if let Some(Ok(text)) = format(loader, id, args) {
+                let wide = width(&text);
+                if wide > widest {
+                    widest = wide;
+                    found = (tag, text);
+                }
+            }
+        }
+        found
     }
 
     /// The text of a message with no variables; fl! calls it.
@@ -401,7 +445,37 @@ pub fn language() -> &'static Language {
     LANGUAGE.get_or_init(|| Language::new(&Catalogs::embedded(), &Environment::from_process()))
 }
 
+/// One text formatted while [`recorded`] listened: the message, the tag
+/// of the catalog that gave the text, and the text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub id: String,
+    pub tag: String,
+    pub text: String,
+}
+
+/// Runs `make` and gives, with its result, every text that it formatted
+/// on this thread, in order. A check of the layout reads which message
+/// each drawn text is, and in which language, from this list.
+pub fn recorded<T>(make: impl FnOnce() -> T) -> (T, Vec<Said>) {
+    // The earlier list comes back even when `make` panics, so that a
+    // failed check never leaves the thread recording.
+    struct Restore(Option<Vec<Said>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SAID.set(self.0.take());
+        }
+    }
+    let restore = Restore(SAID.replace(Some(Vec::new())));
+    let made = make();
+    let said = SAID.replace(None).unwrap_or_default();
+    drop(restore);
+    (made, said)
+}
+
 std::thread_local! {
+    /// The texts formatted on this thread while [`recorded`] runs.
+    static SAID: std::cell::RefCell<Option<Vec<Said>>> = const { std::cell::RefCell::new(None) };
     /// Whether this thread formats a text that stays English in every
     /// language; `in_english` sets it.
     static IN_ENGLISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -457,6 +531,11 @@ pub mod testing {
     /// The language that this thread chose, if it chose one.
     pub(super) fn chosen() -> Option<&'static Language> {
         CHOSEN.get()
+    }
+
+    /// Chooses `language` for this thread.
+    pub fn choose(language: &'static Language) {
+        CHOSEN.set(Some(language));
     }
 
     /// An environment that names only the locale `LANG`.
