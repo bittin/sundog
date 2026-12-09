@@ -849,9 +849,8 @@ fn note_after(applet: &mut Sundog, messages: Vec<Message>) -> bool {
 // the focused mark sends one press and nothing else, and after it the
 // note still shows, as after a press with the pointer; the second Enter
 // closes it, and a third opens it again. Moving the focus away closes it.
-// When the focus comes back it opens the note, the first Enter keeps it,
-// and Escape then closes the note alone, with the popup still open; only
-// the next Escape closes the popup.
+// When the focus comes back it opens the note, and the first Enter keeps
+// it.
 #[test]
 fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
     let mut applet = london_applet();
@@ -890,6 +889,33 @@ fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
     assert!(note_after(&mut applet, back), "the focus opens it again");
     let first = enter(&mut ui, &mut renderer);
     assert!(note_after(&mut applet, first), "the first Enter keeps it");
+}
+
+// A keyboard user reaches the mark of a place without alerts, which opens
+// its note, and presses Enter on it, which keeps the note open. With no
+// hour selected, Escape then closes the note alone and the popup stays
+// open; only the next Escape closes the popup.
+#[test]
+fn escape_closes_the_note_of_the_focused_mark_before_the_popup() {
+    let mut applet = london_applet();
+    let mark = london_mark();
+    let header = Header {
+        place: "London".to_owned(),
+        warning: None,
+    };
+    let mut renderer = renderer();
+    let mut ui = ui_of(
+        forecast::tests::header(&header, Some(&mark), MarkNote::START),
+        &mut renderer,
+    );
+
+    ui.operate(&renderer, &mut SetFocus(true));
+    let focused = nudge(&mut ui, &mut renderer);
+    assert!(note_after(&mut applet, focused), "the focus opens it");
+    let first = enter(&mut ui, &mut renderer);
+    assert!(note_after(&mut applet, first), "the first Enter keeps it");
+    assert_eq!(applet.popup.opening().unwrap().hour, None);
+
     let id = applet.popup.surface().unwrap().id;
     let _ = applet.update(Message::Escape(id));
     assert!(applet.popup.opening().is_some(), "Escape closed the popup");

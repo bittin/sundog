@@ -711,11 +711,15 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
         restored.source_states()[area_checker()],
         SourceState::AlertsFailed(ProviderError::Network, None)
     );
+    // The page lists the places that the restore left in the settings, as
+    // the applet's About page does, so a restore that kept a place would
+    // show that place's row here.
+    let left = places::my_places(restored.settings().expect("the restore keeps settings"));
     let providers = providers();
     let no_places = about_view(&Inputs {
         version: &input.version,
         package: input.package.as_deref(),
-        places: &[],
+        places: &left,
         new_place_source: None,
         alerts_with_other_sources: input.alerts_with_other_sources,
         providers: &providers,
