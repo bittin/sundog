@@ -1,6 +1,6 @@
 //! Tests of the step function of the watch of the settings: each move of
-//! its table from each state, and each move it must never make, checked
-//! on the step function alone with settings made in the test.
+//! the step function from each state, and each move it must never make,
+//! checked on the step function alone with settings made in the test.
 
 use super::watch::{Early, Key, Take, Watch, WatchEffect, WatchEvent, WatchState, Written, same};
 use crate::config::{
@@ -104,7 +104,7 @@ struct Written3 {
     reading_keys: Vec<Key>,
 }
 
-/// The written values of the table's cases: none; two values of `unit`;
+/// The written values that each move is checked with: none; two values of `unit`;
 /// and every key, at values that differ from the base. With every key
 /// written, the reading's Celsius is a written value and is skipped, while
 /// its 30 minutes are none and apply.
@@ -146,13 +146,13 @@ fn plus_unit(written: &Written) -> Written {
     more
 }
 
-// Each row of the table, from each state it holds for, with no value
-// written, with two written values of `unit` and with every key written:
-// the step gives the row's next state and its effect, the timer with its
-// number, the takes of settings to apply, or nothing. The last reading
-// had the number 3 before each step.
+// Each move of the step function, from each state it holds for, with no
+// value written, with two written values of `unit` and with every key
+// written: the step gives the move's next state and its effect, the timer
+// with its number, the takes of settings to apply, or nothing. The last
+// reading had the number 3 before each step.
 #[test]
-fn each_row_gives_its_next_state_and_its_effect() {
+fn each_move_gives_its_next_state_and_its_effect() {
     let r = reading();
     let r2 = Settings {
         refresh_minutes: 45,
@@ -162,14 +162,14 @@ fn each_row_gives_its_next_state_and_its_effect() {
     for case in written_cases() {
         let k = &case.written;
         let earlies = [
-            Early::None,
-            Early::Waiting(r.clone(), 3),
-            Early::Settled(r.clone()),
+            ("no reading", Early::None),
+            ("a reading waiting", Early::Waiting(r.clone(), 3)),
+            ("a reading settled", Early::Settled(r.clone())),
         ];
-        let mut rows: Vec<(String, Watch, WatchEvent, Watch, Option<WatchEffect>)> = Vec::new();
-        for early in &earlies {
-            rows.push((
-                format!("1 {early:?}"),
+        let mut moves: Vec<(String, Watch, WatchEvent, Watch, Option<WatchEffect>)> = Vec::new();
+        for (held, early) in &earlies {
+            moves.push((
+                format!("a reading before the read at start, with {held}"),
                 starting(early.clone(), k),
                 WatchEvent::Reading(r2.clone()),
                 Watch {
@@ -178,45 +178,45 @@ fn each_row_gives_its_next_state_and_its_effect() {
                 },
                 Some(WatchEffect::Timer(4)),
             ));
-            rows.push((
-                format!("3 {early:?}"),
+            moves.push((
+                format!("an old quiet time before the read at start, with {held}"),
                 starting(early.clone(), k),
                 WatchEvent::QuietTime(2),
                 starting(early.clone(), k),
                 None,
             ));
-            rows.push((
-                format!("4 {early:?}"),
+            moves.push((
+                format!("an own change before the read at start, with {held}"),
                 starting(early.clone(), k),
                 unit(),
                 starting(early.clone(), &plus_unit(k)),
                 None,
             ));
         }
-        rows.extend([
+        moves.extend([
             (
-                "2".to_owned(),
+                "the quiet time of a reading before the read at start".to_owned(),
                 starting(Early::Waiting(r.clone(), 3), k),
                 WatchEvent::QuietTime(3),
                 starting(Early::Settled(r.clone()), k),
                 None,
             ),
             (
-                "5".to_owned(),
+                "the read at start with no reading".to_owned(),
                 starting(Early::None, k),
                 WatchEvent::Start(base()),
                 quiet(base(), &Vec::new()),
                 apply(vec![take(base(), &case.start_keys)]),
             ),
             (
-                "6".to_owned(),
+                "the read at start while a reading waits".to_owned(),
                 starting(Early::Waiting(r.clone(), 3), k),
                 WatchEvent::Start(base()),
                 waiting(r.clone(), 3, k),
                 apply(vec![take(base(), &case.start_keys)]),
             ),
             (
-                "7".to_owned(),
+                "the read at start after a settled reading".to_owned(),
                 starting(Early::Settled(r.clone()), k),
                 WatchEvent::Start(base()),
                 quiet(r.clone(), &Vec::new()),
@@ -226,7 +226,7 @@ fn each_row_gives_its_next_state_and_its_effect() {
                 ]),
             ),
             (
-                "8".to_owned(),
+                "a reading while none waits".to_owned(),
                 quiet(base(), k),
                 WatchEvent::Reading(r.clone()),
                 Watch {
@@ -236,7 +236,7 @@ fn each_row_gives_its_next_state_and_its_effect() {
                 Some(WatchEffect::Timer(4)),
             ),
             (
-                "9".to_owned(),
+                "a newer reading while one waits".to_owned(),
                 waiting(r.clone(), 3, k),
                 WatchEvent::Reading(r2.clone()),
                 Watch {
@@ -246,59 +246,59 @@ fn each_row_gives_its_next_state_and_its_effect() {
                 Some(WatchEffect::Timer(4)),
             ),
             (
-                "10".to_owned(),
+                "the quiet time of the reading that waits".to_owned(),
                 waiting(r.clone(), 3, k),
                 WatchEvent::QuietTime(3),
                 quiet(r.clone(), &Vec::new()),
                 apply(vec![take(r.clone(), &case.reading_keys)]),
             ),
             (
-                "11".to_owned(),
+                "an old quiet time while a reading waits".to_owned(),
                 waiting(r.clone(), 3, k),
                 WatchEvent::QuietTime(2),
                 waiting(r.clone(), 3, k),
                 None,
             ),
             (
-                "12".to_owned(),
+                "a quiet time while none waits".to_owned(),
                 quiet(base(), k),
                 WatchEvent::QuietTime(3),
                 quiet(base(), k),
                 None,
             ),
             (
-                "13".to_owned(),
+                "an own change while a reading waits".to_owned(),
                 waiting(r.clone(), 3, k),
                 unit(),
                 waiting(r.clone(), 3, &plus_unit(k)),
                 None,
             ),
             (
-                "14".to_owned(),
+                "an own change while none waits".to_owned(),
                 quiet(base(), k),
                 unit(),
                 quiet(base(), &plus_unit(k)),
                 None,
             ),
             (
-                "15 quiet".to_owned(),
+                "a second read at start while none waits".to_owned(),
                 quiet(base(), k),
                 WatchEvent::Start(other()),
                 quiet(base(), k),
                 None,
             ),
             (
-                "15 waiting".to_owned(),
+                "a second read at start while a reading waits".to_owned(),
                 waiting(r.clone(), 3, k),
                 WatchEvent::Start(other()),
                 waiting(r.clone(), 3, k),
                 None,
             ),
         ]);
-        for (row, from, event, next, effect) in rows {
+        for (label, from, event, next, effect) in moves {
             let (got, got_effect) = from.step(event);
-            assert_eq!(got, next, "row {row}, {}", case.name);
-            assert_eq!(got_effect, effect, "row {row}, {}", case.name);
+            assert_eq!(got, next, "{label}, {}", case.name);
+            assert_eq!(got_effect, effect, "{label}, {}", case.name);
         }
     }
 }
