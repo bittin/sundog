@@ -234,6 +234,7 @@ fn text_box(seen: &Seen, words: &str) -> Option<Rectangle> {
 // no forecast provider or with no place, the page has no such mark.
 #[test]
 fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
+    crate::i18n::testing::english();
     let names = case_names();
     assert_eq!(names.len(), 17, "{names:?}");
     let mut marked = Vec::new();
@@ -291,6 +292,7 @@ fn london_mark() -> Unsupported {
 // line height; the warning line under both keeps the whole width.
 #[test]
 fn the_mark_sits_at_the_right_end_of_the_place_line() {
+    crate::i18n::testing::english();
     let mark = london_mark();
     let short = Header {
         place: "London".to_owned(),
@@ -390,6 +392,7 @@ const LONG_TITLE: &str = "Coastal Flood Warning and High Surf Advisory for the N
 // lines that the layout made, each of the line that the text is drawn on.
 #[test]
 fn a_long_place_name_title_and_statement_wrap_in_each_family() {
+    crate::i18n::testing::english();
     use super::font_tests::{FAMILIES, assert_close, in_family};
 
     for family in &FAMILIES {
@@ -460,6 +463,7 @@ fn a_long_place_name_title_and_statement_wrap_in_each_family() {
 // with a 1 px border in the card's divider colour and a radius of 8 px.
 #[test]
 fn the_mark_and_its_note_have_the_look_of_the_header() {
+    crate::i18n::testing::english();
     let theme = cosmic::Theme::dark();
     let colours = theme.cosmic();
     let rest = alerts::mark_style(&theme, false, false);
@@ -489,6 +493,7 @@ fn the_mark_and_its_note_have_the_look_of_the_header() {
 // from it in these themes.
 #[test]
 fn the_words_of_the_note_take_the_text_colour_of_the_card() {
+    crate::i18n::testing::english();
     use super::tests::colours_in;
 
     for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
@@ -539,6 +544,7 @@ fn focus_messages(messages: &[Message]) -> Vec<bool> {
 // the focus while the note shows.
 #[test]
 fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
+    crate::i18n::testing::english();
     let mark = london_mark();
     let header = Header {
         place: "London".to_owned(),
@@ -649,6 +655,7 @@ fn open_note(header: Element<'_, Message>, words: &str) -> (Rectangle, Rectangle
 // where to turn it on.
 #[test]
 fn in_each_case_without_alerts_the_note_shows_the_statement_of_the_case() {
+    crate::i18n::testing::english();
     let mut marked = Vec::new();
     for name in case_names() {
         let (page, case) = case_page(&name);
@@ -755,6 +762,7 @@ fn press_mark(applet: &mut Sundog) {
 // closed on the way back.
 #[test]
 fn a_press_opens_the_note_and_each_way_out_closes_it() {
+    crate::i18n::testing::english();
     let mut applet = london_applet();
     assert!(!mark_and_note(&applet).1);
     press_mark(&mut applet);
@@ -853,6 +861,7 @@ fn note_after(applet: &mut Sundog, messages: Vec<Message>) -> bool {
 // it.
 #[test]
 fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
+    crate::i18n::testing::english();
     let mut applet = london_applet();
     let mark = london_mark();
     let header = Header {
@@ -897,6 +906,7 @@ fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
 // open; only the next Escape closes the popup.
 #[test]
 fn escape_closes_the_note_of_the_focused_mark_before_the_popup() {
+    crate::i18n::testing::english();
     let mut applet = london_applet();
     let mark = london_mark();
     let header = Header {
@@ -930,6 +940,7 @@ fn escape_closes_the_note_of_the_focused_mark_before_the_popup() {
 // again its mark comes back with the note closed.
 #[test]
 fn the_note_closes_when_the_mark_goes() {
+    crate::i18n::testing::english();
     let mut applet = london_applet();
     press_mark(&mut applet);
     let us = Settings {
@@ -967,6 +978,7 @@ fn the_note_closes_when_the_mark_goes() {
 // page, the note is closed.
 #[test]
 fn a_press_on_another_button_closes_the_note_and_works_at_once() {
+    crate::i18n::testing::english();
     let mut applet = london_applet();
     let (mark, _) = mark_and_note(&applet);
     let drawn = seen(applet.popup_content(Page::Forecast));
@@ -1030,6 +1042,7 @@ fn has_mark(applet: &Sundog) -> bool {
 // stays closed.
 #[test]
 fn the_note_closes_at_every_change_of_place() {
+    crate::i18n::testing::english();
     let mut applet = london_applet();
     let london = applet.refresh.settings().unwrap().places[0].clone();
     let denver = PlaceEntry {
@@ -1148,6 +1161,7 @@ fn press_at(ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer, point: Point) -> V
 // and stays closed through a look, until the focus comes to the mark.
 #[test]
 fn a_note_closed_while_the_mark_keeps_the_focus_stays_closed() {
+    crate::i18n::testing::english();
     let mut applet = london_applet();
     let london = applet.refresh.settings().unwrap().places[0].clone();
     let (mark, _) = mark_and_note(&applet);

@@ -241,6 +241,7 @@ pub(super) type Task<T> = cosmic::Task<cosmic::Action<T>>;
 // bottom equals the table's within 0.01 px.
 #[test]
 fn the_offset_for_a_text_part_matches_every_case_of_the_table() {
+    crate::i18n::testing::english();
     let rows = crate::testing::read_tsv("expected/forecast/body-scroll.tsv");
     assert!(rows.len() >= 12, "{} cases", rows.len());
     for row in rows {
@@ -271,6 +272,7 @@ fn the_offset_for_a_text_part_matches_every_case_of_the_table() {
 // shorter content.
 #[test]
 fn a_press_brings_the_text_part_into_view_by_the_least_move() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,
@@ -341,6 +343,7 @@ fn press_brings_the_text_part_into_view() {
 // in the width that the popup takes in that family.
 #[test]
 fn a_press_on_a_day_without_text_leaves_the_body_where_it_is() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,
@@ -422,6 +425,7 @@ fn press_on_a_day_without_text_leaves_the_body() {
 // offset kept from another font's layout fails.
 #[test]
 fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,
@@ -478,6 +482,7 @@ fn page_comes_back_with_the_pressed_days_strip_and_the_body() {
 // that family.
 #[test]
 fn the_page_comes_back_with_the_text_part_out_of_view_as_left() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,
@@ -524,6 +529,7 @@ fn page_comes_back_with_the_text_part_out_of_view() {
 // font family, from the popup's width and largest height in that family.
 #[test]
 fn with_no_day_pressed_the_page_comes_back_with_the_body_where_it_was() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,
@@ -556,6 +562,7 @@ fn no_day_pressed_page_comes_back_with_the_body() {
 // popup's width and largest height in that family.
 #[test]
 fn a_day_with_no_hour_from_6_am_comes_back_with_its_strip_at_the_left_end() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,

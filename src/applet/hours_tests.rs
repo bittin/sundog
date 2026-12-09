@@ -253,7 +253,7 @@ fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
 
     let mut none_left = shown.clone();
     none_left.hourly.clear();
-    none_left.hourly_note = Some(popup::NO_HOURLY);
+    none_left.hourly_note = Some(popup::NO_HOURLY.to_owned());
     assert_eq!(
         drawn(hours_card(&none_left)),
         ["NEXT 24 HOURS", popup::NO_HOURLY]

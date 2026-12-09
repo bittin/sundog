@@ -260,7 +260,7 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
     assert!(row.contains("widget::mouse_area("), "{row}");
     let back = function_in(include_str!("forecast.rs"), "fn back_to_now(");
     let glyph = back.find("buttons::glyph(glyphs::GO_PREVIOUS").unwrap();
-    assert!(glyph < back.find("popup::BACK_TO_NOW").unwrap(), "{back}");
+    assert!(glyph < back.find("popup::back_to_now()").unwrap(), "{back}");
 }
 
 /// The text of the function of `source` that starts with `start`, to the

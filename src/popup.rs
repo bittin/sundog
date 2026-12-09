@@ -17,6 +17,7 @@ use jiff::tz::{TimeZone, TimeZoneDatabase};
 use serde::Serialize;
 
 use crate::hour_text::{self, HourText};
+use crate::i18n::fl;
 use crate::icons;
 use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{
@@ -26,23 +27,38 @@ use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
 use crate::view;
 
-/// The text in place of the condition when the forecast has no current
-/// conditions.
-pub const NO_CURRENT: &str = "No current conditions";
+// The texts below are messages of the catalogs, in the language in use.
+// Where tests elsewhere compare a drawn text with one of them, the English
+// text is kept as a constant for those tests, which choose English first.
 
 /// The title of the card of the days ahead. The heading line of a card
 /// draws its title in capitals.
-pub const DAYS_TITLE: &str = "5 days";
+pub fn days_title() -> String {
+    fl!("popup-days-title")
+}
 
-/// The body of the forecast page when no place is set.
-pub const CHOOSE_PLACE: &str = "Choose a place in the settings";
+/// The English text of `days_title`.
+#[cfg(test)]
+pub const DAYS_TITLE: &str = "5 days";
 
 /// The title of the hours card's heading line while no day of the row is
 /// pressed, when the card shows the hours ahead from now.
+fn hours_title() -> String {
+    fl!("hour-card-title")
+}
+
+/// The English text of `hours_title`.
+#[cfg(test)]
 pub const HOURS_TITLE: &str = "Next 24 hours";
 
 /// The label at the right end of the hours card's heading line while a day
 /// is pressed, which lets the day go and shows the next 24 hours again.
+pub fn back_to_now() -> String {
+    fl!("popup-back-to-now")
+}
+
+/// The English text of `back_to_now`.
+#[cfg(test)]
 pub const BACK_TO_NOW: &str = "Back to now";
 
 /// The heading labels of the forecast cards when they still expanded in
@@ -53,30 +69,30 @@ pub const FULL_FORECAST: &str = "Full forecast";
 #[cfg(test)]
 pub const LESS: &str = "Less";
 
-/// The time of the column for the hour that is under way.
+/// The English time of the column for the hour that is under way.
+#[cfg(test)]
 pub const NOW: &str = "Now";
 
-/// The note in place of the hourly columns when no hour of the forecast is
-/// still ahead, as with a forecast fetched long ago.
+/// The English note in place of the hourly columns when no hour of the
+/// forecast is still ahead, as with a forecast fetched long ago.
+#[cfg(test)]
 pub const NO_HOURLY: &str = "No hourly forecast";
 
 /// The most hourly columns the forecast page shows: one day ahead.
 const HOURLY_COLUMNS: usize = 24;
 
-/// The note in place of the days when no day of the forecast is still
-/// ahead.
-pub const NO_DAILY: &str = "No daily forecast";
-
 /// The most days the forecast page shows. A row of five fits the width of
 /// the popup with each column still wide enough for its texts.
 const DAILY_COLUMNS: usize = 5;
 
-/// The name of a night period of the text part when the forecast gives the
-/// night no name of its own.
+/// The English name of a night period of the text part when the forecast
+/// gives the night no name of its own.
+#[cfg(test)]
 pub const NIGHT: &str = "Night";
 
-/// The short weekday names, Monday first, for the days of the row and the
-/// times of an alert.
+/// The short weekday names in English, Monday first, for the times of an
+/// alert. The forecast page takes the names of the language in use from
+/// `short_weekday`.
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /// The short month names, January first, for the times of an alert.
@@ -132,11 +148,20 @@ pub const ABOUT: &str = "About Sundog";
 pub const ABOUT_TITLE: &str = "About";
 
 /// The entries of the menu at the bottom of the forecast page, from top to
-/// bottom: each label, the glyph before it, and the page it shows.
+/// bottom: each label in English, the glyph before it, and the page it
+/// shows. The menu draws the label of `menu_label`, in the language in use.
 pub const MENU: [(&str, &str, Page); 2] = [
     (SETTINGS, "gear", Page::Settings),
     (ABOUT, "info", Page::About),
 ];
+
+/// The label of the menu entry that shows `page`.
+pub fn menu_label(page: Page) -> String {
+    match page {
+        Page::Settings => fl!("popup-menu-settings"),
+        _ => fl!("popup-menu-about"),
+    }
+}
 
 /// The three pages of the popup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -556,7 +581,7 @@ pub struct ForecastView {
     /// way first, or with a day pressed that day's hours from midnight.
     pub hourly: Vec<HourView>,
     /// With a forecast that has no hour to show, the note that says so.
-    pub hourly_note: Option<&'static str>,
+    pub hourly_note: Option<String>,
     /// The card of the selected hour under the hours card, or none when no
     /// hour is selected or the strip no longer shows the selected one.
     pub hour_text: Option<HourText>,
@@ -568,7 +593,7 @@ pub struct ForecastView {
     /// under the row rather than an empty part or a note.
     pub daily_text: Option<DailyText>,
     /// With a forecast that has no day left ahead, the note that says so.
-    pub daily_note: Option<&'static str>,
+    pub daily_note: Option<String>,
     /// The date of the pressed day, or none, as the page was asked for; it
     /// is none with no forecast, which has no row of days.
     pub pressed: Option<Date>,
@@ -594,8 +619,8 @@ pub fn strip_times(clock: Clock) -> Vec<String> {
     let midnight = Date::from_days(0).start_at_offset(0);
     let hours = (0..24).map(|hour| time_on(midnight.plus(hour * 3600), &TimeZone::UTC, clock));
     hours
-        .chain(std::iter::once(NOW.to_owned()))
-        .chain(WEEKDAYS.iter().map(|day| (*day).to_owned()))
+        .chain(std::iter::once(fl!("hour-now")))
+        .chain((0..7).map(|day| short_weekday(Date::from_days(day))))
         .collect()
 }
 
@@ -744,7 +769,7 @@ pub struct CurrentView {
 pub struct Tile {
     /// The name of the glyph, as `icons::glyphs::bytes` takes it.
     pub glyph: &'static str,
-    pub label: &'static str,
+    pub label: String,
     pub value: String,
     /// The gust under the wind's speed.
     pub sub: Option<String>,
@@ -874,10 +899,10 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 // while the strip shows that hour, with no day pressed too.
                 hours_back: pressed.is_some() || hours.hour_text.is_some(),
                 hours_open_at: hours.open_at,
-                hourly_note: hours.columns.is_empty().then_some(NO_HOURLY),
+                hourly_note: hours.columns.is_empty().then(|| fl!("hour-none")),
                 hourly: hours.columns,
                 hour_text: hours.hour_text,
-                daily_note: days.is_empty().then_some(NO_DAILY),
+                daily_note: days.is_empty().then(|| fl!("popup-days-none")),
                 daily,
                 daily_text,
                 pressed,
@@ -892,7 +917,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             alerts,
             alert_provider,
             current: None,
-            hours_title: HOURS_TITLE.to_owned(),
+            hours_title: hours_title(),
             hours_back: false,
             hours_open_at: 0,
             hourly: Vec::new(),
@@ -913,7 +938,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
 /// not ended yet, or the last round failed.
 fn no_forecast_message(inputs: &Inputs) -> String {
     if inputs.place.is_none() {
-        CHOOSE_PLACE.to_owned()
+        fl!("popup-no-model-no-place")
     } else if let Some(error) = inputs.error {
         view::error_message(error)
     } else {
@@ -1268,7 +1293,7 @@ fn hours_card(model: &Forecast, inputs: &Inputs, pressed: Option<Date>) -> Hours
     let Some(date) = pressed else {
         let hours = hourly_columns(model, inputs);
         return HoursCard {
-            title: HOURS_TITLE.to_owned(),
+            title: hours_title(),
             open_at: 0,
             columns: hour_views(&hours, inputs),
             hour_text: selected_hour(&hours, inputs),
@@ -1325,11 +1350,11 @@ const MORNING: i8 = 6;
 /// The title of the hours card for a pressed day: the weekday and the
 /// month in full and the day of the month, such as `Friday, November 27`.
 pub fn long_date(date: Date) -> String {
-    format!(
-        "{}, {} {}",
-        date.weekday_words(),
-        date.month_words(),
-        date.day
+    fl!(
+        "hour-day-title",
+        weekday = date.weekday_words(),
+        month = date.month_words(),
+        day = date.day.to_string()
     )
 }
 
@@ -1358,7 +1383,7 @@ fn hour_view(entry: &HourlyEntry, inputs: &Inputs) -> HourView {
     let under_way = entry.start <= inputs.now;
     let day_start = !under_way && starts_day(entry.start, inputs.zone);
     let time = if under_way {
-        NOW.to_owned()
+        fl!("hour-now")
     } else if day_start {
         // The weekday also on the 24-hour clock, in place of `00:00`.
         date_in(entry.start, inputs.zone).map_or_else(String::new, day_name)
@@ -1491,7 +1516,10 @@ fn daily_text(days: &[&DailyEntry], pressed: Option<Date>) -> Option<DailyText> 
     }
     if let Some(text) = &entry.night_text {
         periods.push(TextPeriod {
-            name: entry.night_name.as_deref().unwrap_or(NIGHT).to_owned(),
+            name: entry
+                .night_name
+                .clone()
+                .unwrap_or_else(|| fl!("popup-period-night")),
             text: text.clone(),
         });
     }
@@ -1502,7 +1530,39 @@ fn daily_text(days: &[&DailyEntry], pressed: Option<Date>) -> Option<DailyText> 
 /// the first hour of a day in the strip. Tomorrow has its weekday too:
 /// `Tomorrow` would not fit a fifth of the row.
 pub fn day_name(date: Date) -> String {
-    WEEKDAYS[date.weekday_from_monday()].to_owned()
+    short_weekday(date)
+}
+
+/// The short weekday name of `date` in the language in use, such as `Mon`,
+/// chosen from the date and not from the English name.
+pub fn short_weekday(date: Date) -> String {
+    match date.weekday_from_monday() {
+        0 => fl!("date-weekday-short-mon"),
+        1 => fl!("date-weekday-short-tue"),
+        2 => fl!("date-weekday-short-wed"),
+        3 => fl!("date-weekday-short-thu"),
+        4 => fl!("date-weekday-short-fri"),
+        5 => fl!("date-weekday-short-sat"),
+        _ => fl!("date-weekday-short-sun"),
+    }
+}
+
+/// The short month name of `date` in the language in use, such as `Nov`.
+fn short_month(date: Date) -> String {
+    match date.month {
+        1 => fl!("date-month-short-jan"),
+        2 => fl!("date-month-short-feb"),
+        3 => fl!("date-month-short-mar"),
+        4 => fl!("date-month-short-apr"),
+        5 => fl!("date-month-short-may"),
+        6 => fl!("date-month-short-jun"),
+        7 => fl!("date-month-short-jul"),
+        8 => fl!("date-month-short-aug"),
+        9 => fl!("date-month-short-sep"),
+        10 => fl!("date-month-short-oct"),
+        11 => fl!("date-month-short-nov"),
+        _ => fl!("date-month-short-dec"),
+    }
 }
 
 /// The calendar date of `time` in `zone`. A time too far from the present
@@ -1527,12 +1587,9 @@ fn header(inputs: &Inputs) -> Header {
         let too_old = view::too_old(model, inputs.now, inputs.refresh_minutes);
         let message = |error| message_since(error, Some(model.fetched_at()), inputs);
         match (inputs.error, too_old) {
-            (Some(error), true) => Some(format!("Out of date: {}", message(error))),
+            (Some(error), true) => Some(fl!("popup-warning-error-stale", message = message(error))),
             (Some(error), false) => Some(message(error)),
-            (None, true) => Some(format!(
-                "Out of date, updated {}",
-                age_words(model.age_seconds(inputs.now))
-            )),
+            (None, true) => Some(stale_words(model.age_seconds(inputs.now))),
             (None, false) => None,
         }
     });
@@ -1547,9 +1604,9 @@ fn header(inputs: &Inputs) -> Header {
 fn message_since(error: &ProviderError, last_good: Option<Time>, inputs: &Inputs) -> String {
     let message = view::error_message(error);
     match (error, last_good) {
-        (ProviderError::Network, Some(at)) => format!(
-            "{message} since {}",
-            since_time(at, inputs.now, inputs.zone, inputs.clock)
+        (ProviderError::Network, Some(at)) => fl!(
+            "panel-error-network-since",
+            when = since_time(at, inputs.now, inputs.zone, inputs.clock)
         ),
         _ => message,
     }
@@ -1569,8 +1626,17 @@ pub fn since_time(answer: Time, now: Time, zone: &TimeZone, on: Clock) -> String
     };
     match today.to_days() - day.to_days() {
         ..=0 => time,
-        1..=6 => format!("{} {time}", WEEKDAYS[day.weekday_from_monday()]),
-        _ => format!("{} {} {time}", MONTHS[day.month as usize - 1], day.day),
+        1..=6 => fl!(
+            "popup-since-weekday",
+            weekday = short_weekday(day),
+            time = time
+        ),
+        _ => fl!(
+            "popup-since-date",
+            month = short_month(day),
+            day = day.day.to_string(),
+            time = time
+        ),
     }
 }
 
@@ -1594,9 +1660,30 @@ pub fn place_line(
 /// reads "just now ago".
 pub fn age_words(seconds: i64) -> String {
     if seconds < 60 {
-        "just now".to_owned()
-    } else {
-        format!("{} ago", view::long_age(seconds))
+        return fl!("popup-age-just-now");
+    }
+    let (count, unit) = view::age_steps(seconds);
+    let n = count.to_string();
+    match unit {
+        view::AgeUnit::Minutes => fl!("popup-age-minutes", n = n),
+        view::AgeUnit::Hours => fl!("popup-age-hours", n = n),
+        view::AgeUnit::Days => fl!("popup-age-days", n = n),
+    }
+}
+
+/// The warning line of data too old after rounds that succeeded: `Out of
+/// date, updated 3 h ago`, by the same steps as `age_words`. Each step is a
+/// whole sentence of its own, so that a language can word it as it needs.
+fn stale_words(seconds: i64) -> String {
+    if seconds < 60 {
+        return fl!("popup-warning-stale-just-now");
+    }
+    let (count, unit) = view::age_steps(seconds);
+    let n = count.to_string();
+    match unit {
+        view::AgeUnit::Minutes => fl!("popup-warning-stale-minutes", n = n),
+        view::AgeUnit::Hours => fl!("popup-warning-stale-hours", n = n),
+        view::AgeUnit::Days => fl!("popup-warning-stale-days", n = n),
     }
 }
 
@@ -1606,7 +1693,7 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
     let (high, low) = todays_range(model, inputs);
     let updated = Tile {
         glyph: "clock",
-        label: "Updated",
+        label: fl!("popup-tile-updated"),
         value: age_words(model.age_seconds(inputs.now)),
         sub: None,
     };
@@ -1614,7 +1701,7 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
         return CurrentView {
             icon: icons::UNKNOWN,
             temperature: temperature(None, unit),
-            condition: NO_CURRENT.to_owned(),
+            condition: fl!("popup-no-current"),
             high,
             low,
             tiles: vec![updated],
@@ -1624,16 +1711,23 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
     };
     let time = time_on(current.time, inputs.zone, inputs.clock);
     let words = source_words(inputs.forecast_provider);
-    let source = match (current.source, &current.station) {
-        (Source::Observation, Some(station)) => format!("Measured at {station} at {time}"),
+    // Each kind of line is one message, the credit inside it, so that a
+    // language never has to join pieces of one sentence. Only a provider
+    // that asks for a credit gives its current conditions from its forecast
+    // model, and it has no stations, so a measurement has no credit.
+    let source = match (current.source, &current.station, words.credit) {
+        (Source::Observation, Some(station), _) => fl!(
+            "popup-source-measured",
+            station = station.clone(),
+            time = time
+        ),
         // A measurement always names its station; without one, the time is
         // still worth showing.
-        (Source::Observation, None) => format!("Measured at {time}"),
-        (Source::Forecast, _) => format!("{} {time}", words.forecast),
-    };
-    let source = match words.credit {
-        Some((text, _)) => format!("{source} · {text}"),
-        None => source,
+        (Source::Observation, None, _) => fl!("popup-source-measured-no-station", time = time),
+        (Source::Forecast, _, Some((credit, _))) => {
+            fl!("popup-source-model", time = time, credit = credit)
+        }
+        (Source::Forecast, _, None) => fl!("popup-source-forecast", time = time),
     };
     let tile = |glyph, label, value| Tile {
         glyph,
@@ -1662,19 +1756,23 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
         tiles: vec![
             tile(
                 "thermometer",
-                "Feels like",
+                fl!("popup-tile-feels-like"),
                 temperature(current.feels_like_c, unit),
             ),
             wind,
-            tile("drop", "Humidity", percent_value(current.humidity_pct)),
+            tile(
+                "drop",
+                fl!("popup-tile-humidity"),
+                percent_value(current.humidity_pct),
+            ),
             tile(
                 "umbrella",
-                "Precipitation",
+                fl!("popup-tile-precipitation"),
                 percent_value(current.precip_chance_pct),
             ),
             tile(
                 "snowflake",
-                "Snow",
+                fl!("popup-tile-snow"),
                 snow_value(current.snow_mm, unit, inputs.decimal_mark),
             ),
             updated,
@@ -1697,8 +1795,14 @@ fn todays_range(model: &Forecast, inputs: &Inputs) -> (Option<String>, Option<St
         return (None, None);
     };
     (
-        Some(format!("High {}", degrees(day.temp_high_c, inputs.unit))),
-        Some(format!("Low {}", degrees(day.temp_low_c, inputs.unit))),
+        Some(fl!(
+            "popup-high",
+            temp = degrees(day.temp_high_c, inputs.unit)
+        )),
+        Some(fl!(
+            "popup-low",
+            temp = degrees(day.temp_low_c, inputs.unit)
+        )),
     )
 }
 
@@ -1707,11 +1811,16 @@ fn todays_range(model: &Forecast, inputs: &Inputs) -> (Option<String>, Option<St
 /// `-3°`, or `--°` when the forecast has none.
 pub fn degrees(celsius: Option<f64>, unit: Unit) -> String {
     match celsius {
-        Some(celsius) => {
-            let text = temperature_text(celsius, unit);
-            text.trim_end_matches(['C', 'F']).to_owned()
-        }
-        None => "--°".to_owned(),
+        Some(celsius) => fl!("unit-degrees", n = whole(shown_degrees(celsius, unit))),
+        None => fl!("unit-degrees-absent"),
+    }
+}
+
+/// A temperature in °C as a number in the user's unit.
+fn shown_degrees(celsius: f64, unit: Unit) -> f64 {
+    match unit {
+        Unit::Celsius => celsius,
+        Unit::Fahrenheit => crate::units::c_to_f(celsius),
     }
 }
 
@@ -1720,10 +1829,12 @@ pub fn degrees(celsius: Option<f64>, unit: Unit) -> String {
 /// speed, since a direction alone says little.
 pub fn wind_value(speed_kmh: Option<f64>, direction: Option<f64>, unit: Unit) -> String {
     match (speed_kmh, direction) {
-        (None, _) => "--".to_owned(),
-        (Some(speed), Some(direction)) => {
-            format!("{} {}", compass(direction), wind_text(speed, unit))
-        }
+        (None, _) => fl!("unit-absent"),
+        (Some(speed), Some(direction)) => fl!(
+            "popup-wind-value",
+            direction = compass(direction),
+            speed = wind_text(speed, unit)
+        ),
         (Some(speed), None) => wind_text(speed, unit),
     }
 }
@@ -1739,24 +1850,24 @@ fn wind_tile(
 ) -> Tile {
     Tile {
         glyph: "wind",
-        label: "Wind",
+        label: fl!("popup-tile-wind"),
         value: wind_value(speed_kmh, direction, unit),
         sub: speed_kmh
             .and(gust_kmh)
-            .map(|gust| format!("gusts {}", wind_text(gust, unit))),
+            .map(|gust| fl!("popup-wind-gusts", speed = wind_text(gust, unit))),
     }
 }
 
 /// A whole percent as a tile shows it, `88%`, or `--` when unknown.
 pub fn percent_value(value: Option<f64>) -> String {
-    value.map_or_else(|| "--".to_owned(), percent)
+    value.map_or_else(|| fl!("unit-absent"), percent)
 }
 
 /// The chance of precipitation in the hours and the days ahead: `90%`, or
 /// no text for a chance that rounds to 0 or is unknown, so that a dry row
 /// stays calm.
 pub fn chance(value: Option<f64>) -> Option<String> {
-    value.map(percent).filter(|text| text != "0%")
+    value.filter(|value| whole(*value) != "0").map(percent)
 }
 
 /// An amount of snow in mm as a tile shows it, in the user's unit with the
@@ -1778,30 +1889,47 @@ pub fn snow_value(mm: Option<f64>, unit: Unit, mark: DecimalMark) -> String {
 pub fn temperature(celsius: Option<f64>, unit: Unit) -> String {
     match (celsius, unit) {
         (Some(celsius), unit) => temperature_text(celsius, unit),
-        (None, Unit::Celsius) => "--°C".to_owned(),
-        (None, Unit::Fahrenheit) => "--°F".to_owned(),
+        (None, Unit::Celsius) => fl!("unit-temp-absent-c"),
+        (None, Unit::Fahrenheit) => fl!("unit-temp-absent-f"),
     }
 }
 
-/// The sixteen points of the compass, clockwise from north.
-const POINTS: [&str; 16] = [
-    "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW",
-    "NNW",
-];
-
-/// The compass point nearest to a direction in degrees. Each point covers
+/// The number of the compass point nearest to a direction in degrees, 0
+/// for north up to 15 for north-northwest, clockwise. Each point covers
 /// 22.5°, centred on its own direction, so north runs from 348.75° up to
 /// but not including 11.25°. Any angle works, negative or past a full turn.
-pub fn compass(degrees: f64) -> &'static str {
+pub fn compass_point(degrees: f64) -> usize {
     let turned = degrees.rem_euclid(360.0);
-    let point = ((turned + 11.25) / 22.5).floor() as usize % 16;
-    POINTS[point]
+    ((turned + 11.25) / 22.5).floor() as usize % 16
+}
+
+/// The short name of the compass point nearest to a direction in degrees,
+/// such as `NNE`, in the language in use.
+pub fn compass(degrees: f64) -> String {
+    match compass_point(degrees) {
+        0 => fl!("compass-n"),
+        1 => fl!("compass-nne"),
+        2 => fl!("compass-ne"),
+        3 => fl!("compass-ene"),
+        4 => fl!("compass-e"),
+        5 => fl!("compass-ese"),
+        6 => fl!("compass-se"),
+        7 => fl!("compass-sse"),
+        8 => fl!("compass-s"),
+        9 => fl!("compass-ssw"),
+        10 => fl!("compass-sw"),
+        11 => fl!("compass-wsw"),
+        12 => fl!("compass-w"),
+        13 => fl!("compass-wnw"),
+        14 => fl!("compass-nw"),
+        _ => fl!("compass-nnw"),
+    }
 }
 
 /// A whole percent, rounded half away from zero: `64%`, and `0%` with no
 /// sign for a small negative value.
 pub fn percent(value: f64) -> String {
-    format!("{}%", whole(value))
+    fl!("unit-percent", n = whole(value))
 }
 
 /// A time on the 12-hour clock in `zone`: `6 PM` on the hour, `6:10 PM`
@@ -3512,7 +3640,10 @@ mod tests {
         let page = forecast_view(&inputs);
         assert_eq!(page.header.place, "39.74,-104.99");
         let snow = &page.current.unwrap().tiles[4];
-        assert_eq!((snow.label, snow.value.as_str()), ("Snow", "0,0 in"));
+        assert_eq!(
+            (snow.label.as_str(), snow.value.as_str()),
+            ("Snow", "0,0 in")
+        );
         let page = forecast_view(&Inputs {
             model: None,
             ..inputs

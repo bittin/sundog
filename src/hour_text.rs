@@ -12,7 +12,9 @@
 use jiff::tz::TimeZone;
 use serde::Serialize;
 
-use crate::popup::{Clock, DecimalMark, chance, compass, date_in, percent, temperature, time_on};
+use crate::popup::{
+    Clock, DecimalMark, chance, compass_point, date_in, percent, temperature, time_on,
+};
 use crate::provider::HourlyEntry;
 use crate::time::Time;
 use crate::units::{Unit, kmh_to_mph, liquid_text, snow_text, temperature_text, wind_text};
@@ -158,7 +160,7 @@ fn wind_sentence(entry: &HourlyEntry, unit: Unit) -> Option<String> {
         match entry.wind_direction_deg {
             Some(degrees) => format!(
                 "{} wind {}",
-                direction_words(compass(degrees)),
+                direction_words(compass_point(degrees)),
                 wind_text(speed, unit)
             ),
             None => format!("Wind {}", wind_text(speed, unit)),
@@ -172,24 +174,25 @@ fn wind_sentence(entry: &HourlyEntry, unit: Unit) -> Option<String> {
     Some(out)
 }
 
-/// The compass point written out in words, `SSW` as `South-southwest`.
-fn direction_words(point: &str) -> &'static str {
+/// The compass point of `compass_point` written out in words, 9 as
+/// `South-southwest`.
+fn direction_words(point: usize) -> &'static str {
     match point {
-        "N" => "North",
-        "NNE" => "North-northeast",
-        "NE" => "Northeast",
-        "ENE" => "East-northeast",
-        "E" => "East",
-        "ESE" => "East-southeast",
-        "SE" => "Southeast",
-        "SSE" => "South-southeast",
-        "S" => "South",
-        "SSW" => "South-southwest",
-        "SW" => "Southwest",
-        "WSW" => "West-southwest",
-        "W" => "West",
-        "WNW" => "West-northwest",
-        "NW" => "Northwest",
+        0 => "North",
+        1 => "North-northeast",
+        2 => "Northeast",
+        3 => "East-northeast",
+        4 => "East",
+        5 => "East-southeast",
+        6 => "Southeast",
+        7 => "South-southeast",
+        8 => "South",
+        9 => "South-southwest",
+        10 => "Southwest",
+        11 => "West-southwest",
+        12 => "West",
+        13 => "West-northwest",
+        14 => "Northwest",
         _ => "North-northwest",
     }
 }

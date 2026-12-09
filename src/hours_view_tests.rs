@@ -81,6 +81,7 @@ fn tomorrow_of(file: &Value) -> Date {
 // stays `Now` with no mark also when it starts at midnight.
 #[test]
 fn the_hours_card_with_no_day_pressed_matches_the_expected_page() {
+    crate::i18n::testing::english();
     let mut marks_on_24_hours = 0;
     let mut marks = 0;
     each_forecast_case(&FORECAST_CASES, |name, view, expected| {
@@ -119,8 +120,25 @@ fn the_hours_card_with_no_day_pressed_matches_the_expected_page() {
 // and it starts tomorrow at the place: in the evening, in the morning and
 // after midnight alike. The bars are those of the days shown, and the card
 // of the current conditions keeps today's high and low.
+/// With the Esperanto test catalog chosen, the column of the hour under way
+/// reads the catalog's word for now, and the card's title, which that
+/// catalog lacks, keeps its English text: both come from their messages.
+#[test]
+fn the_texts_of_the_hours_card_come_from_their_messages() {
+    crate::i18n::testing::esperanto();
+    let under_way = std::cell::Cell::new(0);
+    each_forecast_case(&FORECAST_CASES, |name, view, _| {
+        assert_eq!(view.hours_title, HOURS_TITLE, "{name}");
+        assert!(view.hourly.iter().all(|c| c.time != NOW), "{name}");
+        let nun = view.hourly.iter().filter(|c| c.time == "Nun").count();
+        under_way.set(under_way.get() + nun);
+    });
+    assert!(under_way.get() > 0);
+}
+
 #[test]
 fn the_row_of_days_starts_tomorrow_with_no_day_marked() {
+    crate::i18n::testing::english();
     let mut firsts = 0;
     let mut todays = 0;
     each_forecast_case(&FORECAST_CASES, |name, view, expected| {
@@ -152,6 +170,7 @@ fn the_row_of_days_starts_tomorrow_with_no_day_marked() {
 // card of the current conditions shows it.
 #[test]
 fn todays_values_take_no_part_in_the_scale_of_the_bars() {
+    crate::i18n::testing::english();
     let file = file_of("denver-morning-fahrenheit");
     let mut model = sample_model();
     let before = page_of(&file, None);
@@ -206,6 +225,7 @@ fn model_now(file: &Value) -> Time {
 // current conditions are those of the page with no day pressed.
 #[test]
 fn each_day_pressed_shows_its_hours_and_is_marked() {
+    crate::i18n::testing::english();
     let mut presses = 0;
     each_press(&FORECAST_CASES, |name, date, view, expected| {
         let out = differences_in(&PRESS_FIELDS, &view, &expected, name);
@@ -248,6 +268,7 @@ fn each_day_pressed_shows_its_hours_and_is_marked() {
 // column.
 #[test]
 fn a_pressed_day_with_few_hours_or_none_keeps_its_title_and_button() {
+    crate::i18n::testing::english();
     let monday = page_of(
         &file_of("denver-after-midnight-celsius"),
         Some(date_of("2026-11-30")),
@@ -261,7 +282,7 @@ fn a_pressed_day_with_few_hours_or_none_keeps_its_title_and_button() {
         Some(date_of("2026-11-28")),
     );
     assert!(saturday.hourly.is_empty());
-    assert_eq!(saturday.hourly_note, Some(NO_HOURLY));
+    assert_eq!(saturday.hourly_note.as_deref(), Some(NO_HOURLY));
     assert_eq!(saturday.hours_title, "Saturday, November 28");
     assert!(saturday.hours_back);
     assert_eq!(saturday.hours_open_at, 0);
@@ -281,6 +302,7 @@ fn a_pressed_day_with_few_hours_or_none_keeps_its_title_and_button() {
 // row, and no day is pressed either.
 #[test]
 fn a_date_outside_the_row_is_no_pressed_day() {
+    crate::i18n::testing::english();
     let dropped = |file: &Value, date: &str| {
         let page = page_of(file, Some(date_of(date)));
         assert!(page.daily.iter().all(|day| !day.marked), "{date}");
@@ -333,6 +355,7 @@ fn a_date_outside_the_row_is_no_pressed_day() {
 // in UTC, are part of it.
 #[test]
 fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
+    crate::i18n::testing::english();
     let mut model = sample_model();
     let zone = place_zone(Some("America/Denver"), None);
     let hour = model.hourly.entries[0].clone();
@@ -396,6 +419,7 @@ fn time_of(text: &str) -> Time {
 // month in full and the day of the month with no leading zero.
 #[test]
 fn the_title_of_a_pressed_day_is_its_date_in_full() {
+    crate::i18n::testing::english();
     for (date, title) in [
         ("2026-11-27", "Friday, November 27"),
         ("2026-12-02", "Wednesday, December 2"),
@@ -416,6 +440,7 @@ fn the_title_of_a_pressed_day_is_its_date_in_full() {
 // gives no card and selects no column.
 #[test]
 fn selecting_each_hour_gives_its_card_and_selects_only_its_column() {
+    crate::i18n::testing::english();
     let texts = crate::testing::read_tsv("expected/forecast/hour-text.tsv");
     for unit in ["fahrenheit", "celsius"] {
         let name = format!("denver-{unit}");
@@ -482,6 +507,7 @@ fn selecting_each_hour_gives_its_card_and_selects_only_its_column() {
 // field left out.
 #[test]
 fn every_pressed_page_matches_its_expected_page_field_by_field() {
+    crate::i18n::testing::english();
     let mut all = Vec::new();
     each_press(&FORECAST_CASES, |name, _, view, expected| {
         let out = whole_page_differences(&view, &expected);

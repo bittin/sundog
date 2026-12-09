@@ -878,10 +878,14 @@ pub(super) fn popup_width(shown: &ForecastView) -> f32 {
         })
         .fold(0.0, f32::max);
     let side = f32::from(cosmic::theme::spacing().space_s);
+    let labels: Vec<String> = popup::MENU
+        .iter()
+        .map(|(_, _, page)| popup::menu_label(*page))
+        .collect();
     let label = widest(
-        popup::MENU
+        labels
             .iter()
-            .map(|(label, _, _)| (*label, MENU_TEXT, cosmic::font::default())),
+            .map(|label| (label.as_str(), MENU_TEXT, cosmic::font::default())),
     );
     let menu_button = f32::from(MENU_GLYPH) + MENU_GLYPH_GAP + label + 2.0 * side;
     popup_width_for(day_column, menu_button)
@@ -1069,8 +1073,8 @@ pub(super) fn source_spans(
 /// that there is no hour left. The card takes no press, so a press or a
 /// drag to scroll the hours reaches only the strip.
 pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
-    let hours: Element<'static, Message> = match shown.hourly_note {
-        Some(note) => muted_line(note, NOTE_SIZE),
+    let hours: Element<'static, Message> = match &shown.hourly_note {
+        Some(note) => muted_line(note.clone(), NOTE_SIZE),
         None => {
             let width = hour_column_width(shown);
             let mut row = widget::row::with_capacity(shown.hourly.len()).spacing(HOUR_GAP);
@@ -1558,7 +1562,7 @@ fn back_to_now() -> Element<'static, Message> {
     let content = widget::row::with_capacity(2)
         .push(buttons::glyph(glyphs::GO_PREVIOUS, HEADING_CHEVRON))
         .push(text_in(
-            popup::BACK_TO_NOW,
+            popup::back_to_now(),
             HEADING_SIZE,
             cosmic::font::semibold(),
         ))
@@ -1749,7 +1753,10 @@ fn tile_grid(tiles: &[Tile]) -> Element<'static, Message> {
 fn tile_view(tile: &Tile) -> Element<'static, Message> {
     let label = widget::row::with_capacity(2)
         .push(named_glyph(tile.glyph, TILE_GLYPH, card_muted))
-        .push(text_at(tile.label, TILE_LABEL_SIZE).class(theme::Text::Custom(card_muted_text)))
+        .push(
+            text_at(tile.label.clone(), TILE_LABEL_SIZE)
+                .class(theme::Text::Custom(card_muted_text)),
+        )
         .spacing(TILE_GLYPH_GAP)
         .align_y(Alignment::Center);
     let mut column = widget::column::with_capacity(3).push(label).push(text_in(
@@ -1777,10 +1784,10 @@ fn tile_view(tile: &Tile) -> Element<'static, Message> {
 /// leaves the row and everything above it where they were.
 pub(super) fn days_card(shown: &ForecastView) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(3)
-        .push(heading_line(popup::DAYS_TITLE, None))
+        .push(heading_line(&popup::days_title(), None))
         .width(Length::Fill);
-    match shown.daily_note {
-        Some(note) => column = column.push(muted_line(note, NOTE_SIZE)),
+    match &shown.daily_note {
+        Some(note) => column = column.push(muted_line(note.clone(), NOTE_SIZE)),
         None => {
             column = column.push(days_row(&shown.daily));
             if let Some(daily_text) = &shown.daily_text {
@@ -2099,7 +2106,8 @@ pub(super) fn point_fill(theme: &cosmic::Theme) -> Color {
 /// buttons.
 pub(super) fn menu(spacing: &Spacing) -> Element<'static, Message> {
     let mut buttons = widget::row::with_capacity(popup::MENU.len()).spacing(MENU_GAP);
-    for (label, glyph_name, page) in popup::MENU {
+    for (_, glyph_name, page) in popup::MENU {
+        let label = popup::menu_label(page);
         buttons = buttons.push(menu_button(label, glyph_name, page, spacing));
     }
     let column = widget::column::with_capacity(3)
@@ -2146,12 +2154,12 @@ pub(super) fn divider_style(theme: &cosmic::Theme) -> container::Style {
 /// the label's. A font with a taller line than the default gets a taller
 /// label line, and the button grows with it rather than cut the label.
 fn menu_button(
-    label: &'static str,
+    label: String,
     glyph_name: &str,
     page: Page,
     spacing: &Spacing,
 ) -> Element<'static, Message> {
-    let line = menu_line(label);
+    let line = menu_line(&label);
     let content = widget::row::with_capacity(2)
         .push(buttons::glyph(
             glyphs::bytes(glyph_name).unwrap_or_default(),

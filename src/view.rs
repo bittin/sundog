@@ -534,22 +534,8 @@ fn updated_line(seconds: i64) -> String {
     }
 }
 
-/// The age in the tooltip, rounded down: `just now` under a minute, then
-/// `12 min`, `5 h` or `3 d` by the steps of the panel's age.
-pub fn long_age(seconds: i64) -> String {
-    if seconds < 60 {
-        return "just now".to_owned();
-    }
-    let (count, unit) = age_steps(seconds);
-    let word = match unit {
-        AgeUnit::Minutes => "min",
-        AgeUnit::Hours => "h",
-        AgeUnit::Days => "d",
-    };
-    format!("{count} {word}")
-}
-
-enum AgeUnit {
+/// The unit of an age as `age_steps` counts it.
+pub(crate) enum AgeUnit {
     Minutes,
     Hours,
     Days,
@@ -557,7 +543,7 @@ enum AgeUnit {
 
 /// An age as a whole count of minutes under an hour, of hours under 48
 /// hours, else of days.
-fn age_steps(seconds: i64) -> (i64, AgeUnit) {
+pub(crate) fn age_steps(seconds: i64) -> (i64, AgeUnit) {
     let seconds = seconds.max(0);
     if seconds < 3600 {
         (seconds / 60, AgeUnit::Minutes)
@@ -774,11 +760,11 @@ mod tests {
         ];
         for (seconds, short, long) in ages {
             assert_eq!(short_age(seconds), short);
-            assert_eq!(long_age(seconds), long);
+            assert_eq!(crate::popup::age_words(seconds), format!("{long} ago"));
             let shown = panel(&state(Some(&model), None), fetched.plus(seconds));
             assert_eq!(state_line(&shown), format!("Updated {long} ago"));
         }
-        assert_eq!(long_age(59), "just now");
+        assert_eq!(crate::popup::age_words(59), "just now");
         let shown = panel(&state(Some(&model), None), fetched.plus(30));
         assert_eq!(shown.tooltip[0], "Denver, CO");
         assert_eq!(state_line(&shown), "Updated just now");
