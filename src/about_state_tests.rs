@@ -19,7 +19,7 @@ use super::*;
 use crate::about::tests::{Case, case, cases, expected, providers};
 use crate::about::{AboutView, Inputs, RowOf, RunEvent, SourceState, State, about_view};
 use crate::http::{Response, Transport, TransportError};
-use crate::provider::recorded::{DENVER, DENVER_ALERTS, denver_now};
+use crate::provider::recorded::{DENVER, DENVER_ALERTS, OTHER_DENVER, denver_now};
 use crate::testing::{Scenario, assert_matches_expected, to_json};
 use serde_json::Value;
 use std::sync::Mutex;
@@ -472,6 +472,17 @@ fn each_event_moves_the_run_state_of_a_provider_to_its_next_state() {
                 "{from:?}"
             );
         }
+        // The end of the provider's forecast use drops the result of its
+        // forecast alone, and keeps the time and the result of the alerts.
+        let ended = || RunEvent::ForecastUseEnded;
+        assert_eq!(step(ForecastFailed(error.clone(), t), ended()), Fine(t));
+        assert_eq!(
+            step(BothFailed(error.clone(), alert.clone(), t), ended()),
+            AlertsFailed(alert.clone(), t)
+        );
+        for from in [Fine(t), AlertsFailed(alert.clone(), t)] {
+            assert_eq!(step(from.clone(), ended()), from);
+        }
     }
 }
 
@@ -667,8 +678,10 @@ fn an_alert_answer_of_an_earlier_alert_provider_leaves_the_run_state() {
 // A round of the place inside the US service's area fails with no
 // network, and a later round of it is answered: the row then says the
 // provider is in use, with the age of that answer. Restore Defaults
-// after a failed round removes every place, keeps the state, and the
-// one forecast row, that of the US service, says no place is set.
+// after a failed round removes every place, so the US service is the
+// forecast provider of none: it drops the error of its round and keeps
+// its time and the error of its alerts, and the one forecast row, that
+// of the US service, says no place is set.
 #[test]
 fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
     let name = case_where(|_, us| us["alert_error"].is_object());
@@ -694,7 +707,10 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
     drive(&mut restored, load, 0, wall);
     assert_eq!(restored.source_states()[area_checker()], failed);
     let _ = restored.restore(Settings::default(), at(1));
-    assert_eq!(restored.source_states()[area_checker()], failed);
+    assert_eq!(
+        restored.source_states()[area_checker()],
+        SourceState::AlertsFailed(ProviderError::Network, None)
+    );
     let providers = providers();
     let no_places = about_view(&Inputs {
         version: &input.version,
@@ -725,4 +741,110 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
     assert!(line.starts_with("In use for "), "{line}");
     let age = format!("last answer {}", crate::popup::age_words(90));
     assert!(line.ends_with(&age), "{line}");
+}
+
+/// The About page of the places that the refresh holds, with the states it
+/// kept, at `now`, and the state line of the US service's row in it.
+fn us_line_of(refresh: &Refresh, input: &Case, now: Time) -> (String, bool) {
+    let places = refresh
+        .settings()
+        .map(places::my_places)
+        .unwrap_or_default();
+    let providers = providers();
+    let view = about_view(&Inputs {
+        version: &input.version,
+        package: input.package.as_deref(),
+        places: &places,
+        new_place_source: None,
+        alerts_with_other_sources: refresh.settings().unwrap().alerts_with_other_sources,
+        providers: &providers,
+        states: refresh.source_states(),
+        now,
+        search: input.search.clone(),
+        search_source: crate::geocoder::geocoder().source(),
+    });
+    let us = providers.all()[area_checker()].source();
+    let row = view.sources.iter().find(|row| row.name == us.name).unwrap();
+    (row.state.clone(), row.ok)
+}
+
+// The shown place inside the US service's area is answered in full, and
+// the US service then holds a failed round and a failed alert request
+// after an answer. The place is removed from the list, which leaves only
+// a place outside, so the US service is the forecast provider of no
+// place: it drops the error of its round and keeps the time of its
+// answer and the error of its alerts.
+#[test]
+fn the_removal_of_the_last_place_drops_the_round_error_and_keeps_the_rest() {
+    let name = case_where(|_, us| us["alert_error"].is_object());
+    let input = case(&name);
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let network = Network::new(&pairs);
+    let mut refresh = refresh_over(&network);
+    let wall = denver_now().unix();
+    let load = refresh.settings_changed(settings_of(&input), at(0));
+    drive(&mut refresh, load, 0, wall);
+    let alert = ProviderError::Data("alerts".to_owned());
+    let failed = SourceState::BothFailed(ProviderError::Network, alert.clone(), some(MID));
+    refresh.set_source_state(area_checker(), failed);
+
+    let _ = refresh.settings_changed(outside_settings(&input), at(1));
+    assert_eq!(
+        refresh.source_states()[area_checker()],
+        SourceState::AlertsFailed(alert, some(MID))
+    );
+}
+
+// Denver, at the default inside the US service's area with the switch
+// for the alerts of other sources on: its round fails with no network.
+// The network comes back and the user sets Denver to the other provider,
+// whose round is answered, and the US service answers Denver's alerts.
+// The US service's row says it gives Denver its alerts, with the age of
+// that answer and no error line. Set back to the US service, the row
+// says it is in use for Denver, with that age, until its next round ends.
+#[test]
+fn a_provider_that_keeps_only_the_alerts_of_a_place_drops_its_round_error() {
+    let name = case_where(|_, us| us["alert_error"].is_object());
+    let input = case(&name);
+    let other = crate::testing::recorded(OTHER_DENVER).meta["url"].clone();
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push((other.as_str(), OTHER_DENVER));
+    let network = Network::new(&pairs);
+    let mut refresh = refresh_over(&network);
+    let wall = denver_now().unix();
+    let at_us = Settings {
+        alerts_with_other_sources: true,
+        places: vec![input.places[0].clone()],
+        ..settings_of(&input)
+    };
+    let mut at_other = at_us.clone();
+    at_other.places[0].source = Some(crate::provider::SOURCES[1].to_owned());
+
+    network.set_down(true);
+    let load = refresh.settings_changed(at_us.clone(), at(0));
+    drive(&mut refresh, load, 0, wall);
+    assert!(matches!(
+        refresh.source_states()[area_checker()],
+        SourceState::BothFailed(_, _, None)
+    ));
+
+    network.set_down(false);
+    let round = refresh.settings_changed(at_other, at(1));
+    drive(&mut refresh, round, 1, wall);
+    let state = refresh.source_states()[area_checker()].clone();
+    let answered = state.answered_at().expect("the alerts were answered");
+    assert_eq!(state, SourceState::Fine(Some(answered)));
+    let later = answered.plus(360);
+    let age = crate::popup::age_words(360);
+    let (line, ok) = us_line_of(&refresh, &input, later);
+    assert_eq!(line, format!("Alerts for Denver \u{b7} last answer {age}"));
+    assert!(ok, "{line}");
+
+    let next = refresh.settings_changed(at_us, at(2));
+    assert!(next.is_some(), "a round of the US service starts");
+    let (line, ok) = us_line_of(&refresh, &input, later);
+    assert_eq!(line, format!("In use for Denver \u{b7} last answer {age}"));
+    assert!(ok, "{line}");
 }

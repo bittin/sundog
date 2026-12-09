@@ -99,6 +99,12 @@ pub enum RunEvent {
     AlertsAnswered(Option<Time>),
     /// That request failed.
     AlertsFailed(ProviderError),
+    /// The provider was the forecast provider of a listed place and now
+    /// is that of none: a change of the list or of a place's source, an
+    /// answer of an area, or a restore of the defaults. The error of its
+    /// last round no longer tells of a forecast it makes, so it is dropped,
+    /// and a provider that gives only alerts shows what those do.
+    ForecastUseEnded,
 }
 
 /// Which row of the card of data sources reads a provider's state.
@@ -158,6 +164,11 @@ impl SourceState {
                 ForecastFailed(error, at) | BothFailed(error, _, at),
                 RunEvent::AlertsFailed(alert),
             ) => BothFailed(error, alert, at),
+            // The end of its forecast use keeps the time and the result of
+            // the alerts, which still tell of the provider.
+            (ForecastFailed(_, at), RunEvent::ForecastUseEnded) => Fine(at),
+            (BothFailed(_, alert, at), RunEvent::ForecastUseEnded) => AlertsFailed(alert, at),
+            (state @ (Fine(_) | AlertsFailed(..)), RunEvent::ForecastUseEnded) => state,
         }
     }
 

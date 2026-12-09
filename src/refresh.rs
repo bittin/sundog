@@ -486,7 +486,9 @@ pub struct Refresh {
     popup_open_at: Option<Time>,
     /// What each provider did in this run, in the order of the providers,
     /// for the About page. A change of place keeps it, since it tells of
-    /// the provider and not of one place.
+    /// the provider and not of one place; only the result of the forecast
+    /// is dropped when the provider stops being the forecast provider of
+    /// any listed place.
     sources: Vec<crate::about::SourceState>,
     /// When the first read of the disk cache in this run ran. Every copy it
     /// read was kept by an earlier run, so an answer older than this time
@@ -969,7 +971,9 @@ impl Refresh {
         let old_entry = self.current_entry();
         let old_alerts = self.alerts_from();
         let old_minutes = self.settings().map(|s| s.refresh_minutes);
+        let old_use = self.forecast_use();
         self.settings = settings;
+        self.end_forecast_use(&old_use);
         if old_minutes != Some(self.settings.refresh_minutes) {
             self.schedule
                 .step(now, Event::IntervalChanged(self.settings.refresh_minutes));
@@ -1146,7 +1150,9 @@ impl Refresh {
         let Some((write, effects)) = places::answer_area(&settings, text, area) else {
             return false;
         };
+        let old_use = self.forecast_use();
         self.settings = write.applied_to(&settings);
+        self.end_forecast_use(&old_use);
         self.writes.push(write);
         // An area that changes only where the alerts come from starts no
         // round: the answer came in a round, which asks the alerts of the
@@ -1155,6 +1161,32 @@ impl Refresh {
             self.alert_provider_changed(alerts_before, false);
         }
         effects.provider_changed
+    }
+
+    /// Whether each provider, in their order, is the forecast provider of
+    /// at least one place of the list as the settings page shows it.
+    fn forecast_use(&self) -> Vec<bool> {
+        let mut used = vec![false; self.sources.len()];
+        for entry in places::my_places(&self.settings) {
+            let index = self.providers.of(entry.source.as_deref(), entry.area);
+            if let Some(slot) = index.and_then(|index| used.get_mut(index)) {
+                *slot = true;
+            }
+        }
+        used
+    }
+
+    /// A provider that was the forecast provider of a place, by `before`,
+    /// and now is that of none drops the result of its last forecast
+    /// round. Its About row would otherwise show the error of a round that
+    /// it no longer makes while it still gives a place its alerts.
+    fn end_forecast_use(&mut self, before: &[bool]) {
+        let after = self.forecast_use();
+        for (index, state) in self.sources.iter_mut().enumerate() {
+            if before.get(index) == Some(&true) && after.get(index) == Some(&false) {
+                *state = std::mem::take(state).step(RunEvent::ForecastUseEnded);
+            }
+        }
     }
 
     /// The current place kept its place text through new settings, and
