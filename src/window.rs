@@ -262,15 +262,22 @@ pub fn popup_cap(forecast_page: Option<f32>) -> f32 {
     forecast_page.map_or(POPUP_MAX_HEIGHT, |page| page.max(POPUP_MAX_HEIGHT))
 }
 
-/// The size limits of the forecast popup: at least its least width, which
-/// the view widens when its texts need it, and a height that follows its
-/// content up to the most it may take. The popup opens before any page
-/// is measured, so its height stops at the cap of no measured page.
+/// The size limits of the forecast popup before any page is measured: at
+/// least its least width, which the view widens when its texts need it,
+/// and a height that follows its content up to the most height of no
+/// measured page. The popup is placed with these when it opens.
 pub fn forecast_popup_limits() -> Limits {
+    forecast_popup_limits_under(popup_cap(None))
+}
+
+/// The size limits of the forecast popup whose most height is `cap`, from
+/// [`popup_cap`]: at least its least width, and a height that follows its
+/// content up to `cap`.
+pub fn forecast_popup_limits_under(cap: f32) -> Limits {
     Limits::NONE
         .min_width(POPUP_WIDTH)
         .min_height(1.0)
-        .max_height(popup_cap(None))
+        .max_height(cap)
 }
 
 /// The settings of the forecast popup, placed against `button` like every

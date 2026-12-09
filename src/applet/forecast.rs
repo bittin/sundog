@@ -13,7 +13,7 @@
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use cosmic::iced::widget::text::{LineHeight, Span};
+use cosmic::iced::widget::text::{LineHeight, Span, Wrapping};
 use cosmic::iced::widget::{container, rich_text, scrollable, span, svg, text};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
@@ -34,7 +34,7 @@ use crate::popup::{
     self, Bar, CurrentView, DailyText, DayView, ForecastView, Header, HourView, Page, Tile,
     Unsupported,
 };
-use crate::window::{POPUP_MAX_HEIGHT, POPUP_WIDTH};
+use crate::window::POPUP_WIDTH;
 
 /// The padding of the header, above and below, and at the sides. The sides
 /// match a card's padding, so that the header's text starts where the text
@@ -263,13 +263,27 @@ pub(super) fn body_line(shown: &ForecastView) -> String {
 }
 
 /// The forecast page: the header, the body of cards and the menu. `note`
-/// is the note under the mark of a place that gets no alerts, and
+/// is the note under the mark of a place that gets no alerts,
 /// `hours_offset` how far the strip of the hours stands scrolled, which
-/// places the point of the selected hour's card.
+/// places the point of the selected hour's card, and `cap` the most height
+/// of the popup, from [`popup_cap`], past which the body scrolls.
 pub(super) fn forecast_page_with(
     shown: ForecastView,
     note: MarkNote,
     hours_offset: f32,
+    cap: f32,
+) -> Element<'static, Message> {
+    forecast_page_in(shown, note, hours_offset, cap, Wrapping::Word)
+}
+
+/// The forecast page of [`forecast_page_with`], with the place name laid
+/// out by `place`: wrapped within the width, or on one line.
+fn forecast_page_in(
+    shown: ForecastView,
+    note: MarkNote,
+    hours_offset: f32,
+    cap: f32,
+    place: Wrapping,
 ) -> Element<'static, Message> {
     let parts = body_parts(&shown);
     let mut body = widget::column::with_capacity(parts.len()).spacing(CARD_SPACING);
@@ -298,19 +312,104 @@ pub(super) fn forecast_page_with(
     // has under the one before it.
     let body = widget::container(body).padding([CARD_SPACING, 0.0, 0.0, 0.0]);
     forecast_layout(
-        header(&shown.header, shown.alerts.unsupported.as_ref(), note),
+        header_with(
+            &shown.header,
+            shown.alerts.unsupported.as_ref(),
+            note,
+            place,
+        ),
         body.into(),
         menu,
         menu_height(&spacing),
+        cap,
     )
+}
+
+/// The words that stand in for the warning line under the place when the
+/// page shows none, so that the popup's most height leaves room for one.
+/// Any short sentence does: the line takes the height of one line of the
+/// warning's size in the theme's font.
+const WARNING_STAND_IN: &str = "Out of date, updated 3 hours ago";
+
+/// The most height of the popup in the theme's font, for the forecast page
+/// `plain` laid out `width` wide with the popup's padding.
+///
+/// `plain` is the page in view with no day pressed and no hour selected.
+/// The most height is 816 px, or the height of that page when it is
+/// taller, as a font with taller lines draws it. The page is laid out with
+/// no alert card, since a page with alerts is meant to stop at the most
+/// height and scroll; with the warning line under the place, shown or not,
+/// so that a failed round does not make the page scroll; and with the
+/// place name on one line, so that a long name scrolls the body as it does
+/// in the default font instead of growing the popup. With no forecast the
+/// most height is 816 px.
+pub(super) fn popup_cap(plain: &ForecastView, width: f32) -> f32 {
+    use std::cell::RefCell;
+
+    type Key = (ForecastView, u32, cosmic::font::Font, u32);
+    thread_local! {
+        static LAST: RefCell<Option<(Key, f32)>> = const { RefCell::new(None) };
+    }
+
+    if plain.current.is_none() {
+        return crate::window::popup_cap(None);
+    }
+    // Each view of the popup asks for the most height, and laying the page
+    // out each time would make every redraw slow; the page changes with
+    // the forecast, the width, the font and the theme's spacing only.
+    let menu = menu_height(&cosmic::theme::spacing());
+    let key = (
+        plain.clone(),
+        width.to_bits(),
+        cosmic::font::default(),
+        menu.to_bits(),
+    );
+    if let Some(found) = LAST.with_borrow(|last| {
+        last.as_ref()
+            .filter(|(kept, _)| *kept == key)
+            .map(|(_, cap)| *cap)
+    }) {
+        return found;
+    }
+    let cap = crate::window::popup_cap(Some(plain_page_height(plain, width)));
+    LAST.with_borrow_mut(|last| *last = Some((key, cap)));
+    cap
+}
+
+/// The height of the forecast page `plain` with the popup's padding, laid
+/// out `width` wide with no limit to its height, as [`popup_cap`] counts
+/// it.
+fn plain_page_height(plain: &ForecastView, width: f32) -> f32 {
+    use cosmic::iced::core::widget::Tree;
+    use cosmic::iced::core::{Pixels, Size, layout::Limits};
+
+    let mut page = plain.clone();
+    page.alerts.shown = false;
+    page.header
+        .warning
+        .get_or_insert_with(|| WARNING_STAND_IN.to_owned());
+    let page = forecast_page_in(page, MarkNote::START, 0.0, f32::INFINITY, Wrapping::None);
+    let mut frame: Element<'static, Message> = widget::container(page)
+        .padding(POPUP_PADDING)
+        .width(Length::Fixed(width))
+        .into();
+    let mut tree = Tree::new(frame.as_widget());
+    let renderer = cosmic::Renderer::new(cosmic::font::default(), Pixels(14.0));
+    let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+    frame
+        .as_widget_mut()
+        .layout(&mut tree, &renderer, &limits)
+        .size()
+        .height
 }
 
 /// Puts the header, the body and the menu of the forecast page one above
 /// the other, so that the menu stays in view however long the body is and
 /// however many lines the header's texts wrap to.
 ///
-/// The header and the body share the popup's largest height less the
-/// menu, which is `menu_height` tall. Within that, the header is laid out
+/// The header and the body share the popup's most height, `cap`, less its
+/// padding and the menu, which is `menu_height` tall. Within that, the
+/// header is laid out
 /// first at its full height, and the body scrolls in the room that is
 /// left. A room worked out beforehand from the count of header lines would
 /// be too large when a long place name or warning wraps, and the body
@@ -321,6 +420,7 @@ pub(super) fn forecast_layout<'a>(
     body: Element<'a, Message>,
     menu: Element<'a, Message>,
     menu_height: f32,
+    cap: f32,
 ) -> Element<'a, Message> {
     // The body reports where the user leaves it, so that it can be put back
     // there when the page is built anew on its return from another page.
@@ -331,7 +431,7 @@ pub(super) fn forecast_layout<'a>(
         .height(Length::Shrink)
         .width(Length::Fill);
     let above_menu = widget::container(widget::column::with_capacity(2).push(header).push(body))
-        .max_height(POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - menu_height);
+        .max_height(cap - 2.0 * POPUP_PADDING - menu_height);
     widget::column::with_capacity(2)
         .push(above_menu)
         .push(menu)
@@ -346,13 +446,17 @@ pub(super) fn forecast_layout<'a>(
 /// it. Without the mark such a place would look like one whose provider
 /// has no active alert, and the user would read that as all clear. The
 /// warning line stays under both, across the whole width. `note` is the
-/// mark's note.
-pub(super) fn header(
+/// mark's note, and `wrapping` how the place name is laid out: wrapped as
+/// the page draws it, or on one line as the popup's most height counts it.
+fn header_with(
     shown: &Header,
     unsupported: Option<&Unsupported>,
     note: MarkNote,
+    wrapping: Wrapping,
 ) -> Element<'static, Message> {
-    let place = text_in(shown.place.clone(), PLACE_SIZE, cosmic::font::bold()).width(Length::Fill);
+    let place = text_in(shown.place.clone(), PLACE_SIZE, cosmic::font::bold())
+        .wrapping(wrapping)
+        .width(Length::Fill);
     let place_line: Element<'static, Message> = match unsupported {
         Some(mark) => widget::row::with_capacity(2)
             .push(place)
@@ -2082,11 +2186,40 @@ pub(super) mod tests {
     use crate::applet::tests::{CONTENT_WIDTH, denver_page, page_with_alerts, popup_layout};
     use crate::applet::{muted, on_background};
     use crate::units::Unit;
+    use crate::window::POPUP_MAX_HEIGHT;
 
     /// The forecast page with the note of the mark of a place that gets no
-    /// alerts closed, as the popup opens.
+    /// alerts closed, as the popup opens, under the most height that the
+    /// page with no day pressed and no hour selected gives.
     pub(in crate::applet) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
-        forecast_page_with(shown, MarkNote::START, 0.0)
+        let cap = cap_of(&shown);
+        forecast_page_with(shown, MarkNote::START, 0.0, cap)
+    }
+
+    /// The header as the page draws it, with the place name wrapped within
+    /// the width.
+    pub(in crate::applet) fn header(
+        shown: &Header,
+        unsupported: Option<&Unsupported>,
+        note: MarkNote,
+    ) -> Element<'static, Message> {
+        header_with(shown, unsupported, note, Wrapping::Word)
+    }
+
+    /// The most height of the popup for `shown`, measured from the same
+    /// page with no day pressed and no hour selected, at its width. A page
+    /// with a day pressed keeps the hours of that day here, where the
+    /// applet measures the hours ahead; the tests that need the exact
+    /// height take it through the applet.
+    pub(in crate::applet) fn cap_of(shown: &ForecastView) -> f32 {
+        let mut plain = shown.clone();
+        plain.pressed = None;
+        plain.daily_text = None;
+        plain.hour_text = None;
+        for hour in &mut plain.hourly {
+            hour.selected = false;
+        }
+        popup_cap(&plain, popup_width(shown))
     }
 
     /// The texts of a drawn page, in the order of the widget tree.
@@ -2370,7 +2503,13 @@ pub(super) mod tests {
         let header = 120.0;
         let room = menu_height(&cosmic::theme::spacing());
         for body in [2000.0, 100.0] {
-            let page = forecast_layout(space(header), space(body), space(room), room);
+            let page = forecast_layout(
+                space(header),
+                space(body),
+                space(room),
+                room,
+                POPUP_MAX_HEIGHT,
+            );
             let (size, menu) = popup_layout(page);
             assert_eq!(menu.height, room, "{body}");
             assert_eq!(menu.y + menu.height, size.height - POPUP_PADDING, "{body}");

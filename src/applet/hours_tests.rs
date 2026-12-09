@@ -7,12 +7,14 @@
 //! no alert fit while a page with an alert card stops there and scrolls.
 
 use super::expansion_tests::{card_room, click, drag, middle_of, send, texts_at, words};
+use super::font_tests::{FAMILIES, assert_close, in_family};
+use super::forecast::SCROLLBAR_GAP;
 use super::forecast::{
     BodyPart, CHANCE_COLOUR, DAY_MARK_LINE, HOUR_COLUMN, HOUR_GAP, body_line, body_parts,
     conditions_card, hour_column, hour_column_width, hours_card,
 };
 use super::tests::{
-    CONTENT_WIDTH, colours_in, denver_page, layout_in, page_with_alerts, popup_layout,
+    CONTENT_WIDTH, colours_in, denver_page, layout_in, layout_under, page_with_alerts,
 };
 use super::*;
 use crate::applet::alerts::tests::texts_in;
@@ -352,41 +354,82 @@ fn the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours() {
     assert_eq!(card, 160.0);
 }
 
-// The popup is at most 816 px tall. The recorded Denver page with no
-// alert, and the later Denver page whose header has the warning line of a
-// failed round, are laid out shorter than that, each with the row of the
-// strip's scroll bar under its hours, so the cap does not stop them and
-// their bodies do not scroll; the Denver page with five alert cards stops
-// at 816 px and scrolls. The page with the warning line is taller than
-// 808 px, so the older cap would have made it scroll.
+/// The forecast page `shown` drawn whole in the popup's width for it, with
+/// no most height, and the popup's padding: the height that the popup's
+/// most height is expected to follow.
+pub(super) fn whole_height(shown: &ForecastView) -> f32 {
+    let width = forecast::popup_width(shown) - 2.0 * POPUP_PADDING;
+    let page = forecast::forecast_page_with(shown.clone(), MarkNote::START, 0.0, f32::INFINITY);
+    layout_in(page, width).size().height + 2.0 * POPUP_PADDING
+}
+
+/// The forecast page `shown` in the popup that is drawn for it: the
+/// popup's most height, the popup's height, and whether the page's body
+/// scrolls, which it does when its content is taller than its view.
+pub(super) fn in_popup(shown: &ForecastView) -> (f32, f32, bool) {
+    let width = forecast::popup_width(shown) - 2.0 * POPUP_PADDING;
+    let cap = forecast::tests::cap_of(shown);
+    let page = forecast::tests::forecast_page(shown.clone());
+    let node = layout_under(page, width, cap);
+    let body = &node.children()[0].children()[0].children()[1];
+    let content = &body.children()[0];
+    let scrolls = content.size().height > body.size().height + 0.5;
+    (cap, node.size().height + 2.0 * POPUP_PADDING, scrolls)
+}
+
+// In each family of the tests, the popup's most height is computed from
+// that family's layout: the recorded Denver page drawn whole with the
+// warning line of a failed round under its place, or 816 px when that is
+// shorter. The Denver page, and the later Denver page whose header has
+// that warning line, each with the row of the strip's scroll bar under
+// its hours, are no taller than it, so their bodies do not scroll. The
+// Denver page with five alert cards stops at the most height of its page
+// without them and scrolls. In the second family, whose lines are taller,
+// the most height is that of the page with the warning line, past 816 px.
 #[test]
 fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
-    assert_eq!(crate::window::POPUP_MAX_HEIGHT, 816.0);
-    let limits = crate::window::forecast_popup_limits();
-    assert_eq!(limits.max().height, 816.0);
+    for (index, family) in FAMILIES.iter().enumerate() {
+        in_family(
+            family,
+            "applet::hours_tests::the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops",
+            || {
+                let least = crate::window::popup_cap(None);
+                let denver = page_of_case("denver-fahrenheit");
+                let later = page_of_case("denver-later-fahrenheit");
+                assert!(denver.header.warning.is_none());
+                assert!(later.header.warning.is_some());
+                let with_warning = |shown: &ForecastView| {
+                    let mut shown = shown.clone();
+                    shown.alerts.shown = false;
+                    if shown.header.warning.is_none() {
+                        shown.header.warning = later.header.warning.clone();
+                    }
+                    shown
+                };
+                for (name, shown) in [("denver", &denver), ("later", &later)] {
+                    let (strip, columns, _) = strip_layout(shown);
+                    assert_close(strip.height - columns.height, SCROLLBAR_GAP + 8.0);
+                    let expected = whole_height(&with_warning(shown)).max(least);
+                    let (cap, height, scrolls) = in_popup(shown);
+                    assert_close(cap, expected);
+                    assert!(height <= cap + 0.5, "{name}: {height} over {cap}");
+                    assert!(!scrolls, "{name} scrolls");
+                    if index > 0 {
+                        assert!(cap > least, "{name}: {cap}");
+                    }
+                }
 
-    let later = page_of_case("denver-later-fahrenheit");
-    assert!(later.header.warning.is_some());
-    let mut heights = Vec::new();
-    for (name, shown) in [
-        ("denver", page_of_case("denver-fahrenheit")),
-        ("later", later),
-    ] {
-        assert_eq!(strip_layout(&shown).0.height, 111.0, "{name}");
-        let (size, _) = popup_layout(forecast::tests::forecast_page(shown));
-        assert!(size.height < 816.0, "{name}: {size:?}");
-        heights.push(size.height);
+                let model = crate::provider::sample_model();
+                let alerts = page_with_alerts(Some(&model));
+                assert!(alerts.alerts.shown);
+                let expected = whole_height(&with_warning(&alerts)).max(least);
+                let (cap, height, scrolls) = in_popup(&alerts);
+                assert_close(cap, expected);
+                assert_close(height, cap);
+                assert!(scrolls, "the page with alert cards does not scroll");
+            },
+        );
     }
-    assert!(
-        heights[1] > 808.0,
-        "the warning line fits under 808 px: {heights:?}"
-    );
-
-    let model = crate::provider::sample_model();
-    let (size, _) = popup_layout(forecast::tests::forecast_page(page_with_alerts(Some(
-        &model,
-    ))));
-    assert_eq!(size.height, 816.0);
 }
 
 /// Gives the keyboard focus to the first widget that can take it, as Tab

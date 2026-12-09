@@ -249,7 +249,7 @@ fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
         assert_eq!(case["alerts"]["unsupported"]["glyph"], "bell-off", "{name}");
         let mark = page.alerts.unsupported.clone().unwrap();
         assert_eq!(mark.glyph, "bell-off", "{name}");
-        let header = || forecast::header(&page.header, Some(&mark), MarkNote::START);
+        let header = || forecast::tests::header(&page.header, Some(&mark), MarkNote::START);
         let parts = super::tests::leaves(&super::tests::layout_in(header(), CONTENT_WIDTH));
         let glyph = parts
             .iter()
@@ -295,7 +295,11 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
         place: "London".to_owned(),
         warning: None,
     };
-    let drawn = seen(forecast::header(&short, Some(&mark), MarkNote::START));
+    let drawn = seen(forecast::tests::header(
+        &short,
+        Some(&mark),
+        MarkNote::START,
+    ));
     let bell = mark_in(&drawn).expect("the mark is drawn");
     assert_eq!(bell.x + bell.width, CONTENT_WIDTH - SIDE, "{bell:?}");
     let place = text_box(&drawn, "London").unwrap();
@@ -307,7 +311,7 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
         place: "Llanfairpwllgwyngyll, Isle of Anglesey, Wales, United Kingdom".to_owned(),
         warning: Some("Out of date, updated 3 h ago".to_owned()),
     };
-    let drawn = seen(forecast::header(&long, Some(&mark), MarkNote::START));
+    let drawn = seen(forecast::tests::header(&long, Some(&mark), MarkNote::START));
     let place = text_box(&drawn, &long.place).unwrap();
     assert_eq!(place.width, CONTENT_WIDTH - 2.0 * SIDE - 28.0 - 8.0);
     assert!(place.height > 30.0, "the name wraps: {place:?}");
@@ -319,7 +323,7 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
     assert!(warning.y >= place.y + place.height, "{warning:?}");
 
     // Without a mark the place name has the whole width.
-    let drawn = seen(forecast::header(&short, None, MarkNote::START));
+    let drawn = seen(forecast::tests::header(&short, None, MarkNote::START));
     assert!(mark_in(&drawn).is_none());
     assert!(drawn.focusables.is_empty());
     assert_eq!(
@@ -420,7 +424,7 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
     };
     let mut renderer = renderer();
     let mut ui = ui_of(
-        forecast::header(&header, Some(&mark), MarkNote::START),
+        forecast::tests::header(&header, Some(&mark), MarkNote::START),
         &mut renderer,
     );
     let found = walk(&mut ui);
@@ -435,10 +439,14 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
     ui.operate(&renderer, &mut SetFocus(false));
     assert_eq!(focus_messages(&nudge(&mut ui, &mut renderer)), [false]);
 
-    let closed = seen(forecast::header(&header, Some(&mark), MarkNote::START));
+    let closed = seen(forecast::tests::header(
+        &header,
+        Some(&mark),
+        MarkNote::START,
+    ));
     assert!(text_box(&closed, &mark.tooltip).is_none());
     let (bell, words, note) = open_note(
-        forecast::header(&header, Some(&mark), PRESSED_OPEN),
+        forecast::tests::header(&header, Some(&mark), PRESSED_OPEN),
         &mark.tooltip,
     );
     assert_eq!(note.width, 250.0, "{note:?}");
@@ -464,7 +472,7 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
     );
 
     let mut ui = ui_of(
-        forecast::header(&header, Some(&mark), PRESSED_OPEN),
+        forecast::tests::header(&header, Some(&mark), PRESSED_OPEN),
         &mut renderer,
     );
     let open = walk(&mut ui);
@@ -531,7 +539,7 @@ fn in_each_case_without_alerts_the_note_shows_the_statement_of_the_case() {
             .unsupported
             .clone()
             .expect("the case has a mark");
-        let header = |note| forecast::header(&page.header, Some(&mark), note);
+        let header = |note| forecast::tests::header(&page.header, Some(&mark), note);
 
         let mut renderer = renderer();
         let mut ui = ui_of(header(MarkNote::START), &mut renderer);
@@ -732,7 +740,7 @@ fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
     };
     let mut renderer = renderer();
     let mut ui = ui_of(
-        forecast::header(&header, Some(&mark), MarkNote::START),
+        forecast::tests::header(&header, Some(&mark), MarkNote::START),
         &mut renderer,
     );
 

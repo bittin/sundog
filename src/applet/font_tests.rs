@@ -58,7 +58,8 @@ const SAMPLE: &str = "Partly cloudy, 72° and a 10% chance";
 const FALLBACK_LETTER: char = '\u{526}';
 
 /// Runs `check` with the theme's font set to `family`, from the test
-/// `test` of this module.
+/// `test` of this module, or from the test at the path `test` in the
+/// crate, such as `applet::hours_tests::name`, when it holds a `::`.
 ///
 /// The theme is global to the process, and the other tests, which run on
 /// other threads at the same time, must keep drawing in the default font.
@@ -84,17 +85,17 @@ pub(super) fn in_family(family: &Family, test: &str, check: impl FnOnce()) {
     }
 }
 
-/// Runs the test `test` of this module alone in a new process of the
+/// Runs the test `test` of [`in_family`] alone in a new process of the
 /// test binary, in `family`, and gives its output when it does not pass.
 fn run_alone(family: &Family, test: &str) -> Result<(), String> {
+    let path = if test.contains("::") {
+        test.to_owned()
+    } else {
+        format!("{MODULE}{test}")
+    };
     let binary = std::env::current_exe().expect("the test binary has a path");
     let output = std::process::Command::new(binary)
-        .args([
-            &format!("{MODULE}{test}"),
-            "--exact",
-            "--test-threads=1",
-            "--nocapture",
-        ])
+        .args([&path, "--exact", "--test-threads=1", "--nocapture"])
         .env(FAMILY_VAR, family.name)
         .output()
         .expect("cannot start the test binary");
@@ -256,7 +257,7 @@ pub(super) fn own_line(faces: &[Face], size: u16) -> f32 {
 
 /// Checks that two lengths agree within half a pixel.
 #[track_caller]
-fn assert_close(found: f32, expected: f32) {
+pub(super) fn assert_close(found: f32, expected: f32) {
     assert!(
         (found - expected).abs() <= 0.5,
         "{found} px is not {expected} px"

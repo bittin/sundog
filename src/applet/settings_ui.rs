@@ -20,7 +20,7 @@ use crate::icons::glyphs;
 use crate::places::Row;
 use crate::popup;
 use crate::settings::{self as page, SettingsView};
-use crate::window::{POPUP_MAX_HEIGHT, POPUP_WIDTH};
+use crate::window::POPUP_WIDTH;
 
 /// The room between `Back` and the title in the top row.
 pub(super) const TOP_ROW_GAP: f32 = SPACE_XXS;
@@ -179,7 +179,12 @@ pub(super) fn top_row_for(content: f32) -> f32 {
 
 /// The frame of the settings and the About page: a top row with the way
 /// back and the title over a divider, then `body`, which scrolls inside
-/// the popup's largest height, as on the forecast page.
+/// the popup's most height, as on the forecast page.
+///
+/// That height is measured from the forecast page in the theme's font, and
+/// the popup lays its page out within it. The body comes last, so it takes
+/// the room that the top row and the divider leave of it and scrolls when
+/// it needs more.
 pub(super) fn page_frame(
     title: &'static str,
     body: widget::Column<'static, Message, cosmic::Theme>,
@@ -206,14 +211,12 @@ pub(super) fn page_frame(
         .height(Length::Fixed(1.0))
         .class(theme::Container::custom(divider_style));
 
-    let room = POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING - top_row - 1.0 - 2.0 * TOP_GAP;
     let body = widget::container(
         widget::scrollable(body.width(Length::Fill))
             .spacing(SCROLLBAR_GAP)
             .height(Length::Shrink)
             .width(Length::Fill),
-    )
-    .max_height(room);
+    );
 
     widget::column::with_capacity(3)
         .push(top)

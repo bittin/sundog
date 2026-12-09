@@ -2210,6 +2210,17 @@ impl Sundog {
     fn forecast_view(&self) -> ForecastView {
         let start = Opening::new(Page::Forecast, false);
         let open = self.popup.opening().unwrap_or(&start);
+        self.forecast_view_with(popup::Expansions {
+            pressed: open.pressed_day.date(),
+            hour: open.hour,
+        })
+    }
+
+    /// The forecast page of [`Self::forecast_view`] with the day and the
+    /// hour of `expansions` pressed and selected in place of the opening's.
+    fn forecast_view_with(&self, expansions: popup::Expansions) -> ForecastView {
+        let start = Opening::new(Page::Forecast, false);
+        let open = self.popup.opening().unwrap_or(&start);
         let now = (self.wall)();
         // The cards as the list of this moment leaves them. After a message
         // the opening's cards already follow it and this changes nothing;
@@ -2248,10 +2259,7 @@ impl Sundog {
             clock: state.clock,
             decimal_mark: self.refresh.decimal_mark(),
             coordinates: state.place,
-            expansions: popup::Expansions {
-                pressed: open.pressed_day.date(),
-                hour: open.hour,
-            },
+            expansions,
             alert_source: &self.refresh.alert_source(),
             // A change of the place or of its provider drops the model at
             // once, so the provider of the current place made the model.
@@ -2280,7 +2288,8 @@ impl Sundog {
                 let forecast = self.shown_forecast();
                 let note = open.map_or(MarkNote::START, |open| open.note);
                 let hours_offset = open.map_or(0.0, |open| open.hours_offset);
-                forecast::forecast_page_with(forecast, note, hours_offset)
+                let cap = self.popup_cap(&forecast);
+                forecast::forecast_page_with(forecast, note, hours_offset, cap)
             }
             Page::Settings => settings_page(self.settings_view()),
             Page::About => about_ui::about_page(self.about_view()),
@@ -2295,17 +2304,34 @@ impl Sundog {
             .unwrap_or_else(|| self.forecast_view())
     }
 
+    /// The most height of the popup while it shows the forecast page
+    /// `shown`, measured in the theme's font from the same page with no day
+    /// pressed and no hour selected, so that a press neither grows nor
+    /// shrinks the popup.
+    fn popup_cap(&self, shown: &ForecastView) -> f32 {
+        let width = forecast::popup_width(shown);
+        if shown.pressed.is_none() && shown.hour_text.is_none() {
+            forecast::popup_cap(shown, width)
+        } else {
+            let plain = self.forecast_view_with(popup::Expansions::default());
+            forecast::popup_cap(&plain, width)
+        }
+    }
+
     /// The popup with its frame, sized to its content. Every page takes the
-    /// width that the forecast page needs in the theme's font, so that the
-    /// popup does not change its width when the user goes to another page.
+    /// width and the most height that the forecast page needs in the
+    /// theme's font, so that the popup does not change its width or where
+    /// its pages start to scroll when the user goes to another page.
     fn popup_view(&self, page: Page) -> Element<'_, Message> {
-        let width = forecast::popup_width(&self.shown_forecast());
+        let shown = self.shown_forecast();
+        let width = forecast::popup_width(&shown);
+        let cap = self.popup_cap(&shown);
         let frame = widget::container(self.popup_content(page))
             .padding(POPUP_PADDING)
             .width(Length::Fixed(width))
             .class(theme::Container::custom(applet_window::popup_frame));
         autosize::autosize(frame, POPUP_AUTOSIZE_ID.clone())
-            .limits(applet_window::forecast_popup_limits())
+            .limits(applet_window::forecast_popup_limits_under(cap))
             .into()
     }
 
@@ -3316,16 +3342,30 @@ mod tests {
     /// renderer that the applet draws with, and gives the frame's layout
     /// and the bottom edge of the page's bottom row within it.
     pub(super) fn popup_layout(page: Element<'_, Message>) -> (Size, Rectangle) {
+        popup_layout_under(
+            page,
+            applet_window::POPUP_WIDTH,
+            applet_window::popup_cap(None),
+        )
+    }
+
+    /// Lays out `page` as [`popup_layout`] does, in a popup `width` wide
+    /// whose most height is `cap`.
+    pub(super) fn popup_layout_under(
+        page: Element<'_, Message>,
+        width: f32,
+        cap: f32,
+    ) -> (Size, Rectangle) {
+        use cosmic::iced::core::Pixels;
         use cosmic::iced::core::widget::Tree;
-        use cosmic::iced::core::{Font, Pixels};
 
         let mut frame: Element<'_, Message> = widget::container(page)
             .padding(POPUP_PADDING)
-            .width(Length::Fixed(applet_window::POPUP_WIDTH))
+            .width(Length::Fixed(width))
             .into();
         let mut tree = Tree::new(frame.as_widget());
-        let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-        let limits = applet_window::forecast_popup_limits();
+        let renderer = cosmic::Renderer::new(cosmic::font::default(), Pixels(14.0));
+        let limits = applet_window::forecast_popup_limits_under(cap);
         let node = frame.as_widget_mut().layout(&mut tree, &renderer, &limits);
         let page = &node.children()[0];
         let bottom = page.children().last().unwrap().bounds();
@@ -3346,6 +3386,24 @@ mod tests {
     /// width inside the padding less libcosmic's bar, 8 px wide, and the
     /// gap before it.
     pub(super) const SCROLLING_WIDTH: f32 = CONTENT_WIDTH - 8.0 - forecast::SCROLLBAR_GAP;
+
+    /// Lays out the page `page` as the popup's frame lays it out when the
+    /// popup's most height is `cap`: at most `width` wide, inside the
+    /// frame's padding.
+    pub(super) fn layout_under(
+        page: Element<'_, Message>,
+        width: f32,
+        cap: f32,
+    ) -> cosmic::iced::core::layout::Node {
+        use cosmic::iced::core::Pixels;
+        use cosmic::iced::core::widget::Tree;
+
+        let mut page = page;
+        let mut tree = Tree::new(page.as_widget());
+        let renderer = cosmic::Renderer::new(cosmic::font::default(), Pixels(14.0));
+        let limits = Limits::new(Size::ZERO, Size::new(width, cap - 2.0 * POPUP_PADDING));
+        page.as_widget_mut().layout(&mut tree, &renderer, &limits)
+    }
 
     /// Lays out `element` with the renderer that the applet draws with, at
     /// most `width` wide and with no limit on its height.

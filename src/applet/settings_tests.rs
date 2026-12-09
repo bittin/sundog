@@ -2459,13 +2459,16 @@ fn scrolled_body(node: &cosmic::iced::core::layout::Node) -> (Rectangle, Rectang
     (scrollable.bounds(), scrollable.children()[0].bounds())
 }
 
-// The settings page with ten places, and the About page, have bodies taller
+// The settings page with ten places, and the About page, laid out in the
+// popup of no forecast, which is at most 816 px tall, have bodies taller
 // than the popup, so their bodies scroll. The content of each body leaves
 // free, at its right, the width of the scroll bar and a gap before it, so
 // that no card, button or value runs under the bar. The forecast page of
-// Denver fits, shows no bar, and its body takes the whole width; with five
-// times its tiles, which make it taller than the popup, it scrolls and
-// leaves the same room.
+// Denver fits, shows no bar, and its body takes the whole width. With five
+// times its tiles it is taller than 816 px, and the popup grows to it
+// instead of scrolling it, since the popup's most height is that of the
+// forecast page with no alert. With five alert cards above it the page
+// is taller than that height, scrolls, and leaves the same room.
 #[test]
 fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
     let room = CONTENT_WIDTH - crate::applet::tests::SCROLLING_WIDTH;
@@ -2484,8 +2487,10 @@ fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
         },
         &[],
     );
-    let settings = layout_in(settings_page(applet.settings_view()), CONTENT_WIDTH);
-    let about = layout_in(about_ui::about_page(applet.about_view()), CONTENT_WIDTH);
+    let cap = crate::window::popup_cap(None);
+    let under = |page| crate::applet::tests::layout_under(page, CONTENT_WIDTH, cap);
+    let settings = under(settings_page(applet.settings_view()));
+    let about = under(about_ui::about_page(applet.about_view()));
     for (page, node) in [("settings", settings), ("About", about)] {
         let (body, content) = scrolled_body(&node);
         assert!(content.height > body.height, "{page} does not scroll");
@@ -2506,11 +2511,18 @@ fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
     for _ in 0..4 {
         current.tiles.extend(tiles.iter().cloned());
     }
+    assert!(forecast::tests::cap_of(&shown) > cap);
     let node = layout_in(forecast::tests::forecast_page(shown), CONTENT_WIDTH);
+    let (body, content) = forecast_body(&node);
+    assert!(content.height <= body.height, "the tall page scrolls");
+
+    let model = crate::provider::sample_model();
+    let alerts = crate::applet::tests::page_with_alerts(Some(&model));
+    let node = layout_in(forecast::tests::forecast_page(alerts), CONTENT_WIDTH);
     let (body, content) = forecast_body(&node);
     assert!(
         content.height > body.height,
-        "the open page does not scroll"
+        "the page with alerts does not scroll"
     );
     assert_eq!(content.width, body.width - room);
 }
