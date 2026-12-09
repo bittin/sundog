@@ -86,10 +86,10 @@ forecast.
 
 While an alert is active, the icon carries a "!" in its corner in the colour
 of the alert's level, and by default blinks every 2 s between the plain icon
-and the marked one until the popup is opened. The
-setting "Alert mark on the panel", on the settings page, chooses a blink
-every 1 to 5 s (`Blink every 2 s` is the default), `Steady (no blink)` or
-`Off`; the section "Alerts" below tells more.
+and the marked one until the popup is opened. The setting "Alert mark on the
+panel", on the settings page, chooses a blink every 1 to 5 s
+(`Blink every 2 s` is the default), `Steady (no blink)` or `Off`; the section
+"Alerts" below tells more.
 
 ## Set the place and the unit
 
@@ -253,8 +253,8 @@ not in the bundle, whose window comes from the same code.
 `SUNDOG_OPEN` is a test aid. Set to `popup`, `settings` or `about` when the
 applet starts, it opens the popup by itself on the forecast page, the
 settings page or the About page, once the panel window is shown, since a
-headless sway has no pointer to click the applet with. Any other value is
-ignored.
+headless sway has no pointer of its own to click the applet with. Any other
+value is ignored.
 
 ## Credits
 

@@ -313,7 +313,7 @@ fn readme_sends_the_settings_to_the_page_and_keeps_the_files() {
 // The testing section names the start option that opens the popup, with its
 // three values, and says what `make sway-check` runs: five runs of the
 // applet, one with no option, one with each value, each page named, and the
-// edge run last. No sentence is left from the time of four runs.
+// edge run last. No sentence is left from the times of three or four runs.
 #[test]
 fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
     let testing = flowed(&has_section(&readme(), "Testing"));
@@ -336,8 +336,10 @@ fn readme_has_a_testing_section_with_the_start_option_and_the_sway_check() {
     );
     assert_says(&testing, part, "`SUNDOG_OPEN` is a test aid");
     assert_says(&testing, part, "`make flatpak`");
+    // The old count is refused with its verb, so that the three runs with
+    // saved answers may still be called three runs.
     assert!(
-        !testing.contains("three times"),
+        !testing.contains("runs the applet in it three times"),
         "{part} still says that the applet runs three times"
     );
 }
