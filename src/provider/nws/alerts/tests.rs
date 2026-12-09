@@ -367,6 +367,39 @@ fn each_alert_answer_has_its_expected_lifetime() {
     );
 }
 
+// An alert answer whose headers promise more than a day stays fresh for one
+// day only, as a forecast answer does: a max-age of a week gives one day,
+// and so does an Expires two days after its Date with no Cache-Control.
+// An Expires one hour away stays one hour, since the cap only shortens.
+// The answers are built here, because no recorded alert answer lives that
+// long; without the cap an alert answer would be kept for a week.
+#[test]
+fn an_alert_answer_is_fresh_for_at_most_one_day() {
+    let built = |headers: &[(&str, &str)]| crate::http::Response {
+        status: 200,
+        headers: headers
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
+        body: Vec::new(),
+        received_at: later(),
+    };
+    let lifetime = |response| super::super::request::lifetime(Kind::Alerts, &response);
+    let date = ("date", "Wed, 25 Nov 2026 12:00:00 GMT");
+    assert_eq!(
+        lifetime(built(&[date, ("cache-control", "public, max-age=604800")])),
+        86400
+    );
+    assert_eq!(
+        lifetime(built(&[date, ("expires", "Fri, 27 Nov 2026 12:00:00 GMT")])),
+        86400
+    );
+    assert_eq!(
+        lifetime(built(&[date, ("expires", "Wed, 25 Nov 2026 13:00:00 GMT")])),
+        3600
+    );
+}
+
 // An alert answer is fresh for a minute after it arrives, whatever its
 // shorter max-age says, and for a minute with no cache headers: a second
 // fetch within that minute asks nothing, and one at the end of it asks
