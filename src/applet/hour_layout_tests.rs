@@ -269,16 +269,30 @@ fn assert_no_point(popup: &mut Popup) {
     assert_eq!(drawn.paths_in(band), Vec::<&(Rectangle, String)>::new());
 }
 
-// The Denver forecast at the popup's largest height. A press on the fourth
-// column opens the hour's card under the hours card, with the room that is
-// between any two cards, as wide as the hours card, and as tall as its
-// padding, the title's line, the room under the title and the lines of the
-// text, each as laid out. The title and the text are those of the hour,
-// the text wraps onto more lines than the title takes, and the point
-// stands on the card's top edge under the column's middle.
+// The Denver forecast at the popup's largest height, at its width and at a
+// width 128 px less. A press on the fourth column opens the hour's card
+// under the hours card, with the room that is between any two cards, as
+// wide as the hours card, and as tall as its padding, the title's line,
+// the room under the title and the lines of the text, each as the font
+// lays them out. The title and the text are those of the hour, the text
+// wraps onto more lines than the title takes and onto more lines in the
+// narrower popup, and the point stands on the card's top edge under the
+// column's middle.
 #[test]
 fn a_press_on_a_column_opens_its_card_under_the_hours_card() {
-    let mut popup = denver_at_cap();
+    let wide = room_at_cap();
+    let narrow = cosmic::iced::Size::new(wide.width - 128.0, wide.height);
+    let lines =
+        [wide, narrow].map(|room| card_under_the_hours_card(Popup::new(open_applet(), room)));
+    assert!(
+        lines[1] > lines[0],
+        "the text did not wrap again: {lines:?}"
+    );
+}
+
+/// Presses the fourth column in `popup`, checks the card that opens, and
+/// gives the height of the lines of its text.
+fn card_under_the_hours_card(mut popup: Popup) -> f32 {
     assert_eq!(walk(&mut popup).hour_card, None);
     let fourth = shown(&popup).hourly[3].start;
     popup.send(Message::HourPressed(fourth));
@@ -327,6 +341,7 @@ fn a_press_on_a_column_opens_its_card_under_the_hours_card() {
 
     let column = boxes.columns()[3];
     assert_point_under(&mut popup, column);
+    text_lines
 }
 
 // The Denver forecast with the fourth hour selected. While the strip is
