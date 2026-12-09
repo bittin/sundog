@@ -125,7 +125,8 @@ pub(super) fn measured_in(
 
 /// Runs the test `test` of [`in_family`] alone in a new process of the
 /// test binary, in `family`, and gives its output, as an error when it
-/// does not pass.
+/// does not pass. The test runs even when it is one that only a make
+/// target asks for, since that target has already chosen to run it.
 fn run_alone(family: &Family, test: &str) -> Result<String, String> {
     let path = if test.contains("::") {
         test.to_owned()
@@ -134,7 +135,13 @@ fn run_alone(family: &Family, test: &str) -> Result<String, String> {
     };
     let binary = std::env::current_exe().expect("the test binary has a path");
     let output = std::process::Command::new(binary)
-        .args([&path, "--exact", "--test-threads=1", "--nocapture"])
+        .args([
+            &path,
+            "--exact",
+            "--include-ignored",
+            "--test-threads=1",
+            "--nocapture",
+        ])
         .env(FAMILY_VAR, family.name)
         .output()
         .expect("cannot start the test binary");

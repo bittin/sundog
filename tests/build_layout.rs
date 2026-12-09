@@ -776,6 +776,65 @@ fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
     );
 }
 
+// `make lang-fit` runs the one test that lays every page out with the
+// shipped translations, by its exact path and with the tests that only a
+// target asks for: a test filter that names no test would pass with
+// nothing run, so the name must be that of a test of the file that is
+// marked to be skipped by a plain run. The test reads the shipped
+// catalogs, so `make check` never runs the target.
+#[test]
+fn make_lang_fit_runs_the_check_of_the_translations_outside_make_check() {
+    let dry_run = |target: &str| {
+        let output = Command::new("make")
+            .args(["--dry-run", "--no-print-directory", target])
+            .current_dir(ROOT)
+            .env_remove("MAKEFLAGS")
+            .env_remove("MFLAGS")
+            .env_remove("MAKELEVEL")
+            .output()
+            .expect("cannot run make");
+        assert!(output.status.success(), "make has no target {target}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let lang_fit = dry_run("lang-fit");
+    let words: Vec<&str> = lang_fit
+        .split_whitespace()
+        .filter(|word| *word != "\\")
+        .collect();
+    let at = words
+        .windows(2)
+        .position(|pair| pair == ["cargo", "test"])
+        .expect("make lang-fit runs no cargo test");
+    let run = &words[at..];
+    for word in ["--locked", "--exact", "--ignored"] {
+        assert!(run.contains(&word), "make lang-fit does not pass {word}");
+    }
+    let path = run
+        .iter()
+        .find(|word| word.starts_with("applet::fit_tests::"))
+        .expect("make lang-fit names no test of the layout of the translations");
+    let name = path.rsplit("::").next().unwrap();
+    let tests = read("src/applet/fit_tests.rs");
+    let lines: Vec<&str> = tests.lines().collect();
+    let place = lines
+        .iter()
+        .position(|line| line.trim() == format!("fn {name}() {{"))
+        .unwrap_or_else(|| panic!("src/applet/fit_tests.rs has no test {name}"));
+    assert!(
+        lines[..place]
+            .iter()
+            .rev()
+            .take_while(|line| line.trim().starts_with("#["))
+            .any(|line| line.trim().starts_with("#[ignore")),
+        "the test {name} is not skipped by a plain test run"
+    );
+    let check = dry_run("check");
+    assert!(
+        !check.contains(name),
+        "make check runs the check of the translations"
+    );
+}
+
 /// The keys directly under the top-level key `key` of a YAML file, in their
 /// order, with comment lines left out. The workflow is read line by line,
 /// since the tests have no YAML parser and the file is written in this one

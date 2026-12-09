@@ -295,6 +295,28 @@ impl Language {
         }
     }
 
+    /// Every catalog given, each message taking the widest of its texts in
+    /// them by `width`. No user ever sees this language: it shows the
+    /// longest text that any translation gives each message, so that a
+    /// check of the layout finds every text that is too long for the
+    /// popup at once.
+    #[cfg(test)]
+    pub fn widest(catalogs: &Catalogs, width: Width) -> Self {
+        let mut tags = catalogs.tags();
+        tags.retain(|tag| tag != ENGLISH);
+        tags.push(ENGLISH.to_owned());
+        // The entries of `LANGUAGE` are read only under a locale that is
+        // not C, so the locale names English too.
+        let environment = Environment {
+            lang: Some("en_US.UTF-8".to_owned()),
+            language: Some(tags.join(":")),
+            ..Environment::default()
+        };
+        let mut language = Self::new(catalogs, &environment);
+        language.widest = Some(width);
+        language
+    }
+
     /// The tags of the catalogs in use, the most preferred first.
     pub fn tags(&self) -> &[String] {
         &self.tags

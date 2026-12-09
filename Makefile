@@ -15,7 +15,7 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 .PHONY: check deps hook fmt clippy test licences lint-a catalog-report build sway-check flatpak \
-	version-bump package package-check source-archive check-de
+	version-bump package package-check source-archive check-de lang-fit
 
 check: deps hook fmt clippy test licences lint-a catalog-report
 
@@ -80,6 +80,17 @@ catalog-report:
 
 build:
 	cargo build --locked
+
+# Whether the translations that ship fit the popup. Every page of the popup is
+# laid out at its least width, 480 px, in both font families of the tests,
+# with each message taking the widest text that any catalog gives it, and the
+# target fails on each text that a translation cuts, naming its language and
+# its message. It reads the shipped catalogs, which a contributor's unfinished
+# translation may break, so it is no stage of check.
+lang-fit:
+	$(NO_NETWORK) cargo test --locked --bin cosmic-applet-sundog -- \
+		applet::fit_tests::no_shipped_translation_cuts_a_text_at_the_least_width \
+		--exact --ignored
 
 # The headless sway check, with no config and then with a saved forecast on
 # disk, and then the test that the check itself fails for an applet that

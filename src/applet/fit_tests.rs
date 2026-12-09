@@ -1,14 +1,26 @@
 //! Tests of the texts that a translation makes too long for the popup at
 //! its least width: the lines that the applet logs for them when the start
-//! option opens the popup.
+//! option opens the popup, and the check of every page against the
+//! translations that ship, which `make lang-fit` runs.
 
 use super::*;
 
-use crate::i18n::{Catalogs, Environment, Language};
+use super::font_tests::{FAMILIES, in_family};
+use crate::i18n::{Catalogs, Environment, Language, Width};
+use crate::provider::ProviderError;
 use crate::test_provider::{Almanac, Silent};
 use cosmic::Application;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// The path in the test binary of the check of the shipped translations,
+/// which `make lang-fit` runs by this name.
+const SHIPPED_CHECK: &str =
+    "applet::fit_tests::no_shipped_translation_cuts_a_text_at_the_least_width";
+
+/// The variable that hands the check of the shipped translations another
+/// catalog folder, so that a test can show it failing on a stand-in.
+const CATALOGS_VAR: &str = "SUNDOG_FIT_CATALOGS";
 
 /// The Esperanto test catalog with a text for the place line that wraps to
 /// three lines or more where the English text takes one, and a label of
@@ -120,4 +132,176 @@ fn a_translation_that_fits_and_english_log_no_cut_text() {
 fn a_popup_opened_by_a_press_logs_no_cut_text() {
     choose_esperanto(&stand_in_catalogs("fit-cut-pressed", TOO_LONG));
     assert_eq!(logged_when_shown(false), ["popup shown: forecast"]);
+}
+
+/// The forecast page of the recorded Denver forecast with `expansions`
+/// open, or, with `error`, the page of a place whose forecast and alerts
+/// both failed.
+fn denver_view(expansions: popup::Expansions, error: Option<&ProviderError>) -> ForecastView {
+    let model = crate::provider::sample_model();
+    let zone = popup::place_zone(model.time_zone.as_deref(), None);
+    popup::forecast_view(&popup::Inputs {
+        model: error.is_none().then_some(&model),
+        now: model.now,
+        unit: Unit::Fahrenheit,
+        refresh_minutes: 15,
+        place_name: None,
+        place: Some("39.74,-104.99"),
+        error,
+        zone: &zone,
+        alerts: None,
+        alert_error: error,
+        cards: &popup::AlertCards::START,
+        clock: popup::Clock::Twelve,
+        decimal_mark: popup::DecimalMark::Point,
+        coordinates: None,
+        expansions,
+        alert_source: &popup::NO_ALERT_SOURCE,
+        forecast_provider: None,
+    })
+}
+
+/// The forecast page of `view` as the measure lays it out.
+fn forecast_shown(view: ForecastView) -> fit::Shown<'static> {
+    fit::Shown {
+        element: forecast::forecast_page_with(view.clone(), MarkNote::START, 0.0, fit::NO_CAP),
+        forecast: Some(view),
+    }
+}
+
+/// The texts that a language made of `catalogs`, each message taking the
+/// widest text that any of them gives it, cuts on the pages of the popup,
+/// each named by the catalog that gave it, its message and its page. The
+/// pages are those of the measured layout tests: the Denver forecast, with
+/// a day pressed, which shows the button back to the next hours, and with
+/// an hour selected; the alert cards; a failed forecast; no place; the
+/// settings page and the About page.
+fn cut_lines(catalogs: &Catalogs) -> Vec<String> {
+    // The widest text is judged at the size of most texts of the popup.
+    let width: Width = Box::new(|text| forecast::text_width(text, 14, cosmic::font::default()));
+    crate::i18n::testing::choose(Box::leak(Box::new(Language::widest(catalogs, width))));
+    let denver = tests::denver_page();
+    let pressed = popup::Expansions {
+        pressed: Some(denver.daily[1].date),
+        hour: None,
+    };
+    let hour = popup::Expansions {
+        pressed: None,
+        hour: Some(denver.hourly[3].start),
+    };
+    let model = crate::provider::sample_model();
+    let mut cuts = Vec::new();
+    let mut add = |page: &str, found: Vec<fit::Cut>| {
+        for cut in found {
+            cuts.push(format!(
+                "text cut: {} {} on the {page} page",
+                cut.tag, cut.id
+            ));
+        }
+    };
+    let none = popup::Expansions::default();
+    add(
+        "forecast",
+        fit::cut_texts(|| forecast_shown(denver_view(none, None))),
+    );
+    add(
+        "pressed day",
+        fit::cut_texts(|| forecast_shown(denver_view(pressed, None))),
+    );
+    add(
+        "selected hour",
+        fit::cut_texts(|| forecast_shown(denver_view(hour, None))),
+    );
+    add(
+        "alerts",
+        fit::cut_texts(|| forecast_shown(tests::page_with_alerts(Some(&model)))),
+    );
+    add(
+        "failed forecast",
+        fit::cut_texts(|| forecast_shown(denver_view(none, Some(&ProviderError::Network)))),
+    );
+    add("no place", applet_with_no_place().cut_texts(Page::Forecast));
+    let (applet, _) = tests::denver_applet();
+    add("settings", applet.cut_texts(Page::Settings));
+    add("About", applet.cut_texts(Page::About));
+    cuts
+}
+
+/// Runs `check` in each font family of the tests, and fails at the end
+/// with what failed in each, so that one run names every cut text of both
+/// families.
+fn in_both_families(test: &str, check: impl Fn()) {
+    let mut failed = Vec::new();
+    for family in &FAMILIES {
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            in_family(family, test, &check);
+        }));
+        if let Err(panic) = run {
+            let text = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+                .unwrap_or_default();
+            failed.push(text);
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+// With each message taking the widest text of the translations that ship,
+// no text of any page is cut at the popup's least width, in either font
+// family. It reads the shipped catalogs, which a contributor's unfinished
+// translation may break, so `make lang-fit` runs it and `make check` does
+// not.
+#[test]
+#[ignore = "make lang-fit runs it"]
+fn no_shipped_translation_cuts_a_text_at_the_least_width() {
+    let folder = std::env::var_os(CATALOGS_VAR).map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n"),
+        PathBuf::from,
+    );
+    in_both_families(SHIPPED_CHECK, || {
+        let cuts = cut_lines(&Catalogs::from_folder(&folder));
+        assert!(cuts.is_empty(), "{}", cuts.join("\n"));
+    });
+}
+
+// A stand-in translation whose text of the button back to the next hours
+// is 60 characters, which wraps where the English text takes one line:
+// the check that `make lang-fit` runs, handed it in place of the shipped
+// catalogs, fails in both font families and names the language and the
+// message.
+#[test]
+fn the_check_of_the_translations_names_a_text_too_long_for_the_popup() {
+    let back = "Reiru al la nunaj horoj, kaj montru la venontajn horojn nun!";
+    assert_eq!(back.chars().count(), 60);
+    let folder = stand_in_catalogs("fit-sixty", &format!("popup-back-to-now = {back}\n"));
+    let binary = std::env::current_exe().expect("the test binary has a path");
+    let output = std::process::Command::new(binary)
+        .args([
+            SHIPPED_CHECK,
+            "--exact",
+            "--include-ignored",
+            "--test-threads=1",
+        ])
+        .env(CATALOGS_VAR, &folder)
+        .output()
+        .expect("cannot start the test binary");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "the check passed:\n{text}");
+    for family in &FAMILIES {
+        assert!(
+            text.contains(&format!("fails in {}", family.name)),
+            "the check passed in {}:\n{text}",
+            family.name
+        );
+    }
+    assert!(
+        text.contains("text cut: eo popup-back-to-now on the pressed day page"),
+        "{text}"
+    );
 }
