@@ -418,14 +418,29 @@ fn press_on_a_day_without_text_leaves_the_body() {
     }
 }
 
-// The Denver forecast at the popup's largest height, Friday pressed: the
-// strip of the hours stands at Friday's first hour from 6 AM and the body
-// at the offset that the press gave it. Settings and `Back`, then About
-// and `Back`, each bring the forecast page back with Friday pressed, the
-// strip at the same place and the body at the same offset.
+// The Denver forecast at the popup's largest height, Friday pressed, in
+// each font family at the popup's width and largest height in that
+// family: the strip of the hours stands at Friday's first hour from 6 AM
+// and the body at the offset that brings Friday's text part into view,
+// measured in that family's layout. Settings and `Back`, then About and
+// `Back`, each bring the forecast page back with Friday pressed, the
+// strip at the same place and the body at the same offset, so that an
+// offset kept from another font's layout fails.
 #[test]
 fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
-    let mut popup = Popup::new(open_applet(), room_at_cap());
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "applet::body_scroll::tests::the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left",
+            page_comes_back_with_the_pressed_days_strip_and_the_body,
+        );
+    }
+}
+
+fn page_comes_back_with_the_pressed_days_strip_and_the_body() {
+    let applet = open_applet();
+    let room = room_in_font(&applet);
+    let mut popup = Popup::new(applet, room);
     let friday = popup.day(3);
     popup.send(Message::DayPressed(friday));
     let page = page_of(&popup.applet);
@@ -436,7 +451,13 @@ fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
     // The strip stands at a whole pixel, and a measured column need not.
     let expected = open_at as f32 * (forecast::hour_column_width(&page) + forecast::HOUR_GAP);
     assert!((strip - expected).abs() <= 0.5, "{strip} {expected}");
-    assert!(pressed.offset > 0.0);
+    let (top, bottom) = pressed.text_edges();
+    let wanted = offset_for_text(0.0, pressed.view.height, top, bottom);
+    assert!(wanted > 0.0, "Friday's text ends in view: {pressed:?}");
+    assert!(
+        (pressed.offset - wanted).abs() <= MEASURED,
+        "{pressed:?}, {wanted}"
+    );
 
     for other in [Page::Settings, Page::About] {
         popup.send(Message::Show(other));
@@ -458,10 +479,24 @@ fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
 // each bring the page back with the body at the top as the user left it,
 // and no step of the return moves it from there: the return puts back
 // the kept offset and does not bring the text part into view again, which
-// here would move the body down, even if a later step put it back.
+// here would move the body down, even if a later step put it back. It
+// runs in each font family, at the popup's width and largest height in
+// that family.
 #[test]
 fn the_page_comes_back_with_the_text_part_out_of_view_as_left() {
-    let mut popup = Popup::new(open_applet(), room_at_cap());
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "applet::body_scroll::tests::the_page_comes_back_with_the_text_part_out_of_view_as_left",
+            page_comes_back_with_the_text_part_out_of_view,
+        );
+    }
+}
+
+fn page_comes_back_with_the_text_part_out_of_view() {
+    let applet = open_applet();
+    let room = room_in_font(&applet);
+    let mut popup = Popup::new(applet, room);
     let friday = popup.day(3);
     popup.send(Message::DayPressed(friday));
     assert!(popup.look().offset > 0.0);
@@ -491,11 +526,24 @@ fn the_page_comes_back_with_the_text_part_out_of_view_as_left() {
 // The Denver forecast with no day pressed, in a popup half as tall as its
 // largest so that the body scrolls, the body scrolled to 100 px by hand.
 // Settings and `Back` bring the forecast page back with the strip of the
-// next 24 hours at its left end and the body at 100 px.
+// next 24 hours at its left end and the body at 100 px. It runs in each
+// font family, from the popup's width and largest height in that family.
 #[test]
 fn with_no_day_pressed_the_page_comes_back_with_the_body_where_it_was() {
-    let room = Size::new(CONTENT_WIDTH, room_at_cap().height / 2.0);
-    let mut popup = Popup::new(open_applet(), room);
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "applet::body_scroll::tests::with_no_day_pressed_the_page_comes_back_with_the_body_where_it_was",
+            no_day_pressed_page_comes_back_with_the_body,
+        );
+    }
+}
+
+fn no_day_pressed_page_comes_back_with_the_body() {
+    let applet = open_applet();
+    let at_cap = room_in_font(&applet);
+    let room = Size::new(at_cap.width, at_cap.height / 2.0);
+    let mut popup = Popup::new(applet, room);
     assert!(popup.look().largest_offset() > 100.0);
     popup.scroll_by_hand(100.0);
     assert_eq!(popup.look().offset, 100.0);
@@ -510,14 +558,26 @@ fn with_no_day_pressed_the_page_comes_back_with_the_body_where_it_was() {
 
 // The Denver forecast at 2 AM, after midnight: Monday, the last day of
 // the row, has no hour from 6 AM, so its strip opens at its left end, and
-// comes back there after Settings and `Back`.
+// comes back there after Settings and `Back`, in each font family at the
+// popup's width and largest height in that family.
 #[test]
 fn a_day_with_no_hour_from_6_am_comes_back_with_its_strip_at_the_left_end() {
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "applet::body_scroll::tests::a_day_with_no_hour_from_6_am_comes_back_with_its_strip_at_the_left_end",
+            day_with_no_hour_from_6_am_comes_back_at_the_left_end,
+        );
+    }
+}
+
+fn day_with_no_hour_from_6_am_comes_back_at_the_left_end() {
     let after_midnight: jiff::Timestamp = "2026-11-25T09:00:00Z".parse().unwrap();
     let mut applet = open_applet();
     set_wall(Time::from_unix(after_midnight.as_second()));
     let _ = applet.update(Message::Tick);
-    let mut popup = Popup::new(applet, room_at_cap());
+    let room = room_in_font(&applet);
+    let mut popup = Popup::new(applet, room);
     let monday = popup.day(4);
     popup.send(Message::DayPressed(monday));
     let shown = page_of(&popup.applet);
