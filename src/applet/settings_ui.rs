@@ -11,8 +11,8 @@ use cosmic::{Element, theme};
 
 use super::buttons;
 use super::forecast::{
-    SCROLLBAR_GAP, TOP_ROW, card_divider_style, divider_style, glyph, line_for, text_at, text_in,
-    text_width,
+    SCROLLBAR_GAP, TOP_ROW, bare_text, card_divider_style, divider_style, glyph, line_for, text_at,
+    text_in, text_width,
 };
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, POPUP_PADDING, Page, card_muted, card_muted_text, on_background, on_card};
@@ -139,16 +139,12 @@ pub(super) fn settings_body(
     for (index, title) in shown.groups.iter().copied().enumerate() {
         body = body
             .push(
-                widget::container(
-                    widget::text(title)
-                        .size(GROUP_TITLE_SIZE)
-                        .font(cosmic::font::bold()),
-                )
-                .padding(if index == 0 {
-                    FIRST_GROUP_TITLE_PADDING
-                } else {
-                    GROUP_TITLE_PADDING
-                }),
+                widget::container(bare_text(title, GROUP_TITLE_SIZE, cosmic::font::bold()))
+                    .padding(if index == 0 {
+                        FIRST_GROUP_TITLE_PADDING
+                    } else {
+                        GROUP_TITLE_PADDING
+                    }),
             )
             .push(padded_card(group_rows(title, &shown)));
     }
@@ -294,21 +290,24 @@ const RESTORE_SUB_SIZE: u16 = 12;
 /// the line that says the defaults are back.
 fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
     let card_text = |text: &'static str| {
-        widget::text(text)
-            .size(RESTORE_TEXT)
-            .class(theme::Text::Custom(|theme| text::Style {
+        bare_text(text, RESTORE_TEXT, cosmic::font::default()).class(theme::Text::Custom(|theme| {
+            text::Style {
                 color: Some(on_card(theme)),
                 ..Default::default()
-            }))
+            }
+        }))
     };
     match shown.state {
         page::Restore::Row => {
             let lines = widget::column::with_capacity(2)
                 .push(card_text(page::RESTORE_TITLE))
                 .push(
-                    widget::text(page::RESTORE_SUBTITLE)
-                        .size(RESTORE_SUB_SIZE)
-                        .class(theme::Text::Custom(card_muted_text)),
+                    bare_text(
+                        page::RESTORE_SUBTITLE,
+                        RESTORE_SUB_SIZE,
+                        cosmic::font::default(),
+                    )
+                    .class(theme::Text::Custom(card_muted_text)),
                 )
                 .spacing(RESTORE_LINE_GAP)
                 .width(Length::Fill);
@@ -396,8 +395,7 @@ fn group_style(theme: &cosmic::Theme) -> container::Style {
 
 /// A small text in the muted style.
 fn small_text(text: &'static str) -> Element<'static, Message> {
-    widget::text(text)
-        .size(SMALL_TEXT)
+    bare_text(text, SMALL_TEXT, cosmic::font::default())
         .class(theme::Text::Custom(card_muted_text))
         .into()
 }
@@ -439,9 +437,12 @@ fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'sta
             ),
         )
         .push(
-            widget::text(row.subtitle.clone())
-                .size(PLACE_SUB_SIZE)
-                .class(theme::Text::Custom(card_muted_text)),
+            bare_text(
+                row.subtitle.clone(),
+                PLACE_SUB_SIZE,
+                cosmic::font::default(),
+            )
+            .class(theme::Text::Custom(card_muted_text)),
         )
         .push(widget::container(source_list(index, source)).padding(Padding::ZERO.top(SOURCE_GAP)))
         .width(Length::Fill);
@@ -508,18 +509,22 @@ fn mark(current: bool) -> Element<'static, Message> {
 /// show an entry that is listed but cannot be pressed, so the open list is
 /// a popover that holds one button for each choice.
 pub(super) fn source_list(index: usize, list: &page::SourceList) -> Element<'static, Message> {
-    let mut label =
-        widget::row::with_capacity(3).push(widget::text(list.closed).size(SOURCE_TEXT).class(
-            theme::Text::Custom(|theme| text::Style {
+    let mut label = widget::row::with_capacity(3).push(
+        bare_text(list.closed, SOURCE_TEXT, cosmic::font::default()).class(theme::Text::Custom(
+            |theme| text::Style {
                 color: Some(on_card(theme)),
                 ..Default::default()
-            }),
-        ));
+            },
+        )),
+    );
     if !list.closed_muted.is_empty() {
         label = label.push(
-            widget::text(list.closed_muted.clone())
-                .size(SOURCE_TEXT)
-                .class(theme::Text::Custom(card_muted_text)),
+            bare_text(
+                list.closed_muted.clone(),
+                SOURCE_TEXT,
+                cosmic::font::default(),
+            )
+            .class(theme::Text::Custom(card_muted_text)),
         );
     }
     let closed = widget::button::custom(
@@ -595,16 +600,14 @@ pub(super) fn source_menu(
         } else {
             (greyed_text, greyed_muted_text)
         };
-        let name = widget::text(entry.name)
-            .size(SOURCE_TEXT)
-            .class(theme::Text::Custom(name_style));
-        let name = if entry.chosen {
-            name.font(cosmic::font::semibold())
+        let name_font = if entry.chosen {
+            cosmic::font::semibold()
         } else {
-            name
+            cosmic::font::default()
         };
-        let note = widget::text(entry.note)
-            .size(SOURCE_NOTE_TEXT)
+        let name =
+            bare_text(entry.name, SOURCE_TEXT, name_font).class(theme::Text::Custom(name_style));
+        let note = bare_text(entry.note, SOURCE_NOTE_TEXT, cosmic::font::default())
             .class(theme::Text::Custom(note_style));
         let chosen = entry.chosen;
         column = column.push(
@@ -734,8 +737,7 @@ fn alerts_item(
     let texts = widget::column::with_capacity(2)
         .push(title)
         .push(
-            widget::text(line)
-                .size(ITEM_LINE_TEXT)
+            bare_text(line, ITEM_LINE_TEXT, cosmic::font::default())
                 .class(theme::Text::Custom(card_muted_text)),
         )
         .width(Length::Fill);

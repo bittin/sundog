@@ -147,6 +147,9 @@ pub(super) const DAY_TOOLTIP_POSITION: widget::tooltip::Position =
 /// from its icon.
 pub(super) const HOUR_TOOLTIP_POSITION: widget::tooltip::Position = widget::tooltip::Position::Top;
 pub(super) const HOUR_TOOLTIP_GAP: f32 = DAY_TOOLTIP_GAP;
+/// The size of a tooltip's words: the toolkit's own text size, which the
+/// tooltips of a day, an hour and the mark have always been drawn at.
+pub(super) const TOOLTIP_TEXT: u16 = 14;
 /// The track of a day's bar: the room above it, its height and corner
 /// radius, and how far it stays from each side of its column.
 pub(super) const BAR_ABOVE: f32 = SPACE_XXS;
@@ -552,10 +555,32 @@ pub(super) fn line_for(text: &str, size: u16, font: cosmic::font::Font) -> f32 {
     let own = tallest_own_line(text, pixels, font);
     if size <= BODY_TEXT_LARGEST {
         own.max(BODY_LINE)
-    } else if own > pixels * LARGE_LINE_ROOM {
+    } else {
+        large_line(own, pixels)
+    }
+}
+
+/// The height of the line of a text that the toolkit draws on its own line
+/// of 1.3 times the size, whatever the size: `text` at `size` in `font`.
+///
+/// Such texts, mostly small titles, notes and tooltips, were laid out with
+/// that line in the default font, and the body line of 21 px under them
+/// would make them and their pages taller. So they keep it, as a text above
+/// 15 px does, unless a face that draws them has an own line taller than
+/// 1.4 times the size; then they take that own line, so that a taller font
+/// is not crowded.
+pub(super) fn bare_line_for(text: &str, size: u16, font: cosmic::font::Font) -> f32 {
+    let pixels = f32::from(size);
+    large_line(tallest_own_line(text, pixels, font), pixels)
+}
+
+/// libcosmic's line of 1.3 times `size`, or `own` when that own line of the
+/// faces is taller than 1.4 times the size.
+fn large_line(own: f32, size: f32) -> f32 {
+    if own > size * LARGE_LINE_ROOM {
         own
     } else {
-        pixels * LARGE_LINE
+        size * LARGE_LINE
     }
 }
 
@@ -748,6 +773,21 @@ pub(super) fn text_in(
     let text = text.into();
     let line = line_for(&text, size, font);
     widget::text::body(text)
+        .size(size)
+        .font(font)
+        .line_height(LineHeight::Absolute(line.into()))
+}
+
+/// The toolkit's own text at `size` in `font`, a weight of the theme's
+/// font, on the line of [`bare_line_for`].
+pub(super) fn bare_text(
+    text: impl Into<String>,
+    size: u16,
+    font: cosmic::font::Font,
+) -> cosmic::iced::widget::Text<'static, cosmic::Theme, cosmic::Renderer> {
+    let text = text.into();
+    let line = bare_line_for(&text, size, font);
+    widget::text(text)
         .size(size)
         .font(font)
         .line_height(LineHeight::Absolute(line.into()))
@@ -1383,7 +1423,7 @@ pub(super) fn hour_button(hour: &HourView, width: f32) -> Element<'static, Messa
                 .class(buttons::HOUR.style())
                 .on_press(Message::HourPressed(hour.start)),
         ),
-        widget::text(hour.tooltip.clone()),
+        bare_text(hour.tooltip.clone(), TOOLTIP_TEXT, cosmic::font::default()),
         HOUR_TOOLTIP_POSITION,
     )
     .gap(HOUR_TOOLTIP_GAP)
@@ -1665,7 +1705,7 @@ fn day_column(day: &DayView) -> Element<'static, Message> {
 fn day_icon(day: &DayView) -> Element<'static, Message> {
     widget::tooltip(
         file_icon(day.icon, DAY_ICON),
-        widget::text(day.tooltip.clone()),
+        bare_text(day.tooltip.clone(), TOOLTIP_TEXT, cosmic::font::default()),
         DAY_TOOLTIP_POSITION,
     )
     .gap(DAY_TOOLTIP_GAP)

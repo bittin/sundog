@@ -779,7 +779,7 @@ fn the_source_list_holds_each_name_on_one_line() {
                     let font = font_of(entry.chosen);
                     assert_close(name.x, 12.0);
                     assert!(name.x + name.width <= width - 12.0 + 0.5, "{name:?}");
-                    let one_line = widget::text(entry.name).size(13).font(font);
+                    let one_line = forecast::bare_text(entry.name, 13, font);
                     assert_close(name.height, drawn(one_line.into()).0.size().height);
                 }
             },
@@ -876,7 +876,12 @@ fn the_note_under_the_mark_holds_its_words_in_each_family() {
                 let words = crate::provider::unsupported_statement(others, area, true);
                 let (note, _) = drawn(alerts::no_alerts_note(words.clone()));
                 assert_close(note.size().width, 250.0);
-                let wrapped = widget::container(widget::text(words.clone()).size(12)).width(230.0);
+                let wrapped = widget::container(forecast::bare_text(
+                    words.clone(),
+                    12,
+                    cosmic::font::default(),
+                ))
+                .width(230.0);
                 let (wrapped, _) = drawn(wrapped.into());
                 assert_close(note.size().height, wrapped.size().height + 2.0 * 6.0);
 
@@ -894,6 +899,78 @@ fn the_note_under_the_mark_holds_its_words_in_each_family() {
                     text.x + text.width <= note.size().width - 10.0 + 0.5,
                     "{text:?}"
                 );
+            },
+        );
+    }
+}
+
+/// The height of the line of `text` at `size` in `font` where `element`
+/// lays it out on one line, and the tallest own line of the faces that
+/// draw that text.
+fn line_and_own_line(
+    element: Element<'_, Message>,
+    text: &str,
+    size: u16,
+    font: cosmic::font::Font,
+) -> (f32, f32) {
+    let (texts, _) = texts_laid_out(element, CONTENT_WIDTH, 0.0);
+    let (_, faces) = drawn(widget::text(text.to_owned()).size(size).font(font).into());
+    (bounds_of(&texts, text).height, own_line(&faces, size))
+}
+
+// In each family, in the layout of the popup: the version line of the
+// About page at 14 px and the title of an alert card at 15 px bold, which
+// libcosmic set on a fixed 21 px line, stand on the larger of 21 px and
+// the own line of their faces; that is 21 px in the test font and taller
+// in the second family. The note under the mark at 12 px, the toolkit's
+// own text, keeps 1.3 times its size (15.6 px) while its faces' own line
+// is at most 1.4 times the size, as in the test font, and takes that own
+// line when it is taller, as in the second family.
+#[test]
+fn the_texts_of_the_about_page_and_the_alerts_take_their_measured_lines() {
+    for (index, family) in FAMILIES.iter().enumerate() {
+        in_family(
+            family,
+            "the_texts_of_the_about_page_and_the_alerts_take_their_measured_lines",
+            || {
+                let about = crate::about::tests::view_of("flatpak-in-use");
+                let version = about.version.clone();
+                let (line, own) = line_and_own_line(
+                    about_ui::about_body(about).into(),
+                    &version,
+                    14,
+                    cosmic::font::default(),
+                );
+                assert_close(line, own.max(21.0));
+
+                let title = "Wind Advisory";
+                let card = crate::popup::AlertCard {
+                    title: title.to_owned(),
+                    ..mixed_cards()[0].clone()
+                };
+                let bold = cosmic::font::bold();
+                let (title_line, title_own) =
+                    line_and_own_line(alerts::alert_card(&card), title, 15, bold);
+                assert_close(title_line, title_own.max(21.0));
+
+                let words = "No alerts here.";
+                let (note_line, note_own) = line_and_own_line(
+                    alerts::no_alerts_note(words.to_owned()),
+                    words,
+                    12,
+                    cosmic::font::default(),
+                );
+                if index == 0 {
+                    assert_close(line, 21.0);
+                    assert_close(title_line, 21.0);
+                    assert!(note_own <= 12.0 * LARGE_LINE_ROOM, "{note_own} px");
+                    assert_close(note_line, 12.0 * LARGE_LINE);
+                } else {
+                    assert!(line > 21.5, "{line} px");
+                    assert!(title_line > 21.5, "{title_line} px");
+                    assert!(note_own > 12.0 * LARGE_LINE_ROOM + 0.5, "{note_own} px");
+                    assert_close(note_line, note_own);
+                }
             },
         );
     }

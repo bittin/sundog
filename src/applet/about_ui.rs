@@ -4,14 +4,14 @@
 //! comes from the About state; the page has no app icon and no alert
 //! cards, which only the forecast page shows.
 
-use cosmic::iced::widget::text::Span;
+use cosmic::iced::widget::text::{LineHeight, Span};
 use cosmic::iced::widget::{container, rich_text, span};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
 use super::buttons;
-use super::forecast::{accent, accent_text, glyph};
+use super::forecast::{accent, accent_text, bare_line_for, bare_text, glyph, text_at, text_in};
 use super::settings_ui::{GROUP_TITLE_PADDING, list_card, page_frame};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXXS};
 use super::{Message, card_muted_text, muted_text};
@@ -19,7 +19,9 @@ use crate::about::{AboutView, SourceRow};
 use crate::icons::glyphs;
 use crate::popup;
 
-/// The size of the version line and of the summary.
+/// The size of libcosmic's body text, which the version line, the summary,
+/// a fact's value, a source's name and the text of the copy button have,
+/// each on the line that `text_at` measures for it.
 const ABOUT_TEXT: u16 = 14;
 /// The room around the title, the version line and the summary: 12 px
 /// above the title, which adds to the room under the top row's divider,
@@ -127,12 +129,8 @@ fn heading(shown: &AboutView) -> Element<'static, Message> {
     widget::container(
         widget::column::with_capacity(3)
             .push(widget::text::title2(shown.title))
-            .push(widget::text::body(shown.version.clone()).size(ABOUT_TEXT))
-            .push(
-                widget::text::body(shown.summary)
-                    .size(ABOUT_TEXT)
-                    .class(theme::Text::Custom(muted_text)),
-            )
+            .push(text_at(shown.version.clone(), ABOUT_TEXT))
+            .push(text_at(shown.summary, ABOUT_TEXT).class(theme::Text::Custom(muted_text)))
             .spacing(HEADING_GAP)
             .width(Length::Fill)
             .align_x(Alignment::Center),
@@ -144,20 +142,14 @@ fn heading(shown: &AboutView) -> Element<'static, Message> {
 
 /// The title over a card, as the groups of the settings page have.
 fn card_title(title: &'static str) -> Element<'static, Message> {
-    widget::container(
-        widget::text(title)
-            .size(CARD_TITLE_SIZE)
-            .font(cosmic::font::bold()),
-    )
-    .padding(CARD_TITLE_PADDING)
-    .into()
+    widget::container(bare_text(title, CARD_TITLE_SIZE, cosmic::font::bold()))
+        .padding(CARD_TITLE_PADDING)
+        .into()
 }
 
 /// A label at the left of a row, in the muted style of a card.
 fn label(text: &'static str) -> widget::Text<'static, cosmic::Theme> {
-    widget::text(text)
-        .size(LABEL_SIZE)
-        .class(theme::Text::Custom(card_muted_text))
+    bare_text(text, LABEL_SIZE, cosmic::font::default()).class(theme::Text::Custom(card_muted_text))
 }
 
 /// A row of facts: the label at the left, the value at the right. The
@@ -167,7 +159,7 @@ fn fact_row(name: &'static str, value: &str) -> Element<'static, Message> {
     widget::row::with_capacity(2)
         .push(label(name))
         .push(
-            widget::container(widget::text::body(value.to_owned()))
+            widget::container(text_at(value, ABOUT_TEXT))
                 .width(Length::Fill)
                 .align_x(Alignment::End),
         )
@@ -179,7 +171,7 @@ fn fact_row(name: &'static str, value: &str) -> Element<'static, Message> {
 /// A row of a data source: its title at the left, and at the right its
 /// name, what it is doing, and its credit line.
 fn source_row(source: &SourceRow) -> Element<'static, Message> {
-    let state = widget::text(source.state.clone()).size(STATE_SIZE);
+    let state = bare_text(source.state.clone(), STATE_SIZE, cosmic::font::default());
     let state: Element<'static, Message> = if source.ok {
         widget::row::with_capacity(2)
             .push(
@@ -196,7 +188,11 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
         state.into()
     };
     let right = widget::column::with_capacity(3)
-        .push(widget::text::body(source.name.clone()).font(cosmic::font::semibold()))
+        .push(text_in(
+            source.name.clone(),
+            ABOUT_TEXT,
+            cosmic::font::semibold(),
+        ))
         .push(state)
         .push(credit(source))
         .spacing(SOURCE_LINE_GAP)
@@ -216,8 +212,12 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
 /// its address as the links of the card `Links` do. The rest of the line
 /// is in the muted style of a card.
 pub(super) fn credit(source: &SourceRow) -> Element<'static, Message> {
+    // The line is the one of the whole credit, as a bare text of its words
+    // would have it, so that a font with a taller line is not crowded.
+    let line = bare_line_for(source.attribution, CREDIT_SIZE, cosmic::font::default());
     rich_text(credit_spans(source, accent(&cosmic::theme::active())))
         .size(CREDIT_SIZE)
+        .line_height(LineHeight::Absolute(line.into()))
         .class(theme::Text::Custom(card_muted_text))
         .on_link_click(|address: &'static str| Message::OpenLink(address.to_owned()))
         .into()
@@ -290,8 +290,7 @@ pub(super) fn link_row(name: &'static str, address: &str) -> Element<'static, Me
     widget::button::custom(
         widget::row::with_capacity(3)
             .push(
-                widget::text(name)
-                    .size(LABEL_SIZE)
+                bare_text(name, LABEL_SIZE, cosmic::font::default())
                     .class(theme::Text::Custom(accent_text)),
             )
             .push(widget::space::horizontal().width(Length::Fill))
@@ -311,7 +310,7 @@ pub(super) fn copy_button() -> Element<'static, Message> {
     widget::button::custom(
         widget::row::with_capacity(2)
             .push(glyph(glyphs::COPY, LINK_GLYPH, on_accent))
-            .push(widget::text::body("Copy details"))
+            .push(text_at("Copy details", ABOUT_TEXT))
             .spacing(COPY_GAP)
             .align_y(Alignment::Center),
     )

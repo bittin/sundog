@@ -16,7 +16,7 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
-use super::forecast::{CARD_SPACING, text_width};
+use super::forecast::{CARD_SPACING, TOOLTIP_TEXT, bare_text, text_at, text_in, text_width};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, card_muted, card_muted_text, muted_text, on_background};
 use crate::icons::glyphs;
@@ -48,6 +48,9 @@ pub(super) const WHAT_SIZE: u16 = 14;
 pub(super) const WHAT_ABOVE: f32 = SPACE_XXXS;
 pub(super) const WHAT_BELOW: f32 = SPACE_XXXS;
 pub(super) const WHEN_SIZE: u16 = 12;
+/// The size of the line that says why the alerts could not be read:
+/// libcosmic's body size, which it has always had.
+const ERROR_SIZE: u16 = 14;
 /// The size of the texts that a press acts on: the button text of a card
 /// and the line of the others.
 pub(super) const PROMPT_SIZE: u16 = 13;
@@ -214,7 +217,7 @@ pub(super) fn alert_block(alerts: &AlertsView) -> Element<'static, Message> {
     }
     if let Some(error) = &alerts.error {
         column = column.push(
-            widget::text::body(error.clone())
+            text_at(error.clone(), ERROR_SIZE)
                 .class(theme::Text::Custom(muted_text))
                 .width(Length::Fill),
         );
@@ -226,10 +229,7 @@ pub(super) fn alert_block(alerts: &AlertsView) -> Element<'static, Message> {
 /// hidden cards.
 pub(super) fn more_line(more: String) -> Element<'static, Message> {
     widget::button::custom(
-        widget::text::body(more)
-            .size(PROMPT_SIZE)
-            .font(cosmic::font::semibold())
-            .class(theme::Text::Custom(plain_text)),
+        text_in(more, PROMPT_SIZE, cosmic::font::semibold()).class(theme::Text::Custom(plain_text)),
     )
     .class(theme::Button::Transparent)
     .padding(0)
@@ -240,12 +240,7 @@ pub(super) fn more_line(more: String) -> Element<'static, Message> {
 /// A button text of a card with its chevron after it.
 fn prompt(label: String, chevron: &'static [u8], tint: Tint) -> Element<'static, Message> {
     widget::row::with_capacity(2)
-        .push(
-            widget::text::body(label)
-                .size(PROMPT_SIZE)
-                .font(cosmic::font::semibold())
-                .class(level_text(tint)),
-        )
+        .push(text_in(label, PROMPT_SIZE, cosmic::font::semibold()).class(level_text(tint)))
         .push(glyph(chevron, CHEVRON, tint))
         .spacing(CHEVRON_GAP)
         .align_y(Alignment::Center)
@@ -261,10 +256,7 @@ fn prompt(label: String, chevron: &'static [u8], tint: Tint) -> Element<'static,
 pub(super) fn alert_card(card: &AlertCard) -> Element<'static, Message> {
     let tint = card.tint;
     let chip = widget::container(
-        widget::text::body(card.level)
-            .size(CHIP_SIZE)
-            .font(cosmic::font::bold())
-            .class(theme::Text::Custom(chip_text)),
+        text_in(card.level, CHIP_SIZE, cosmic::font::bold()).class(theme::Text::Custom(chip_text)),
     )
     .padding(CHIP_PADDING)
     .class(theme::Container::custom(move |theme| container::Style {
@@ -281,12 +273,7 @@ pub(super) fn alert_card(card: &AlertCard) -> Element<'static, Message> {
     // triangle and the chip stay centred on the title's lines.
     let top = widget::row::with_capacity(3)
         .push(glyph(glyphs::WARNING, GLYPH, tint))
-        .push(
-            widget::text::body(card.title.clone())
-                .size(TITLE_SIZE)
-                .font(cosmic::font::bold())
-                .width(Length::Fill),
-        )
+        .push(text_in(card.title.clone(), TITLE_SIZE, cosmic::font::bold()).width(Length::Fill))
         .push(chip)
         .spacing(TOP_GAP)
         .align_y(Alignment::Center);
@@ -294,12 +281,8 @@ pub(super) fn alert_card(card: &AlertCard) -> Element<'static, Message> {
     let mut under = widget::column::with_capacity(3);
     if let Some(what) = &card.what {
         under = under.push(
-            widget::container(
-                widget::text::body(what.clone())
-                    .size(WHAT_SIZE)
-                    .width(Length::Fill),
-            )
-            .padding([WHAT_ABOVE, 0.0, WHAT_BELOW, 0.0]),
+            widget::container(text_at(what.clone(), WHAT_SIZE).width(Length::Fill))
+                .padding([WHAT_ABOVE, 0.0, WHAT_BELOW, 0.0]),
         );
     }
     // Without the line of what the alert is, the time line keeps the room
@@ -307,8 +290,7 @@ pub(super) fn alert_card(card: &AlertCard) -> Element<'static, Message> {
     let when_above = if card.what.is_some() { 0.0 } else { WHAT_ABOVE };
     under = under.push(
         widget::container(
-            widget::text::body(card.when.clone())
-                .size(WHEN_SIZE)
+            text_at(card.when.clone(), WHEN_SIZE)
                 .class(muted_in(card.tint))
                 .width(Length::Fill),
         )
@@ -388,25 +370,17 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
     let statement: &Statement = &card.statement;
     let tint = card.tint;
     let paragraph = |text: String| -> Element<'static, Message> {
-        widget::text::body(text)
-            .size(FULL_SIZE)
-            .width(Length::Fill)
-            .into()
+        text_at(text, FULL_SIZE).width(Length::Fill).into()
     };
     let label = |text: &str| -> Element<'static, Message> {
-        widget::text::body(text.to_uppercase())
-            .size(LABEL_SIZE)
-            .font(cosmic::font::bold())
+        text_in(text.to_uppercase(), LABEL_SIZE, cosmic::font::bold())
             .class(muted_in(tint))
             .into()
     };
 
     let mut parts: Vec<(Room, Element<'static, Message>)> = Vec::with_capacity(16);
     if let Some(headline) = &statement.headline {
-        let bold = widget::text::body(headline.clone())
-            .size(FULL_SIZE)
-            .font(cosmic::font::bold())
-            .width(Length::Fill);
+        let bold = text_in(headline.clone(), FULL_SIZE, cosmic::font::bold()).width(Length::Fill);
         parts.push((PARAGRAPH, bold.into()));
     }
     for (name, paragraphs) in [
@@ -427,8 +401,7 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
         parts.push((PARAGRAPH, paragraph(area.clone())));
     }
     if let Some(issued_by) = &statement.issued_by {
-        let line = widget::text::body(issued_by.clone())
-            .size(ISSUED_SIZE)
+        let line = text_at(issued_by.clone(), ISSUED_SIZE)
             .class(muted_in(tint))
             .width(Length::Fill);
         parts.push((PARAGRAPH, line.into()));
@@ -478,16 +451,8 @@ fn times_table(times: &[(&'static str, String)], tint: Tint) -> Element<'static,
     let mut labels = widget::column::with_capacity(times.len());
     let mut values = widget::column::with_capacity(times.len());
     for (name, time) in times {
-        labels = labels.push(
-            widget::text::body(*name)
-                .size(TIMES_SIZE)
-                .class(muted_in(tint)),
-        );
-        values = values.push(
-            widget::text::body(time.clone())
-                .size(TIMES_SIZE)
-                .width(Length::Fill),
-        );
+        labels = labels.push(text_at(*name, TIMES_SIZE).class(muted_in(tint)));
+        values = values.push(text_at(time.clone(), TIMES_SIZE).width(Length::Fill));
     }
     widget::row::with_capacity(2)
         .push(labels)
@@ -547,7 +512,7 @@ pub(super) fn no_alerts_mark(
         .on_press(Message::NoAlertsMarkPressed);
     let tooltip = widget::tooltip(
         button,
-        widget::text(mark.tooltip.clone()),
+        bare_text(mark.tooltip.clone(), TOOLTIP_TEXT, cosmic::font::default()),
         widget::tooltip::Position::Bottom,
     )
     .gap(NOTE_GAP)
@@ -607,9 +572,7 @@ pub(super) fn mark_style(
 pub(super) fn no_alerts_note(words: String) -> Element<'static, Message> {
     let width = note_width(&words);
     widget::container(
-        widget::text(words)
-            .size(NOTE_SIZE)
-            .class(theme::Text::Custom(note_text)),
+        bare_text(words, NOTE_SIZE, cosmic::font::default()).class(theme::Text::Custom(note_text)),
     )
     .padding(NOTE_PADDING)
     .width(Length::Fixed(width))
