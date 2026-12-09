@@ -298,6 +298,7 @@ fn cases() -> Vec<Case> {
 /// Fails, listing each row where `got` differs from the column `column` of
 /// the expected texts.
 fn check_column(column: &str, got: impl Fn(&Case) -> String) {
+    crate::i18n::testing::english();
     let cases = cases();
     assert_eq!(cases.len(), 2560);
     let wrong: Vec<String> = cases
@@ -376,4 +377,80 @@ fn the_tooltip_of_every_hour_matches_the_expected_texts() {
 #[test]
 fn the_text_of_every_hour_matches_the_expected_texts() {
     check_column("text", |case| text(&case.entry, case.unit, case.mark));
+}
+
+/// An hour of 37°F with no feels-like, a west wind of 10 mph and no
+/// chance of precipitation, with the short words `words`, which the
+/// provider also gave as the condition's words when `made` is true.
+fn plain_hour(words: &str, made: bool) -> HourlyEntry {
+    HourlyEntry {
+        condition: Condition::PartlyCloudy,
+        condition_text: made.then(|| words.to_owned()),
+        short_text: Some(words.to_owned()),
+        temperature_c: Some(2.8),
+        feels_like_c: None,
+        wind_speed_kmh: Some(16.0),
+        wind_direction_deg: Some(270.0),
+        wind_gust_kmh: None,
+        precip_chance_pct: None,
+        ..base_hour()
+    }
+}
+
+// With the test catalog chosen, an hour whose words a weather service
+// sent keeps them in English as the first sentence, even when they are
+// the English words of one of the provider's own codes, and the
+// sentences after them come from the catalog.
+#[test]
+fn a_services_words_stay_english_before_the_translated_sentences() {
+    crate::i18n::testing::esperanto();
+    let sent = plain_hour("Partly cloudy", false);
+    let got = text(&sent, Unit::Fahrenheit, DecimalMark::Point);
+    assert!(
+        got.starts_with("Partly cloudy. Temperaturo 37°F. "),
+        "{got:?}"
+    );
+    assert_eq!(tooltip(&sent), "Partly cloudy");
+}
+
+// With the test catalog chosen, an hour whose words the provider made from
+// its weather code 2 shows the catalog's words for that code, in the text
+// and in the tooltip.
+#[test]
+fn words_made_from_a_code_follow_the_language_in_use() {
+    crate::i18n::testing::esperanto();
+    let made = plain_hour("Partly cloudy", true);
+    let got = text(&made, Unit::Fahrenheit, DecimalMark::Point);
+    assert!(got.starts_with("Parte nuba. Temperaturo 37°F. "), "{got:?}");
+    assert_eq!(tooltip(&made), "Parte nuba");
+}
+
+// With the test catalog chosen, the title of an hour on a Monday names the
+// day by the catalog's word for Monday, and a west wind is named by the
+// catalog's word for west.
+#[test]
+fn the_weekday_and_the_wind_direction_follow_the_language_in_use() {
+    crate::i18n::testing::esperanto();
+    let zone = place_zone(Some(DENVER), None);
+    let monday_noon = time_of("2026-11-23T19:00:00Z");
+    let got = title(monday_noon, &zone, Clock::Twelve);
+    assert!(got.starts_with("lundo"), "{got:?}");
+    let hour = HourlyEntry {
+        start: monday_noon,
+        ..plain_hour("Partly cloudy", false)
+    };
+    assert!(name(&hour, &zone, Clock::Twelve, Unit::Fahrenheit).starts_with("lundo"));
+    let got = text(&hour, Unit::Fahrenheit, DecimalMark::Point);
+    assert!(got.contains("Okcidento"), "{got:?}");
+}
+
+// With the test catalog chosen and the decimal comma, the snow amount of
+// the chance's sentence keeps its comma, and no mark that isolates a
+// value is put around it.
+#[test]
+fn the_snow_amount_keeps_the_decimal_comma_in_another_language() {
+    crate::i18n::testing::esperanto();
+    let got = text(&base_hour(), Unit::Celsius, DecimalMark::Comma);
+    assert!(got.contains("Chance of snow 40%, 0,6 cm."), "{got:?}");
+    assert!(!got.contains(['\u{2068}', '\u{2069}']), "{got:?}");
 }
