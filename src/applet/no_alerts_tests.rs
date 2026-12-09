@@ -287,7 +287,8 @@ fn london_mark() -> Unsupported {
 // right end of the place line, inside the header's side padding, and is
 // centred on the place line's first line when the name is short. The
 // place name keeps the header's width less the mark and 8 px, and wraps
-// in it; the warning line under both keeps the whole width.
+// in it onto two lines or more, as tall as those lines of the place's
+// line height; the warning line under both keeps the whole width.
 #[test]
 fn the_mark_sits_at_the_right_end_of_the_place_line() {
     let mark = london_mark();
@@ -314,7 +315,17 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
     let drawn = seen(forecast::tests::header(&long, Some(&mark), MarkNote::START));
     let place = text_box(&drawn, &long.place).unwrap();
     assert_eq!(place.width, CONTENT_WIDTH - 2.0 * SIDE - 28.0 - 8.0);
-    assert!(place.height > 30.0, "the name wraps: {place:?}");
+    let lines = line_count(
+        forecast::tests::header(&long, Some(&mark), MarkNote::START),
+        CONTENT_WIDTH,
+        &long.place,
+    );
+    assert!(lines >= 2, "the name does not wrap: {place:?}");
+    let line = forecast::line_for(&long.place, forecast::PLACE_SIZE, cosmic::font::bold());
+    assert!(
+        (place.height - line * lines as f32).abs() <= 0.5,
+        "{place:?}"
+    );
     let warning = text_box(&drawn, long.warning.as_deref().unwrap()).unwrap();
     assert_eq!(
         (warning.x, warning.width),
@@ -330,6 +341,117 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
         text_box(&drawn, "London").unwrap().width,
         CONTENT_WIDTH - 2.0 * SIDE
     );
+}
+
+/// The number of lines into which the layout broke the text `content` of
+/// `element`, laid out at most `width` wide.
+fn line_count(element: Element<'_, Message>, width: f32, content: &str) -> usize {
+    use cosmic::iced::core::widget::{Tree, text::State, tree};
+    type Paragraph = <cosmic::Renderer as cosmic::iced::core::text::Renderer>::Paragraph;
+
+    fn find(tree: &Tree, content: &str) -> Option<usize> {
+        if tree.tag == tree::Tag::of::<State<Paragraph>>() {
+            let paragraph = &tree.state.downcast_ref::<State<Paragraph>>().paragraph;
+            if paragraph.as_text().content == content {
+                return Some(paragraph.raw().buffer().layout_runs().count());
+            }
+        }
+        tree.children.iter().find_map(|child| find(child, content))
+    }
+
+    let mut element = element;
+    let mut tree = cosmic::iced::core::widget::Tree::new(element.as_widget());
+    let renderer = renderer();
+    let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+    let _ = element
+        .as_widget_mut()
+        .layout(&mut tree, &renderer, &limits);
+    find(&tree, content).unwrap_or_else(|| panic!("{content} is not drawn"))
+}
+
+/// The width of `content` at `size` in `font` laid out on one line.
+fn one_line_width(content: &str, size: u16, font: Font) -> f32 {
+    let text = widget::text(content.to_owned()).size(size).font(font);
+    super::tests::layout_in(text.into(), f32::INFINITY)
+        .size()
+        .width
+}
+
+/// An alert title of 71 characters, which wraps beside the chip of its
+/// card in both families of the tests.
+const LONG_TITLE: &str = "Coastal Flood Warning and High Surf Advisory for the Northwest Beaches.";
+
+// In each family of the tests, three long texts are first checked to be
+// wider on one line than the room they are drawn in: a place name of 62
+// characters at 17 px bold in the header, an alert title of 71 characters
+// at 15 px bold beside the chip of its card, and the statement of a place
+// outside the alert service's area at 12 px in the note under the mark.
+// Each then wraps onto two lines or more, and its box is as tall as the
+// lines that the layout made, each of the line that the text is drawn on.
+#[test]
+fn a_long_place_name_title_and_statement_wrap_in_each_family() {
+    use super::font_tests::{FAMILIES, assert_close, in_family};
+
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "applet::no_alerts_tests::a_long_place_name_title_and_statement_wrap_in_each_family",
+            || {
+                let bold = cosmic::font::bold();
+                let regular = cosmic::font::default();
+                let place = super::hours_tests::LONG_PLACE;
+                let header = || {
+                    let shown = Header {
+                        place: place.to_owned(),
+                        warning: None,
+                    };
+                    forecast::tests::header(&shown, None, MarkNote::START)
+                };
+                assert_eq!(LONG_TITLE.chars().count(), 71);
+                let card = crate::popup::AlertCard {
+                    title: LONG_TITLE.to_owned(),
+                    ..crate::applet::tests::page_with_alerts(None).alerts.cards[0].clone()
+                };
+                let others = crate::provider::SOURCES[1];
+                let statement = crate::provider::unsupported_statement(others, Area::Outside, true);
+                let title = || alerts::alert_card(&card);
+                let note = || alerts::no_alerts_note(statement.clone());
+                type Build<'a> = &'a dyn Fn() -> Element<'static, Message>;
+                let texts: [(&str, u16, Font, Build<'_>, f32); 3] = [
+                    (
+                        place,
+                        forecast::PLACE_SIZE,
+                        bold,
+                        &header,
+                        forecast::line_for(place, forecast::PLACE_SIZE, bold),
+                    ),
+                    (
+                        LONG_TITLE,
+                        alerts::TITLE_SIZE,
+                        bold,
+                        &title,
+                        forecast::line_for(LONG_TITLE, alerts::TITLE_SIZE, bold),
+                    ),
+                    (
+                        &statement,
+                        alerts::NOTE_SIZE,
+                        regular,
+                        &note,
+                        forecast::bare_line_for(&statement, alerts::NOTE_SIZE, regular),
+                    ),
+                ];
+                for (words, size, font, build, line) in texts {
+                    let laid = text_box(&seen(build()), words)
+                        .unwrap_or_else(|| panic!("{words} is not drawn"));
+                    let wide = one_line_width(words, size, font);
+                    assert!(wide > laid.width + 0.5, "{words}: {wide} px in {laid:?}");
+                    let lines = line_count(build(), CONTENT_WIDTH, words);
+                    assert!(lines >= 2, "{words}: {lines} line");
+                    assert_close(laid.height, line * lines as f32);
+                }
+            },
+        );
+    }
 }
 
 // The mark is drawn in the muted colour on the theme's hover colour,

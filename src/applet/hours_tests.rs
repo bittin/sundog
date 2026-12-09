@@ -7,7 +7,7 @@
 //! no alert fit while a page with an alert card stops there and scrolls.
 
 use super::expansion_tests::{card_room, click, drag, middle_of, send, texts_at, words};
-use super::font_tests::{FAMILIES, assert_close, in_family};
+use super::font_tests::{FAMILIES, assert_close, in_family, measured_in};
 use super::forecast::SCROLLBAR_GAP;
 use super::forecast::{
     BodyPart, CHANCE_COLOUR, DAY_MARK_LINE, HOUR_COLUMN, HOUR_GAP, body_line, body_parts,
@@ -28,6 +28,12 @@ use cosmic::iced::font::Weight;
 /// failed round that the file names. Only the Fahrenheit files with the
 /// 12-hour clock are read here.
 fn page_of_case(case: &str) -> ForecastView {
+    page_of_case_with(case, popup::Expansions::default())
+}
+
+/// The forecast page of [`page_of_case`] with the day and the hour of
+/// `expansions` pressed and selected.
+fn page_of_case_with(case: &str, expansions: popup::Expansions) -> ForecastView {
     let file = crate::testing::v02::expected(&format!("expected/forecast/{case}.json"));
     let input = &file["input"];
     assert_eq!(input["unit"], "fahrenheit", "{case}");
@@ -61,7 +67,7 @@ fn page_of_case(case: &str) -> ForecastView {
         clock: popup::Clock::Twelve,
         decimal_mark: popup::DecimalMark::Point,
         coordinates: None,
-        expansions: popup::Expansions::default(),
+        expansions,
         alert_source: &popup::NO_ALERT_SOURCE,
         forecast_provider: None,
     })
@@ -365,16 +371,44 @@ pub(super) fn whole_height(shown: &ForecastView) -> f32 {
 
 /// The forecast page `shown` in the popup that is drawn for it: the
 /// popup's most height, the popup's height, and whether the page's body
-/// scrolls, which it does when its content is taller than its view.
+/// scrolls, which it does when its content is taller than its view. It
+/// checks that the header starts at the top of the page and that the menu,
+/// when the page shows it, ends within the popup, so that a page that
+/// scrolls keeps both in view.
 pub(super) fn in_popup(shown: &ForecastView) -> (f32, f32, bool) {
     let width = forecast::popup_width(shown) - 2.0 * POPUP_PADDING;
     let cap = forecast::tests::cap_of(shown);
     let page = forecast::tests::forecast_page(shown.clone());
     let node = layout_under(page, width, cap);
-    let body = &node.children()[0].children()[0].children()[1];
+    let above_menu = &node.children()[0].children()[0];
+    let header = above_menu.children()[0].bounds();
+    let body = &above_menu.children()[1];
     let content = &body.children()[0];
     let scrolls = content.size().height > body.size().height + 0.5;
+    assert_eq!(header.y, 0.0, "{header:?}");
+    let menu = node.children()[1].bounds();
+    if shown.menu {
+        assert!(menu.height > 0.0, "no menu is laid out");
+    }
+    assert!(
+        menu.y + menu.height <= cap - 2.0 * POPUP_PADDING + 0.5,
+        "the menu ends past the popup: {menu:?}, {cap} px"
+    );
     (cap, node.size().height + 2.0 * POPUP_PADDING, scrolls)
+}
+
+/// A place name of 62 characters, which wraps onto two lines or more at
+/// the width of the place line in both families of the tests.
+pub(super) const LONG_PLACE: &str =
+    "Llanfair Pwllgwyngyll, Isle of Anglesey, Wales, United Kingdom";
+
+/// The forecast page `shown` with every text that the tests of the
+/// families draw over the others: the menu, and the alert cards when the
+/// page has them.
+fn with_menu(shown: &ForecastView) -> ForecastView {
+    let mut shown = shown.clone();
+    shown.menu = true;
+    shown
 }
 
 // In each family of the tests, the popup's most height is computed from
@@ -384,8 +418,12 @@ pub(super) fn in_popup(shown: &ForecastView) -> (f32, f32, bool) {
 // that warning line, each with the row of the strip's scroll bar under
 // its hours, are no taller than it, so their bodies do not scroll. The
 // Denver page with five alert cards stops at the most height of its page
-// without them and scrolls. In the second family, whose lines are taller,
-// the most height is that of the page with the warning line, past 816 px.
+// without them and scrolls. The Denver page with a place name of 62
+// characters, which wraps, keeps the most height of the Denver page, and
+// its body scrolls exactly when the page drawn whole is taller than that.
+// Every page keeps its header at the top and its menu within the popup.
+// In the second family, whose lines are taller, the most height is that
+// of the page with the warning line, past 816 px.
 #[test]
 fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
     for (index, family) in FAMILIES.iter().enumerate() {
@@ -394,8 +432,8 @@ fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
             "applet::hours_tests::the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops",
             || {
                 let least = crate::window::popup_cap(None);
-                let denver = page_of_case("denver-fahrenheit");
-                let later = page_of_case("denver-later-fahrenheit");
+                let denver = with_menu(&page_of_case("denver-fahrenheit"));
+                let later = with_menu(&page_of_case("denver-later-fahrenheit"));
                 assert!(denver.header.warning.is_none());
                 assert!(later.header.warning.is_some());
                 let with_warning = |shown: &ForecastView| {
@@ -420,14 +458,141 @@ fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
                 }
 
                 let model = crate::provider::sample_model();
-                let alerts = page_with_alerts(Some(&model));
+                let alerts = with_menu(&page_with_alerts(Some(&model)));
                 assert!(alerts.alerts.shown);
                 let expected = whole_height(&with_warning(&alerts)).max(least);
                 let (cap, height, scrolls) = in_popup(&alerts);
                 assert_close(cap, expected);
+                assert!(whole_height(&alerts) > cap + 0.5);
                 assert_close(height, cap);
                 assert!(scrolls, "the page with alert cards does not scroll");
+
+                assert_eq!(LONG_PLACE.chars().count(), 62);
+                let mut long = denver.clone();
+                long.header.place = LONG_PLACE.to_owned();
+                let (cap, height, scrolls) = in_popup(&long);
+                assert_close(cap, in_popup(&denver).0);
+                let whole = whole_height(&long);
+                assert!(
+                    whole > whole_height(&denver) + 0.5,
+                    "the name does not wrap"
+                );
+                assert_eq!(scrolls, whole > cap + 0.5, "{whole} px under {cap} px");
+                assert!(height <= cap + 0.5, "{height} over {cap}");
             },
+        );
+    }
+}
+
+// In each family of the tests, the glyphs of every text of the forecast
+// page stay inside the box of their own lines and no two texts cover the
+// same pixels: on the pages of Denver, of Denver later with the warning
+// line under the place, and of London, each with its menu; on the Denver
+// page with Friday pressed and its text under the days, with an hour
+// selected and its text under the hours, with five alert cards, and with
+// a place name of 62 characters wrapped on its place line.
+#[test]
+fn no_text_of_a_forecast_page_is_drawn_over_another_in_either_family() {
+    use crate::applet::tests::assert_no_text_over_another;
+
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "applet::hours_tests::no_text_of_a_forecast_page_is_drawn_over_another_in_either_family",
+            || {
+                let denver = page_of_case("denver-fahrenheit");
+                let friday = denver
+                    .daily
+                    .iter()
+                    .find(|day| day.day == "Fri")
+                    .expect("the Denver forecast has a Friday")
+                    .date;
+                let pressed = page_of_case_with(
+                    "denver-fahrenheit",
+                    popup::Expansions {
+                        pressed: Some(friday),
+                        ..popup::Expansions::default()
+                    },
+                );
+                assert!(pressed.daily_text.is_some(), "Friday has no text");
+                let selected = page_of_case_with(
+                    "denver-fahrenheit",
+                    popup::Expansions {
+                        hour: Some(denver.hourly[1].start),
+                        ..popup::Expansions::default()
+                    },
+                );
+                assert!(selected.hour_text.is_some(), "the hour has no text");
+                let model = crate::provider::sample_model();
+                let alerts = page_with_alerts(Some(&model));
+                assert!(!alerts.alerts.cards.is_empty());
+                let mut long = denver.clone();
+                long.header.place = LONG_PLACE.to_owned();
+                let pages = [
+                    ("denver", denver.clone()),
+                    ("later", page_of_case("denver-later-fahrenheit")),
+                    ("london", page_of_case("london-fahrenheit")),
+                    ("Friday", pressed),
+                    ("hour", selected),
+                    ("alerts", alerts),
+                    ("long name", long),
+                ];
+                for (name, shown) in pages {
+                    let shown = with_menu(&shown);
+                    let width = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
+                    // The process of the family prints its output when
+                    // the check fails, so this names the page that failed.
+                    println!("the page {name}");
+                    assert_no_text_over_another(forecast::tests::forecast_page(shown), width);
+                }
+            },
+        );
+    }
+}
+
+// The recorded Denver page drawn whole is taller in the second family
+// than in the test font, since its lines at 14 and 15 px are taller there:
+// in each family every text of the page at those sizes is as tall as a
+// whole number of lines, each the larger of 21 px and the own line of the
+// faces that draw it alone. Each height is measured in a process of its
+// own family, and the two are compared here.
+#[test]
+fn the_denver_page_is_taller_in_the_family_with_taller_lines() {
+    use super::font_tests::{drawn, own_line};
+
+    const TEST: &str =
+        "applet::hours_tests::the_denver_page_is_taller_in_the_family_with_taller_lines";
+    let height = || {
+        // The page without its menu, whose labels stand on a line of their
+        // own.
+        let mut shown = page_of_case("denver-fahrenheit");
+        shown.menu = false;
+        let width = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
+        let page = forecast::tests::forecast_page(shown.clone());
+        let mut checked = 0;
+        for text in texts_in(page, width) {
+            let size = text.size as u16;
+            if !(14..=15).contains(&size) || text.content.is_empty() || text.needs.height == 0.0 {
+                continue;
+            }
+            let alone = widget::text(text.content.clone())
+                .size(size)
+                .font(text.font);
+            let line = own_line(&drawn(alone.into()).1, size).max(21.0);
+            let lines = (text.needs.height / line).round();
+            assert!(lines >= 1.0, "{:?} under {line} px", text.content);
+            assert_close(text.needs.height, lines * line);
+            checked += 1;
+        }
+        assert!(checked > 10, "{checked} texts at 14 and 15 px");
+        whole_height(&shown)
+    };
+    let test_font = measured_in(&FAMILIES[0], TEST, height);
+    let taller = measured_in(&FAMILIES[1], TEST, height);
+    if let (Some(test_font), Some(taller)) = (test_font, taller) {
+        assert!(
+            taller > test_font + 0.5,
+            "{taller} px against {test_font} px"
         );
     }
 }

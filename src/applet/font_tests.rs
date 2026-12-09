@@ -85,9 +85,48 @@ pub(super) fn in_family(family: &Family, test: &str, check: impl FnOnce()) {
     }
 }
 
+/// The mark before a length that [`measured_in`] prints for the process
+/// that started it. The test harness prints the test's name on the same
+/// line, so the mark is looked for anywhere in a line.
+const MEASURE_MARK: &str = "sundog measure: ";
+
+/// Gives the length that `measure` finds with the theme's font set to
+/// `family`, for a test at the path `test` in the crate that compares a
+/// length between the families.
+///
+/// As in [`in_family`], `measure` runs in a new process of the test
+/// binary, which prints the length for this one to read. That process
+/// gets `None`, so that the comparison is made once, in the process that
+/// holds the lengths of both families.
+pub(super) fn measured_in(
+    family: &Family,
+    test: &str,
+    measure: impl FnOnce() -> f32,
+) -> Option<f32> {
+    match std::env::var(FAMILY_VAR) {
+        Ok(chosen) if chosen == family.name => {
+            set_theme_font(family);
+            println!("{MEASURE_MARK}{}", measure());
+            None
+        }
+        Ok(_) => None,
+        Err(_) => match run_alone(family, test) {
+            Ok(output) => {
+                let line = output
+                    .lines()
+                    .find_map(|line| line.split_once(MEASURE_MARK).map(|(_, length)| length))
+                    .unwrap_or_else(|| panic!("{test} printed no length:\n{output}"));
+                Some(line.trim().parse().expect("the length is a number"))
+            }
+            Err(output) => panic!("{test} fails in {}:\n{output}", family.name),
+        },
+    }
+}
+
 /// Runs the test `test` of [`in_family`] alone in a new process of the
-/// test binary, in `family`, and gives its output when it does not pass.
-fn run_alone(family: &Family, test: &str) -> Result<(), String> {
+/// test binary, in `family`, and gives its output, as an error when it
+/// does not pass.
+fn run_alone(family: &Family, test: &str) -> Result<String, String> {
     let path = if test.contains("::") {
         test.to_owned()
     } else {
@@ -105,7 +144,7 @@ fn run_alone(family: &Family, test: &str) -> Result<(), String> {
         String::from_utf8_lossy(&output.stderr)
     );
     if output.status.success() && text.contains("1 passed") {
-        Ok(())
+        Ok(text)
     } else {
         Err(text)
     }
