@@ -6,8 +6,10 @@
 # frame, for a panel icon that the binary does not hold, with no place and
 # with a forecast on disk, with a forecast on disk for an applet that does
 # not show it, that does not show the saved alert, that shows the saved
-# alert as read before any popup opened, or that leaves it unread once the
-# popup is open, for an applet that ignores the start option
+# alert as read before any popup opened, that leaves it unread once the
+# popup is open, or whose popup logs no body, and it passes when the read of
+# the saved alert ends before the popup opens; it fails for an applet that
+# ignores the start option
 # that opens the popup, for one that exits after the popup opened, for one
 # that opens the settings page when asked for the About page, for one
 # that exits after the About page opened, for one whose popup does not
@@ -216,16 +218,42 @@ elif ! grep -q '^sway-check: run from-disk-alert: the applet did not show the bl
 	fail "the check fails for an applet that marks the saved alert as read at start, but not for that reason"
 fi
 
-# The real applet whose log shows the saved alert's mark still blinking after
-# SUNDOG_OPEN opened the popup looks like an applet whose popup leaves the
-# alert unread. The runs before it still pass, and the check fails in the
-# run that opens the popup on the saved alert.
+# The end of the read of the saved answers and the open of the popup come in
+# no fixed order, so the real applet logs either the mark steady at start, or
+# the mark blinking at start and then steady at the open. The wrappers below
+# give the run that opens the popup one fixed log whatever the order was.
+
+# The real applet whose log in the run that opens the popup shows the read
+# ending first: the mark blinks at start, and the open then logs it steady.
+# The check passes, since a line with blink before the steady one is no
+# failure.
+read_first='[ -n "${SUNDOG_OPEN:-}" ] || exec "$0"
+exec "$0" > >(sed -u "s/^\(.*\)at start the panel shows the alert mark: \(.*\), steady\$/\1at start the panel shows the alert mark: \2, blink\n\1the open of the popup changes the alert mark: \2, steady/") 2>&1'
+if ! "$check" --from-disk bash -c "$read_first" "$applet" >/dev/null; then
+	fail "the check fails for an applet whose read of the saved alert ends before the popup opens"
+fi
+
+# The real applet whose log shows the saved alert's mark only at start, still
+# blinking, after SUNDOG_OPEN opened the popup looks like an applet whose
+# popup leaves the alert unread. The runs before it still pass, and the
+# check fails in the run that opens the popup on the saved alert.
 unread_after_open='[ -n "${SUNDOG_OPEN:-}" ] || exec "$0"
-exec "$0" > >(sed -u "s/\(at start the panel shows the alert mark: .*\), steady\$/\1, blink/") 2>&1'
+exec "$0" > >(sed -u -e "/the open of the popup changes the alert mark: /d" -e "s/\(at start the panel shows the alert mark: .*\), steady\$/\1, blink/") 2>&1'
 if reason=$("${broken_settle[@]}" "$check" --from-disk bash -c "$unread_after_open" "$applet" 2>&1 >/dev/null); then
 	fail "the check passes for an applet whose open popup leaves the saved alert unread"
 elif ! grep -q '^sway-check: run from-disk-popup: the applet did not show the alert mark steady' <<<"$reason"; then
 	fail "the check fails for an applet whose open popup leaves the saved alert unread, but not for that reason"
+fi
+
+# The real applet whose log in the run that opens the popup has no line of
+# the popup's body looks like an applet whose popup does not show the saved
+# alert. The check fails in that run, for that reason.
+no_body='[ -n "${SUNDOG_OPEN:-}" ] || exec "$0"
+exec "$0" > >(sed -u "/popup body: /d") 2>&1'
+if reason=$("${broken_settle[@]}" "$check" --from-disk bash -c "$no_body" "$applet" 2>&1 >/dev/null); then
+	fail "the check passes for an applet whose popup logs no body"
+elif ! grep -q '^sway-check: run from-disk-popup: the popup did not show the saved alert first in its body' <<<"$reason"; then
+	fail "the check fails for an applet whose popup logs no body, but not for that reason"
 fi
 
 # With --own-home the applet's HOME is an empty folder beside its cache

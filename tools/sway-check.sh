@@ -10,7 +10,7 @@
 # the way the edges run below reads the applet's log, and exits 1 with the
 # reason when the log holds a resize request or a resize shape, else 0. The
 # test of the check feeds it lines in each form of the Wayland library's log,
-# which a real applet with a working border never writes.
+# which an applet with no resize border never writes.
 #
 # The command starts the applet; it is the debug binary of Cargo's target
 # folder by default (CARGO_TARGET_DIR, else target/). Every
@@ -478,8 +478,13 @@ for n in nodes(json.load(sys.stdin)):
 			return 0
 		fi
 		# Opening the popup marks the alert as read, as a press of the
-		# panel button would, so the mark no longer blinks.
-		if ! grep -q 'at start the panel shows the alert mark: severe, #E5484D, steady$' "$log"; then
+		# panel button would, so the mark no longer blinks. The end of the
+		# read of the saved answers and the open of the popup come in no
+		# fixed order. When the open comes first, the line at start already
+		# says steady; when the read ends first, that line says blink and
+		# the open then logs the mark again, steady. Either line passes, and
+		# an earlier line with blink is no failure.
+		if ! grep -qE '(at start the panel shows|the open of the popup changes) the alert mark: severe, #E5484D, steady$' "$log"; then
 			lacking="the applet did not show the alert mark steady once the popup was open"
 			return 0
 		fi
