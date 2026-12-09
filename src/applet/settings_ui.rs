@@ -171,7 +171,13 @@ const BACK_PADDING: f32 = 5.0;
 pub(super) fn top_row_height(title: &str) -> f32 {
     let back = line_for(popup::BACK, BACK_TEXT, cosmic::font::default()) + 2.0 * BACK_PADDING;
     let title = line_for(title, TITLE_SIZE, cosmic::font::bold());
-    TOP_ROW.max(back).max(title)
+    top_row_for(back.max(title))
+}
+
+/// The height of a top row whose tallest part is `content` tall: 40 px,
+/// or that part's height when it is taller.
+pub(super) fn top_row_for(content: f32) -> f32 {
+    TOP_ROW.max(content)
 }
 
 /// The frame of the settings and the About page: a top row with the way

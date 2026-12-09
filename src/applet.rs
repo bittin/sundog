@@ -1218,10 +1218,13 @@ impl cosmic::Application for Sundog {
             && let Some(page) = &open.forecast
         {
             let mut moves = vec![task];
+            // Measured only for a scroll of the strip, since it lays out
+            // every text that a column can show.
+            let column = || forecast::hour_column_width(page);
             for scroll in scrolls {
                 moves.extend(scroll.strip.map(|strip| match strip {
-                    StripScroll::ToDay => forecast::scroll_hours_to(page.hours_open_at),
-                    StripScroll::ToLeftEnd => forecast::scroll_hours_to(0),
+                    StripScroll::ToDay => forecast::scroll_hours_to(page.hours_open_at, column()),
+                    StripScroll::ToLeftEnd => forecast::scroll_hours_to(0, column()),
                 }));
                 moves.extend(scroll.body.map(|body| match body {
                     BodyScroll::TextIntoView => body_scroll::bring_text_into_view(),
@@ -2274,9 +2277,7 @@ impl Sundog {
         match page {
             Page::Forecast => {
                 let open = self.popup.opening();
-                let forecast = open
-                    .and_then(|open| open.forecast.clone())
-                    .unwrap_or_else(|| self.forecast_view());
+                let forecast = self.shown_forecast();
                 let note = open.map_or(MarkNote::START, |open| open.note);
                 let hours_offset = open.map_or(0.0, |open| open.hours_offset);
                 forecast::forecast_page_with(forecast, note, hours_offset)
@@ -2286,11 +2287,22 @@ impl Sundog {
         }
     }
 
-    /// The popup with its frame, sized to its content.
+    /// The forecast page as the open popup shows it, or as it would open.
+    fn shown_forecast(&self) -> ForecastView {
+        self.popup
+            .opening()
+            .and_then(|open| open.forecast.clone())
+            .unwrap_or_else(|| self.forecast_view())
+    }
+
+    /// The popup with its frame, sized to its content. Every page takes the
+    /// width that the forecast page needs in the theme's font, so that the
+    /// popup does not change its width when the user goes to another page.
     fn popup_view(&self, page: Page) -> Element<'_, Message> {
+        let width = forecast::popup_width(&self.shown_forecast());
         let frame = widget::container(self.popup_content(page))
             .padding(POPUP_PADDING)
-            .width(Length::Fixed(applet_window::POPUP_WIDTH))
+            .width(Length::Fixed(width))
             .class(theme::Container::custom(applet_window::popup_frame));
         autosize::autosize(frame, POPUP_AUTOSIZE_ID.clone())
             .limits(applet_window::forecast_popup_limits())
@@ -3233,7 +3245,8 @@ mod tests {
     // to its right, 4 px off it, against the rectangle that the press gave,
     // with the grab; opened by the start option once the panel window is
     // shown, it takes no grab and is placed against the whole window. It is
-    // 480 px wide and at most 816 px tall, and the compositor's close of its
+    // at least 480 px wide, with no most width, since a wider font widens
+    // it, and at most 816 px tall, and the compositor's close of its
     // surface leaves it closed.
     #[test]
     fn the_popup_opens_away_from_the_panel_with_the_right_size() {
@@ -3265,7 +3278,7 @@ mod tests {
                 (2, 0, 60, 36)
             );
             assert_eq!(positioner.size_limits.min().width, 480.0);
-            assert_eq!(positioner.size_limits.max().width, 480.0);
+            assert_eq!(positioner.size_limits.max().width, f32::INFINITY);
             assert_eq!(positioner.size_limits.max().height, 816.0);
             close_surface(&mut applet, open.id);
             assert_eq!(applet.popup.surface(), None);

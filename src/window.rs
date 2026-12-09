@@ -235,10 +235,11 @@ pub fn popup_settings(
     }
 }
 
-/// The width of the forecast popup, in logical pixels. The row of the five
-/// days is its narrowest part: at this width each day's column has room
-/// for a 3-digit high and low with space to spare, where a narrower popup
-/// let the values of two days touch.
+/// The least width of the forecast popup, in logical pixels. The row of
+/// the five days is its narrowest part: at this width each day's column
+/// has room for a 3-digit high and low with space to spare in the default
+/// font, where a narrower popup let the values of two days touch. A font
+/// that draws that row or the menu wider widens the popup past it.
 pub const POPUP_WIDTH: f32 = 480.0;
 
 /// The most height the forecast popup takes; past it, its body scrolls.
@@ -252,14 +253,24 @@ pub const POPUP_WIDTH: f32 = 480.0;
 /// popup never grows down off the screen.
 pub const POPUP_MAX_HEIGHT: f32 = 816.0;
 
-/// The size limits of the forecast popup: a fixed width, and a height that
-/// follows its content up to the most it may take.
+/// The most height the forecast popup takes when its forecast page,
+/// measured in the theme's font, is `forecast_page` tall: 816 px, or the
+/// page's height when a font with taller lines makes it taller, so that
+/// the forecast page never scrolls in a font that only draws it taller.
+/// With no measured page it is 816 px.
+pub fn popup_cap(forecast_page: Option<f32>) -> f32 {
+    forecast_page.map_or(POPUP_MAX_HEIGHT, |page| page.max(POPUP_MAX_HEIGHT))
+}
+
+/// The size limits of the forecast popup: at least its least width, which
+/// the view widens when its texts need it, and a height that follows its
+/// content up to the most it may take. The popup opens before any page
+/// is measured, so its height stops at the cap of no measured page.
 pub fn forecast_popup_limits() -> Limits {
     Limits::NONE
         .min_width(POPUP_WIDTH)
-        .max_width(POPUP_WIDTH)
         .min_height(1.0)
-        .max_height(POPUP_MAX_HEIGHT)
+        .max_height(popup_cap(None))
 }
 
 /// The settings of the forecast popup, placed against `button` like every

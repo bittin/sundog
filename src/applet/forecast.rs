@@ -34,7 +34,7 @@ use crate::popup::{
     self, Bar, CurrentView, DailyText, DayView, ForecastView, Header, HourView, Page, Tile,
     Unsupported,
 };
-use crate::window::POPUP_MAX_HEIGHT;
+use crate::window::{POPUP_MAX_HEIGHT, POPUP_WIDTH};
 
 /// The padding of the header, above and below, and at the sides. The sides
 /// match a card's padding, so that the header's text starts where the text
@@ -107,10 +107,11 @@ pub(super) const NOTE_SIZE: u16 = 14;
 /// The width of the line along the left edge of the first hour of a day,
 /// a mark like a border and not a room between items.
 pub(super) const DAY_MARK_LINE: f32 = 1.0;
-/// One column of the strip: its width, the room between two columns, and
-/// the sizes of its time, icon and temperature. The width is a size, not a
-/// step of the spacing scale: it holds the widest time, `12 PM`, with 8 px
-/// at each side, and the icon with 12 px at each side.
+/// One column of the strip: its least width, the room between two columns,
+/// and the sizes of its time, icon and temperature. The least width is a
+/// size, not a step of the spacing scale: it holds the icon with 12 px at
+/// each side. A column is wider when a text it can show, in the font that
+/// draws it, needs more room than that with 8 px at each side.
 pub(super) const HOUR_COLUMN: f32 = 52.0;
 pub(super) const HOUR_GAP: f32 = SPACE_XXS;
 pub(super) const HOUR_TIME_SIZE: u16 = 12;
@@ -201,8 +202,10 @@ pub(super) const MENU_LINE: f32 = 20.0;
 pub(super) const MENU_GLYPH: u16 = 16;
 /// The room between a menu button's glyph and its label.
 pub(super) const MENU_GLYPH_GAP: f32 = SPACE_XXS;
-/// The height of the top row of the settings and the About page.
+/// The least height of the top row of the settings and the About page.
 pub(super) const TOP_ROW: f32 = 40.0;
+/// The number of columns in the row of the days.
+pub(super) const ROW_DAYS: usize = 5;
 
 /// One part of the forecast page's body, in the order they are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -562,11 +565,56 @@ pub(super) fn line_for(text: &str, size: u16, font: cosmic::font::Font) -> f32 {
 /// space stands in for it, which gives the line of the font's own face, as
 /// a text of plain words has.
 pub(super) fn tallest_own_line(text: &str, size: f32, font: cosmic::font::Font) -> f32 {
+    let text = if text.is_empty() { " " } else { text };
+    laid_out(text, size, font, |buffer, fonts| {
+        let mut faces = Vec::new();
+        for run in buffer.layout_runs() {
+            for glyph in run.glyphs {
+                if !faces.contains(&(glyph.font_id, glyph.font_weight)) {
+                    faces.push((glyph.font_id, glyph.font_weight));
+                }
+            }
+        }
+        faces
+            .into_iter()
+            .filter_map(|(id, weight)| fonts.get_font(id, weight))
+            .map(|face| {
+                let metrics = face.metrics();
+                let height = metrics.ascent - metrics.descent + metrics.leading;
+                height / f32::from(metrics.units_per_em) * size
+            })
+            .fold(0.0, f32::max)
+    })
+}
+
+/// The width of `text` at `size` in `font`, a weight of the theme's font,
+/// with no wrap: the widest of its lines as the font system lays them out
+/// with the faces that draw its glyphs, as the toolkit measures a text.
+pub(super) fn text_width(text: &str, size: u16, font: cosmic::font::Font) -> f32 {
+    laid_out(text, f32::from(size), font, |buffer, _| {
+        buffer
+            .layout_runs()
+            .map(|run| run.line_w)
+            .fold(0.0, f32::max)
+    })
+}
+
+/// Lays out `text` at `size` in `font` on lines of no width limit, with the
+/// shaping that the toolkit gives a text, and gives the laid-out buffer and
+/// the font system to `read`.
+fn laid_out<T>(
+    text: &str,
+    size: f32,
+    font: cosmic::font::Font,
+    read: impl FnOnce(
+        &cosmic::iced::advanced::graphics::text::cosmic_text::Buffer,
+        &mut cosmic::iced::advanced::graphics::text::cosmic_text::FontSystem,
+    ) -> T,
+) -> T {
     use cosmic::iced::advanced::graphics::text::{
         cosmic_text, font_system, to_attributes, to_shaping,
     };
 
-    let text = if text.is_empty() { " " } else { text };
     let mut system = font_system().write().expect("the font system is usable");
     let fonts = system.raw();
     let mut buffer = cosmic_text::Buffer::new(fonts, cosmic_text::Metrics::new(size, size));
@@ -578,23 +626,100 @@ pub(super) fn tallest_own_line(text: &str, size: f32, font: cosmic::font::Font) 
         None,
     );
     buffer.shape_until_scroll(fonts, false);
-    let mut faces = Vec::new();
-    for run in buffer.layout_runs() {
-        for glyph in run.glyphs {
-            if !faces.contains(&(glyph.font_id, glyph.font_weight)) {
-                faces.push((glyph.font_id, glyph.font_weight));
-            }
-        }
-    }
-    faces
+    read(&buffer, fonts)
+}
+
+/// The widest of `texts`, each at its size in its weight of the theme's
+/// font; 0 for no text.
+fn widest<'a>(texts: impl IntoIterator<Item = (&'a str, u16, cosmic::font::Font)>) -> f32 {
+    texts
         .into_iter()
-        .filter_map(|(id, weight)| fonts.get_font(id, weight))
-        .map(|face| {
-            let metrics = face.metrics();
-            let height = metrics.ascent - metrics.descent + metrics.leading;
-            height / f32::from(metrics.units_per_em) * size
-        })
+        .map(|(text, size, font)| text_width(text, size, font))
         .fold(0.0, f32::max)
+}
+
+/// The width of the popup for a column of the row of the days that needs
+/// `day_column` and a menu button that needs `menu_button`: 480 px, or
+/// more when either row would not fit in it.
+///
+/// Neither row can wrap: the five days stand side by side in columns of
+/// one width inside the card and the page, and the two menu buttons, of
+/// one width too, inside the page. A font that draws these texts wider
+/// than the default font therefore widens the popup instead of making the
+/// texts of two days touch or cutting a label.
+pub(super) fn popup_width_for(day_column: f32, menu_button: f32) -> f32 {
+    let columns = ROW_DAYS as f32;
+    let days =
+        columns * day_column + (columns - 1.0) * DAY_GAP + 2.0 * CARD_PADDING + 2.0 * POPUP_PADDING;
+    let menu = 2.0 * menu_button + MENU_GAP + 2.0 * POPUP_PADDING;
+    POPUP_WIDTH.max(days).max(menu)
+}
+
+/// The width of an hour column whose widest text is `widest` wide: that
+/// text with 8 px at each side, and never less than `HOUR_COLUMN`.
+pub(super) fn hour_column_for(widest: f32) -> f32 {
+    (widest + 2.0 * SPACE_XXS).max(HOUR_COLUMN)
+}
+
+/// The width of the popup for the forecast page `shown`, measured in the
+/// theme's font: the widest text of a day's column, and the widest menu
+/// button with its glyph and its padding from the theme in use. The other
+/// pages take the same width, so that the popup keeps its width from page
+/// to page.
+pub(super) fn popup_width(shown: &ForecastView) -> f32 {
+    let bold = cosmic::font::bold();
+    let day_column = shown
+        .daily
+        .iter()
+        .map(|day| {
+            let high_low = text_width(&day.high, HIGH_SIZE, bold)
+                + HIGH_LOW_GAP
+                + text_width(&day.low, LOW_SIZE, cosmic::font::default());
+            let chance = day.precipitation.as_deref().unwrap_or_default();
+            widest([
+                (day.day.as_str(), DAY_NAME_SIZE, bold),
+                (chance, CHANCE_SIZE, cosmic::font::semibold()),
+            ])
+            .max(high_low)
+        })
+        .fold(0.0, f32::max);
+    let side = f32::from(cosmic::theme::spacing().space_s);
+    let label = widest(
+        popup::MENU
+            .iter()
+            .map(|(label, _, _)| (*label, MENU_TEXT, cosmic::font::default())),
+    );
+    let menu_button = f32::from(MENU_GLYPH) + MENU_GLYPH_GAP + label + 2.0 * side;
+    popup_width_for(day_column, menu_button)
+}
+
+/// The width of every hour column of the strip of `shown`, measured in
+/// the theme's font: the widest of each time, `Now` and weekday that a
+/// column can show on the page's clock, in the regular weight and in the
+/// bold of a marked column, and of the temperatures and chances of every
+/// column of the strip, scrolled into view or not. So the width changes
+/// with the forecast or the clock, and never with a scroll of the strip.
+pub(super) fn hour_column_width(shown: &ForecastView) -> f32 {
+    let times = popup::strip_times(shown.clock);
+    let time_texts = times.iter().flat_map(|time| {
+        [cosmic::font::default(), cosmic::font::bold()]
+            .map(|font| (time.as_str(), HOUR_TIME_SIZE, font))
+    });
+    let column_texts = shown.hourly.iter().flat_map(|hour| {
+        [
+            (
+                hour.temperature.as_str(),
+                HOUR_TEMPERATURE_SIZE,
+                cosmic::font::bold(),
+            ),
+            (
+                hour.precipitation.as_deref().unwrap_or_default(),
+                CHANCE_SIZE,
+                cosmic::font::semibold(),
+            ),
+        ]
+    });
+    hour_column_for(widest(time_texts.chain(column_texts)))
 }
 
 /// The line of the menu button label `label`: libcosmic's 20 px line of a
@@ -738,9 +863,10 @@ pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
     let hours: Element<'static, Message> = match shown.hourly_note {
         Some(note) => muted_line(note, NOTE_SIZE),
         None => {
+            let width = hour_column_width(shown);
             let mut row = widget::row::with_capacity(shown.hourly.len()).spacing(HOUR_GAP);
             for hour in &shown.hourly {
-                row = row.push(hour_button(hour));
+                row = row.push(hour_button(hour, width));
             }
             // The bar gets a row of its own under the columns, as the body's
             // bar gets a strip of its own at its side. libcosmic draws the
@@ -785,7 +911,7 @@ pub(super) static HOURS_CARD: LazyLock<widget::Id> =
 /// at its place in the tree.
 fn hours_with_text(shown: &ForecastView, hours_offset: f32) -> Element<'static, Message> {
     let text: Element<'static, Message> = match &shown.hour_text {
-        Some(hour_text) => hour_text_part(hour_text, hours_offset),
+        Some(hour_text) => hour_text_part(hour_text, hours_offset, hour_column_width(shown)),
         None => widget::space::vertical().height(0).into(),
     };
     widget::column::with_capacity(2)
@@ -820,8 +946,13 @@ pub(super) fn hour_point_reach() -> f32 {
 /// The point is drawn in a band over the card's top edge, as wide as the
 /// strip's view and right above it, so that the band's left edge is the
 /// strip's and the column's middle within the view is the point's place in
-/// the band. `hours_offset` is how far the strip stands scrolled.
-pub(super) fn hour_text_part(hour_text: &HourText, hours_offset: f32) -> Element<'static, Message> {
+/// the band. `hours_offset` is how far the strip stands scrolled, and
+/// `column` is the width of a column of the strip.
+pub(super) fn hour_text_part(
+    hour_text: &HourText,
+    hours_offset: f32,
+    column: f32,
+) -> Element<'static, Message> {
     let lines = widget::column::with_capacity(3)
         .push(text_in(
             hour_text.title.clone(),
@@ -840,6 +971,7 @@ pub(super) fn hour_text_part(hour_text: &HourText, hours_offset: f32) -> Element
     let point = HourPoint {
         under: hour_text.under,
         offset: hours_offset,
+        column,
     };
     let band = widget::container(
         cosmic::iced::widget::canvas(point)
@@ -866,11 +998,13 @@ pub(super) fn hour_text_part(hour_text: &HourText, hours_offset: f32) -> Element
 /// The point of the selected hour's card: a square turned by 45° in the
 /// card's colour, with no line, its centre on the card's top edge under
 /// the middle of the column `under` as the strip stands scrolled by
-/// `offset`. It is drawn on a canvas because a container cannot be turned.
+/// `offset`, each column `column` wide. It is drawn on a canvas because a
+/// container cannot be turned.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct HourPoint {
     pub(super) under: usize,
     pub(super) offset: f32,
+    pub(super) column: f32,
 }
 
 impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer> for HourPoint {
@@ -887,7 +1021,7 @@ impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer
         use cosmic::iced::Point;
         use cosmic::iced::widget::canvas::{Frame, Path};
 
-        let Some(x) = hour_point_x(self.under, self.offset, bounds.width) else {
+        let Some(x) = hour_point_x(self.under, self.offset, self.column, bounds.width) else {
             return Vec::new();
         };
         let mut frame = Frame::new(renderer, bounds.size());
@@ -905,13 +1039,13 @@ impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer
 }
 
 /// Where the point's centre stands across the strip's view, `view` wide,
-/// for the column `under` with the strip scrolled by `offset`: the
-/// column's middle, or none while that middle is not inside the view with
-/// room to spare at each end. A point at a column scrolled out of view
-/// would point past the end of the card at nothing.
-pub(super) fn hour_point_x(under: usize, offset: f32, view: f32) -> Option<f32> {
+/// for the column `under` with the strip scrolled by `offset` and each
+/// column `column` wide: the column's middle, or none while that middle is
+/// not inside the view with room to spare at each end. A point at a column
+/// scrolled out of view would point past the end of the card at nothing.
+pub(super) fn hour_point_x(under: usize, offset: f32, column: f32, view: f32) -> Option<f32> {
     // Every column has the same width and gap, as `scroll_hours_to` uses.
-    let middle = under as f32 * (HOUR_COLUMN + HOUR_GAP) + HOUR_COLUMN / 2.0 - offset;
+    let middle = under as f32 * (column + HOUR_GAP) + column / 2.0 - offset;
     (middle > HOUR_POINT_ROOM && middle < view - HOUR_POINT_ROOM).then_some(middle)
 }
 
@@ -920,13 +1054,14 @@ pub(super) static HOURS_STRIP: LazyLock<widget::Id> =
     LazyLock::new(|| widget::Id::new("sundog-hours-strip"));
 
 /// The task that scrolls the strip of the hours so that the column at
-/// `index` is at its left end, the strip's left end for 0. Only the strip
-/// moves: the body of the page keeps its own scroll position.
-pub(super) fn scroll_hours_to<T>(index: usize) -> cosmic::iced::Task<T> {
+/// `index` is at its left end, the strip's left end for 0, when each
+/// column is `column` wide. Only the strip moves: the body of the page
+/// keeps its own scroll position.
+pub(super) fn scroll_hours_to<T>(index: usize, column: f32) -> cosmic::iced::Task<T> {
     // Every column has the same width and gap, so the column's left edge
     // is a multiple of the two; the scrollable stops at its right end when
     // the day has fewer columns after it than the strip shows.
-    let x = index as f32 * (HOUR_COLUMN + HOUR_GAP);
+    let x = index as f32 * (column + HOUR_GAP);
     scrollable::scroll_to(
         HOURS_STRIP.clone(),
         scrollable::AbsoluteOffset {
@@ -1230,7 +1365,8 @@ fn back_to_now() -> Element<'static, Message> {
 /// One column of the strip as a button of the class that `buttons` names
 /// for it, which a press of the pointer, or Enter or Space while it has the
 /// keyboard focus, sends for the column's hour. The button adds no padding,
-/// so the whole column takes the press and the strip keeps its size.
+/// so the whole column takes the press and the strip keeps its size. The
+/// button is `width` wide, the width of every column of the strip.
 ///
 /// The whole column also carries a tooltip with the hour's short forecast,
 /// with the delay, gap and style of a day's tooltip. It stands above the
@@ -1238,11 +1374,12 @@ fn back_to_now() -> Element<'static, Message> {
 /// under the hours card while the pointer still rests on the column, and a
 /// tooltip under the column would cover that text. The tooltip takes no
 /// focus and lets the press through to the button.
-pub(super) fn hour_button(hour: &HourView) -> Element<'static, Message> {
+pub(super) fn hour_button(hour: &HourView, width: f32) -> Element<'static, Message> {
     widget::tooltip(
         buttons::space_presses(
             widget::button::custom(hour_column(hour))
                 .padding(0)
+                .width(Length::Fixed(width))
                 .class(buttons::HOUR.style())
                 .on_press(Message::HourPressed(hour.start)),
         ),
@@ -1300,7 +1437,7 @@ pub(super) fn hour_column(hour: &HourView) -> Element<'static, Message> {
             cosmic::font::bold(),
         )))
         .align_x(Alignment::Center)
-        .width(Length::Fixed(HOUR_COLUMN));
+        .width(Length::Fill);
     // An hour with no chance still gets the line, empty, so that every
     // column has one height: a day whose hours have no chance then keeps
     // the hours card as tall as any other, and the row of the days under
@@ -2080,7 +2217,7 @@ pub(super) mod tests {
         let column = || -> Element<'static, Message> {
             widget::column![
                 widget::Space::new().height(Length::Fixed(above)),
-                hour_button(&hour),
+                hour_button(&hour, HOUR_COLUMN),
             ]
             .into()
         };

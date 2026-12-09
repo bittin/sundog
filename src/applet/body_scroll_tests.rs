@@ -388,14 +388,14 @@ fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
     let mut popup = Popup::new(open_applet(), room_at_cap());
     let friday = popup.day(3);
     popup.send(Message::DayPressed(friday));
-    let open_at = page_of(&popup.applet).hours_open_at;
+    let page = page_of(&popup.applet);
+    let open_at = page.hours_open_at;
     assert!(open_at > 0);
     let pressed = popup.look();
     let strip = pressed.strip.unwrap();
-    assert_eq!(
-        strip,
-        open_at as f32 * (forecast::HOUR_COLUMN + forecast::HOUR_GAP)
-    );
+    // The strip stands at a whole pixel, and a measured column need not.
+    let expected = open_at as f32 * (forecast::hour_column_width(&page) + forecast::HOUR_GAP);
+    assert!((strip - expected).abs() <= 0.5, "{strip} {expected}");
     assert!(pressed.offset > 0.0);
 
     for other in [Page::Settings, Page::About] {

@@ -579,6 +579,24 @@ pub struct ForecastView {
     /// forecast page has it, so that a user with no place set, or whose
     /// forecast fails, can always reach the place to fix it.
     pub menu: bool,
+    /// The clock that the times of the strip are written on. An hour
+    /// column is as wide as the widest time that clock can show, so that
+    /// the columns keep one width whichever hours the strip holds. The
+    /// expected pages of the tests do not hold it.
+    #[serde(skip)]
+    pub clock: Clock,
+}
+
+/// Every text that the top line of a column of the strip can show on
+/// `clock`: the start of each hour of a day, `Now`, and each short weekday
+/// that marks the first hour of a day.
+pub fn strip_times(clock: Clock) -> Vec<String> {
+    let midnight = Date::from_days(0).start_at_offset(0);
+    let hours = (0..24).map(|hour| time_on(midnight.plus(hour * 3600), &TimeZone::UTC, clock));
+    hours
+        .chain(std::iter::once(NOW.to_owned()))
+        .chain(WEEKDAYS.iter().map(|day| (*day).to_owned()))
+        .collect()
 }
 
 /// One column of the strip of the hours ahead, its parts from top to
@@ -865,6 +883,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 pressed,
                 message: None,
                 menu: true,
+                clock: inputs.clock,
             }
         }
         // With no forecast there is no row of days, so no day is pressed.
@@ -885,6 +904,7 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             pressed: None,
             message: Some(no_forecast_message(inputs)),
             menu: true,
+            clock: inputs.clock,
         },
     }
 }

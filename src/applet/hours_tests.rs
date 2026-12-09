@@ -9,7 +9,7 @@
 use super::expansion_tests::{card_room, click, drag, middle_of, send, texts_at, words};
 use super::forecast::{
     BodyPart, CHANCE_COLOUR, DAY_MARK_LINE, HOUR_COLUMN, HOUR_GAP, body_line, body_parts,
-    conditions_card, hour_column, hours_card,
+    conditions_card, hour_column, hour_column_width, hours_card,
 };
 use super::tests::{
     CONTENT_WIDTH, colours_in, denver_page, layout_in, page_with_alerts, popup_layout,
@@ -255,7 +255,8 @@ fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
 // In the dark and the light theme, the column of the first hour of a new
 // day in the Denver forecast draws its weekday and its temperature in the
 // accent colour, the weekday bold, and a line of 1 px in the accent colour
-// down its whole left edge, inside the 52 px that every column has; a
+// down its whole left edge, inside the width that every column of the
+// strip has, measured from the texts a column can show; a
 // chance in such a column keeps its blue. A column that is not marked,
 // such as `Now`, has its texts in the text colour of the card it stands
 // on, though its button's class would paint them in the accent colour, its
@@ -271,7 +272,8 @@ fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
     assert!(!plain.day_start);
     assert_eq!(plain.time, popup::NOW);
 
-    let width = 1000.0;
+    let width = hour_column_width(&shown);
+    assert!(width >= HOUR_COLUMN, "{width}");
     for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
         let accent: Color = theme.cosmic().accent_color().into();
         let text = crate::applet::on_card(&theme);
@@ -285,7 +287,7 @@ fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
         ];
         assert_eq!(texts, expected);
         let node = layout_in(hour_column(&marked), width);
-        assert_eq!(node.bounds().width, HOUR_COLUMN);
+        assert_eq!(node.bounds().width, width);
         let lines = accent_fills(hour_column(&marked), width, &theme);
         let edge = Rectangle {
             x: 0.0,
@@ -300,10 +302,7 @@ fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
         assert_eq!(texts[0], (plain.time.clone(), text));
         assert_eq!(texts[1], (plain.temperature.clone(), text));
         assert!(accent_fills(hour_column(&plain), width, &theme).is_empty());
-        assert_eq!(
-            layout_in(hour_column(&plain), width).bounds().width,
-            HOUR_COLUMN
-        );
+        assert_eq!(layout_in(hour_column(&plain), width).bounds().width, width);
     }
 
     let weight = |hour: &HourView| texts_in(hour_column(hour), 1000.0)[0].font.weight;
@@ -327,9 +326,10 @@ fn strip_layout(shown: &ForecastView) -> (Size, Size, f32) {
 // the scrollable is 111 px tall, the columns 99 px, and the 12 px between
 // are the gap of 4 px and the bar's 8 px, so the bar never covers the
 // chance line at the bottom of the columns. The card is then 172 px tall.
-// The last 7 hours of a forecast fit the card, so that strip has no bar
-// and takes no room for one: the scrollable is as tall as its columns and
-// the card is 12 px shorter.
+// The last hours of a forecast that fit the card, as many as its columns
+// of the measured width leave room for, have no bar and take no room for
+// one: the scrollable is as tall as its columns and the card is 12 px
+// shorter.
 #[test]
 fn the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours() {
     let shown = page_of_case("denver-fahrenheit");
@@ -342,7 +342,9 @@ fn the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours() {
     assert_eq!(card, 172.0);
 
     let mut short = shown.clone();
-    short.hourly.truncate(7);
+    let room = CONTENT_WIDTH - 2.0 * forecast::CARD_PADDING;
+    let step = hour_column_width(&shown) + HOUR_GAP;
+    short.hourly.truncate(((room + HOUR_GAP) / step) as usize);
     let (strip, columns, card) = strip_layout(&short);
     assert!(columns.width <= CONTENT_WIDTH, "{columns:?}");
     assert_eq!(strip.height, columns.height);

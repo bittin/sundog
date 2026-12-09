@@ -544,7 +544,7 @@ fn a_press_on_a_day_scrolls_the_strip_of_the_hours() {
     assert!(body.y > 0.0, "the body did not scroll: {body:?}");
     assert_eq!(strip, Vector::ZERO);
 
-    let column = forecast::HOUR_COLUMN + forecast::HOUR_GAP;
+    let column = forecast::hour_column_width(&page_of(&applet)) + forecast::HOUR_GAP;
     let mut step = |applet: &mut Sundog, message: Message, ui| {
         let task = applet.update(message);
         let cache = UserInterface::into_cache(ui);
@@ -560,7 +560,9 @@ fn a_press_on_a_day_scrolls_the_strip_of_the_hours() {
     let (mut ui, strip, _) = step(&mut applet, Message::DayPressed(third), ui);
     let open_at = page_of(&applet).hours_open_at;
     assert!(open_at > 0);
-    assert_eq!(strip.x, open_at as f32 * column);
+    // The strip stands at a whole pixel, and a measured column need not.
+    let expected = open_at as f32 * column;
+    assert!((strip.x - expected).abs() <= 0.5, "{strip:?} {expected}");
 
     let renderer_of_hand = cosmic::Renderer::new(Font::default(), Pixels(14.0));
     let mut by_hand = operation::scrollable::scroll_to(
@@ -578,7 +580,8 @@ fn a_press_on_a_day_scrolls_the_strip_of_the_hours() {
     assert_eq!(page_of(&applet).pressed, Some(third));
 
     let (ui, strip, _) = step(&mut applet, Message::DayPressed(fourth), ui);
-    assert_eq!(strip.x, page_of(&applet).hours_open_at as f32 * column);
+    let expected = page_of(&applet).hours_open_at as f32 * column;
+    assert!((strip.x - expected).abs() <= 0.5, "{strip:?} {expected}");
     assert_ne!(strip.x, 100.0);
     let (ui, strip, _) = step(&mut applet, Message::BackToNow, ui);
     assert_eq!(strip, Vector::ZERO);
