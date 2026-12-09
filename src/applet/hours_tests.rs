@@ -329,35 +329,82 @@ fn strip_layout(shown: &ForecastView) -> (Size, Size, f32) {
     (strip.size(), columns.size(), card.size().height)
 }
 
-// The 24 hours of the recorded Denver forecast are wider than the card, so
-// the strip scrolls and its bar takes a row of its own under the columns:
-// the scrollable is 111 px tall, the columns 99 px, and the 12 px between
-// are the gap of 4 px and the bar's 8 px, so the bar never covers the
-// chance line at the bottom of the columns. The card is then 172 px tall.
-// The last hours of a forecast that fit the card, as many as its columns
-// of the measured width leave room for, have no bar and take no room for
-// one: the scrollable is as tall as its columns and the card is 12 px
-// shorter.
+/// The line that `text` stands on in the layout of the popup, measured
+/// apart from the view's own rule: the larger of 21 px and the own line of
+/// the faces that draw the text alone at its size and in its font. An
+/// empty text, such as the chance of an hour with none, draws no glyph and
+/// keeps the line of a space.
+fn measured_body_line(text: &crate::applet::alerts::tests::Drawn) -> f32 {
+    use super::font_tests::{drawn, own_line};
+    let size = text.size as u16;
+    assert!(size <= 15, "{} is not a body text", text.content);
+    let content = if text.content.is_empty() {
+        " ".to_owned()
+    } else {
+        text.content.clone()
+    };
+    let alone = widget::text(content).size(size).font(text.font);
+    own_line(&drawn(alone.into()).1, size).max(21.0)
+}
+
+// In each family of the tests, the 24 hours of the recorded Denver
+// forecast are wider than the card, so the strip scrolls and its bar takes
+// a row of its own under the columns. A column is its time, its
+// temperature and its chance, each on its measured line, with 4 px, the
+// icon of 28 px and 4 px between them; that is 99 px in the test font and
+// taller in the second family. The scrollable is 12 px taller than its
+// columns, the gap of 4 px and the bar's 8 px, so the bar never covers the
+// chance line at the bottom of the columns. The card is its padding of
+// 16 px at the top and the bottom, the measured line of its heading, 8 px
+// and the scrollable. The last hours of a forecast that fit the card, as
+// many as its columns of the measured width leave room for, have no bar
+// and take no room for one: the scrollable is as tall as its columns and
+// the card is 12 px shorter.
 #[test]
 fn the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours() {
-    let shown = page_of_case("denver-fahrenheit");
-    assert!(shown.hourly.len() >= 24, "{}", shown.hourly.len());
-    let (strip, columns, card) = strip_layout(&shown);
-    assert!(columns.width > CONTENT_WIDTH, "{columns:?}");
-    assert_eq!(columns.height, 99.0);
-    assert_eq!(strip.height, 111.0);
-    assert_eq!(strip.height - columns.height, forecast::SCROLLBAR_GAP + 8.0);
-    assert_eq!(card, 172.0);
+    for (index, family) in FAMILIES.iter().enumerate() {
+        in_family(
+            family,
+            "applet::hours_tests::the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours",
+            || {
+                let shown = page_of_case("denver-fahrenheit");
+                assert!(shown.hourly.len() >= 24, "{}", shown.hourly.len());
+                let hour = &shown.hourly[0];
+                let texts = texts_in(hour_column(hour), 1000.0);
+                let words: Vec<&str> = texts.iter().map(|text| text.content.as_str()).collect();
+                let chance = hour.precipitation.clone().unwrap_or_default();
+                assert_eq!(words[..3], [&hour.time, &hour.temperature, &chance]);
+                let lines: f32 = texts[..3].iter().map(measured_body_line).sum();
+                let column = lines + 4.0 + 28.0 + 4.0;
+                // The heading is drawn in capitals.
+                let card_texts = texts_in(hours_card(&shown), CONTENT_WIDTH);
+                let heading = &card_texts[0];
+                assert_eq!(heading.content, shown.hours_title.to_uppercase());
+                let above = 2.0 * forecast::CARD_PADDING + measured_body_line(heading) + 8.0;
+                if index == 0 {
+                    assert_close(column, 99.0);
+                } else {
+                    assert!(column > 99.5, "{column} px");
+                }
 
-    let mut short = shown.clone();
-    let room = CONTENT_WIDTH - 2.0 * forecast::CARD_PADDING;
-    let step = hour_column_width(&shown) + HOUR_GAP;
-    short.hourly.truncate(((room + HOUR_GAP) / step) as usize);
-    let (strip, columns, card) = strip_layout(&short);
-    assert!(columns.width <= CONTENT_WIDTH, "{columns:?}");
-    assert_eq!(strip.height, columns.height);
-    assert_eq!(strip.height, 99.0);
-    assert_eq!(card, 160.0);
+                let (strip, columns, card) = strip_layout(&shown);
+                assert!(columns.width > CONTENT_WIDTH, "{columns:?}");
+                assert_close(columns.height, column);
+                assert_close(strip.height, column + forecast::SCROLLBAR_GAP + 8.0);
+                assert_close(card, above + strip.height);
+
+                let mut short = shown.clone();
+                let room = CONTENT_WIDTH - 2.0 * forecast::CARD_PADDING;
+                let step = hour_column_width(&shown) + HOUR_GAP;
+                short.hourly.truncate(((room + HOUR_GAP) / step) as usize);
+                let (strip, columns, card) = strip_layout(&short);
+                assert!(columns.width <= CONTENT_WIDTH, "{columns:?}");
+                assert_close(strip.height, columns.height);
+                assert_close(strip.height, column);
+                assert_close(card, above + column);
+            },
+        );
+    }
 }
 
 /// The forecast page `shown` drawn whole in the popup's width for it, with
