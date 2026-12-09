@@ -2208,6 +2208,7 @@ mod tests {
     // not those of the hour under way.
     #[test]
     fn the_header_and_the_conditions_card_match_the_expected_forecast() {
+        crate::i18n::testing::english();
         let cases = ["denver", "leadville", "denver-named", "denver-no-current"];
         each_forecast_case(&cases, |name, view, expected| {
             assert_eq!(to_json(&view.header), expected["header"], "{name}");
@@ -2223,6 +2224,7 @@ mod tests {
     // when both hold.
     #[test]
     fn every_header_has_its_place_and_its_warning_or_none() {
+        crate::i18n::testing::english();
         let mut warnings = BTreeSet::new();
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             assert_eq!(view.header.place, expected["header"]["place"], "{name}");
@@ -2244,6 +2246,7 @@ mod tests {
     // with glyph, label, value and second line, and the source line.
     #[test]
     fn every_conditions_card_matches_the_expected_forecast() {
+        crate::i18n::testing::english();
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             assert_eq!(to_json(&view.current), expected["current"], "{name}");
         });
@@ -2363,6 +2366,7 @@ mod tests {
     // here since each case has one.
     #[test]
     fn every_forecast_page_matches_its_expected_page_field_by_field() {
+        crate::i18n::testing::english();
         let mut all = Vec::new();
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             let out = whole_page_differences(&view, &expected);
@@ -2439,6 +2443,7 @@ mod tests {
     // temperature without its unit and the chance when there is one.
     #[test]
     fn the_strips_of_denver_and_leadville_match_the_expected_forecast() {
+        crate::i18n::testing::english();
         each_forecast_case(&["denver", "leadville"], |name, view, expected| {
             assert_eq!(
                 without_hour_fields(&view)["hourly"],
@@ -2462,6 +2467,7 @@ mod tests {
     // day it starts.
     #[test]
     fn hourly_columns_are_in_time_order_and_drop_an_hour_that_just_ended() {
+        crate::i18n::testing::english();
         let mut model = sample_model();
         let first = model.hourly.entries[0].clone();
         let now = first.end;
@@ -2498,6 +2504,7 @@ mod tests {
     // hour has no chance in its column rather than `0%`.
     #[test]
     fn every_strip_matches_the_expected_forecast() {
+        crate::i18n::testing::english();
         let mut notes = BTreeSet::new();
         let mut dry = 0;
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
@@ -2528,6 +2535,7 @@ mod tests {
     // the place's date although the UTC date is already Tuesday.
     #[test]
     fn the_days_of_denver_and_leadville_match_the_expected_forecast() {
+        crate::i18n::testing::english();
         each_forecast_case(&["denver", "leadville"], |name, view, expected| {
             assert_eq!(
                 differences_of(&view.daily, &expected["daily"], name),
@@ -2577,6 +2585,7 @@ mod tests {
     // end of a month and a leap day.
     #[test]
     fn day_names_follow_the_date_of_the_place() {
+        crate::i18n::testing::english();
         let zone = place_zone(Some("America/Denver"), None);
         let evening = time_of("2026-11-24T01:00:00Z");
         let today = date_in(evening, &zone);
@@ -2611,6 +2620,7 @@ mod tests {
     // written; a week later there is no column and the note instead.
     #[test]
     fn every_row_of_days_matches_the_expected_forecast() {
+        crate::i18n::testing::english();
         let mut firsts = BTreeSet::new();
         let mut notes = BTreeSet::new();
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
@@ -2639,6 +2649,7 @@ mod tests {
     // no tooltip at all.
     #[test]
     fn every_day_icon_has_the_expected_tooltip() {
+        crate::i18n::testing::english();
         let mut tooltips = 0;
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             let want: Vec<&str> = expected["daily"]
@@ -2659,6 +2670,7 @@ mod tests {
     // that the tooltip tells every icon from the others.
     #[test]
     fn each_condition_gives_its_own_day_tooltip() {
+        crate::i18n::testing::english();
         let words = [
             (Condition::Clear, "Clear"),
             (Condition::MostlyClear, "Mostly clear"),
@@ -2735,6 +2747,7 @@ mod tests {
     // the five days of each page must match.
     #[test]
     fn the_conditions_card_and_the_days_show_the_providers_own_words() {
+        crate::i18n::testing::english();
         for unit in ["celsius", "fahrenheit"] {
             let name = format!("london-{unit}");
             let (view, _) = forecast_of(&name);
@@ -2775,6 +2788,7 @@ mod tests {
     // words, never an empty tooltip.
     #[test]
     fn a_day_with_the_providers_own_words_shows_them() {
+        crate::i18n::testing::english();
         assert_eq!(
             day_tooltip(Condition::Drizzle, Some("Light drizzle")),
             "Light drizzle"
@@ -2855,6 +2869,7 @@ mod tests {
     // text, has a text part.
     #[test]
     fn the_text_part_of_each_pressed_day_matches_the_expected_forecast() {
+        crate::i18n::testing::english();
         let mut unpressed = 0;
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             assert_eq!(view.daily_text, None, "{name}");
@@ -2924,6 +2939,7 @@ mod tests {
     // with neither text has none either rather than a note.
     #[test]
     fn the_text_part_holds_the_forecasts_own_words_of_the_pressed_day() {
+        crate::i18n::testing::english();
         let model = sample_model();
         let zone = place_zone(model.time_zone.as_deref(), None);
         let mut inputs = inputs_of(&model, model.now, &zone);
@@ -3114,6 +3130,7 @@ mod tests {
     // and the menu is there in every case.
     #[test]
     fn with_no_forecast_the_one_card_says_why_above_the_menu() {
+        crate::i18n::testing::english();
         let place = Some("39.74,-104.99");
         let cases = [
             (None, None, "No place set", "Choose a place in the settings"),
@@ -3174,6 +3191,7 @@ mod tests {
     // takes the place of the forecast.
     #[test]
     fn the_warning_of_old_data_and_of_failed_rounds_matches_the_expected_forecast() {
+        crate::i18n::testing::english();
         let cases = [
             "denver-later",
             "denver-later-interval-120",
@@ -3198,6 +3216,7 @@ mod tests {
     // fails here.
     #[test]
     fn a_network_failure_names_the_time_of_the_last_good_answer() {
+        crate::i18n::testing::english();
         let cases = [
             "denver-later",
             "denver-morning-failed",
@@ -3227,6 +3246,7 @@ mod tests {
     // list, not that of the forecast.
     #[test]
     fn only_a_network_failure_with_an_earlier_answer_names_a_time() {
+        crate::i18n::testing::english();
         let model = sample_model();
         let fetched = model.fetched_at();
         let zone = place_zone(Some("America/Denver"), None);
@@ -3277,6 +3297,7 @@ mod tests {
     // is.
     #[test]
     fn out_of_date_counts_from_the_end_of_the_freshness() {
+        crate::i18n::testing::english();
         let mut model = sample_model();
         let fetched = Time::from_unix(1_800_000_000);
         let current = model.current.as_mut().unwrap();
@@ -3320,6 +3341,7 @@ mod tests {
     // just now`.
     #[test]
     fn age_texts_of_the_tooltip_match_the_expected_texts() {
+        crate::i18n::testing::english();
         let fetched = Time::from_unix(1_800_000_000);
         let mut model = sample_model();
         let current = model.current.as_mut().unwrap();
@@ -3398,6 +3420,7 @@ mod tests {
     // conditions.
     #[test]
     fn the_place_line_prefers_the_chosen_name() {
+        crate::i18n::testing::english();
         let model = sample_model();
         let zone = TimeZone::UTC;
         let now = model.now;
@@ -3468,6 +3491,7 @@ mod tests {
     // Each compass and percent row of the expected texts gives its text.
     #[test]
     fn compass_points_and_percents_match_the_expected_texts() {
+        crate::i18n::testing::english();
         let mut rows = 0;
         for row in read_tsv("expected/popup/texts.tsv") {
             let input = &row["input"];
@@ -3491,6 +3515,7 @@ mod tests {
     // is expected.
     #[test]
     fn wind_values_and_unknown_values() {
+        crate::i18n::testing::english();
         let f = Unit::Fahrenheit;
         let c = Unit::Celsius;
         let mph = crate::units::mph_to_kmh;
@@ -3527,6 +3552,7 @@ mod tests {
     // and no file: the same rows pass whatever zone the machine is in.
     #[test]
     fn clock_texts_and_the_choice_of_zone_match_the_expected_texts() {
+        crate::i18n::testing::english();
         let mut clocks = 0;
         let mut zones = 0;
         for row in read_tsv("expected/popup/texts.tsv") {
@@ -3566,6 +3592,7 @@ mod tests {
     // the texts of 0.1 still holds on the 12-hour clock.
     #[test]
     fn value_texts_and_both_clocks_match_the_expected_texts() {
+        crate::i18n::testing::english();
         let denver = place_zone(Some("America/Denver"), None);
         let mut rules = BTreeSet::new();
         let mut rows = 0;
@@ -3629,6 +3656,7 @@ mod tests {
     // the comma.
     #[test]
     fn coordinates_keep_the_point_with_the_comma_mark() {
+        crate::i18n::testing::english();
         let model = Forecast {
             nearby: None,
             ..sample_model()
@@ -3675,6 +3703,7 @@ mod tests {
     // condition line, which may add the phase after a comma.
     #[test]
     fn the_large_icon_and_the_condition_are_those_of_the_panel() {
+        crate::i18n::testing::english();
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             let current = view.current.unwrap();
             assert_eq!(current.icon, expected["current"]["icon"], "{name}");
