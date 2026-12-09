@@ -89,6 +89,8 @@ fn spacings() -> Vec<Spacing> {
         forecast::TEXT_PART_ABOVE => 12.0_f32,
         forecast::TEXT_PART_BELOW => 12.0_f32,
         forecast::PERIOD_GAP => 8.0_f32,
+        forecast::HOUR_TITLE_BELOW => 4.0_f32,
+        forecast::HOUR_POINT_ROOM => 8.0_f32,
         // The menu under the body.
         forecast::MENU_ABOVE => 12.0_f32,
         forecast::MENU_BELOW_DIVIDER => 12.0_f32,
@@ -154,6 +156,7 @@ const NOT_SPACING: &[&str] = &[
     "forecast::BAR_RADIUS",
     "forecast::POINT_SIDE",
     "forecast::POINT_LINE",
+    "forecast::HOUR_POINT_SIDE",
     "forecast::DIVIDER",
     "forecast::MENU_LINE",
     "forecast::TOP_ROW",

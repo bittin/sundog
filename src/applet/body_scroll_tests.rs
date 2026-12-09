@@ -16,14 +16,14 @@ use cosmic::Application;
 use cosmic::iced::core::{Event, Font, Pixels, Size, clipboard, mouse, window};
 use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
 
-type Ui<'a> = UserInterface<'a, Message, cosmic::Theme, cosmic::Renderer>;
+pub(super) type Ui<'a> = UserInterface<'a, Message, cosmic::Theme, cosmic::Renderer>;
 
 /// The most that a measured offset may differ from the computed one: the
 /// layout places boxes on fractions of a pixel.
-const MEASURED: f32 = 0.5;
+pub(super) const MEASURED: f32 = 0.5;
 
 /// The room of the popup's content at the largest height of the popup.
-fn room_at_cap() -> Size {
+pub(super) fn room_at_cap() -> Size {
     Size::new(CONTENT_WIDTH, POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING)
 }
 
@@ -86,15 +86,16 @@ impl Operation for Found {
 /// window lays it out: each message goes to `update`, the page shown
 /// after it is laid out with the widget states of the page before, the
 /// widget operations that the message asked for run on it, and then a
-/// frame is drawn, at which the body reports where it stands.
-struct Popup {
-    applet: Sundog,
-    room: Size,
-    cache: Option<Cache>,
+/// frame is drawn, at which the body and the strip of the hours report
+/// where they stand.
+pub(super) struct Popup {
+    pub(super) applet: Sundog,
+    pub(super) room: Size,
+    pub(super) cache: Option<Cache>,
 }
 
 impl Popup {
-    fn new(applet: Sundog, room: Size) -> Self {
+    pub(super) fn new(applet: Sundog, room: Size) -> Self {
         let mut popup = Popup {
             applet,
             room,
@@ -104,14 +105,14 @@ impl Popup {
         popup
     }
 
-    fn page(&self) -> Page {
+    pub(super) fn page(&self) -> Page {
         self.applet.popup.surface().expect("the popup is open").page
     }
 
     /// Lays out the shown page, runs the widget operations of `task` on it,
     /// draws a frame, and hands the messages of the frame to the applet. It
     /// gives the body's offset after each of those operations.
-    fn frame(&mut self, task: Task<Message>) -> Vec<f32> {
+    pub(super) fn frame(&mut self, task: Task<Message>) -> Vec<f32> {
         let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
         let page = self.page();
         let cache = self.cache.take().unwrap_or_default();
@@ -135,14 +136,17 @@ impl Popup {
         );
         self.cache = Some(ui.into_cache());
         for message in messages {
-            if matches!(message, Message::BodyScrolled(_)) {
+            if matches!(
+                message,
+                Message::BodyScrolled(_) | Message::HoursScrolled(_)
+            ) {
                 let _ = self.applet.update(message);
             }
         }
         offsets
     }
 
-    fn send(&mut self, message: Message) {
+    pub(super) fn send(&mut self, message: Message) {
         let task = self.applet.update(message);
         self.frame(task);
     }
@@ -157,6 +161,20 @@ impl Popup {
 
     /// The forecast page as it stands now.
     fn look(&mut self) -> Found {
+        self.with_page(|ui, renderer| {
+            let mut found = Found::default();
+            ui.operate(renderer, &mut found);
+            found
+        })
+    }
+
+    /// Lays out the forecast page as it stands now, with the widget states
+    /// of the last frame, and hands it to `use_page`, which may walk it or
+    /// draw it.
+    pub(super) fn with_page<R>(
+        &mut self,
+        use_page: impl FnOnce(&mut Ui<'_>, &mut cosmic::Renderer) -> R,
+    ) -> R {
         assert_eq!(self.page(), Page::Forecast);
         let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
         let cache = self.cache.take().unwrap_or_default();
@@ -166,14 +184,13 @@ impl Popup {
             cache,
             &mut renderer,
         );
-        let mut found = Found::default();
-        ui.operate(&renderer, &mut found);
+        let result = use_page(&mut ui, &mut renderer);
         self.cache = Some(ui.into_cache());
-        found
+        result
     }
 
     /// Scrolls the body to `y` as the user would, by hand.
-    fn scroll_by_hand(&mut self, y: f32) {
+    pub(super) fn scroll_by_hand(&mut self, y: f32) {
         self.frame(scroll_body_to(y));
     }
 
@@ -209,7 +226,7 @@ fn run(task: Task<Message>, ui: &mut Ui<'_>) -> Vec<f32> {
     offsets
 }
 
-type Task<T> = cosmic::Task<cosmic::Action<T>>;
+pub(super) type Task<T> = cosmic::Task<cosmic::Action<T>>;
 
 // Each case of the table of the body's scroll: the offset that the
 // function gives from the offset, the view, and the text part's top and

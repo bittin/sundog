@@ -136,6 +136,9 @@ struct Opening {
     /// reported it. The page is built anew when it comes back from another
     /// page, and is put back here.
     body_offset: f32,
+    /// Where the strip of the hours stands, as it last reported it, which
+    /// places the point of the selected hour's card under its column.
+    hours_offset: f32,
     /// The forecast page, computed when the popup opens and again after
     /// each message, so that its age, its `Now` row and the hours that
     /// ended follow the clock, the forecast and the settings without a
@@ -163,6 +166,7 @@ impl Opening {
             pressed_day: PressedDay::NoDay,
             hour: None,
             body_offset: 0.0,
+            hours_offset: 0.0,
             forecast: None,
             logged_body: None,
         }
@@ -243,6 +247,7 @@ enum PageAct {
     /// A press outside the open note of the mark.
     OutsideNote,
     BodyScrolled(f32),
+    HoursScrolled(f32),
     /// An act on the settings page.
     Settings(page::PageEvent),
 }
@@ -522,6 +527,11 @@ impl Opening {
             PageAct::BodyScrolled(offset) => {
                 if self.page == Page::Forecast {
                     self.body_offset = offset;
+                }
+            }
+            PageAct::HoursScrolled(offset) => {
+                if self.page == Page::Forecast {
+                    self.hours_offset = offset;
                 }
             }
             // Only the settings page draws its widgets, so an act of it
@@ -945,6 +955,8 @@ pub enum Message {
     /// The body of the forecast page now stands at this offset from the
     /// top of its content, after a scroll by the user or by the applet.
     BodyScrolled(f32),
+    /// The strip of the hours now stands at this offset from its left end.
+    HoursScrolled(f32),
     /// The line that stands for the alert cards after the second was
     /// pressed: every card is shown until the popup closes.
     ShowAllAlerts,
@@ -1213,8 +1225,7 @@ impl cosmic::Application for Sundog {
                 }));
                 moves.extend(scroll.body.map(|body| match body {
                     BodyScroll::TextIntoView => body_scroll::bring_text_into_view(),
-                    // The page draws no card for the text of an hour yet,
-                    // so there is nothing for the body to bring into view.
+                    // The body does not follow the hour's card yet.
                     BodyScroll::HourIntoView => Task::none(),
                     BodyScroll::ToKeptOffset => body_scroll::scroll_body_to(open.body_offset),
                 }));
@@ -1625,6 +1636,7 @@ impl Sundog {
             Message::HideStatement(id) => return self.page_act(PageAct::HideStatement(id)),
             Message::DayPressed(date) => return self.page_act(PageAct::DayPressed(date)),
             Message::BodyScrolled(offset) => return self.page_act(PageAct::BodyScrolled(offset)),
+            Message::HoursScrolled(offset) => return self.page_act(PageAct::HoursScrolled(offset)),
             Message::BackToNow => return self.page_act(PageAct::BackToNow),
             Message::HourPressed(start) => return self.page_act(PageAct::HourPressed(start)),
             Message::ShowAllAlerts => return self.page_act(PageAct::ShowAllAlerts),
@@ -2267,7 +2279,8 @@ impl Sundog {
                     .and_then(|open| open.forecast.clone())
                     .unwrap_or_else(|| self.forecast_view());
                 let note = open.map_or(MarkNote::START, |open| open.note);
-                forecast::forecast_page_with(forecast, note)
+                let hours_offset = open.map_or(0.0, |open| open.hours_offset);
+                forecast::forecast_page_with(forecast, note, hours_offset)
             }
             Page::Settings => settings_page(self.settings_view()),
             Page::About => about_ui::about_page(self.about_view()),

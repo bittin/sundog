@@ -28,6 +28,7 @@ use super::body_scroll;
 use super::buttons;
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{MarkNote, Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon};
+use crate::hour_text::HourText;
 use crate::icons::glyphs;
 use crate::popup::{
     self, Bar, CurrentView, DailyText, DayView, ForecastView, Header, HourView, Page, Tile,
@@ -168,6 +169,18 @@ pub(super) const PERIOD_SIZE: u16 = 13;
 /// column, and the width of the line along its two upper sides.
 pub(super) const POINT_SIDE: f32 = 10.0;
 pub(super) const POINT_LINE: f32 = 1.0;
+/// The card of the selected hour under the hours card: the size of its
+/// title, the room between the title and the text, and the size of the
+/// text.
+pub(super) const HOUR_TITLE_SIZE: u16 = 15;
+pub(super) const HOUR_TITLE_BELOW: f32 = SPACE_XXXS;
+pub(super) const HOUR_TEXT_SIZE: u16 = 13;
+/// The point on the top edge of that card, under the selected column: the
+/// side of its square, which is turned by 45°, and the room that the
+/// column's middle must keep from each end of the strip's view for the
+/// point to be drawn, so that it never points past the end of the card.
+pub(super) const HOUR_POINT_SIDE: f32 = 12.0;
+pub(super) const HOUR_POINT_ROOM: f32 = SPACE_XXS;
 /// The room between the body and the divider over the menu, and between
 /// the divider and the row of the menu's buttons.
 pub(super) const MENU_ABOVE: f32 = SPACE_XS;
@@ -239,8 +252,14 @@ pub(super) fn body_line(shown: &ForecastView) -> String {
 }
 
 /// The forecast page: the header, the body of cards and the menu. `note`
-/// is the note under the mark of a place that gets no alerts.
-pub(super) fn forecast_page_with(shown: ForecastView, note: MarkNote) -> Element<'static, Message> {
+/// is the note under the mark of a place that gets no alerts, and
+/// `hours_offset` how far the strip of the hours stands scrolled, which
+/// places the point of the selected hour's card.
+pub(super) fn forecast_page_with(
+    shown: ForecastView,
+    note: MarkNote,
+    hours_offset: f32,
+) -> Element<'static, Message> {
     let parts = body_parts(&shown);
     let mut body = widget::column::with_capacity(parts.len()).spacing(CARD_SPACING);
     for part in parts {
@@ -251,7 +270,7 @@ pub(super) fn forecast_page_with(shown: ForecastView, note: MarkNote) -> Element
                 Some(current) => conditions_card(current),
                 None => widget::space::vertical().height(0).into(),
             },
-            BodyPart::Hours => hours_card(&shown),
+            BodyPart::Hours => hours_with_text(&shown, hours_offset),
             BodyPart::Days => days_card(&shown),
         });
     }
@@ -625,21 +644,165 @@ pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
             // bottom of the columns, where each hour's chance stands. A
             // strip that fits the card, which only the last hours of a
             // forecast give, has no bar and takes no room for it.
+            // The strip reports where it stands, since the point of the
+            // selected hour's card follows its column when it scrolls.
             widget::scrollable::horizontal(row)
                 .id(HOURS_STRIP.clone())
+                .on_scroll(|viewport| Message::HoursScrolled(viewport.absolute_offset().x))
                 .spacing(SCROLLBAR_GAP)
                 .width(Length::Fill)
                 .into()
         }
     };
     let back = shown.hours_back.then(back_to_now);
-    card(
-        widget::column::with_capacity(2)
-            .push(heading_line(&shown.hours_title, back))
-            .push(hours)
+    let content = widget::column::with_capacity(2)
+        .push(heading_line(&shown.hours_title, back))
+        .push(hours)
+        .width(Length::Fill);
+    widget::container(content)
+        .id(HOURS_CARD.clone())
+        .padding(CARD_PADDING)
+        .width(Length::Fill)
+        .class(theme::Container::custom(|theme| card_style(theme, false)))
+        .into()
+}
+
+/// The id of the hours card, under which the card of the selected hour
+/// stands.
+pub(super) static HOURS_CARD: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("sundog-hours-card"));
+
+/// The hours card, and under it the card of the selected hour when there
+/// is one. Both stand in one column whose shape does not change when the
+/// hour's card opens or closes, so that the strip of the hours keeps its
+/// scroll: the toolkit keeps a widget's state only while the widget stays
+/// at its place in the tree.
+fn hours_with_text(shown: &ForecastView, hours_offset: f32) -> Element<'static, Message> {
+    let text: Element<'static, Message> = match &shown.hour_text {
+        Some(hour_text) => hour_text_part(hour_text, hours_offset),
+        None => widget::space::vertical().height(0).into(),
+    };
+    widget::column::with_capacity(2)
+        .push(hours_card(shown))
+        .push(text)
+        .width(Length::Fill)
+        .into()
+}
+
+/// The id of the card of the selected hour, whose box a press on a column
+/// brings into view.
+pub(super) static HOUR_CARD: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("sundog-hour-card"));
+
+/// The id of the band that the point of that card is drawn in, which runs
+/// across the strip's view, from the top of the point to its bottom.
+pub(super) static HOUR_POINT: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("sundog-hour-point"));
+
+/// How far the tip of the point stands above the card's top edge: half
+/// the diagonal of its square, since its centre lies on that edge.
+pub(super) fn hour_point_reach() -> f32 {
+    HOUR_POINT_SIDE * std::f32::consts::FRAC_1_SQRT_2
+}
+
+/// The card of the selected hour: its title in bold on a line of its own
+/// and under it the text, which wraps at the card's width, so that the
+/// card grows with the text in whatever font the theme draws it. It stands
+/// under the hours card with the room that every card has under the one
+/// before, and a point on its top edge ties it to the selected column.
+///
+/// The point is drawn in a band over the card's top edge, as wide as the
+/// strip's view and right above it, so that the band's left edge is the
+/// strip's and the column's middle within the view is the point's place in
+/// the band. `hours_offset` is how far the strip stands scrolled.
+pub(super) fn hour_text_part(hour_text: &HourText, hours_offset: f32) -> Element<'static, Message> {
+    let lines = widget::column::with_capacity(3)
+        .push(text_at(hour_text.title.clone(), HOUR_TITLE_SIZE).font(cosmic::font::bold()))
+        .push(widget::space::vertical().height(Length::Fixed(HOUR_TITLE_BELOW)))
+        .push(text_at(hour_text.text.clone(), HOUR_TEXT_SIZE).width(Length::Fill))
+        .width(Length::Fill);
+    let card = widget::container(lines)
+        .id(HOUR_CARD.clone())
+        .padding(CARD_PADDING)
+        .width(Length::Fill)
+        .class(theme::Container::custom(|theme| card_style(theme, false)));
+    let reach = hour_point_reach();
+    let point = HourPoint {
+        under: hour_text.under,
+        offset: hours_offset,
+    };
+    let band = widget::container(
+        cosmic::iced::widget::canvas(point)
             .width(Length::Fill)
-            .into(),
+            .height(Length::Fixed(2.0 * reach)),
     )
+    .id(HOUR_POINT.clone())
+    .padding([0.0, CARD_PADDING])
+    .width(Length::Fill);
+    cosmic::iced::widget::stack![
+        widget::column::with_capacity(2)
+            .push(widget::space::vertical().height(Length::Fixed(CARD_SPACING)))
+            .push(card)
+            .width(Length::Fill),
+        widget::column::with_capacity(2)
+            .push(widget::space::vertical().height(Length::Fixed(CARD_SPACING - reach)))
+            .push(band)
+            .width(Length::Fill),
+    ]
+    .width(Length::Fill)
+    .into()
+}
+
+/// The point of the selected hour's card: a square turned by 45° in the
+/// card's colour, with no line, its centre on the card's top edge under
+/// the middle of the column `under` as the strip stands scrolled by
+/// `offset`. It is drawn on a canvas because a container cannot be turned.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HourPoint {
+    pub(super) under: usize,
+    pub(super) offset: f32,
+}
+
+impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer> for HourPoint {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &cosmic::Renderer,
+        theme: &cosmic::Theme,
+        bounds: cosmic::iced::Rectangle,
+        _cursor: cosmic::iced::mouse::Cursor,
+    ) -> Vec<cosmic::iced::widget::canvas::Geometry<cosmic::Renderer>> {
+        use cosmic::iced::Point;
+        use cosmic::iced::widget::canvas::{Frame, Path};
+
+        let Some(x) = hour_point_x(self.under, self.offset, bounds.width) else {
+            return Vec::new();
+        };
+        let mut frame = Frame::new(renderer, bounds.size());
+        let (reach, y) = (hour_point_reach(), bounds.height / 2.0);
+        let square = Path::new(|path| {
+            path.move_to(Point::new(x - reach, y));
+            path.line_to(Point::new(x, y - reach));
+            path.line_to(Point::new(x + reach, y));
+            path.line_to(Point::new(x, y + reach));
+            path.close();
+        });
+        frame.fill(&square, point_fill(theme));
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Where the point's centre stands across the strip's view, `view` wide,
+/// for the column `under` with the strip scrolled by `offset`: the
+/// column's middle, or none while that middle is not inside the view with
+/// room to spare at each end. A point at a column scrolled out of view
+/// would point past the end of the card at nothing.
+pub(super) fn hour_point_x(under: usize, offset: f32, view: f32) -> Option<f32> {
+    // Every column has the same width and gap, as `scroll_hours_to` uses.
+    let middle = under as f32 * (HOUR_COLUMN + HOUR_GAP) + HOUR_COLUMN / 2.0 - offset;
+    (middle > HOUR_POINT_ROOM && middle < view - HOUR_POINT_ROOM).then_some(middle)
 }
 
 /// The id of the strip of the hours, which a press on a day scrolls.
@@ -707,14 +870,27 @@ pub(super) fn hour_button(hour: &HourView) -> Element<'static, Message> {
 /// line in the accent colour runs down its left edge inside the column's
 /// width. The chance keeps its own colour, which stands for rain and snow
 /// in every column alike.
+///
+/// The column of the selected hour is drawn as the pressed day is: a soft
+/// fill and a border in the accent colour behind its whole area, its time
+/// in bold and its time and temperature in the accent colour. Its icon,
+/// width and spacing stay, so that nothing in the strip moves when an hour
+/// is selected. On a first hour of a day the border takes the place of the
+/// line at the left edge.
 pub(super) fn hour_column(hour: &HourView) -> Element<'static, Message> {
-    let mark = hour.day_start;
+    let mark = hour.day_start || hour.selected;
+    // The column is the content of a button whose class paints its texts
+    // in the accent colour, so a column that is not marked sets the card's
+    // text colour itself, or every hour would look selected.
     let marked =
         move |text: cosmic::iced::widget::Text<'static, cosmic::Theme, cosmic::Renderer>| {
             if mark {
                 text.class(theme::Text::Custom(accent_text))
             } else {
-                text
+                text.class(theme::Text::Custom(|theme| text::Style {
+                    color: Some(super::on_card(theme)),
+                    ..Default::default()
+                }))
             }
         };
     let time = widget::text::body(hour.time.clone()).size(HOUR_TIME_SIZE);
@@ -738,7 +914,14 @@ pub(super) fn hour_column(hour: &HourView) -> Element<'static, Message> {
     // the hours card as tall as any other, and the row of the days under
     // it does not move up when that day is pressed.
     let column = column.push(chance_line(hour.precipitation.as_deref()));
-    if !mark {
+    if hour.selected {
+        return widget::container(column)
+            .class(theme::Container::custom(|theme| {
+                pressed_day_style(theme, true)
+            }))
+            .into();
+    }
+    if !hour.day_start {
         return column.into();
     }
     // The line is a layer over the column rather than a part of its row, so
@@ -900,8 +1083,9 @@ pub(super) fn days_row(days: &[DayView]) -> Element<'static, Message> {
     row.width(Length::Fill).into()
 }
 
-/// The style behind a column of the row of the days: nothing for a column
-/// that is not pressed, and for the pressed day's column a soft fill of
+/// The style behind a column of the row of the days, and behind the column
+/// of the selected hour: nothing for a column that is not pressed, and for
+/// the pressed day's column, or the selected hour's, a soft fill of
 /// the theme's accent colour with a border of 1 px in that colour and
 /// rounded corners of 10 px, as the design draws a chosen day. The fill is
 /// lighter on a light theme, where the same alpha would stand out more.
@@ -1265,7 +1449,7 @@ pub(super) mod tests {
     /// The forecast page with the note of the mark of a place that gets no
     /// alerts closed, as the popup opens.
     pub(in crate::applet) fn forecast_page(shown: ForecastView) -> Element<'static, Message> {
-        forecast_page_with(shown, MarkNote::START)
+        forecast_page_with(shown, MarkNote::START, 0.0)
     }
 
     /// The texts of a drawn page, in the order of the widget tree.

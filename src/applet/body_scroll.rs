@@ -102,3 +102,7 @@ impl<T> Operation<T> for BringIntoView {
 #[cfg(test)]
 #[path = "body_scroll_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hour_layout_tests.rs"]
+mod hour_layout_tests;

@@ -252,8 +252,9 @@ fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
 // accent colour, the weekday bold, and a line of 1 px in the accent colour
 // down its whole left edge, inside the 52 px that every column has; a
 // chance in such a column keeps its blue. A column that is not marked,
-// such as `Now`, has its texts in the text colour, its time at the regular
-// weight, and no line.
+// such as `Now`, has its texts in the text colour of the card it stands
+// on, though its button's class would paint them in the accent colour, its
+// time at the regular weight, and no line.
 #[test]
 fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
     let shown = denver_page();
@@ -268,7 +269,7 @@ fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
     let width = 1000.0;
     for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
         let accent: Color = theme.cosmic().accent_color().into();
-        let text = on_background(&theme);
+        let text = crate::applet::on_card(&theme);
         assert_ne!(accent, text);
 
         let (texts, _) = colours_in(hour_column(&marked), width, &theme);
