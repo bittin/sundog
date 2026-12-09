@@ -38,7 +38,20 @@ pub(super) fn offset_for_text(offset: f32, view: f32, top: f32, bottom: f32) -> 
 /// in view, by `offset_for_text`. It runs on the page as laid out after
 /// the press, when the text part has its place and the popup its height.
 pub(super) fn bring_text_into_view<T>() -> cosmic::iced::Task<T> {
-    task::effect(Action::widget(BringIntoView::default()))
+    task::effect(Action::widget(BringIntoView::new(&TEXT_PART, 0.0, 0.0)))
+}
+
+/// The task that scrolls the body so that the selected hour's card is in
+/// view, by `offset_for_text`, after a press on a column. The part to show
+/// runs from the tip of the card's point, which stands above the card's top
+/// edge, to the bottom of the card's last line of text, which is the
+/// card's padding above its bottom edge.
+pub(super) fn bring_hour_into_view<T>() -> cosmic::iced::Task<T> {
+    task::effect(Action::widget(BringIntoView::new(
+        &super::forecast::HOUR_CARD,
+        super::forecast::hour_point_reach(),
+        super::forecast::CARD_PADDING,
+    )))
 }
 
 /// The task that sets the body's offset to `y`, at once. The scrollable
@@ -54,12 +67,26 @@ pub(super) fn scroll_body_to<T>(y: f32) -> cosmic::iced::Task<T> {
     )
 }
 
-/// The walk that finds the text part and then the body around it. A
-/// scrollable is met after the widgets inside it, so the text part is
-/// known when the body is reached.
-#[derive(Default)]
+/// The walk that finds the container `target` and then the body around
+/// it. A scrollable is met after the widgets inside it, so the target is
+/// known when the body is reached. The part to show reaches `above` past
+/// the target's top edge and stops `inside` short of its bottom edge.
 struct BringIntoView {
+    target: &'static Id,
+    above: f32,
+    inside: f32,
     text_part: Option<Rectangle>,
+}
+
+impl BringIntoView {
+    fn new(target: &'static Id, above: f32, inside: f32) -> Self {
+        Self {
+            target,
+            above,
+            inside,
+            text_part: None,
+        }
+    }
 }
 
 impl<T> Operation<T> for BringIntoView {
@@ -68,8 +95,12 @@ impl<T> Operation<T> for BringIntoView {
     }
 
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(&*TEXT_PART) {
-            self.text_part = Some(bounds);
+        if id == Some(self.target) {
+            self.text_part = Some(Rectangle {
+                y: bounds.y - self.above,
+                height: bounds.height + self.above - self.inside,
+                ..bounds
+            });
         }
     }
 

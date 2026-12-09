@@ -1225,8 +1225,7 @@ impl cosmic::Application for Sundog {
                 }));
                 moves.extend(scroll.body.map(|body| match body {
                     BodyScroll::TextIntoView => body_scroll::bring_text_into_view(),
-                    // The body does not follow the hour's card yet.
-                    BodyScroll::HourIntoView => Task::none(),
+                    BodyScroll::HourIntoView => body_scroll::bring_hour_into_view(),
                     BodyScroll::ToKeptOffset => body_scroll::scroll_body_to(open.body_offset),
                 }));
             }

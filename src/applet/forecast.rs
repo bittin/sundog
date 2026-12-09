@@ -651,12 +651,14 @@ pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
             // forecast give, has no bar and takes no room for it.
             // The strip reports where it stands, since the point of the
             // selected hour's card follows its column when it scrolls.
-            widget::scrollable::horizontal(row)
-                .id(HOURS_STRIP.clone())
-                .on_scroll(|viewport| Message::HoursScrolled(viewport.absolute_offset().x))
-                .spacing(SCROLLBAR_GAP)
-                .width(Length::Fill)
-                .into()
+            follow_focus(
+                widget::scrollable::horizontal(row)
+                    .id(HOURS_STRIP.clone())
+                    .on_scroll(|viewport| Message::HoursScrolled(viewport.absolute_offset().x))
+                    .spacing(SCROLLBAR_GAP)
+                    .width(Length::Fill)
+                    .into(),
+            )
         }
     };
     let back = shown.hours_back.then(back_to_now);
@@ -829,6 +831,275 @@ pub(super) fn scroll_hours_to<T>(index: usize) -> cosmic::iced::Task<T> {
             y: None,
         },
     )
+}
+
+/// Wraps the strip of the hours so that it follows the keyboard focus.
+///
+/// The toolkit's scrollable does not scroll to a widget that takes the
+/// focus, so a column reached with Tab could stand outside the strip's view
+/// with its focus ring, and after Enter the point of its card, unseen. The
+/// wrapper looks after each event whether the focus has moved to another
+/// column; when that column is not wholly in view, it scrolls the strip by
+/// the least amount that shows it and reports the new offset, which the
+/// point of the selected hour's card follows. It keeps the column it last
+/// saw in its tree state, so a scroll by the user while the focus stays
+/// does not snap back, and a press with the pointer, after which the
+/// column holds no focus, moves nothing.
+fn follow_focus(strip: Element<'static, Message>) -> Element<'static, Message> {
+    Element::new(FollowFocus { strip })
+}
+
+struct FollowFocus {
+    strip: Element<'static, Message>,
+}
+
+/// The left edge, within the strip's content, of the column that last had
+/// the focus, if any had.
+#[derive(Default)]
+struct FocusSeen(Option<f32>);
+
+/// Finds the focused widget inside the strip and the strip's box, its
+/// content's box and how far it stands scrolled.
+#[derive(Default)]
+struct FindFocusedColumn {
+    focused: Option<cosmic::iced::Rectangle>,
+    strip: Option<(cosmic::iced::Rectangle, cosmic::iced::Rectangle, f32)>,
+}
+
+impl cosmic::iced::core::widget::Operation for FindFocusedColumn {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn cosmic::iced::core::widget::Operation),
+    ) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&cosmic::iced::core::widget::Id>,
+        bounds: cosmic::iced::Rectangle,
+        state: &mut dyn cosmic::iced::core::widget::operation::Focusable,
+    ) {
+        if state.is_focused() {
+            self.focused = Some(bounds);
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&cosmic::iced::core::widget::Id>,
+        bounds: cosmic::iced::Rectangle,
+        content_bounds: cosmic::iced::Rectangle,
+        translation: cosmic::iced::Vector,
+        _state: &mut dyn cosmic::iced::core::widget::operation::Scrollable,
+    ) {
+        if id == Some(&*HOURS_STRIP) {
+            self.strip = Some((bounds, content_bounds, translation.x));
+        }
+    }
+}
+
+/// Sets the strip's sideways offset to `.0`.
+struct ScrollStrip(f32);
+
+impl cosmic::iced::core::widget::Operation for ScrollStrip {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn cosmic::iced::core::widget::Operation),
+    ) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&cosmic::iced::core::widget::Id>,
+        _bounds: cosmic::iced::Rectangle,
+        _content_bounds: cosmic::iced::Rectangle,
+        _translation: cosmic::iced::Vector,
+        state: &mut dyn cosmic::iced::core::widget::operation::Scrollable,
+    ) {
+        if id == Some(&*HOURS_STRIP) {
+            state.scroll_to(scrollable::AbsoluteOffset {
+                x: Some(self.0),
+                y: None,
+            });
+        }
+    }
+}
+
+/// The strip's offset that shows a column whose edges within the strip's
+/// content are `left` and `right`, with the strip `view` wide and scrolled
+/// by `offset` now: unchanged when the column is wholly in view, else the
+/// least move that brings its far edge to the near edge of the view.
+pub(super) fn strip_offset_for_column(offset: f32, view: f32, left: f32, right: f32) -> f32 {
+    if left < offset {
+        left
+    } else if right > offset + view {
+        right - view
+    } else {
+        offset
+    }
+}
+
+mod follow_focus {
+    use super::{FindFocusedColumn, FocusSeen, FollowFocus, Message, ScrollStrip};
+    use cosmic::iced::core::widget::{Operation, Tree, tree};
+    use cosmic::iced::core::{
+        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
+        overlay, renderer,
+    };
+
+    impl Widget<Message, cosmic::Theme, cosmic::Renderer> for FollowFocus {
+        fn size(&self) -> Size<Length> {
+            self.strip.as_widget().size()
+        }
+
+        fn size_hint(&self) -> Size<Length> {
+            self.strip.as_widget().size_hint()
+        }
+
+        fn tag(&self) -> tree::Tag {
+            tree::Tag::of::<FocusSeen>()
+        }
+
+        fn state(&self) -> tree::State {
+            tree::State::new(FocusSeen::default())
+        }
+
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            renderer: &cosmic::Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            self.strip
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, limits)
+        }
+
+        fn draw(
+            &self,
+            tree: &Tree,
+            renderer: &mut cosmic::Renderer,
+            theme: &cosmic::Theme,
+            style: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            self.strip.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
+        }
+
+        fn children(&self) -> Vec<Tree> {
+            vec![Tree::new(&self.strip)]
+        }
+
+        fn diff(&mut self, tree: &mut Tree) {
+            tree.diff_children(std::slice::from_mut(&mut self.strip));
+        }
+
+        fn operate(
+            &mut self,
+            tree: &mut Tree,
+            layout: Layout<'_>,
+            renderer: &cosmic::Renderer,
+            operation: &mut dyn Operation,
+        ) {
+            self.strip
+                .as_widget_mut()
+                .operate(&mut tree.children[0], layout, renderer, operation);
+        }
+
+        fn update(
+            &mut self,
+            tree: &mut Tree,
+            event: &Event,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            renderer: &cosmic::Renderer,
+            clipboard: &mut dyn Clipboard,
+            shell: &mut Shell<'_, Message>,
+            viewport: &Rectangle,
+        ) {
+            self.strip.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+            let mut found = FindFocusedColumn::default();
+            self.strip
+                .as_widget_mut()
+                .operate(&mut tree.children[0], layout, renderer, &mut found);
+            let (Some(column), Some((view, content, offset))) = (found.focused, found.strip) else {
+                tree.state.downcast_mut::<FocusSeen>().0 = None;
+                return;
+            };
+            let left = column.x - content.x;
+            let seen = tree.state.downcast_mut::<FocusSeen>();
+            if seen.0 == Some(left) {
+                return;
+            }
+            seen.0 = Some(left);
+            let new = super::strip_offset_for_column(offset, view.width, left, left + column.width);
+            if new != offset {
+                self.strip.as_widget_mut().operate(
+                    &mut tree.children[0],
+                    layout,
+                    renderer,
+                    &mut ScrollStrip(new),
+                );
+                shell.publish(Message::HoursScrolled(new));
+                shell.request_redraw();
+            }
+        }
+
+        fn mouse_interaction(
+            &self,
+            tree: &Tree,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+            renderer: &cosmic::Renderer,
+        ) -> mouse::Interaction {
+            self.strip.as_widget().mouse_interaction(
+                &tree.children[0],
+                layout,
+                cursor,
+                viewport,
+                renderer,
+            )
+        }
+
+        fn overlay<'a>(
+            &'a mut self,
+            tree: &'a mut Tree,
+            layout: Layout<'a>,
+            renderer: &cosmic::Renderer,
+            viewport: &Rectangle,
+            translation: Vector,
+        ) -> Option<overlay::Element<'a, Message, cosmic::Theme, cosmic::Renderer>> {
+            self.strip.as_widget_mut().overlay(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            )
+        }
+    }
 }
 
 /// `Back to now` at the right end of the hours card's heading line: a
