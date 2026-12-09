@@ -1,0 +1,544 @@
+//! The language of the applet's texts.
+//!
+//! Each language has one Fluent catalog, `<tag>/sundog.ftl` in the catalog
+//! folder at the root of the crate, where the
+//! tag is a language tag such as `de` or `pt-BR`. English is the reference:
+//! its catalog holds every message, and it always ends the list of catalogs
+//! in use, so that a message that another catalog lacks, or cannot format,
+//! still shows its English text.
+//!
+//! The language is chosen once, at start, from the locale variables of the
+//! environment, and holds until the applet ends: libcosmic and the system
+//! read their own language at start too, and a popup that changed language
+//! in one part only would be worse than one that waits for the next start.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use i18n_embed::fluent::FluentLanguageLoader;
+use i18n_embed::unic_langid::LanguageIdentifier;
+use i18n_embed::{I18nAssets, LanguageLoader};
+use rust_embed::RustEmbed;
+
+/// The catalogs of the catalog folder. A release build carries them inside the
+/// binary, so the installed applet, the Flatpak among them, reads no catalog
+/// file; a debug build reads the folder each time, which is what rust-embed
+/// does by default.
+#[derive(RustEmbed)]
+#[folder = "i18n/"]
+struct Embedded;
+
+/// The name of the catalog file in the folder of each language.
+const CATALOG_FILE: &str = "sundog.ftl";
+
+/// The tag of the English catalog.
+const ENGLISH: &str = "en";
+
+/// The variables that decide the language, as the process has them: `None`
+/// for a variable that is not set.
+#[derive(Clone, Debug, Default)]
+pub struct Environment {
+    pub lc_all: Option<String>,
+    pub lc_messages: Option<String>,
+    pub lang: Option<String>,
+    pub language: Option<String>,
+}
+
+impl Environment {
+    /// The variables of this process. A value that is not valid UTF-8 is
+    /// read with replacement characters, so it still counts as set but names
+    /// no catalog.
+    pub fn from_process() -> Self {
+        let read = |name| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+        Self {
+            lc_all: read("LC_ALL"),
+            lc_messages: read("LC_MESSAGES"),
+            lang: read("LANG"),
+            language: read("LANGUAGE"),
+        }
+    }
+}
+
+/// The tags of the catalogs to use, the most preferred first, for the given
+/// environment and the tags of the catalogs that exist. English ends the
+/// list.
+///
+/// The locale name is the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that
+/// is set and not empty. With no locale name, or the C or POSIX locale, the
+/// language is English and `LANGUAGE` is not read, as in GNU gettext. Else
+/// the entries of `LANGUAGE`, when it has any, take the place of the locale
+/// name: the locale name is then not tried at all, not even last. Each
+/// candidate adds the catalog of its own tag, then that of its language
+/// alone, and, when no catalog of the language alone exists, those of the
+/// same language with a region, so that `pt` finds `pt-BR`.
+pub fn choose(environment: &Environment, catalogs: &[String]) -> Vec<String> {
+    let mut chosen: Vec<String> = Vec::new();
+    for candidate in candidates(environment) {
+        let Some(tag) = tag_of(candidate) else {
+            continue;
+        };
+        for catalog in matching(&tag, catalogs) {
+            if !chosen.contains(&catalog) {
+                chosen.push(catalog);
+            }
+        }
+    }
+    if !chosen.iter().any(|tag| tag == ENGLISH) {
+        chosen.push(ENGLISH.to_owned());
+    }
+    chosen
+}
+
+/// The names that may name a catalog, in order: the entries of `LANGUAGE`,
+/// or else the locale name; none in the C or POSIX locale.
+fn candidates(environment: &Environment) -> Vec<&str> {
+    // A variable that is set but empty counts as unset.
+    fn set(value: &Option<String>) -> Option<&str> {
+        value.as_deref().filter(|value| !value.is_empty())
+    }
+    let Some(locale) = set(&environment.lc_all)
+        .or_else(|| set(&environment.lc_messages))
+        .or_else(|| set(&environment.lang))
+    else {
+        return Vec::new();
+    };
+    if locale == "C" || locale == "POSIX" || locale.starts_with("C.") {
+        return Vec::new();
+    }
+    let entries: Vec<&str> = environment
+        .language
+        .as_deref()
+        .unwrap_or_default()
+        .split(':')
+        .filter(|entry| !entry.is_empty())
+        .collect();
+    if entries.is_empty() {
+        vec![locale]
+    } else {
+        entries
+    }
+}
+
+/// The language tag of a locale name such as `de_AT.UTF-8` or `sv_SE@euro`:
+/// the codeset and the modifier are dropped and `_` becomes `-`. `None` when
+/// what is left is no tag, as for the entry `C`.
+fn tag_of(name: &str) -> Option<LanguageIdentifier> {
+    let name = name.split(['.', '@']).next().unwrap_or_default();
+    if name.is_empty() {
+        return None;
+    }
+    name.replace('_', "-").parse().ok()
+}
+
+/// The catalogs that one candidate tag adds, in order. Parsed tags compare
+/// without regard to case.
+fn matching(tag: &LanguageIdentifier, catalogs: &[String]) -> Vec<String> {
+    let parsed: Vec<(&String, LanguageIdentifier)> = catalogs
+        .iter()
+        .filter_map(|catalog| Some((catalog, tag_of(catalog)?)))
+        .collect();
+    let alone = |id: &LanguageIdentifier| {
+        id.language == tag.language
+            && id.script.is_none()
+            && id.region.is_none()
+            && id.variants().len() == 0
+    };
+    let mut found: Vec<String> = Vec::new();
+    found.extend(
+        parsed
+            .iter()
+            .filter(|(_, id)| id == tag)
+            .map(|(name, _)| (*name).clone()),
+    );
+    found.extend(
+        parsed
+            .iter()
+            .filter(|(_, id)| alone(id))
+            .map(|(name, _)| (*name).clone()),
+    );
+    if !parsed.iter().any(|(_, id)| alone(id)) {
+        let mut regional: Vec<&String> = parsed
+            .iter()
+            .filter(|(_, id)| id.language == tag.language && id.region.is_some())
+            .map(|(name, _)| *name)
+            .collect();
+        regional.sort();
+        found.extend(regional.into_iter().cloned());
+    }
+    found
+}
+
+/// The catalog files that exist, each with the tag of its folder, in the
+/// order of the tags.
+pub struct Catalogs {
+    files: Vec<(String, Vec<u8>)>,
+}
+
+impl Catalogs {
+    /// The catalogs of the binary, or of the catalog folder in a debug build.
+    pub fn embedded() -> Self {
+        Self::from_paths(Embedded::iter().filter_map(|path| {
+            let file = Embedded::get(&path)?;
+            Some((path.into_owned(), file.data.into_owned()))
+        }))
+    }
+
+    /// The catalogs of a folder laid out as the catalog folder is.
+    #[cfg(test)]
+    pub fn from_folder(folder: &std::path::Path) -> Self {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Ok(bytes) = std::fs::read(entry.path().join(CATALOG_FILE)) {
+                files.push((format!("{name}/{CATALOG_FILE}"), bytes));
+            }
+        }
+        Self::from_paths(files.into_iter())
+    }
+
+    /// Keeps the files `<tag>/sundog.ftl`. A folder whose name is no
+    /// language tag is left out here, because the Fluent loader would refuse
+    /// every language, English too, if it were handed such a folder; a
+    /// folder with no catalog file has no path here at all.
+    fn from_paths(paths: impl Iterator<Item = (String, Vec<u8>)>) -> Self {
+        let mut files: Vec<(String, Vec<u8>)> = paths
+            .filter_map(|(path, bytes)| {
+                let folder = path.strip_suffix(CATALOG_FILE)?.strip_suffix('/')?;
+                let is_tag = !folder.contains('/') && folder.parse::<LanguageIdentifier>().is_ok();
+                is_tag.then(|| (folder.to_owned(), bytes))
+            })
+            .collect();
+        files.sort();
+        Self { files }
+    }
+
+    /// The tags of the catalogs, in order.
+    pub fn tags(&self) -> Vec<String> {
+        self.files.iter().map(|(tag, _)| tag.clone()).collect()
+    }
+
+    /// A loader for one catalog alone. `None` when the catalog cannot be
+    /// read at all, as when it is not UTF-8: it then gives no message, and
+    /// the next catalog in use answers. Lines that do not parse are left
+    /// out and the rest of the catalog loads.
+    fn load(&self, tag: &str) -> Option<FluentLanguageLoader> {
+        let (_, bytes) = self.files.iter().find(|(name, _)| name == tag)?;
+        let id: LanguageIdentifier = tag.parse().ok()?;
+        // The loader's own fallback is the catalog itself, so that it loads
+        // no second catalog; the fallback to English is done below.
+        let loader = FluentLanguageLoader::new("sundog", id.clone());
+        loader.load_languages(&OneCatalog(bytes), &[id]).ok()?;
+        // With isolation on, Fluent puts the marks U+2068 and U+2069 around
+        // each variable, and they would enter the drawn texts, the
+        // accessible names and the log lines. Every catalog is written left
+        // to right.
+        loader.set_use_isolating(false);
+        Some(loader)
+    }
+}
+
+/// One catalog file, handed to the loader whatever path it asks for.
+struct OneCatalog<'a>(&'a [u8]);
+
+impl I18nAssets for OneCatalog<'_> {
+    fn get_files(&self, _file_path: &str) -> Vec<Cow<'_, [u8]>> {
+        vec![Cow::Borrowed(self.0)]
+    }
+
+    fn filenames_iter(&self) -> Box<dyn Iterator<Item = String> + '_> {
+        Box::new(std::iter::empty())
+    }
+}
+
+/// The language in use: the catalogs chosen, each loaded on its own.
+pub struct Language {
+    tags: Vec<String>,
+    loaders: Vec<FluentLanguageLoader>,
+    english: Option<usize>,
+}
+
+impl Language {
+    /// Chooses the catalogs for the environment among those given, and
+    /// loads them.
+    pub fn new(catalogs: &Catalogs, environment: &Environment) -> Self {
+        let tags = choose(environment, &catalogs.tags());
+        let mut loaders = Vec::new();
+        let mut english = None;
+        for tag in &tags {
+            let Some(loader) = catalogs.load(tag) else {
+                continue;
+            };
+            if tag == ENGLISH {
+                english = Some(loaders.len());
+            }
+            loaders.push(loader);
+        }
+        Self {
+            tags,
+            loaders,
+            english,
+        }
+    }
+
+    /// The tags of the catalogs in use, the most preferred first.
+    pub fn tags(&self) -> &[String] {
+        &self.tags
+    }
+
+    /// The text of a message, from the first catalog in use that holds it.
+    /// A message that names a variable the code does not pass, or a term or
+    /// message that does not exist, is formatted by Fluent with the faulty
+    /// reference in braces, as `{$x}`; such a text is never shown, and the
+    /// English text is shown instead.
+    pub fn text(&self, id: &str, args: &[(&str, &str)]) -> String {
+        for (index, loader) in self.loaders.iter().enumerate() {
+            match format(loader, id, args) {
+                None => continue,
+                Some(Ok(text)) => return text,
+                Some(Err(faulty)) => {
+                    let english = self
+                        .english
+                        .filter(|english| *english != index)
+                        .and_then(|english| format(&self.loaders[english], id, args));
+                    return match english {
+                        Some(Ok(text) | Err(text)) => text,
+                        None => faulty,
+                    };
+                }
+            }
+        }
+        // The English catalog holds every message that fl! accepts, so this
+        // is reached only for an ID that no code can name.
+        id.to_owned()
+    }
+
+    /// The text of a message with no variables; fl! calls it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no text of the applet uses fl! yet")
+    )]
+    pub fn get(&self, id: &str) -> String {
+        self.text(id, &[])
+    }
+
+    /// The text of a message with its variables, each given as text; fl!
+    /// calls it. A number reaches a message only as text that the code
+    /// formatted, so Fluent's own number formatting never runs.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no text of the applet uses fl! yet")
+    )]
+    pub fn get_args_concrete(&self, id: &str, args: HashMap<&str, String>) -> String {
+        let args: Vec<(&str, &str)> = args
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        self.text(id, &args)
+    }
+}
+
+/// The text of a message in one catalog: `None` when the catalog lacks it,
+/// and an error with Fluent's text when formatting it failed.
+fn format(
+    loader: &FluentLanguageLoader,
+    id: &str,
+    args: &[(&str, &str)],
+) -> Option<Result<String, String>> {
+    loader
+        .with_fluent_message_and_bundle(id, |message, bundle| {
+            let pattern = message.value()?;
+            let values = args.iter().copied().collect();
+            let mut errors = Vec::new();
+            let text = bundle
+                .format_pattern(pattern, Some(&values), &mut errors)
+                .into_owned();
+            Some(if errors.is_empty() {
+                Ok(text)
+            } else {
+                Err(text)
+            })
+        })
+        .flatten()
+}
+
+static LANGUAGE: OnceLock<Language> = OnceLock::new();
+
+/// Chooses the language from the given environment, unless one was chosen
+/// already in this process, and returns the language in use. The applet
+/// calls it once at start, before it draws a text. A test that compares a
+/// text with English calls it first with an environment that gives English,
+/// so that the account's own locale cannot change the text.
+pub fn start(environment: &Environment) -> &'static Language {
+    LANGUAGE.get_or_init(|| Language::new(&Catalogs::embedded(), environment))
+}
+
+/// The language in use. When nothing chose one yet, it is the language that
+/// the process's own environment gives, as at start.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no text of the applet uses fl! yet")
+)]
+pub fn language() -> &'static Language {
+    LANGUAGE.get_or_init(|| Language::new(&Catalogs::embedded(), &Environment::from_process()))
+}
+
+/// The text of a message in the language in use, as `fl!("hour-now")` or
+/// `fl!("hour-text-temp", temp = text)`. The message ID and the names of
+/// the variables are checked against the English catalog when the code
+/// compiles, so an unknown ID or variable is a build error. Each value is
+/// text that the code formatted.
+#[cfg_attr(
+    not(test),
+    expect(unused_macros, reason = "no text of the applet uses fl! yet")
+)]
+macro_rules! fl {
+    ($id:literal) => {
+        i18n_embed_fl::fl!($crate::i18n::language(), $id)
+    };
+    ($id:literal, $($name:ident = $value:expr),+ $(,)?) => {
+        i18n_embed_fl::fl!($crate::i18n::language(), $id, $($name = $value),+)
+    };
+}
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "no text of the applet uses fl! yet")
+)]
+pub(crate) use fl;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{data, read_tsv, scratch};
+
+    /// A cell of the fixture tables: `-` for a variable that is not set,
+    /// an empty cell for one that is set but empty.
+    fn variable(cell: &str) -> Option<String> {
+        (cell != "-").then(|| cell.to_owned())
+    }
+
+    fn list(cell: &str) -> Vec<String> {
+        cell.split(',').map(str::to_owned).collect()
+    }
+
+    /// An environment with `LANG` alone set.
+    fn lang(value: &str) -> Environment {
+        Environment {
+            lang: Some(value.to_owned()),
+            ..Environment::default()
+        }
+    }
+
+    // Each row of the table of choices sets the four variables and lists the
+    // catalogs that exist; the choice gives the tags of that row, in order,
+    // with English last.
+    #[test]
+    fn each_environment_of_the_table_gives_its_catalogs() {
+        let rows = read_tsv("expected/loc/choice.tsv");
+        assert_eq!(rows.len(), 30);
+        for row in rows {
+            let environment = Environment {
+                lc_all: variable(&row["LC_ALL"]),
+                lc_messages: variable(&row["LC_MESSAGES"]),
+                lang: variable(&row["LANG"]),
+                language: variable(&row["LANGUAGE"]),
+            };
+            assert_eq!(
+                choose(&environment, &list(&row["catalogs"])),
+                list(&row["chosen"]),
+                "case {}",
+                row["case"]
+            );
+        }
+    }
+
+    /// A new folder laid out as the catalog folder is, with the English catalog of the
+    /// product alone.
+    fn english_folder(name: &str) -> std::path::PathBuf {
+        let folder = scratch(&format!("languages-{name}"));
+        std::fs::create_dir(folder.join(ENGLISH)).unwrap();
+        let english = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n/en");
+        std::fs::copy(
+            english.join(CATALOG_FILE),
+            folder.join(ENGLISH).join(CATALOG_FILE),
+        )
+        .unwrap();
+        folder
+    }
+
+    /// The English folder with the folders of one faulty case. A folder
+    /// that the case names but git cannot keep, because it holds no file, is
+    /// made empty.
+    fn faulty_folder(case: &str, folders: &[String]) -> std::path::PathBuf {
+        let folder = english_folder(case);
+        let source = data("loc/faulty").join(case);
+        for name in folders {
+            std::fs::create_dir(folder.join(name)).unwrap();
+            let file = source.join(name).join(CATALOG_FILE);
+            if file.exists() {
+                std::fs::copy(&file, folder.join(name).join(CATALOG_FILE)).unwrap();
+            }
+        }
+        folder
+    }
+
+    // Each faulty case is served with English from a folder of its own, with
+    // LANG=eo. The folders that are no tag or hold no catalog are left out
+    // and the others load; the tags chosen and the texts of the two messages
+    // are those of the table: a message that is missing, broken or names
+    // what does not exist shows its English text, and a catalog that is not
+    // UTF-8 gives no message at all.
+    #[test]
+    fn each_faulty_catalog_gives_the_texts_of_the_table() {
+        let rows = read_tsv("expected/loc/fallback.tsv");
+        assert_eq!(rows.len(), 18);
+        for row in rows {
+            let case = &row["case"];
+            let folder = faulty_folder(case, &list(&row["folders"]));
+            let catalogs = Catalogs::from_folder(&folder);
+            assert_eq!(catalogs.tags(), ["en", "eo"], "case {case}");
+            let language = Language::new(&catalogs, &lang("eo"));
+            assert_eq!(language.tags(), list(&row["chosen"]), "case {case}");
+            assert_eq!(language.text(&row["id"], &[]), row["text"], "case {case}");
+        }
+    }
+
+    // The test catalog's message with a variable gets the value as it is
+    // given, with no isolation marks around it, and English does the same
+    // for a message that the test catalog lacks.
+    #[test]
+    fn a_variable_is_put_in_with_no_marks_around_it() {
+        let folder = english_folder("variables");
+        std::fs::create_dir(folder.join("eo")).unwrap();
+        std::fs::copy(
+            data("loc/eo").join(CATALOG_FILE),
+            folder.join("eo").join(CATALOG_FILE),
+        )
+        .unwrap();
+        let language = Language::new(&Catalogs::from_folder(&folder), &lang("eo"));
+        assert_eq!(language.tags(), ["eo", "en"]);
+        assert_eq!(
+            language.text("hour-text-temp", &[("temp", "5°C")]),
+            "Temperaturo 5°C."
+        );
+        assert_eq!(
+            language.text("hour-text-wind", &[("speed", "5 km/h")]),
+            "Wind 5 km/h."
+        );
+    }
+
+    // After a start with no locale variable set, fl! gives the English text
+    // of a message, with and without a variable.
+    #[test]
+    fn fl_gives_the_english_text_after_an_english_start() {
+        let language = start(&Environment::default());
+        assert_eq!(language.tags(), ["en"]);
+        // Called by its path, as the other modules of the applet call it.
+        assert_eq!(crate::i18n::fl!("hour-now"), "Now");
+        assert_eq!(
+            crate::i18n::fl!("hour-text-temp", temp = "37°F"),
+            "Temperature 37°F."
+        );
+    }
+}

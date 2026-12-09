@@ -1,12 +1,91 @@
-//! The languages of the applet: the crates that load its Fluent catalogs.
+//! The languages of the applet: the crates that load its Fluent catalogs,
+//! the English catalog, and the choice of the language at start.
+//!
+//! Each language has one catalog, `<tag>/sundog.ftl` in the catalog
+//! folder. English is the
+//! reference that every other catalog translates a part of.
 
-use std::path::Path;
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use i18n_embed::fluent::FluentLanguageLoader;
+use i18n_embed::unic_langid::LanguageIdentifier;
+use i18n_embed::{I18nAssets, LanguageLoader};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+
+/// The line that the applet logs for each start, before the tags chosen.
+const LANGUAGE_LINE: &str = "cosmic-applet-sundog: language: ";
 
 fn read(file: &str) -> String {
     std::fs::read_to_string(Path::new(ROOT).join(file))
         .unwrap_or_else(|error| panic!("cannot read {file}: {error}"))
+}
+
+/// A new, empty folder for one test under the build's `target/tmp/`.
+fn scratch(name: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Copies a folder and everything in it.
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+/// Starts an applet binary with only the given locale variables and a home
+/// folder of its own, so that nothing of the account that runs the test
+/// reaches it. With no display the applet stops as soon as it tries to open
+/// its window, after it has chosen its language.
+fn start(binary: &Path, variables: &[(&str, &str)]) -> Output {
+    let home = scratch("language-start-home");
+    Command::new(binary)
+        .env_clear()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_RUNTIME_DIR", &home)
+        .envs(variables.iter().copied())
+        .output()
+        .unwrap_or_else(|error| panic!("cannot start {}: {error}", binary.display()))
+}
+
+/// The tags of the language line that a start logged.
+fn logged_tags(output: &Output) -> String {
+    let log = String::from_utf8_lossy(&output.stderr);
+    let lines: Vec<&str> = log
+        .lines()
+        .filter_map(|line| line.strip_prefix(LANGUAGE_LINE))
+        .collect();
+    assert_eq!(lines.len(), 1, "not one language line in:\n{log}");
+    lines[0].to_owned()
+}
+
+/// One catalog file, handed to the Fluent loader whatever path it asks for.
+struct OneCatalog(Vec<u8>);
+
+impl I18nAssets for OneCatalog {
+    fn get_files(&self, _file_path: &str) -> Vec<Cow<'_, [u8]>> {
+        vec![Cow::Borrowed(&self.0)]
+    }
+
+    fn filenames_iter(&self) -> Box<dyn Iterator<Item = String> + '_> {
+        Box::new(std::iter::empty())
+    }
 }
 
 /// The three crates that load and check the catalogs, each with the version
@@ -98,4 +177,163 @@ fn a_version_meets_a_requirement_as_cargo_reads_it() {
     assert!(!meets("8.12.9", "8.13.0"));
     assert!(!meets("0.11.0", "0.10"));
     assert!(!meets("9.0.0", "8.13.0"));
+}
+
+/// Whether a line is a Fluent comment: one to three `#`, then a space or
+/// the end of the line.
+fn is_comment(line: &str) -> bool {
+    let text = line.trim_start_matches('#');
+    (1..=3).contains(&(line.len() - text.len())) && (text.is_empty() || text.starts_with(' '))
+}
+
+/// Whether a text is a message ID: a lowercase letter, then lowercase
+/// letters, digits and hyphens. A term starts with a hyphen and so is none.
+fn is_message_id(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+// The English catalog holds exactly the messages of the table of English
+// texts, each ID with its text, on one line each, and nothing else but
+// comments and blank lines. A term, an attribute or a select expression
+// would need a line of another form, so there is none. Fluent parses every
+// message line into a message with a value and no attribute, in the same
+// order, so no line is lost to a syntax error.
+#[test]
+fn the_english_catalog_holds_exactly_the_english_messages() {
+    let table = read("tests/data/expected/loc/en.tsv");
+    let mut rows = table.lines();
+    assert_eq!(rows.next(), Some("id\ttext"));
+    let mut expected: Vec<(String, String)> = rows
+        .map(|row| {
+            let (id, text) = row.split_once('\t').unwrap();
+            (id.to_owned(), text.to_owned())
+        })
+        .collect();
+    assert_eq!(expected.len(), 388);
+
+    let catalog = read("i18n/en/sundog.ftl");
+    let mut messages: Vec<(String, String)> = Vec::new();
+    for (number, line) in catalog.lines().enumerate() {
+        if line.is_empty() || is_comment(line) {
+            continue;
+        }
+        let message = line
+            .split_once(" = ")
+            .filter(|(id, text)| is_message_id(id) && !text.is_empty());
+        let Some((id, text)) = message else {
+            panic!("line {} is no one-line message: {line}", number + 1);
+        };
+        messages.push((id.to_owned(), text.to_owned()));
+    }
+    let ids: Vec<String> = messages.iter().map(|(id, _)| id.clone()).collect();
+
+    let english: LanguageIdentifier = "en".parse().unwrap();
+    let loader = FluentLanguageLoader::new("sundog", english.clone());
+    loader
+        .load_languages(
+            &OneCatalog(catalog.into_bytes()),
+            std::slice::from_ref(&english),
+        )
+        .unwrap();
+    let parsed: Vec<String> = loader.with_message_iter(&english, |iter| {
+        iter.map(|message| {
+            assert!(message.value.is_some(), "{} has no text", message.id.name);
+            assert!(
+                message.attributes.is_empty(),
+                "{} has attributes",
+                message.id.name
+            );
+            message.id.name.to_owned()
+        })
+        .collect()
+    });
+    assert_eq!(parsed, ids, "Fluent does not read the same messages");
+
+    messages.sort();
+    expected.sort();
+    assert_eq!(messages, expected);
+}
+
+// Started in the C locale with a value in LANGUAGE, the applet logs that it
+// chose English alone, whatever catalogs exist: LANGUAGE is not read in the
+// C locale.
+#[test]
+fn the_start_logs_the_language_it_chose() {
+    let binary = Path::new(env!("CARGO_BIN_EXE_cosmic-applet-sundog"));
+    let output = start(binary, &[("LANG", "C.UTF-8"), ("LANGUAGE", "de")]);
+    assert_eq!(logged_tags(&output), "en");
+}
+
+// A release build carries the catalogs inside the binary, so that the
+// installed applet reads no catalog file. rust-embed decides this by debug
+// assertions: with them on it reads the catalog folder at run time, with
+// them off it builds the files in. So the applet is built here with debug
+// assertions off for its own crate and the crates that use the derive, from
+// a copy of the tree whose catalog folder also holds the test catalog `eo`,
+// and the copy's catalog folder is renamed before the binary
+// runs. Started with LANG=eo, the binary still chooses `eo` and English.
+// The build has a target folder of its own, kept from run to run, so that
+// later runs build only the applet's own crate again.
+#[test]
+fn a_build_without_debug_assertions_reads_no_catalog_file() {
+    let root = Path::new(ROOT);
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("embedded-catalogs");
+    let tree = base.join("tree");
+    if tree.exists() {
+        std::fs::remove_dir_all(&tree).unwrap();
+    }
+    std::fs::create_dir_all(&tree).unwrap();
+    for file in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "i18n.toml",
+    ] {
+        std::fs::copy(root.join(file), tree.join(file)).unwrap();
+    }
+    for folder in ["src", "data", "i18n"] {
+        copy_tree(&root.join(folder), &tree.join(folder));
+    }
+    copy_tree(&root.join("tests/data/loc/eo"), &tree.join("i18n/eo"));
+
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let build = Command::new(cargo)
+        .current_dir(&tree)
+        .args([
+            "build",
+            "--locked",
+            "--offline",
+            "--bin",
+            "cosmic-applet-sundog",
+        ])
+        .args([
+            "--config",
+            "profile.dev.package.cosmic-applet-sundog.debug-assertions=false",
+            // rust-embed's own types change with the same setting, so it
+            // and libcosmic, which uses its derive too, must agree with the
+            // code that the derive writes.
+            "--config",
+            "profile.dev.package.libcosmic.debug-assertions=false",
+            "--config",
+            "profile.dev.package.rust-embed.debug-assertions=false",
+            "--config",
+            "profile.dev.package.rust-embed-utils.debug-assertions=false",
+        ])
+        .arg("--target-dir")
+        .arg(base.join("target"))
+        .output()
+        .expect("cannot run cargo");
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    std::fs::rename(tree.join("i18n"), tree.join("i18n-moved")).unwrap();
+    let binary = base.join("target/debug/cosmic-applet-sundog");
+    let output = start(&binary, &[("LANG", "eo")]);
+    assert_eq!(logged_tags(&output), "eo, en");
 }

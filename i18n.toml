@@ -1,0 +1,9 @@
+# Where the Fluent catalogs of the applet's texts live. fl! reads this file at
+# compile time to find the English catalog, en/sundog.ftl in the folder below, and checks
+# each message it is given against it.
+fallback_language = "en"
+
+[fluent]
+assets_dir = "i18n"
+# The catalogs are named sundog.ftl rather than after the package.
+domain = "sundog"
