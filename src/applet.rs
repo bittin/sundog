@@ -2020,7 +2020,9 @@ impl Sundog {
     /// if its press came anyway it would leave the list open and change
     /// nothing. Any other entry closes the list, and sets the source when
     /// it is not the place's own already; a change that gives the current
-    /// place another provider starts its forecast over.
+    /// place another provider starts its forecast over. A press handled
+    /// after that row's list has closed, as a change of My places closes
+    /// it, is dropped.
     fn set_source(&mut self, index: usize, source: Option<&'static str>) -> Option<Applied> {
         // With no row at `index` there is no place to serve, so the press
         // is taken as one on a greyed entry.

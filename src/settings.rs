@@ -970,14 +970,18 @@ impl OpenList {
             (_, E::ListPressed(row, Some(entry))) => {
                 (OpenList::Open(*row, entry.clone()), ListEffect::None)
             }
+            // A choice counts only in the list of its own row. One that
+            // comes when that list is no longer open was pressed before a
+            // change of My places closed it, and its row may now hold
+            // another place, which the user never chose a source for.
             (
-                _,
+                OpenList::Open(open, _),
                 E::SourceChosen {
                     row,
                     source,
                     serves: true,
                 },
-            ) => (OpenList::Closed, ListEffect::SetSource(*row, *source)),
+            ) if open == *row => (OpenList::Closed, ListEffect::SetSource(*row, *source)),
             (OpenList::Open(row, entry), E::PlacesChanged(list)) => {
                 if list.get(row) == Some(&entry) {
                     (OpenList::Open(row, entry), ListEffect::None)
@@ -1013,6 +1017,14 @@ impl SettingsPage {
     /// gives what the applet does then. No part reads another's state, so
     /// the order in which they take the event changes nothing.
     pub fn step(&mut self, event: PageEvent) -> Vec<PageEffect> {
+        // A choice of a source that its row's list is not open for any
+        // more is dropped whole, so that it neither sets a source nor
+        // clears the message under the coordinates field.
+        if let PageEvent::SourceChosen { row, .. } = event
+            && self.open_row() != Some(row)
+        {
+            return Vec::new();
+        }
         let (search, searched) = std::mem::take(&mut self.search).step(&event, &self.search_field);
         let (message, told) = self.message.step(&event);
         let (restore, restored) = self.restore.step(&event);

@@ -616,8 +616,10 @@ fn list_states(list: &[PlaceEntry]) -> Vec<OpenList> {
 // three rows. A press on a row's list opens it for the place the row
 // holds, closes it when it is the open one, and opens it in place of
 // another; a press on a row that does not exist keeps the state. A press
-// outside the list and Escape close it. An entry that can serve closes
-// the list and sets the source of its row; a greyed entry keeps the state
+// outside the list and Escape close it. An entry that can serve, in the
+// open list of its own row, closes the list and sets the source of that
+// row; the same choice with no list open, or with another row's list
+// open, keeps the state and sets nothing. A greyed entry keeps the state
 // and sets nothing. A change of My places keeps an open list only while
 // its row holds the same place, with the same source and area. A change of
 // page and a restore close it. Any other event keeps each state.
@@ -660,11 +662,11 @@ fn the_open_source_list_follows_its_events_from_each_state() {
                     source,
                     serves,
                 };
-                assert_eq!(
-                    state.clone().step(&chosen(true)),
-                    (OpenList::Closed, ListEffect::SetSource(0, source)),
-                    "{label}"
-                );
+                let taken = match &state {
+                    OpenList::Open(0, _) => (OpenList::Closed, ListEffect::SetSource(0, source)),
+                    _ => (state.clone(), none),
+                };
+                assert_eq!(state.clone().step(&chosen(true)), taken, "{label}");
                 assert_eq!(
                     state.clone().step(&chosen(false)),
                     (state.clone(), none),
@@ -816,6 +818,39 @@ fn every_change_of_my_places_reaches_the_open_list() {
     let _ = applet.update(Message::SetSource(1, greyed));
     assert_eq!(open_row(&applet), Some(1));
     assert_eq!(applet.changed(|_| {}), outside);
+}
+
+// Through the applet, with Denver, Leadville and Paris listed and the list
+// of Leadville, the second row, open: another writer removes Denver and
+// makes Leadville current, so Paris moves into the second row and the
+// list closes. A choice of the
+// second source, pressed in Leadville's list before the page was drawn
+// again, then arrives for the second row. It is dropped: the list stays
+// closed, and every place keeps the source that the change left it, so
+// Paris does not get a source the user never chose for it.
+#[test]
+fn a_choice_pressed_before_a_change_of_my_places_sets_no_source() {
+    let mut settings = denver_settings();
+    settings.places.push(entry("Paris", 48.85, Area::Outside));
+    let mut applet = applet_with(settings);
+    let _ = applet.update(Message::SourcePressed(1));
+    assert_eq!(applet.popup.opening().unwrap().settings.open_row(), Some(1));
+
+    let mut changed = applet.changed(|_| {});
+    changed.places.remove(0);
+    changed.latitude = Some(changed.places[0].latitude);
+    changed.longitude = Some(changed.places[0].longitude);
+    changed.place_name = changed.places[0].name.clone();
+    watched(&mut applet, changed.clone());
+    assert_eq!(applet.changed(|_| {}), changed);
+    assert_eq!(applet.popup.opening().unwrap().settings.open_row(), None);
+
+    let other = Some(crate::provider::SOURCES[1]);
+    let _ = applet.update(Message::SetSource(1, other));
+    assert_eq!(applet.popup.opening().unwrap().settings.open_row(), None);
+    assert_eq!(drawn_open(&applet), [0; 0]);
+    assert_eq!(applet.changed(|_| {}), changed);
+    assert_eq!(applet.changed(|_| {}).places[1].source, None);
 }
 
 // Through the applet, with the list of Leadville open: another writer sets
