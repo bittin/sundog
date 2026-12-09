@@ -33,6 +33,9 @@ fn applet_with(settings: Settings, pairs: &[(&str, &str)]) -> Sundog {
 /// The applet with `settings` applied and no job running, whose rounds are
 /// counted and give `model`.
 fn applet_showing(model: crate::provider::Forecast, settings: Settings) -> Sundog {
+    // The tests of this file compare the page's texts with English, so the
+    // locale of the account that runs them must not choose another language.
+    crate::i18n::testing::english();
     let provider = Arc::new(Counting {
         rounds: std::sync::Mutex::new(0),
         results: vec![Ok(())],
@@ -75,6 +78,30 @@ fn open_settings(applet: &mut Sundog) {
     )));
     let _ = applet.update(Message::Show(Page::Settings));
     assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
+}
+
+// With the Esperanto test catalog chosen, the settings page draws its title
+// and the About page its title from their messages, `Agordoj` and `Pri`,
+// and the menu of the forecast page names the About page `Pri Sundog`.
+// A label written into a view in English would still show `Settings`,
+// `About` or `About Sundog` here.
+#[test]
+fn the_page_titles_and_the_about_entry_come_from_their_messages() {
+    let mut applet = applet_with(denver_settings(), &[]);
+    crate::i18n::testing::esperanto();
+    open_settings(&mut applet);
+    let drawn = |page| -> Vec<String> {
+        super::expansion_tests::texts_at(applet.popup_content(page), Size::new(360.0, 4000.0))
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect()
+    };
+    let settings = drawn(Page::Settings);
+    assert!(settings.contains(&"Agordoj".to_owned()), "{settings:?}");
+    let about = drawn(Page::About);
+    assert!(about.contains(&"Pri".to_owned()), "{about:?}");
+    let forecast = drawn(Page::Forecast);
+    assert!(forecast.contains(&"Pri Sundog".to_owned()), "{forecast:?}");
 }
 
 /// Sends a search of `typed` and gives the job that runs it.

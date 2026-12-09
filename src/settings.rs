@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use crate::config::{AlertMark, ClockSetting, DecimalMarkSetting, PlaceEntry, UnitSetting};
 use crate::geocoder::{self, GeoResult, Outcome};
+use crate::i18n::fl;
 use crate::places::{self, Row};
 use crate::popup::{Clock, DecimalMark};
 use crate::schedule::bounded_minutes;
@@ -33,6 +34,20 @@ pub const GROUPS: [&str; 6] = [
 
 /// The title of the group that puts every setting back to its default.
 pub const DEFAULTS: &str = "Defaults";
+
+/// The title that the page draws for the group `key`, one of `GROUPS`, in
+/// the language in use. The page and the tests know each group by its
+/// English title, which stays the same in every language.
+pub fn group_title(key: &str) -> String {
+    match key {
+        "My places" => fl!("settings-group-places"),
+        "Add a place" => fl!("settings-group-add"),
+        "Units and formats" => fl!("settings-group-units"),
+        "Refresh" => fl!("settings-group-refresh"),
+        "Alerts" => fl!("settings-group-alerts"),
+        _ => fl!("settings-group-defaults"),
+    }
+}
 
 /// The texts of the row of `Defaults` at rest: its title, the line under
 /// it and its button, whose ellipsis says that a question follows.
@@ -100,16 +115,23 @@ pub fn restore_row(state: Restore) -> RestoreRow {
     }
 }
 
-/// The line under the items that can follow the system.
+/// The line under the items that can follow the system, in English. The
+/// page draws the label constants of this kind from their messages, in
+/// the language in use; the tests find the English text by its name.
+#[cfg(test)]
 pub const FOLLOWS_SYSTEM: &str = "Each follows COSMIC Settings until you choose a value.";
 
-/// The placeholder of the search field.
+/// The placeholder of the search field, in English.
+#[cfg(test)]
 pub const SEARCH_PLACEHOLDER: &str = "Search for a town or city";
 
-/// The label of the button that sends a search.
+/// The label of the button that sends a search, in English.
+#[cfg(test)]
 pub const SEARCH: &str = "Search";
 
-/// The label of the button that adds typed coordinates to the places.
+/// The label of the button that adds typed coordinates to the places, in
+/// English.
+#[cfg(test)]
 pub const ADD: &str = "Add";
 
 /// The message of a search text too short to send.
@@ -130,7 +152,8 @@ pub fn search_text(typed: &str) -> Result<String, &'static str> {
     Ok(text.to_owned())
 }
 
-/// The placeholder of the coordinates field.
+/// The placeholder of the coordinates field, in English.
+#[cfg(test)]
 pub const COORDINATES_PLACEHOLDER: &str = "Latitude, longitude";
 
 /// The message of typed coordinates in neither of the two forms.
@@ -282,21 +305,27 @@ fn leading_number(text: &str, signed: bool) -> Option<(&str, &str)> {
     Some(text.split_at(end))
 }
 
-/// The label of the unit's list.
+/// The label of the unit's list, in English.
+#[cfg(test)]
 pub const UNITS_ITEM: &str = "Units";
 
-/// The label of the clock's list.
+/// The label of the clock's list, in English.
+#[cfg(test)]
 pub const CLOCK_ITEM: &str = "Clock";
 
-/// The label of the decimal mark's list.
+/// The label of the decimal mark's list, in English.
+#[cfg(test)]
 pub const DECIMAL_MARK_ITEM: &str = "Decimal mark";
 
-/// The label of the list of how the panel tells of an active alert.
+/// The label of the list of how the panel tells of an active alert, in
+/// English.
+#[cfg(test)]
 pub const ALERT_MARK_ITEM: &str = "Alert mark on the panel";
 
 /// The first words of the first entry of a list that can follow the
 /// system. The entry goes on to say what the system gives now, so that the
-/// user knows what the choice means without looking elsewhere.
+/// user knows what the choice means without looking elsewhere. In English.
+#[cfg(test)]
 pub const SYSTEM_SETTINGS: &str = "System settings";
 
 /// The values of the unit's list, in the order of its entries.
@@ -334,18 +363,18 @@ pub const ALERT_MARKS: [AlertMark; 7] = [
 ];
 
 /// The words of a set of units.
-fn unit_words(unit: Unit) -> &'static str {
+fn unit_words(unit: Unit) -> String {
     match unit {
-        Unit::Fahrenheit => "°F, mph, in",
-        Unit::Celsius => "°C, km/h, cm",
+        Unit::Fahrenheit => fl!("settings-units-fahrenheit"),
+        Unit::Celsius => fl!("settings-units-celsius"),
     }
 }
 
 /// The short words of a clock, for what the system gives.
-fn clock_words(clock: Clock) -> &'static str {
+fn clock_words(clock: Clock) -> String {
     match clock {
-        Clock::Twelve => "12-hour",
-        Clock::TwentyFour => "24-hour",
+        Clock::Twelve => fl!("settings-clock-12-short"),
+        Clock::TwentyFour => fl!("settings-clock-24-short"),
     }
 }
 
@@ -360,7 +389,7 @@ fn mark_words(mark: DecimalMark) -> &'static str {
 /// The first entry of a list that follows the system, with what the
 /// system gives now.
 fn system_entry(words: &str) -> String {
-    format!("{SYSTEM_SETTINGS} \u{b7} {words}")
+    fl!("settings-system", value = words)
 }
 
 /// A drop-down list as it is drawn: its entries in order and the one shown
@@ -381,9 +410,9 @@ fn position<T: PartialEq>(values: &[T], value: &T) -> usize {
 pub fn unit_choice(setting: UnitSetting, system: &System) -> Choice {
     Choice {
         entries: vec![
-            system_entry(unit_words(system.unit)),
-            unit_words(Unit::Fahrenheit).to_owned(),
-            unit_words(Unit::Celsius).to_owned(),
+            system_entry(&unit_words(system.unit)),
+            unit_words(Unit::Fahrenheit),
+            unit_words(Unit::Celsius),
         ],
         shown: position(&UNIT_SETTINGS, &setting),
     }
@@ -394,9 +423,9 @@ pub fn unit_choice(setting: UnitSetting, system: &System) -> Choice {
 pub fn clock_choice(setting: ClockSetting, system: &System) -> Choice {
     Choice {
         entries: vec![
-            system_entry(clock_words(system.clock)),
-            "12-hour (6:10 PM)".to_owned(),
-            "24-hour (18:10)".to_owned(),
+            system_entry(&clock_words(system.clock)),
+            fl!("settings-clock-12"),
+            fl!("settings-clock-24"),
         ],
         shown: position(&CLOCK_SETTINGS, &setting),
     }
@@ -421,9 +450,11 @@ pub fn alert_mark_choice(mark: AlertMark) -> Choice {
         entries: ALERT_MARKS
             .iter()
             .map(|mark| match mark {
-                AlertMark::Blink(seconds) => format!("Blink every {seconds} s"),
-                AlertMark::Steady => "Steady (no blink)".to_owned(),
-                AlertMark::Off => "Off".to_owned(),
+                AlertMark::Blink(seconds) => {
+                    fl!("settings-alert-mark-blink", seconds = seconds.to_string())
+                }
+                AlertMark::Steady => fl!("settings-alert-mark-steady"),
+                AlertMark::Off => fl!("settings-alert-mark-off"),
             })
             .collect(),
         shown: position(&ALERT_MARKS, &mark),
@@ -437,10 +468,6 @@ pub const NO_ALERTS_SUFFIX: &str = " \u{b7} alerts not supported";
 /// What the closed source list of a place at the default adds after the
 /// name of the provider that its area gives it.
 pub const DEFAULT_SUFFIX: &str = " (default)";
-
-/// The label of the list that chooses the source of every place added
-/// from now on.
-pub const NEW_PLACES_ITEM: &str = "New places use";
 
 /// One choice in the open source list of a place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -657,7 +684,8 @@ pub fn alert_mark_item(list: &[PlaceEntry], rows: &[Row], with_others: bool) -> 
     }
 }
 
-/// The label of the refresh interval's list.
+/// The label of the refresh interval's list, in English.
+#[cfg(test)]
 pub const REFRESH_EVERY: &str = "Refresh every";
 
 /// The refresh intervals offered, in minutes. A configured value between
@@ -668,9 +696,9 @@ pub const REFRESH_CHOICES: [u32; 6] = [5, 10, 15, 30, 60, 120];
 /// value in minutes, `90 min`.
 pub fn minutes_text(minutes: u32) -> String {
     if minutes.is_multiple_of(60) {
-        format!("{} h", minutes / 60)
+        fl!("settings-refresh-hours", n = (minutes / 60).to_string())
     } else {
-        format!("{minutes} min")
+        fl!("settings-refresh-minutes", n = minutes.to_string())
     }
 }
 

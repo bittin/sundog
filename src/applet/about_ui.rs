@@ -16,8 +16,8 @@ use super::settings_ui::{GROUP_TITLE_PADDING, list_card, page_frame};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXXS};
 use super::{Message, card_muted_text, muted_text};
 use crate::about::{AboutView, SourceRow};
+use crate::i18n::fl;
 use crate::icons::glyphs;
-use crate::popup;
 
 /// The size of libcosmic's body text, which the version line, the summary,
 /// a fact's value, a source's name and the text of the copy button have,
@@ -87,7 +87,7 @@ pub(super) const ABOUT_PARTS: [AboutPart; 5] = [
 /// the page's own content down. The popup keeps the state of the cards
 /// meanwhile, so that `Back` shows them as the user left them.
 pub(super) fn about_page(shown: AboutView) -> Element<'static, Message> {
-    page_frame(popup::ABOUT_TITLE, about_body(shown))
+    page_frame(fl!("about-title"), about_body(shown))
 }
 
 /// The body of the About page, under its top row, as it scrolls.
@@ -104,11 +104,13 @@ pub(super) fn about_body(shown: AboutView) -> widget::Column<'static, Message, c
                     .collect(),
                 ROW_PADDING,
             )),
-            AboutPart::Sources => body.push(card_title("Data sources")).push(list_card(
-                shown.sources.iter().map(source_row).collect(),
-                ROW_PADDING,
-            )),
-            AboutPart::Links => body.push(card_title("Links")).push(list_card(
+            AboutPart::Sources => body
+                .push(card_title(fl!("about-data-sources")))
+                .push(list_card(
+                    shown.sources.iter().map(source_row).collect(),
+                    ROW_PADDING,
+                )),
+            AboutPart::Links => body.push(card_title(fl!("about-links"))).push(list_card(
                 shown
                     .links
                     .iter()
@@ -141,7 +143,7 @@ fn heading(shown: &AboutView) -> Element<'static, Message> {
 }
 
 /// The title over a card, as the groups of the settings page have.
-fn card_title(title: &'static str) -> Element<'static, Message> {
+fn card_title(title: String) -> Element<'static, Message> {
     widget::container(bare_text(title, CARD_TITLE_SIZE, cosmic::font::bold()))
         .padding(CARD_TITLE_PADDING)
         .into()
@@ -310,7 +312,7 @@ pub(super) fn copy_button() -> Element<'static, Message> {
     widget::button::custom(
         widget::row::with_capacity(2)
             .push(glyph(glyphs::COPY, LINK_GLYPH, on_accent))
-            .push(text_at("Copy details", ABOUT_TEXT))
+            .push(text_at(fl!("about-copy-details"), ABOUT_TEXT))
             .spacing(COPY_GAP)
             .align_y(Alignment::Center),
     )

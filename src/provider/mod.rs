@@ -891,7 +891,9 @@ pub fn choice_note(choice: Option<&str>, area: Area) -> &'static str {
 }
 
 /// The label of the switch that lets the alerts of the provider of the
-/// area come with the forecast of another provider.
+/// area come with the forecast of another provider, in English. The
+/// settings page draws its message in the language in use.
+#[cfg(test)]
 pub const ALERTS_WITH_OTHER_SOURCES: &str = "Show US NWS alerts with other weather sources";
 
 /// The same switch as the copied details of the About page name it, before

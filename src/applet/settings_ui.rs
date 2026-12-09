@@ -16,9 +16,9 @@ use super::forecast::{
 };
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, POPUP_PADDING, Page, card_muted, card_muted_text, on_background, on_card};
+use crate::i18n::fl;
 use crate::icons::glyphs;
 use crate::places::Row;
-use crate::popup;
 use crate::settings::{self as page, SettingsView};
 use crate::window::POPUP_WIDTH;
 
@@ -127,7 +127,7 @@ pub(super) const MESSAGE_PADDING: [f32; 4] = [0.0, SPACE_S, SPACE_XS, SPACE_S];
 /// the state of the cards meanwhile, so that `Back` shows them as the user
 /// left them.
 pub(super) fn settings_page(shown: SettingsView) -> Element<'static, Message> {
-    page_frame(popup::SETTINGS, settings_body(shown))
+    page_frame(fl!("settings-title"), settings_body(shown))
 }
 
 /// The body of the settings page, as it scrolls under the top row: a title
@@ -139,12 +139,16 @@ pub(super) fn settings_body(
     for (index, title) in shown.groups.iter().copied().enumerate() {
         body = body
             .push(
-                widget::container(bare_text(title, GROUP_TITLE_SIZE, cosmic::font::bold()))
-                    .padding(if index == 0 {
-                        FIRST_GROUP_TITLE_PADDING
-                    } else {
-                        GROUP_TITLE_PADDING
-                    }),
+                widget::container(bare_text(
+                    page::group_title(title),
+                    GROUP_TITLE_SIZE,
+                    cosmic::font::bold(),
+                ))
+                .padding(if index == 0 {
+                    FIRST_GROUP_TITLE_PADDING
+                } else {
+                    GROUP_TITLE_PADDING
+                }),
             )
             .push(padded_card(group_rows(title, &shown)));
     }
@@ -166,7 +170,8 @@ const BACK_PADDING: f32 = 5.0;
 /// that a font with a taller line moves the divider down instead of
 /// cutting the row's text.
 pub(super) fn top_row_height(title: &str) -> f32 {
-    let back = line_for(popup::BACK, BACK_TEXT, cosmic::font::default()) + 2.0 * BACK_PADDING;
+    let back =
+        line_for(&fl!("popup-back"), BACK_TEXT, cosmic::font::default()) + 2.0 * BACK_PADDING;
     let title = line_for(title, TITLE_SIZE, cosmic::font::bold());
     top_row_for(back.max(title))
 }
@@ -186,20 +191,20 @@ pub(super) fn top_row_for(content: f32) -> f32 {
 /// the room that the top row and the divider leave of it and scrolls when
 /// it needs more.
 pub(super) fn page_frame(
-    title: &'static str,
+    title: String,
     body: widget::Column<'static, Message, cosmic::Theme>,
 ) -> Element<'static, Message> {
     let back = widget::button::custom(
         widget::row::with_capacity(2)
             .push(glyph(glyphs::GO_PREVIOUS, BACK_GLYPH, on_background))
-            .push(text_at(popup::BACK, BACK_TEXT))
+            .push(text_at(fl!("popup-back"), BACK_TEXT))
             .spacing(BACK_GLYPH_GAP)
             .align_y(Alignment::Center),
     )
     .padding(BACK_PADDING)
     .class(buttons::BACK.style())
     .on_press(Message::Show(Page::Forecast));
-    let top_row = top_row_height(title);
+    let top_row = top_row_height(&title);
     let top = widget::row::with_capacity(2)
         .push(back)
         .push(text_in(title, TITLE_SIZE, cosmic::font::bold()))
@@ -246,25 +251,25 @@ pub(super) fn group_rows(
         "Units and formats" => {
             let mut items = rows(vec![
                 choice_item(
-                    page::UNITS_ITEM,
+                    fl!("settings-units"),
                     &shown.unit,
                     &page::UNIT_SETTINGS,
                     Message::Unit,
                 ),
                 choice_item(
-                    page::CLOCK_ITEM,
+                    fl!("settings-clock"),
                     &shown.clock,
                     &page::CLOCK_SETTINGS,
                     Message::Clock,
                 ),
                 choice_item(
-                    page::DECIMAL_MARK_ITEM,
+                    fl!("settings-decimal-mark"),
                     &shown.decimal_mark,
                     &page::DECIMAL_MARK_SETTINGS,
                     Message::DecimalMark,
                 ),
             ]);
-            items.push((small_text(page::FOLLOWS_SYSTEM), NOTE_PADDING.into()));
+            items.push((small_text(fl!("settings-system-line")), NOTE_PADDING.into()));
             items
         }
         "Refresh" => rows(vec![refresh_item(shown)]),
@@ -292,7 +297,7 @@ const RESTORE_SUB_SIZE: u16 = 12;
 /// `Restore…`; the question over `Cancel` and `Restore` at the right; or
 /// the line that says the defaults are back.
 fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
-    let card_text = |text: &'static str| {
+    let card_text = |text: String| {
         bare_text(text, RESTORE_TEXT, cosmic::font::default()).class(theme::Text::Custom(|theme| {
             text::Style {
                 color: Some(on_card(theme)),
@@ -303,10 +308,10 @@ fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
     match shown.state {
         page::Restore::Row => {
             let lines = widget::column::with_capacity(2)
-                .push(card_text(page::RESTORE_TITLE))
+                .push(card_text(fl!("settings-restore-title")))
                 .push(
                     bare_text(
-                        page::RESTORE_SUBTITLE,
+                        fl!("settings-restore-subtitle"),
                         RESTORE_SUB_SIZE,
                         cosmic::font::default(),
                     )
@@ -318,7 +323,7 @@ fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
                 .push(lines)
                 .push(
                     buttons::RESTORE_ASK
-                        .text_button(page::RESTORE_ASK)
+                        .text_button(fl!("settings-restore-button"))
                         .on_press(Message::RestoreAsked),
                 )
                 .spacing(RESTORE_GAP)
@@ -330,22 +335,22 @@ fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
                 .push(widget::space::horizontal().width(Length::Fill))
                 .push(
                     buttons::CANCEL
-                        .text_button(page::CANCEL)
+                        .text_button(fl!("settings-restore-cancel"))
                         .on_press(Message::RestoreCancelled),
                 )
                 .push(
                     buttons::RESTORE
-                        .text_button(page::RESTORE)
+                        .text_button(fl!("settings-restore-confirm"))
                         .on_press(Message::Restore),
                 )
                 .spacing(RESTORE_GAP);
             widget::column::with_capacity(2)
-                .push(card_text(page::RESTORE_QUESTION).width(Length::Fill))
+                .push(card_text(fl!("settings-restore-question")).width(Length::Fill))
                 .push(answers)
                 .spacing(RESTORE_QUESTION_GAP)
                 .into()
         }
-        page::Restore::Done => card_text(page::RESTORED).into(),
+        page::Restore::Done => card_text(fl!("settings-restore-done")).into(),
     }
 }
 
@@ -397,7 +402,7 @@ fn group_style(theme: &cosmic::Theme) -> container::Style {
 }
 
 /// A small text in the muted style.
-fn small_text(text: &'static str) -> Element<'static, Message> {
+fn small_text(text: impl Into<String>) -> Element<'static, Message> {
     bare_text(text, SMALL_TEXT, cosmic::font::default())
         .class(theme::Text::Custom(card_muted_text))
         .into()
@@ -726,7 +731,7 @@ fn source_menu_style(theme: &cosmic::Theme) -> container::Style {
 /// An item of `Alerts`: its label over a line in the muted style, and its
 /// control at the right. A greyed item has its label muted too.
 fn alerts_item(
-    label: &'static str,
+    label: String,
     line: String,
     greyed: bool,
     control: Element<'static, Message>,
@@ -753,7 +758,7 @@ fn alerts_item(
 /// for is added.
 fn alerts_switch(switch: &page::AlertsSwitch) -> Element<'static, Message> {
     alerts_item(
-        crate::provider::ALERTS_WITH_OTHER_SOURCES,
+        fl!("settings-switch-label"),
         switch.line.to_owned(),
         false,
         widget::toggler(switch.on)
@@ -786,7 +791,7 @@ fn alert_mark_item(shown: &SettingsView) -> Element<'static, Message> {
         .into()
     };
     alerts_item(
-        page::ALERT_MARK_ITEM,
+        fl!("settings-alert-mark"),
         item.line.clone(),
         !item.enabled,
         control,
@@ -803,16 +808,19 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     let mut column = widget::column::with_capacity(6);
     let search = widget::row::with_capacity(2)
         .push(
-            widget::text_input(page::SEARCH_PLACEHOLDER, shown.search_field.clone())
-                .leading_icon(glyph(glyphs::SEARCH, FIELD_GLYPH, card_muted))
-                .style(field_style())
-                .on_input(Message::SearchInput)
-                .on_submit(|_| Message::Search)
-                .width(Length::Fill),
+            widget::text_input(
+                fl!("settings-search-placeholder"),
+                shown.search_field.clone(),
+            )
+            .leading_icon(glyph(glyphs::SEARCH, FIELD_GLYPH, card_muted))
+            .style(field_style())
+            .on_input(Message::SearchInput)
+            .on_submit(|_| Message::Search)
+            .width(Length::Fill),
         )
         .push(
             buttons::SEARCH
-                .text_button(page::SEARCH)
+                .text_button(fl!("settings-search"))
                 .font_size(BUTTON_TEXT)
                 .font_weight(BUTTON_WEIGHT)
                 .on_press(Message::Search),
@@ -840,7 +848,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     let coordinates = widget::row::with_capacity(2)
         .push(
             widget::text_input(
-                page::COORDINATES_PLACEHOLDER,
+                fl!("settings-coords-placeholder"),
                 shown.coordinates_field.clone(),
             )
             .style(field_style())
@@ -850,7 +858,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
         )
         .push(
             buttons::ADD
-                .text_button(page::ADD)
+                .text_button(fl!("settings-add"))
                 .font_size(BUTTON_TEXT)
                 .font_weight(BUTTON_WEIGHT)
                 .on_press(Message::AddCoordinates),
@@ -877,7 +885,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
         move |index| Message::NewPlaceSource(choices[index]),
     );
     column = column.push(padded(
-        widget::settings::item(page::NEW_PLACES_ITEM, list).into(),
+        widget::settings::item(fl!("settings-new-places-use"), list).into(),
         ROW_PADDING.into(),
     ));
     column.into()
@@ -970,7 +978,7 @@ fn result_style(theme: &cosmic::Theme, hovered: bool) -> widget::button::Style {
 /// One setting as a labelled drop-down list, whose entry at an index sends
 /// the message of the value at the same index.
 fn choice_item<T: Copy + Send + Sync + 'static>(
-    label: &'static str,
+    label: String,
     choice: &page::Choice,
     values: &'static [T],
     message: fn(T) -> Message,
@@ -990,5 +998,5 @@ fn refresh_item(shown: &SettingsView) -> Element<'static, Message> {
     let list = widget::dropdown(texts, chosen, move |index| {
         Message::RefreshMinutes(minutes[index])
     });
-    widget::settings::item(page::REFRESH_EVERY, list).into()
+    widget::settings::item(fl!("settings-refresh-every"), list).into()
 }

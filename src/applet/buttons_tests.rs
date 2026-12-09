@@ -129,6 +129,7 @@ fn the_forecast_page_leaves_the_menu_its_height_at_the_theme_spacing() {
 // About page.
 #[test]
 fn each_menu_button_shows_its_page() {
+    crate::i18n::testing::english();
     let labels: Vec<_> = popup::MENU
         .iter()
         .map(|(label, glyph, _)| (*label, *glyph))
@@ -155,6 +156,7 @@ fn each_menu_button_shows_its_page() {
 // hands both the same colour.
 #[test]
 fn the_menu_buttons_take_their_corners_and_colours_from_the_class() {
+    crate::i18n::testing::english();
     assert_eq!(buttons::MENU, Class::Standard);
     let class = buttons::MENU.style();
     for (name, theme) in themes() {

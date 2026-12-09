@@ -138,13 +138,17 @@ pub const CARDS_BEFORE_MORE: usize = 2;
 /// The label of the button that shows the settings page.
 pub const SETTINGS: &str = "Settings";
 
-/// The label of the button that goes back to the forecast page.
+/// The label of the button that goes back to the forecast page, in
+/// English. The page draws its message in the language in use; the tests
+/// find the English text by this name.
+#[cfg(test)]
 pub const BACK: &str = "Back";
 
 /// The menu entry that shows the About page.
 pub const ABOUT: &str = "About Sundog";
 
-/// The title of the About page, in its top row beside `Back`.
+/// The title of the About page, in its top row beside `Back`, in English.
+#[cfg(test)]
 pub const ABOUT_TITLE: &str = "About";
 
 /// The entries of the menu at the bottom of the forecast page, from top to
