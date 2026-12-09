@@ -1041,6 +1041,29 @@ pub(crate) mod recorded {
     /// a wait of 600 s.
     pub(crate) const TOO_MANY_WAIT: &str = "nws/hand/too-many-429";
 
+    /// A recorded 429 of the provider for places outside the area, whose
+    /// `Retry-After` asks for a wait of 60 s.
+    pub(crate) const OTHER_TOO_MANY_WAIT: &str = "om/hand/too-many-429";
+
+    /// A recorded 503 of the provider in use with no `Retry-After`, which
+    /// asks for no wait.
+    pub(crate) const UNAVAILABLE: &str = "alerts/live/bad-point-503";
+
+    /// The recorded forecast of Denver of the provider for places outside
+    /// the area, which gives no alerts.
+    pub(crate) const OTHER_DENVER: &str = "om/denver/forecast";
+
+    /// The recorded forecast of London of the provider for places outside
+    /// the area.
+    pub(crate) const OTHER_LONDON: &str = "om/london/forecast";
+
+    /// A recorded 503 of the alerts of the provider in use, whose
+    /// `Retry-After` asks for a pause of 300 s after its date.
+    pub(crate) const UNAVAILABLE_PAUSE: &str = "alerts/hand/unavailable-503";
+
+    /// A recorded alert answer of the provider in use with one alert in it.
+    pub(crate) const ALERTS_ONE: &str = "alerts/live/dallas-one";
+
     /// The cache file of the point answer, whose answer decides the area.
     pub(crate) const POINT_FILE: &str = "nws-points.json";
 

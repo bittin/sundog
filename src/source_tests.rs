@@ -18,8 +18,9 @@ use crate::config::{CurrentWrite, Folder};
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::SOURCES;
 use crate::provider::recorded::{
-    ALERT_FILE, DENVER, DENVER_ALERTS, LEADVILLE, LONDON_POINTS, OUTSIDE, POINT_FILE, POINTS,
-    TIMEOUT, TOO_MANY_WAIT, denver_now,
+    ALERT_FILE, ALERTS_ONE, DENVER, DENVER_ALERTS, LEADVILLE, LONDON_POINTS, OTHER_DENVER,
+    OTHER_LONDON, OTHER_TOO_MANY_WAIT, OUTSIDE, POINT_FILE, POINTS, TIMEOUT, TOO_MANY_WAIT,
+    UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
 };
 use crate::testing::{Scenario, assert_matches_expected, recorded, scratch};
 use crate::time::parse_http_date;
@@ -594,7 +595,7 @@ fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
 // view never sees the error of a place not covered.
 #[test]
 fn outside_goes_on_with_the_other_provider_and_shows_no_error() {
-    let forecast = other_answer("om/london/forecast");
+    let forecast = other_answer(OTHER_LONDON);
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load = refresh.settings_changed(listing(vec![london(None, Area::Unknown)]), at(0));
@@ -641,7 +642,7 @@ fn a_timeout_of_the_first_point_request_fails_the_round_and_writes_nothing() {
 // written. The place stays to be asked.
 #[test]
 fn a_failed_check_of_a_place_at_the_other_provider_is_no_failed_round() {
-    let forecast = other_answer("om/denver/forecast");
+    let forecast = other_answer(OTHER_DENVER);
     let pairs = [(POINTS, TIMEOUT), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let settings = listing(vec![denver(Some(OTHER), Area::Unknown)]);
@@ -669,7 +670,7 @@ fn a_failed_check_of_a_place_at_the_other_provider_is_no_failed_round() {
 // the other provider and none of the US service.
 #[test]
 fn a_change_of_source_after_a_round_empties_the_memory_and_starts_over() {
-    let forecast = other_answer("om/denver/forecast");
+    let forecast = other_answer(OTHER_DENVER);
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     pairs.push((forecast.0.as_str(), forecast.1));
@@ -704,7 +705,7 @@ fn a_change_of_source_after_a_round_empties_the_memory_and_starts_over() {
 #[test]
 fn the_answer_of_a_check_at_the_other_provider_is_kept_nowhere() {
     let folder = scratch("sources-check-kept-nowhere");
-    let forecast = other_answer("om/denver/forecast");
+    let forecast = other_answer(OTHER_DENVER);
     let pairs = [DENVER[0], (forecast.0.as_str(), forecast.1), DENVER_ALERTS];
     assert_eq!(pairs[0].0, POINTS);
     let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
@@ -731,7 +732,7 @@ fn the_answer_of_a_check_at_the_other_provider_is_kept_nowhere() {
 // shown with no error.
 #[test]
 fn outside_for_a_place_at_the_us_service_moves_it_to_the_other_provider() {
-    let forecast = other_answer("om/london/forecast");
+    let forecast = other_answer(OTHER_LONDON);
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load =
@@ -756,7 +757,7 @@ fn outside_for_a_place_at_the_us_service_moves_it_to_the_other_provider() {
 // once, not again for the forecast of a provider the place no longer has.
 #[test]
 fn outside_for_a_place_at_the_us_service_with_no_known_area_asks_once() {
-    let forecast = other_answer("om/london/forecast");
+    let forecast = other_answer(OTHER_LONDON);
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load = refresh.settings_changed(
@@ -884,7 +885,7 @@ fn a_queued_round_comes_before_the_checks_of_the_other_places() {
 fn a_check_that_asks_for_a_wait_holds_back_every_check() {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
-    pairs.push((LEADVILLE[0].0, "om/hand/too-many-429"));
+    pairs.push((LEADVILLE[0].0, TOO_MANY));
     pairs.push((LONDON_POINTS, OUTSIDE));
     let list = vec![
         denver(None, Area::Inside),
@@ -932,7 +933,7 @@ fn a_check_that_asks_for_a_wait_holds_back_every_check() {
 fn a_change_of_the_interval_leaves_the_wait_of_the_checks() {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
-    pairs.push((LEADVILLE[0].0, "om/hand/too-many-429"));
+    pairs.push((LEADVILLE[0].0, TOO_MANY));
     pairs.push((LONDON_POINTS, OUTSIDE));
     let list = vec![
         denver(None, Area::Inside),
@@ -1044,7 +1045,7 @@ fn refresh_in_turns() -> (Refresh, Turns) {
 
 /// A recorded 429 of the other provider that asks for a wait of 60 s in
 /// its `Retry-After`.
-const TOO_MANY: &str = "om/hand/too-many-429";
+const TOO_MANY: &str = OTHER_TOO_MANY_WAIT;
 
 /// A recorded 429 of the US service that asks for a wait of 600 s in its
 /// `Retry-After`. The rounds of Denver are served this one, so that the
@@ -1053,9 +1054,6 @@ const US_TOO_MANY: &str = TOO_MANY_WAIT;
 
 /// The wait that `US_TOO_MANY` asks for, in seconds.
 const US_WAIT: u64 = 600;
-
-/// A recorded 503 with no `Retry-After`, which asks for no wait.
-const UNAVAILABLE: &str = "alerts/live/bad-point-503";
 
 /// The point request of Boulder, at the default with its area not known.
 fn boulder_points() -> String {
@@ -1165,7 +1163,7 @@ fn a_failed_round_with_no_wait_still_asks_the_areas_at_its_end() {
 #[test]
 fn a_wait_of_the_other_provider_asks_the_areas_at_the_end_of_the_round() {
     let boulder = boulder_points();
-    let (london_url, _) = other_answer("om/london/forecast");
+    let (london_url, _) = other_answer(OTHER_LONDON);
     let (mut refresh, turns) = refresh_in_turns();
     let scenario = turns.serve(&[
         (london_url.as_str(), TOO_MANY),
@@ -1173,7 +1171,7 @@ fn a_wait_of_the_other_provider_asks_the_areas_at_the_end_of_the_round() {
         (boulder.as_str(), LEADVILLE[0].1),
     ]);
     let load = refresh.settings_changed(current_at(waiting_list(), 1), at(0));
-    let ran = drive_at(&mut refresh, load, at(0), dated("om/london/forecast"));
+    let ran = drive_at(&mut refresh, load, at(0), dated(OTHER_LONDON));
     assert_eq!(ran.last(), Some(&"check"));
     assert_eq!(ran.iter().filter(|work| **work == "check").count(), 2);
     assert!(refresh.error().is_some());
@@ -1205,7 +1203,7 @@ fn a_wait_of_the_alerts_asks_the_areas_at_the_end_of_the_round() {
 #[test]
 fn a_change_of_place_ends_the_hold_of_the_checks() {
     let boulder = boulder_points();
-    let (london_url, london_file) = other_answer("om/london/forecast");
+    let (london_url, london_file) = other_answer(OTHER_LONDON);
     let (mut refresh, turns) = refresh_in_turns();
     let failed = turns.serve(&denver_round(US_TOO_MANY, DENVER_ALERTS.1, &boulder));
     let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
@@ -1391,15 +1389,12 @@ fn the_loss_of_a_job_of_each_kind_empties_the_memory_and_keeps_the_rounds() {
     }
 }
 
-/// The recorded forecast of Denver of the provider without alerts.
-const OTHER_DENVER: &str = "om/denver/forecast";
-
 /// A recorded 503 whose `Retry-After` asks for a pause of 300 s after its
 /// date.
-const PAUSE: &str = "alerts/hand/unavailable-503";
+const PAUSE: &str = UNAVAILABLE_PAUSE;
 
 /// A recorded alert answer with one alert in it.
-const ONE_ALERT: &str = "alerts/live/dallas-one";
+const ONE_ALERT: &str = ALERTS_ONE;
 
 /// Denver at the provider without alerts, inside the US area, with the
 /// switch for the alerts of other providers on and a 5 minute interval.
@@ -2153,7 +2148,7 @@ fn an_area_check_with_no_answer_that_says_leaves_the_entry_as_it_was() {
 // the round of the other provider follows, with no second point request.
 #[test]
 fn a_404_of_the_round_of_a_place_at_the_us_service_moves_it_in_one_write() {
-    let forecast = other_answer("om/denver/forecast");
+    let forecast = other_answer(OTHER_DENVER);
     let pairs = [(POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let start = listing(vec![denver(Some(SOURCES[0]), Area::Inside)]);
