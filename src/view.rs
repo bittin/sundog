@@ -817,6 +817,36 @@ mod tests {
     }
 
     #[test]
+    fn coded_words_speak_the_language_in_use_and_words_from_a_service_stay() {
+        // With the test catalog chosen, the words that a provider made from
+        // its weather code 2 show on the panel as the catalog's words for
+        // that code. An hour whose words a service sent keeps them, even
+        // when they are the same as the English words of code 2.
+        crate::i18n::testing::esperanto();
+        let mut coded = sample_model_with_own_words("om/london/forecast");
+        let hour = coded
+            .hourly
+            .entries
+            .iter()
+            .find(|h| h.condition_text.as_deref() == Some("Partly cloudy"))
+            .unwrap()
+            .clone();
+        let current = coded.current.as_mut().unwrap();
+        current.condition = hour.condition;
+        current.condition_text = hour.condition_text.clone();
+        let shown = panel(&state(Some(&coded), None), coded.now);
+        assert!(
+            shown.tooltip.iter().any(|l| l.starts_with("Parte nuba")),
+            "{:?}",
+            shown.tooltip
+        );
+
+        let mut sent = denver().hourly.entries[0].clone();
+        sent.short_text = Some("Partly cloudy".to_owned());
+        assert_eq!(crate::hour_text::tooltip(&sent), "Partly cloudy");
+    }
+
+    #[test]
     fn the_view_before_any_data_and_after_each_kind_of_error() {
         crate::i18n::testing::english();
         let now = denver().now;
