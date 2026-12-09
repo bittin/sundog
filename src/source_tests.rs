@@ -561,7 +561,9 @@ fn drive_at(
 // Denver at the default with its area not known: its round asks the point
 // request first, whose answer says inside, and goes on with the US service
 // from that answer, with no second point request and no change of
-// provider. The area is written; the round ends with its alert request.
+// provider. The area is written; the round ends with its alert request,
+// whose list is kept, since the answer of the area gave the place the
+// alerts of the US service as well.
 #[test]
 fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
     let mut pairs = DENVER.to_vec();
@@ -576,6 +578,7 @@ fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
     assert_eq!(urls.len(), pairs.len());
     assert!(refresh.model().is_some());
     assert!(refresh.error().is_none());
+    assert!(refresh.alerts().is_some(), "the alert list was dropped");
     assert_eq!(
         areas_written(&mut refresh),
         [("39.74,-104.99".to_owned(), Area::Inside)]
@@ -2170,4 +2173,28 @@ fn a_404_of_the_round_of_a_place_at_the_us_service_moves_it_in_one_write() {
         refresh.current_provider(),
         index_of(&refresh.providers, Some(OTHER))
     );
+}
+
+// A new place handed a source for new places that names no provider of
+// this version: the read of that key never gives one, so a debug build
+// stops at the caller instead of taking the default with no log line.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a new place at the source")]
+fn a_new_place_at_a_source_that_names_no_provider_stops_a_debug_build() {
+    let _ = source_step(
+        None,
+        SourceEvent::Added(Some("met-office")),
+        EntryOf::default(),
+    );
+}
+
+// An entry of the list whose source names no provider of this version:
+// every entry of the settings was read or made by the step, so a debug
+// build stops where the state of such an entry is asked.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "an entry at the source")]
+fn the_state_of_an_entry_at_a_source_that_names_no_provider_stops_a_debug_build() {
+    let _ = places::state_of(&denver(Some("met-office"), Area::Inside));
 }

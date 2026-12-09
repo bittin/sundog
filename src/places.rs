@@ -193,6 +193,15 @@ pub struct EntryOf {
 }
 
 /// What a step asks of the rest of the applet.
+///
+/// At an answer of the area the refresh acts on these effects: it starts
+/// over when the provider changed, and changes where the alerts come from
+/// when the alert provider changed. A chosen source reaches the refresh
+/// only as new settings, since `act` hands on the write and not these
+/// effects; the refresh then finds the change of provider by comparing
+/// the provider of the current place before and after, and a debug build
+/// checks that this comparison gives `provider_changed` of the step, so
+/// that the two decisions cannot drift apart.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceEffects {
     /// The list is written, with the entry as it now is.
@@ -231,7 +240,12 @@ pub fn source_step(
             // A new place's area is not known yet, so the source for new
             // places is kept until an answer of the area says otherwise.
             effects.write = true;
-            let source = Source::of(text).unwrap_or(Source::Default);
+            let source = Source::of(text);
+            // The source for new places is read as none when its text
+            // names no provider, so such a text here comes from a caller
+            // that skipped that read and would be lost with no log line.
+            debug_assert!(source.is_some(), "a new place at the source {text:?}");
+            let source = source.unwrap_or(Source::Default);
             SourceArea {
                 source,
                 area: Area::Unknown,
@@ -304,11 +318,42 @@ pub fn source_step(
 
 /// The state of an entry of the list. An entry of the settings was read
 /// or made by `source_step`, so its source names a provider; any other
-/// source is taken as the default, as a read would take it.
+/// source is taken as the default, as a read would take it. A debug build
+/// stops at any other source, which would name the caller that handed over
+/// an entry that no read or step made.
 pub fn state_of(entry: &PlaceEntry) -> SourceArea {
+    let source = Source::of(entry.source.as_deref());
+    debug_assert!(
+        source.is_some(),
+        "an entry at the source {:?}",
+        entry.source
+    );
     SourceArea {
-        source: Source::of(entry.source.as_deref()).unwrap_or(Source::Default),
+        source: source.unwrap_or(Source::Default),
         area: entry.area,
+    }
+}
+
+/// The effects of choosing the source of `after` for `before`, the same
+/// place as the current place, when that choice is what turned `before`
+/// into `after`; none when `after` differs from `before` in any other way,
+/// as an entry edited in the file may.
+pub fn chosen_effects(
+    before: &PlaceEntry,
+    after: &PlaceEntry,
+    with_others: bool,
+) -> Option<SourceEffects> {
+    if text_of(before) != text_of(after) || before.area != after.area {
+        return None;
+    }
+    let of = EntryOf {
+        current: true,
+        with_others,
+    };
+    let chosen = SourceEvent::Chosen(after.source.as_deref());
+    match source_step(Some(state_of(before)), chosen, of) {
+        (Some(next), effects) if effects.write && next == state_of(after) => Some(effects),
+        _ => None,
     }
 }
 

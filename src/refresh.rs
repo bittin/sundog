@@ -966,6 +966,7 @@ impl Refresh {
         let started = self.data.started();
         let old_place = self.place();
         let old_provider = self.current_provider();
+        let old_entry = self.current_entry();
         let old_alerts = self.alerts_from();
         let old_minutes = self.settings().map(|s| s.refresh_minutes);
         self.settings = settings;
@@ -983,9 +984,13 @@ impl Refresh {
             // provider is read only once the settings count as read, since
             // before that no provider was ever asked.
             let same_text = place.as_ref().map(|p| &p.text) == old_place.as_ref().map(|p| &p.text);
+            let same_provider = self.current_provider() == old_provider;
+            if started && same_text {
+                self.check_chosen_source(old_entry.as_ref(), same_provider);
+            }
             DataEvent::SettingsRead {
                 place: place.is_some(),
-                same: started && same_text && self.current_provider() == old_provider,
+                same: started && same_text && same_provider,
             }
         };
         let effect = self.data_step(event);
@@ -1143,14 +1148,36 @@ impl Refresh {
         };
         self.settings = write.applied_to(&settings);
         self.writes.push(write);
-        let changed = effects.provider_changed;
         // An area that changes only where the alerts come from starts no
         // round: the answer came in a round, which asks the alerts of the
-        // new alert provider itself.
-        if !changed {
+        // new alert provider itself. The step never gives both effects.
+        if effects.alert_provider_changed {
             self.alert_provider_changed(alerts_before, false);
         }
-        changed
+        effects.provider_changed
+    }
+
+    /// The current place kept its place text through new settings, and
+    /// `same_provider` says whether the refresh found that it kept its
+    /// provider. When the source of the place was chosen, the step of that
+    /// choice decided the same, and a debug build stops where the two
+    /// differ. With one provider for every place no source changes the
+    /// provider, which the step cannot know, so nothing is compared.
+    fn check_chosen_source(&self, before: Option<&PlaceEntry>, same_provider: bool) {
+        if !cfg!(debug_assertions) || self.providers.area_checker().is_none() {
+            return;
+        }
+        let (Some(before), Some(after)) = (before, self.current_entry()) else {
+            return;
+        };
+        let with_others = self.settings.alerts_with_other_sources;
+        if let Some(effects) = places::chosen_effects(before, &after, with_others) {
+            debug_assert_eq!(
+                !same_provider, effects.provider_changed,
+                "the refresh and the step disagree on the provider of {:?}",
+                after.name
+            );
+        }
     }
 
     /// An error of the service that answers the area, of an area check or
