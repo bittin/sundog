@@ -315,10 +315,6 @@ impl Language {
     }
 
     /// The text of a message with no variables; fl! calls it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no text of the applet uses fl! yet")
-    )]
     pub fn get(&self, id: &str) -> String {
         self.text(id, &[])
     }
@@ -326,10 +322,6 @@ impl Language {
     /// The text of a message with its variables, each given as text; fl!
     /// calls it. A number reaches a message only as text that the code
     /// formatted, so Fluent's own number formatting never runs.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no text of the applet uses fl! yet")
-    )]
     pub fn get_args_concrete(&self, id: &str, args: HashMap<&str, String>) -> String {
         let args: Vec<(&str, &str)> = args
             .iter()
@@ -375,13 +367,78 @@ pub fn start(environment: &Environment) -> &'static Language {
 }
 
 /// The language in use. When nothing chose one yet, it is the language that
-/// the process's own environment gives, as at start.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no text of the applet uses fl! yet")
-)]
+/// the process's own environment gives, as at start. In the tests, a thread
+/// that chose a language for itself gets that one.
 pub fn language() -> &'static Language {
+    #[cfg(test)]
+    if let Some(chosen) = testing::chosen() {
+        return chosen;
+    }
     LANGUAGE.get_or_init(|| Language::new(&Catalogs::embedded(), &Environment::from_process()))
+}
+
+/// The choice of a language for the tests. The tests of one binary run in
+/// one process, each on its own thread, and the language of the process is
+/// chosen once; so a test chooses a language for its own thread, and every
+/// text that the thread formats from then on is in that language. A test
+/// that compares a text with English chooses English first, so that the
+/// locale of the account that runs it cannot change the text.
+#[cfg(test)]
+pub mod testing {
+    use super::{CATALOG_FILE, Catalogs, ENGLISH, Embedded, Environment, Language};
+    use std::cell::Cell;
+    use std::sync::OnceLock;
+
+    thread_local! {
+        static CHOSEN: Cell<Option<&'static Language>> = const { Cell::new(None) };
+    }
+
+    /// The language that this thread chose, if it chose one.
+    pub(super) fn chosen() -> Option<&'static Language> {
+        CHOSEN.get()
+    }
+
+    /// An environment that names only the locale `LANG`.
+    fn lang(value: &str) -> Environment {
+        Environment {
+            lang: Some(value.to_owned()),
+            ..Environment::default()
+        }
+    }
+
+    /// Chooses English for this thread, as the applet chooses it for a US
+    /// English locale, among the catalogs that the applet carries.
+    pub fn english() -> &'static Language {
+        static ONE: OnceLock<Language> = OnceLock::new();
+        let language =
+            ONE.get_or_init(|| Language::new(&Catalogs::embedded(), &lang("en_US.UTF-8")));
+        CHOSEN.set(Some(language));
+        language
+    }
+
+    /// Chooses the Esperanto test catalog for this thread, served with the
+    /// English catalog alone, so that a message that the test catalog
+    /// lacks shows its English text and no test reads a translation that
+    /// the applet ships. The test catalog translates a few messages of
+    /// each part of the applet, and no release holds it.
+    pub fn esperanto() -> &'static Language {
+        static ONE: OnceLock<Language> = OnceLock::new();
+        let language = ONE.get_or_init(|| {
+            let english_path = format!("{ENGLISH}/{CATALOG_FILE}");
+            let english = Embedded::get(&english_path).unwrap().data.into_owned();
+            let test_catalog = crate::testing::data("loc/eo").join(CATALOG_FILE);
+            let files = [
+                (english_path, english),
+                (
+                    format!("eo/{CATALOG_FILE}"),
+                    std::fs::read(test_catalog).unwrap(),
+                ),
+            ];
+            Language::new(&Catalogs::from_paths(files.into_iter()), &lang("eo"))
+        });
+        CHOSEN.set(Some(language));
+        language
+    }
 }
 
 /// The text of a message in the language in use, as `fl!("hour-now")` or
@@ -389,10 +446,6 @@ pub fn language() -> &'static Language {
 /// the variables are checked against the English catalog when the code
 /// compiles, so an unknown ID or variable is a build error. Each value is
 /// text that the code formatted.
-#[cfg_attr(
-    not(test),
-    expect(unused_macros, reason = "no text of the applet uses fl! yet")
-)]
 macro_rules! fl {
     ($id:literal) => {
         i18n_embed_fl::fl!($crate::i18n::language(), $id)
@@ -401,10 +454,6 @@ macro_rules! fl {
         i18n_embed_fl::fl!($crate::i18n::language(), $id, $($name = $value),+)
     };
 }
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "no text of the applet uses fl! yet")
-)]
 pub(crate) use fl;
 
 #[cfg(test)]

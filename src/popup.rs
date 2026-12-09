@@ -917,7 +917,7 @@ fn no_forecast_message(inputs: &Inputs) -> String {
     } else if let Some(error) = inputs.error {
         view::error_message(error)
     } else {
-        view::WAITING.to_owned()
+        crate::i18n::fl!("panel-waiting")
     }
 }
 
@@ -1249,7 +1249,7 @@ fn clock_24(time: Time, zone: &TimeZone) -> String {
         return "--".to_owned();
     };
     let local = zone.to_datetime(instant);
-    format!("{:02}:{:02}", local.hour(), local.minute())
+    crate::time::twenty_four_hour(local.hour(), local.minute())
 }
 
 /// The contents of the hours card apart from its note, with the card of
@@ -1327,8 +1327,8 @@ const MORNING: i8 = 6;
 pub fn long_date(date: Date) -> String {
     format!(
         "{}, {} {}",
-        date.weekday_name(),
-        date.month_name(),
+        date.weekday_words(),
+        date.month_words(),
         date.day
     )
 }
@@ -1437,7 +1437,7 @@ fn day_view(entry: &DailyEntry, pressed: Option<Date>, unit: Unit, bar: Option<B
 /// words never come from the icon's file name or the forecast's longer text
 /// of the day, so that without the provider's words one icon always has the
 /// same words, and the words tell every icon from the others.
-pub fn day_tooltip(condition: Condition, own: Option<&str>) -> &str {
+pub fn day_tooltip(condition: Condition, own: Option<&str>) -> String {
     view::condition_words(condition, own)
 }
 
@@ -1485,7 +1485,7 @@ fn daily_text(days: &[&DailyEntry], pressed: Option<Date>) -> Option<DailyText> 
     let mut periods = Vec::with_capacity(2);
     if let Some(text) = &entry.day_text {
         periods.push(TextPeriod {
-            name: entry.date.weekday_name().to_owned(),
+            name: entry.date.weekday_words(),
             text: text.clone(),
         });
     }
@@ -1586,7 +1586,7 @@ pub fn place_line(
         .map(str::to_owned)
         .or_else(|| model.and_then(|m| m.nearby.clone()))
         .or_else(|| place.map(str::to_owned))
-        .unwrap_or_else(|| view::NO_PLACE.to_owned())
+        .unwrap_or_else(|| crate::i18n::fl!("panel-no-place"))
 }
 
 /// The age of the data with the word that follows it: `just now` under a
@@ -1813,16 +1813,7 @@ pub fn clock(time: Time, zone: &TimeZone) -> String {
         return "--".to_owned();
     };
     let local = zone.to_datetime(instant);
-    let hour = local.hour();
-    let half = if hour < 12 { "AM" } else { "PM" };
-    let on_clock = match hour % 12 {
-        0 => 12,
-        other => other,
-    };
-    match local.minute() {
-        0 => format!("{on_clock} {half}"),
-        minute => format!("{on_clock}:{minute:02} {half}"),
-    }
+    crate::time::twelve_hour(local.hour(), local.minute())
 }
 
 /// The zone database, built into the binary: a lookup reads no file and
@@ -2581,7 +2572,7 @@ mod tests {
         for (condition, text) in words {
             assert_eq!(day_tooltip(condition, None), text, "{condition:?}");
         }
-        let distinct: BTreeSet<&str> = Condition::ALL
+        let distinct: BTreeSet<String> = Condition::ALL
             .into_iter()
             .map(|condition| day_tooltip(condition, None))
             .collect();

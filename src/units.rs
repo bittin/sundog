@@ -6,6 +6,13 @@
 //! the setting never changes the model or the cache. Each conversion is
 //! written with one fixed order of operations, so that its result is the
 //! same to the last bit on every machine and matches the expected files.
+//!
+//! The number of each text is written here, with no grouping and the point
+//! as its decimal mark, and the message of the language in use only adds
+//! the unit to it; every language keeps the English unit, so `28°F` reads
+//! the same in each of them.
+
+use crate::i18n::fl;
 
 /// The units that the user sees: Celsius goes with km/h and cm, Fahrenheit
 /// with mph and inches.
@@ -75,8 +82,8 @@ fn one_decimal(value: f64) -> String {
 /// `-2°C` or `28°F`.
 pub fn temperature_text(celsius: f64, unit: Unit) -> String {
     match unit {
-        Unit::Celsius => format!("{}°C", whole(celsius)),
-        Unit::Fahrenheit => format!("{}°F", whole(c_to_f(celsius))),
+        Unit::Celsius => fl!("unit-temp-c", n = whole(celsius)),
+        Unit::Fahrenheit => fl!("unit-temp-f", n = whole(c_to_f(celsius))),
     }
 }
 
@@ -84,8 +91,8 @@ pub fn temperature_text(celsius: f64, unit: Unit) -> String {
 /// `11 km/h` or `7 mph`.
 pub fn wind_text(kmh: f64, unit: Unit) -> String {
     match unit {
-        Unit::Celsius => format!("{} km/h", whole(kmh)),
-        Unit::Fahrenheit => format!("{} mph", whole(kmh_to_mph(kmh))),
+        Unit::Celsius => fl!("unit-speed-kmh", n = whole(kmh)),
+        Unit::Fahrenheit => fl!("unit-speed-mph", n = whole(kmh_to_mph(kmh))),
     }
 }
 
@@ -93,8 +100,8 @@ pub fn wind_text(kmh: f64, unit: Unit) -> String {
 /// `1.4 cm` or `0.6 in`.
 pub fn snow_text(mm: f64, unit: Unit) -> String {
     match unit {
-        Unit::Celsius => format!("{} cm", one_decimal(mm_to_cm(mm))),
-        Unit::Fahrenheit => format!("{} in", one_decimal(mm_to_in(mm))),
+        Unit::Celsius => fl!("unit-length-cm", n = one_decimal(mm_to_cm(mm))),
+        Unit::Fahrenheit => fl!("unit-length-in", n = one_decimal(mm_to_in(mm))),
     }
 }
 
@@ -115,8 +122,8 @@ fn two_decimals(value: f64) -> String {
 /// unlike snow, which is given in centimetres.
 pub fn liquid_text(mm: f64, unit: Unit) -> String {
     match unit {
-        Unit::Celsius => format!("{} mm", one_decimal(mm)),
-        Unit::Fahrenheit => format!("{} in", two_decimals(mm_to_in(mm))),
+        Unit::Celsius => fl!("unit-length-mm", n = one_decimal(mm)),
+        Unit::Fahrenheit => fl!("unit-length-in", n = two_decimals(mm_to_in(mm))),
     }
 }
 
@@ -182,6 +189,7 @@ mod tests {
     // table is either a conversion or a view text.
     #[test]
     fn each_view_text_is_the_expected_text_in_both_units() {
+        crate::i18n::testing::english();
         let mut seen = std::collections::BTreeSet::new();
         for row in read_tsv("expected/units.tsv") {
             let name = &row["conversion"];

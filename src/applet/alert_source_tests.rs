@@ -80,6 +80,7 @@ pub(super) fn other_forecast() -> (String, &'static str) {
 // block keeps its line and never shows the mark of a place with no alerts.
 #[test]
 fn each_case_has_the_alert_view_of_its_alert_provider() {
+    crate::i18n::testing::english();
     let providers = Providers::over(
         Box::new(crate::test_provider::Silent),
         Box::new(crate::test_provider::Silent),
@@ -181,6 +182,7 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
 // the same way and no alert list, the alert line has no time either.
 #[test]
 fn the_card_with_no_forecast_after_a_network_failure_has_no_time() {
+    crate::i18n::testing::english();
     let zone = popup::place_zone(Some("America/Denver"), None);
     let page = popup::forecast_view(&Inputs {
         model: None,
@@ -440,6 +442,7 @@ fn the_wait_of_an_alert_error_leaves_no_due_time_in_the_past() {
 // the alerts.
 #[test]
 fn a_timeout_of_the_alerts_keeps_the_card_and_shows_the_line() {
+    crate::i18n::testing::english();
     let forecast = other_forecast();
     let pairs = [
         (forecast.0.as_str(), forecast.1),

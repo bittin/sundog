@@ -13,7 +13,9 @@ mod periods;
 mod request;
 #[cfg(test)]
 mod tests;
-mod wmo;
+// The provider layer shows the words of the weather codes in the language
+// in use, so it reads the table of the codes.
+pub(super) mod wmo;
 
 use super::{Forecast, Place, Provider, ProviderError};
 use crate::cache::MemoryCache;

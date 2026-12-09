@@ -9,8 +9,8 @@
 
 use super::answer::Table;
 use super::wmo;
-use crate::provider::ForecastPeriod;
-use crate::time::{OffsetTime, Time};
+use crate::provider::{ForecastPeriod, PeriodName};
+use crate::time::{Date, OffsetTime, Time};
 use std::collections::BTreeMap;
 
 /// One run of rows with the same day flag, `first..=last`.
@@ -37,29 +37,34 @@ pub fn periods(
     let midnight = today.start_at_offset(offset_seconds);
 
     let mut periods = Vec::new();
-    // The name of the day period before the run, for the night after it.
-    let mut day_before: Option<String> = None;
+    // The name and the date of the day period before the run, for the
+    // night after it.
+    let mut day_before: Option<(String, Date)> = None;
+    let tonight = || ("Tonight".to_owned(), PeriodName::Tonight);
     for run in runs(day_flags) {
         let first = hourly.times[run.first];
         let date = first.local_date();
-        let name = if run.is_day {
-            let name = if date == today {
-                "Today".to_owned()
+        // The model keeps the English name, and the way it was made lets
+        // the view name the period in the language in use.
+        let (name, made_name) = if run.is_day {
+            let named = if date == today {
+                ("Today".to_owned(), PeriodName::Today)
             } else {
-                date.weekday_name().to_owned()
+                (date.weekday_name().to_owned(), PeriodName::Day(date))
             };
-            day_before = Some(name.clone());
-            name
+            day_before = Some((named.0.clone(), date));
+            named
         } else if first.time <= midnight {
             // The night that holds the midnight at which today began, which
             // NWS calls the overnight once that midnight has passed. A night
             // that the list starts at today's midnight is that night too.
-            "Overnight".to_owned()
+            ("Overnight".to_owned(), PeriodName::Overnight)
         } else {
-            match day_before.as_deref() {
-                Some("Today") | None => "Tonight".to_owned(),
-                _ if date == today => "Tonight".to_owned(),
-                Some(day) => format!("{day} Night"),
+            match &day_before {
+                None => tonight(),
+                Some((day, _)) if day == "Today" => tonight(),
+                _ if date == today => tonight(),
+                Some((day, day_date)) => (format!("{day} Night"), PeriodName::Night(*day_date)),
             }
         };
         let rows = run.first..=run.last;
@@ -82,6 +87,7 @@ pub fn periods(
         }
         periods.push(ForecastPeriod {
             name: Some(name),
+            made_name: Some(made_name),
             start,
             end,
             is_day: run.is_day,

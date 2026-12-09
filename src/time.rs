@@ -8,6 +8,45 @@
 
 use std::fmt;
 
+use crate::i18n::fl;
+
+/// A time of day on the 12-hour clock, from the hour of the day (0 to 23)
+/// and the minute: `6 PM` on the hour, `6:10 PM` otherwise, `12 AM` at
+/// midnight and `12 PM` at noon. Every language writes `AM` and `PM` as
+/// English does; its message only places the numbers, which are written
+/// here.
+pub fn twelve_hour(hour: i8, minute: i8) -> String {
+    let on_clock = match hour % 12 {
+        0 => 12,
+        other => other,
+    }
+    .to_string();
+    match (hour < 12, minute) {
+        (true, 0) => fl!("date-time-am", hour = on_clock),
+        (false, 0) => fl!("date-time-pm", hour = on_clock),
+        (true, _) => fl!(
+            "date-time-am-minutes",
+            hour = on_clock,
+            minute = format!("{minute:02}")
+        ),
+        (false, _) => fl!(
+            "date-time-pm-minutes",
+            hour = on_clock,
+            minute = format!("{minute:02}")
+        ),
+    }
+}
+
+/// A time of day on the 24-hour clock, the hour and the minute in two
+/// digits each: `23:00`, `07:42`.
+pub fn twenty_four_hour(hour: i8, minute: i8) -> String {
+    fl!(
+        "date-time-24",
+        hour = format!("{hour:02}"),
+        minute = format!("{minute:02}")
+    )
+}
+
 /// A moment in time, as whole seconds since 1970-01-01T00:00:00Z.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Time(i64);
@@ -153,7 +192,10 @@ impl Date {
         (self.to_days() + 3).rem_euclid(7) as usize
     }
 
-    /// The English name of the day of the week, such as `Friday`.
+    /// The English name of the day of the week, such as `Friday`, as a
+    /// provider that names its periods itself writes it in the model. The
+    /// model stays in English whatever the language, so that it compares
+    /// with the expected files; the view shows `weekday_words`.
     pub fn weekday_name(self) -> &'static str {
         const NAMES: [&str; 7] = [
             "Monday",
@@ -167,23 +209,37 @@ impl Date {
         NAMES[self.weekday_from_monday()]
     }
 
-    /// The English name of the month in full, such as `November`.
-    pub fn month_name(self) -> &'static str {
-        const NAMES: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-        NAMES[self.month as usize - 1]
+    /// The name of the day of the week in full in the language in use, such
+    /// as `Friday`, chosen from the date and not from the English name.
+    pub fn weekday_words(self) -> String {
+        match self.weekday_from_monday() {
+            0 => fl!("date-weekday-monday"),
+            1 => fl!("date-weekday-tuesday"),
+            2 => fl!("date-weekday-wednesday"),
+            3 => fl!("date-weekday-thursday"),
+            4 => fl!("date-weekday-friday"),
+            5 => fl!("date-weekday-saturday"),
+            _ => fl!("date-weekday-sunday"),
+        }
+    }
+
+    /// The name of the month in full in the language in use, such as
+    /// `November`.
+    pub fn month_words(self) -> String {
+        match self.month {
+            1 => fl!("date-month-january"),
+            2 => fl!("date-month-february"),
+            3 => fl!("date-month-march"),
+            4 => fl!("date-month-april"),
+            5 => fl!("date-month-may"),
+            6 => fl!("date-month-june"),
+            7 => fl!("date-month-july"),
+            8 => fl!("date-month-august"),
+            9 => fl!("date-month-september"),
+            10 => fl!("date-month-october"),
+            11 => fl!("date-month-november"),
+            _ => fl!("date-month-december"),
+        }
     }
 
     /// The moment this date begins at the given UTC offset: its local
@@ -455,14 +511,15 @@ mod tests {
     // and the day before the first of a month has the previous month's.
     #[test]
     fn a_date_names_its_month_in_full() {
-        let names: Vec<&str> = (1..=12)
+        crate::i18n::testing::english();
+        let names: Vec<String> = (1..=12)
             .map(|month| {
                 Date {
                     year: 2026,
                     month,
                     day: 1,
                 }
-                .month_name()
+                .month_words()
             })
             .collect();
         assert_eq!(
@@ -483,7 +540,58 @@ mod tests {
             ]
         );
         let first = parse_iso("2026-12-01T00:00:00Z").unwrap().local_date();
-        assert_eq!(first.previous_day().month_name(), "November");
+        assert_eq!(first.previous_day().month_words(), "November");
+    }
+
+    // With English chosen, a date names its weekday in the words of the
+    // language from the date itself, the same as its English name, for each
+    // day of one week.
+    #[test]
+    fn a_date_names_its_weekday_in_words_of_the_language() {
+        crate::i18n::testing::english();
+        let mut date = parse_iso("2026-11-30T00:00:00Z").unwrap().local_date();
+        for _ in 0..7 {
+            assert_eq!(date.weekday_words(), date.weekday_name(), "{date}");
+            date = date.next_day();
+        }
+    }
+
+    // With the test catalog chosen, a time on the 12-hour clock keeps its
+    // English `PM`, the 24-hour clock keeps its digits, a Monday is named in
+    // the test catalog's words, and a translated message with a value in it
+    // holds that value with no Unicode isolation marks around it.
+    #[test]
+    fn a_time_keeps_its_clock_and_no_text_holds_isolation_marks() {
+        crate::i18n::testing::esperanto();
+        assert_eq!(twelve_hour(18, 10), "6:10 PM");
+        assert_eq!(twelve_hour(0, 0), "12 AM");
+        assert_eq!(twenty_four_hour(7, 5), "07:05");
+        let monday = parse_iso("2026-11-30T00:00:00Z").unwrap().local_date();
+        assert_eq!(monday.weekday_words(), "lundo");
+        let temperature = crate::i18n::fl!(
+            "hour-text-temp",
+            temp = crate::units::temperature_text(3.0, crate::units::Unit::Celsius)
+        );
+        assert_eq!(temperature, "Temperaturo 3°C.");
+        for text in [twelve_hour(18, 10), temperature] {
+            assert!(
+                !text.contains(['\u{2068}', '\u{2069}']),
+                "isolation marks in {text:?}"
+            );
+        }
+    }
+
+    // With English chosen, the two clocks write the hours and minutes of
+    // the times of the day as the English clock does.
+    #[test]
+    fn the_clocks_write_their_english_times() {
+        crate::i18n::testing::english();
+        assert_eq!(twelve_hour(0, 0), "12 AM");
+        assert_eq!(twelve_hour(6, 54), "6:54 AM");
+        assert_eq!(twelve_hour(12, 0), "12 PM");
+        assert_eq!(twelve_hour(23, 5), "11:05 PM");
+        assert_eq!(twenty_four_hour(0, 0), "00:00");
+        assert_eq!(twenty_four_hour(23, 59), "23:59");
     }
 
     // A date gives the English name of its weekday, and its local midnight

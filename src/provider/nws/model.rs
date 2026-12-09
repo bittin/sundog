@@ -419,6 +419,7 @@ fn periods_ahead(periods: &[Period], now: Time) -> Vec<ForecastPeriod> {
         .filter(|p| p.end.time > now)
         .map(|p| ForecastPeriod {
             name: p.name.clone(),
+            made_name: None,
             start: p.start.time,
             end: p.end.time,
             is_day: p.is_day,

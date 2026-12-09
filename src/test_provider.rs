@@ -462,6 +462,7 @@ mod tests {
     // and disk, and the next round asks for it again.
     #[test]
     fn a_second_provider_goes_through_the_cache_the_disk_the_refresh_and_the_view() {
+        crate::i18n::testing::english();
         let folder = scratch("second-provider");
         let transport = Canned::new();
         transport.answer(HOURLY_URL, HERE, "21.5 rain");
@@ -582,6 +583,7 @@ mod tests {
     // that answer, just now.
     #[test]
     fn after_a_restart_the_about_page_counts_only_answers_of_this_run() {
+        crate::i18n::testing::english();
         let folder = scratch("second-provider-about-restart");
         let transport = Canned::new();
         transport.answer(HOURLY_URL, HERE, "21.5 rain");
@@ -836,6 +838,7 @@ mod tests {
     // new place although the answers of the old one are still fresh.
     #[test]
     fn a_new_place_starts_a_round_a_new_unit_only_the_view_and_no_place_nothing() {
+        crate::i18n::testing::english();
         let folder = scratch("second-provider-settings");
         fs::write(folder.join("almanac-hourly.json"), "not a cache file").unwrap();
         let transport = Canned::new();

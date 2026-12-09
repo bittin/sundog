@@ -23,6 +23,7 @@ mod alert_source_tests;
 
 use crate::cache::MemoryCache;
 use crate::http::RealTransport;
+use crate::i18n::fl;
 use crate::time::{Date, Time};
 use serde::Serialize;
 use std::sync::Arc;
@@ -64,6 +65,13 @@ pub struct Daily {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ForecastPeriod {
     pub name: Option<String>,
+    /// How the provider made `name`, when it named the period itself
+    /// rather than taking the name from the service, so that the view can
+    /// show the name in the language in use; a service's own name is shown
+    /// as it came. The model holds the English name only, so this is left
+    /// out of its JSON form.
+    #[serde(skip)]
+    pub made_name: Option<PeriodName>,
     pub start: Time,
     pub end: Time,
     pub is_day: bool,
@@ -76,6 +84,58 @@ pub struct ForecastPeriod {
     pub short_text: Option<String>,
     pub temperature_c: Option<f64>,
     pub precip_chance_pct: Option<f64>,
+}
+
+/// How a provider that names its periods itself made a period's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeriodName {
+    /// The day period of today.
+    Today,
+    /// The night that follows today's day period.
+    Tonight,
+    /// The night that holds the midnight at which today began.
+    Overnight,
+    /// The day period of a later date, named by its weekday.
+    Day(Date),
+    /// The night after the day period of a later date, named by that
+    /// date's weekday.
+    Night(Date),
+}
+
+impl PeriodName {
+    /// The name in the language in use.
+    pub fn words(self) -> String {
+        match self {
+            PeriodName::Today => fl!("panel-period-today"),
+            PeriodName::Tonight => fl!("panel-period-tonight"),
+            PeriodName::Overnight => fl!("panel-period-overnight"),
+            PeriodName::Day(date) => date.weekday_words(),
+            PeriodName::Night(date) => {
+                fl!("panel-period-weekday-night", weekday = date.weekday_words())
+            }
+        }
+    }
+}
+
+impl ForecastPeriod {
+    /// The name of the period as the view shows it: the provider's own
+    /// name in the language in use, or the service's name as it came.
+    pub fn shown_name(&self) -> Option<String> {
+        match self.made_name {
+            Some(made) => Some(made.words()),
+            None => self.name.clone(),
+        }
+    }
+}
+
+/// A provider's own words for a condition, `own` as the provider put them
+/// in the model, in the language in use. A provider that makes its words
+/// from a table of its own gives the message of each words of that table;
+/// for other words this gives `None`, and they are shown as they came. The
+/// English words are never looked up among all the messages, since a
+/// service may send the same words as the English text of a message.
+pub fn own_words(own: &str) -> Option<String> {
+    open_meteo::wmo::words(own)
 }
 
 /// A list of forecast entries in time order, with the times of the answer
@@ -321,50 +381,51 @@ impl Condition {
     /// The words for the condition in the tooltip. Each condition has its
     /// own words, so that the words alone tell every icon from the others:
     /// graupel, sleet and each mix with ice are named apart, and a windy
-    /// sky names both its sky and the wind.
-    pub fn text(self) -> &'static str {
+    /// sky names both its sky and the wind. The words are those of the
+    /// language in use.
+    pub fn text(self) -> String {
         match self {
-            Condition::Clear => "Clear",
-            Condition::MostlyClear => "Mostly clear",
-            Condition::PartlyCloudy => "Partly cloudy",
-            Condition::MostlyCloudy => "Mostly cloudy",
-            Condition::Cloudy => "Cloudy",
-            Condition::WindyClear => "Clear and windy",
-            Condition::WindyMostlyClear => "Mostly clear and windy",
-            Condition::WindyPartlyCloudy => "Partly cloudy and windy",
-            Condition::WindyMostlyCloudy => "Mostly cloudy and windy",
-            Condition::WindyCloudy => "Cloudy and windy",
-            Condition::Fog => "Fog",
-            Condition::Haze => "Haze",
-            Condition::Smoke => "Smoke",
-            Condition::Dust => "Dust",
-            Condition::Showers => "Showers",
-            Condition::ShowersMostlyClear => "Showers, mostly clear",
-            Condition::Hot => "Hot",
-            Condition::Cold => "Cold",
-            Condition::Drizzle => "Drizzle",
-            Condition::Rain => "Rain",
-            Condition::FreezingRain => "Freezing rain",
-            Condition::RainFreezingRain => "Rain and freezing rain",
-            Condition::Snow => "Snow",
-            Condition::SnowShowers => "Snow showers",
-            Condition::RainSnow => "Rain and snow",
-            Condition::Blizzard => "Blizzard",
-            Condition::Sleet => "Sleet",
-            Condition::RainSleet => "Rain and sleet",
-            Condition::SnowSleet => "Snow and sleet",
-            Condition::SnowFreezingRain => "Snow and freezing rain",
-            Condition::Graupel => "Graupel",
-            Condition::SnowGrains => "Snow grains",
-            Condition::Thunderstorm => "Thunderstorm",
-            Condition::ThunderstormPartlyCloudy => "Thunderstorm, partly cloudy",
-            Condition::ThunderstormMostlyClear => "Thunderstorm, mostly clear",
-            Condition::Hail => "Thunderstorm with hail",
-            Condition::Tornado => "Tornado",
-            Condition::Hurricane => "Hurricane",
-            Condition::TropicalStorm => "Tropical storm",
-            Condition::Severe => "Severe weather",
-            Condition::Unknown => "Unknown",
+            Condition::Clear => fl!("cond-clear"),
+            Condition::MostlyClear => fl!("cond-mostly-clear"),
+            Condition::PartlyCloudy => fl!("cond-partly-cloudy"),
+            Condition::MostlyCloudy => fl!("cond-mostly-cloudy"),
+            Condition::Cloudy => fl!("cond-cloudy"),
+            Condition::WindyClear => fl!("cond-clear-and-windy"),
+            Condition::WindyMostlyClear => fl!("cond-mostly-clear-and-windy"),
+            Condition::WindyPartlyCloudy => fl!("cond-partly-cloudy-and-windy"),
+            Condition::WindyMostlyCloudy => fl!("cond-mostly-cloudy-and-windy"),
+            Condition::WindyCloudy => fl!("cond-cloudy-and-windy"),
+            Condition::Fog => fl!("cond-fog"),
+            Condition::Haze => fl!("cond-haze"),
+            Condition::Smoke => fl!("cond-smoke"),
+            Condition::Dust => fl!("cond-dust"),
+            Condition::Showers => fl!("cond-showers"),
+            Condition::ShowersMostlyClear => fl!("cond-showers-mostly-clear"),
+            Condition::Hot => fl!("cond-hot"),
+            Condition::Cold => fl!("cond-cold"),
+            Condition::Drizzle => fl!("cond-drizzle"),
+            Condition::Rain => fl!("cond-rain"),
+            Condition::FreezingRain => fl!("cond-freezing-rain"),
+            Condition::RainFreezingRain => fl!("cond-rain-and-freezing-rain"),
+            Condition::Snow => fl!("cond-snow"),
+            Condition::SnowShowers => fl!("cond-snow-showers"),
+            Condition::RainSnow => fl!("cond-rain-and-snow"),
+            Condition::Blizzard => fl!("cond-blizzard"),
+            Condition::Sleet => fl!("cond-sleet"),
+            Condition::RainSleet => fl!("cond-rain-and-sleet"),
+            Condition::SnowSleet => fl!("cond-snow-and-sleet"),
+            Condition::SnowFreezingRain => fl!("cond-snow-and-freezing-rain"),
+            Condition::Graupel => fl!("cond-graupel"),
+            Condition::SnowGrains => fl!("cond-snow-grains"),
+            Condition::Thunderstorm => fl!("cond-thunderstorm"),
+            Condition::ThunderstormPartlyCloudy => fl!("cond-thunderstorm-partly-cloudy"),
+            Condition::ThunderstormMostlyClear => fl!("cond-thunderstorm-mostly-clear"),
+            Condition::Hail => fl!("cond-thunderstorm-with-hail"),
+            Condition::Tornado => fl!("cond-tornado"),
+            Condition::Hurricane => fl!("cond-hurricane"),
+            Condition::TropicalStorm => fl!("cond-tropical-storm"),
+            Condition::Severe => fl!("cond-severe-weather"),
+            Condition::Unknown => fl!("cond-unknown"),
         }
     }
 
@@ -705,7 +766,7 @@ pub struct AlertSource {
 /// The line that says that the forecast provider `forecast` gives no
 /// alerts, with no full stop, since the panel's tooltip ends with it.
 pub fn unsupported_line(forecast: &str) -> String {
-    format!("Alerts are not supported by {}", full_name(forecast))
+    fl!("alert-unsupported-line", name = full_name(forecast))
 }
 
 /// The statement of a place that gets no alerts: the forecast provider
@@ -715,11 +776,14 @@ pub fn unsupported_line(forecast: &str) -> String {
 /// can give alerts there.
 pub fn unsupported_statement(forecast: &str, area: Area, with_other_sources: bool) -> String {
     let next = if area == Area::Inside && !with_other_sources {
-        "US NWS alerts are off for other sources: Settings, Alerts."
+        fl!("alert-unsupported-switch-off")
     } else {
-        "For weather warnings, follow your national weather service."
+        fl!("alert-unsupported-follow")
     };
-    format!("{}. {next}", unsupported_line(forecast))
+    // Each sentence is a message of its own, joined with one space, so
+    // that no language has to translate half of a sentence.
+    let first = fl!("alert-unsupported", name = full_name(forecast));
+    format!("{first} {next}")
 }
 
 /// The choices of a place's source, in the order the settings list them:

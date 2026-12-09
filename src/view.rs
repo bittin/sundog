@@ -12,10 +12,11 @@
 //! between two rounds.
 
 use crate::config::AlertMark;
+use crate::i18n::fl;
 use crate::icons::{self, Shows};
 use crate::popup::{self, Clock};
 use crate::provider::alerts::{Alert, Level};
-use crate::provider::{AlertList, Condition, Current, Forecast, ProviderError};
+use crate::provider::{self, AlertList, Condition, Current, Forecast, ProviderError};
 use crate::refresh::{Data, PlaceAlerts, Unsupported};
 use crate::schedule;
 use crate::sky::{self, Phase};
@@ -28,13 +29,14 @@ use crate::viewed::Viewed;
 /// the weather part, because it tells of a problem, not of the weather.
 pub const ERROR_ICON: &str = "dialog-warning-symbolic";
 
-/// The tooltip before the first forecast arrives.
+/// The English tooltip before the first forecast arrives, which the tests
+/// of other parts compare with.
+#[cfg(test)]
 pub const WAITING: &str = "Waiting for the forecast";
 
-/// The tooltip while no place is configured, so that no request is made.
-pub const NO_PLACE: &str = "No place set";
-
-/// The message of a round that failed because no answer came back at all.
+/// The English message of a round that failed because no answer came back
+/// at all.
+#[cfg(test)]
 pub const NO_NETWORK: &str = "Unable to reach the weather service";
 
 /// Data stays unmarked for at least this long past the moment it stopped
@@ -240,10 +242,11 @@ pub fn badged_file(icon: Icon) -> &'static str {
 /// The tooltip line of the alerts: the title of the one shown first, and
 /// how many more are active, `Coastal Flood Warning and 4 more`.
 fn alert_line(first: &Alert, more: usize) -> String {
-    if more == 0 {
-        first.title.clone()
-    } else {
-        format!("{} and {more} more", first.title)
+    let title = first.title.clone();
+    match more {
+        0 => title,
+        1 => fl!("alert-tooltip-more-one", title = title),
+        more => fl!("alert-tooltip-more", title = title, n = more.to_string()),
     }
 }
 
@@ -259,7 +262,7 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
                 icon: Icon::File(icons::UNKNOWN),
                 text: unknown,
                 mark: None,
-                tooltip: vec![WAITING.to_owned()],
+                tooltip: vec![fl!("panel-waiting")],
             };
         }
         Data::NoPlace => {
@@ -267,7 +270,7 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
                 icon: Icon::File(icons::UNKNOWN),
                 text: unknown,
                 mark: None,
-                tooltip: vec![NO_PLACE.to_owned()],
+                tooltip: vec![fl!("panel-no-place")],
             };
         }
         Data::Failed(error) => {
@@ -289,7 +292,7 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
         .and_then(|c| c.temperature_c)
         .map_or(unknown, |celsius| temperature_text(celsius, state.unit));
     if too_old(model, now, state.refresh_minutes) {
-        text = format!("{text} \u{b7} {}", short_age(age));
+        text = fl!("panel-text-stale", temp = text, age = short_age(age));
     }
     let (file, condition_line) = match current {
         Some(current) => {
@@ -300,7 +303,7 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
                 condition_line(current, &shown, &zone, state.clock),
             )
         }
-        None => (icons::UNKNOWN, "No current conditions".to_owned()),
+        None => (icons::UNKNOWN, fl!("popup-no-current")),
     };
     let mut tooltip = Vec::with_capacity(5);
     if let Some(nearby) = &model.nearby {
@@ -319,8 +322,7 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
     }
     tooltip.push(match error {
         Some(error) => error_message(error),
-        None if age < 60 => "Updated just now".to_owned(),
-        None => format!("Updated {} ago", long_age(age)),
+        None => updated_line(age),
     });
     Panel {
         icon: Icon::File(file),
@@ -387,9 +389,14 @@ pub fn current_file(current: &Current, place: Option<(f64, f64)>, now: Time) -> 
 /// The words shown for the condition of an entry, wherever the tooltip or
 /// the popup names it: the provider's own words for the entry when it gave
 /// some, such as "Light drizzle", which say more than the condition they
-/// share an icon with, else the condition's own words.
-pub fn condition_words(condition: Condition, own: Option<&str>) -> &str {
-    own.unwrap_or(condition.text())
+/// share an icon with, else the condition's own words. The words are in the
+/// language in use when the provider made them itself; words that a service
+/// sent are shown as they came.
+pub fn condition_words(condition: Condition, own: Option<&str>) -> String {
+    match own {
+        Some(own) => provider::own_words(own).unwrap_or_else(|| own.to_owned()),
+        None => condition.text(),
+    }
 }
 
 /// The tooltip's words for what the icon shows: the words of the
@@ -403,29 +410,36 @@ fn condition_line(
     clock: Clock,
 ) -> String {
     let text = condition_words(current.condition, current.condition_text.as_deref());
-    let event = |word: &str| match shown.event {
-        Some(at) => format!("{text}, {word} {}", popup::time_on(at, zone, clock)),
-        None => format!("{text}, {word}"),
-    };
-    match shown.shows {
-        Shows::Moon => format!("{text}, {} moon", phase_words(shown.phase)),
-        Shows::Sunrise => event("sunrise"),
-        Shows::Sunset => event("sunset"),
-        Shows::Day | Shows::MoonDown | Shows::One => text.to_owned(),
+    let time = shown.event.map(|at| popup::time_on(at, zone, clock));
+    match (shown.shows, time) {
+        (Shows::Moon, _) => fl!(
+            "panel-condition-moon",
+            condition = text,
+            moon = phase_words(shown.phase)
+        ),
+        (Shows::Sunrise, Some(time)) => {
+            fl!("panel-condition-sunrise", condition = text, time = time)
+        }
+        (Shows::Sunset, Some(time)) => fl!("panel-condition-sunset", condition = text, time = time),
+        // Not reached: the sun is drawn on the horizon only within the half
+        // hour of a sunrise or a sunset, which then has its time. Without
+        // one, the words of the condition stand alone.
+        (Shows::Sunrise | Shows::Sunset, None) => text,
+        (Shows::Day | Shows::MoonDown | Shows::One, _) => text,
     }
 }
 
-/// The phase of the moon in words.
-fn phase_words(phase: Phase) -> &'static str {
+/// The phase of the moon in words, with the word moon: `full moon`.
+fn phase_words(phase: Phase) -> String {
     match phase {
-        Phase::New => "new",
-        Phase::WaxingCrescent => "waxing crescent",
-        Phase::FirstQuarter => "first quarter",
-        Phase::WaxingGibbous => "waxing gibbous",
-        Phase::Full => "full",
-        Phase::WaningGibbous => "waning gibbous",
-        Phase::LastQuarter => "last quarter",
-        Phase::WaningCrescent => "waning crescent",
+        Phase::New => fl!("panel-moon-new"),
+        Phase::WaxingCrescent => fl!("panel-moon-waxing-crescent"),
+        Phase::FirstQuarter => fl!("panel-moon-first-quarter"),
+        Phase::WaxingGibbous => fl!("panel-moon-waxing-gibbous"),
+        Phase::Full => fl!("panel-moon-full"),
+        Phase::WaningGibbous => fl!("panel-moon-waning-gibbous"),
+        Phase::LastQuarter => fl!("panel-moon-last-quarter"),
+        Phase::WaningCrescent => fl!("panel-moon-waning-crescent"),
     }
 }
 
@@ -434,7 +448,9 @@ fn phase_words(phase: Phase) -> &'static str {
 fn temperature_line(celsius: f64, feels_like: Option<f64>, unit: Unit) -> String {
     let temperature = temperature_text(celsius, unit);
     match feels_like.map(|c| temperature_text(c, unit)) {
-        Some(feels) if feels != temperature => format!("{temperature}, feels like {feels}"),
+        Some(feels) if feels != temperature => {
+            fl!("panel-feels-like", temp = temperature, feels = feels)
+        }
         _ => temperature,
     }
 }
@@ -448,23 +464,33 @@ fn temperature_line(celsius: f64, feels_like: Option<f64>, unit: Unit) -> String
 /// too long to read at a glance.
 fn next_period_line(model: &Forecast, now: Time, unit: Unit) -> Option<String> {
     let period = model.daily.periods.iter().find(|p| p.start > now)?;
-    let text = condition_words(period.condition, period.condition_text.as_deref());
-    let mut line = match &period.name {
-        Some(name) => format!("{name}: {text}"),
-        None => text.to_owned(),
-    };
-    if let Some(celsius) = period.temperature_c {
-        let word = if period.is_day { "high" } else { "low" };
-        line.push_str(&format!(", {word} {}", temperature_text(celsius, unit)));
-    }
-    Some(line)
+    let condition = condition_words(period.condition, period.condition_text.as_deref());
+    let temp = period.temperature_c.map(|c| temperature_text(c, unit));
+    Some(match (period.shown_name(), temp, period.is_day) {
+        (Some(name), Some(temp), true) => fl!(
+            "panel-period-named-high",
+            name = name,
+            condition = condition,
+            temp = temp
+        ),
+        (Some(name), Some(temp), false) => fl!(
+            "panel-period-named-low",
+            name = name,
+            condition = condition,
+            temp = temp
+        ),
+        (Some(name), None, _) => fl!("panel-period-named", name = name, condition = condition),
+        (None, Some(temp), true) => fl!("panel-period-high", condition = condition, temp = temp),
+        (None, Some(temp), false) => fl!("panel-period-low", condition = condition, temp = temp),
+        (None, None, _) => condition,
+    })
 }
 
 /// The temperature text when there is no temperature: `--°C` or `--°F`.
 fn no_temperature(unit: Unit) -> String {
     match unit {
-        Unit::Celsius => "--°C".to_owned(),
-        Unit::Fahrenheit => "--°F".to_owned(),
+        Unit::Celsius => fl!("unit-temp-absent-c"),
+        Unit::Fahrenheit => fl!("unit-temp-absent-f"),
     }
 }
 
@@ -484,12 +510,28 @@ pub fn too_old(model: &Forecast, now: Time, refresh_minutes: u32) -> bool {
 /// days, else `3d`.
 pub fn short_age(seconds: i64) -> String {
     let (count, unit) = age_steps(seconds);
-    let letter = match unit {
-        AgeUnit::Minutes => "m",
-        AgeUnit::Hours => "h",
-        AgeUnit::Days => "d",
-    };
-    format!("{count}{letter}")
+    let n = count.to_string();
+    match unit {
+        AgeUnit::Minutes => fl!("panel-age-minutes", n = n),
+        AgeUnit::Hours => fl!("panel-age-hours", n = n),
+        AgeUnit::Days => fl!("panel-age-days", n = n),
+    }
+}
+
+/// The last line of the tooltip after a round that succeeded: `Updated
+/// just now` under a minute, then `Updated 12 min ago`, `Updated 5 h ago`
+/// or `Updated 3 d ago` by the steps of the panel's age.
+fn updated_line(seconds: i64) -> String {
+    if seconds < 60 {
+        return fl!("panel-updated-just-now");
+    }
+    let (count, unit) = age_steps(seconds);
+    let n = count.to_string();
+    match unit {
+        AgeUnit::Minutes => fl!("panel-updated-minutes", n = n),
+        AgeUnit::Hours => fl!("panel-updated-hours", n = n),
+        AgeUnit::Days => fl!("panel-updated-days", n = n),
+    }
 }
 
 /// The age in the tooltip, rounded down: `just now` under a minute, then
@@ -531,16 +573,12 @@ fn age_steps(seconds: i64) -> (i64, AgeUnit) {
 /// text: its detail is for the log, not for the user.
 pub fn error_message(error: &ProviderError) -> String {
     match error {
-        ProviderError::Network => NO_NETWORK.to_owned(),
+        ProviderError::Network => fl!("panel-error-network"),
         ProviderError::Service { status, .. } => {
-            format!("The weather service did not answer (HTTP {status})")
+            fl!("panel-error-service", status = status.to_string())
         }
-        ProviderError::NotCovered { .. } => {
-            "The weather service has no forecast for this place".to_owned()
-        }
-        ProviderError::Data(_) => {
-            "The weather service sent an answer that could not be read".to_owned()
-        }
+        ProviderError::NotCovered { .. } => fl!("panel-error-not-covered"),
+        ProviderError::Data(_) => fl!("panel-error-data"),
     }
 }
 
@@ -605,6 +643,7 @@ mod tests {
     // show, not the warning icon of the theme, and no theme icon at all.
     #[test]
     fn the_panel_shows_the_file_of_the_current_conditions_beside_the_temperature() {
+        crate::i18n::testing::english();
         let recorded = denver();
         let now = recorded.now;
         let shown = panel(&state(Some(&recorded), None), now);
@@ -697,6 +736,7 @@ mod tests {
     // on the panel and in the tooltip.
     #[test]
     fn old_data_is_marked_from_the_end_of_its_freshness_with_its_age() {
+        crate::i18n::testing::english();
         let fetched = Time::from_unix(1_800_000_000);
         let model = fetched_at(fetched);
         let at = |minutes: i64, refresh_minutes: u32| {
@@ -762,7 +802,23 @@ mod tests {
     // icon file and the tooltip's lines of the forecast, and only the state
     // line of the tooltip tells of the error.
     #[test]
+    fn the_panel_with_no_place_speaks_the_language_in_use() {
+        // With the test catalog chosen, the panel of a place that is not
+        // set shows the catalog's words for it, not the English ones.
+        crate::i18n::testing::esperanto();
+        let no_place = State {
+            data: Data::NoPlace,
+            place: None,
+            ..state(None, None)
+        };
+        let shown = panel(&no_place, denver().now);
+        assert_eq!(shown.tooltip, ["Neniu loko elektita"]);
+        assert_eq!(shown.text, "--°F");
+    }
+
+    #[test]
     fn the_view_before_any_data_and_after_each_kind_of_error() {
+        crate::i18n::testing::english();
         let now = denver().now;
         let waiting = panel(&state(None, None), now);
         assert_eq!(
@@ -1058,6 +1114,7 @@ mod tests {
     // with the count of the other active ones.
     #[test]
     fn each_view_case_has_its_alert_line_last_in_the_tooltip() {
+        crate::i18n::testing::english();
         let mut lined = 0;
         each_case_and_state(|name, expected, shown, without| {
             let mut tooltip = without.tooltip.clone();
@@ -1095,12 +1152,15 @@ mod tests {
     // Each row of the expected table of the current conditions, for a
     // place north of the equator, where the phase seen is the phase of the
     // moment: the icon function gives the row's file and what it shows, and
-    // the tooltip's condition line made from that result, without the time
-    // of a sunrise or a sunset, is the row's line. So the words name the
-    // moon only where the file draws it, and the sun on the horizon only
-    // where the file puts it there. Every condition has its own words.
+    // the tooltip's condition line made from that result, with English
+    // chosen, is the row's line, followed by the time of the sunrise or the
+    // sunset where it names one. So the words name the moon only where the
+    // file draws it, and the sun on the horizon only where the file puts it
+    // there. Every condition has its own words.
     #[test]
     fn each_current_condition_gives_its_file_and_the_words_for_it() {
+        crate::i18n::testing::english();
+        let at = parse_iso("2026-11-24T06:54:00Z").unwrap().time;
         let rows = v02::read_tsv("expected/icons/current.tsv");
         assert_eq!(rows.len(), 3936);
         let current = denver().current.unwrap();
@@ -1123,24 +1183,32 @@ mod tests {
             );
             assert_eq!(file, row["file"], "{case}");
             assert_eq!(shows.name(), row["shows"], "{case}");
+            // As in the applet, a moment in the half hour of a sunrise or a
+            // sunset has that event's time, and the line names it after the
+            // row's words.
+            let event = matches!(&*row["version"], "sunrise" | "sunset").then_some(at);
             let shown = CurrentShown {
                 file,
                 shows,
                 phase,
-                event: None,
+                event,
             };
             let current = Current {
                 condition,
                 ..current.clone()
             };
+            let expected = match shows {
+                Shows::Sunrise | Shows::Sunset => format!("{} 6:54 AM", row["line"]),
+                _ => row["line"].clone(),
+            };
             assert_eq!(
                 condition_line(&current, &shown, &zone, Clock::Twelve),
-                row["line"],
+                expected,
                 "{case}"
             );
         }
 
-        let texts: std::collections::BTreeSet<&str> =
+        let texts: std::collections::BTreeSet<String> =
             Condition::ALL.iter().map(|c| c.text()).collect();
         assert_eq!(
             texts.len(),
@@ -1332,6 +1400,7 @@ mod tests {
     // with the condition's own words where the provider gave none.
     #[test]
     fn each_tooltip_case_gives_its_lines_and_icon() {
+        crate::i18n::testing::english();
         for (name, case, shown) in tooltip_cases() {
             let lines: Vec<String> = case["lines"]
                 .as_array()

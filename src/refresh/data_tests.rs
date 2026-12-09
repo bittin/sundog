@@ -299,6 +299,7 @@ fn bare(icon: Icon, line: &str) -> Panel {
 // shows the page with no place, as the product always has.
 #[test]
 fn each_state_draws_its_panel_and_its_page() {
+    crate::i18n::testing::english();
     let model = model();
     let error = network();
     let message = view::error_message(&error);
@@ -363,6 +364,7 @@ fn each_state_draws_its_panel_and_its_page() {
 // with the age, and the page without and with `Out of date`.
 #[test]
 fn the_same_state_is_marked_old_by_the_clock_alone() {
+    crate::i18n::testing::english();
     let model = model();
     let limit = model.fresh_until().unix() + 3600;
     let data = Data::Shown(&model, None);
