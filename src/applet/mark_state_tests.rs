@@ -510,8 +510,9 @@ fn file_in(folder: &std::path::Path) -> std::path::PathBuf {
 
 // The writes of the file, one at a time from the number of the last change
 // that reached the disk. A later write replaces the file with the entries
-// that fit it (an alert ID up to 1024 bytes, a place text up to 64), mode
-// 0600, and moves the number; a write that fails, in a folder that cannot
+// that fit it (an alert ID up to 1024 bytes, a place text up to 64, so an
+// ID of 1024 bytes goes in and one of 1025 or a place of 65 stays out),
+// mode 0600, and moves the number; a write that fails, in a folder that cannot
 // be written, logs one line and keeps the number and the old file; a write
 // of a change that is not later does nothing; a later removal takes the
 // file and moves the number; a removal that is not later leaves the file.
@@ -522,10 +523,17 @@ fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
     let folder = crate::testing::scratch("viewed-gate-rows");
     crate::take_logged();
 
-    let first = set_of(&[("one", HERE), ("two", &"x".repeat(65))]);
+    let longest = "i".repeat(1024);
+    let first = set_of(&[
+        ("one", HERE),
+        ("two", &"x".repeat(65)),
+        (&"j".repeat(1025), HERE),
+        (&longest, HERE),
+    ]);
     let state = Done::default().step(&folder, &Effect::Write(1, first));
     assert_eq!(state, Done(1));
-    assert_eq!(on_disk(&folder), set_of(&[("one", HERE)]));
+    let kept = set_of(&[("one", HERE), (&longest, HERE)]);
+    assert_eq!(on_disk(&folder), kept);
     let mode = std::fs::metadata(file_in(&folder))
         .unwrap()
         .permissions()
@@ -541,13 +549,13 @@ fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
     let logged = crate::take_logged();
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(logged[0].starts_with("viewed alerts: not written"));
-    assert_eq!(on_disk(&folder), set_of(&[("one", HERE)]));
+    assert_eq!(on_disk(&folder), kept);
 
     for number in [1, 2] {
         let stale = Done(2).step(&folder, &Effect::Write(number, set_of(&[("four", HERE)])));
         assert_eq!(stale, Done(2));
     }
-    assert_eq!(on_disk(&folder), set_of(&[("one", HERE)]));
+    assert_eq!(on_disk(&folder), kept);
 
     for number in [1, 2] {
         assert_eq!(Done(2).step(&folder, &Effect::Remove(number)), Done(2));
