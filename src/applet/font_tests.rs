@@ -786,3 +786,115 @@ fn the_source_list_holds_each_name_on_one_line() {
         );
     }
 }
+
+/// A title of 60 letters in eleven words, too long for one line beside the
+/// chip of an alert card.
+const LONG_TITLE: &str = "Coastal Flood Warning and High Surf Advisory for the Northwest Beaches";
+
+/// A severe and a moderate alert card, with the chip texts and the tints
+/// of those levels, on a card of the recorded alerts.
+fn mixed_cards() -> Vec<crate::popup::AlertCard> {
+    let base = tests::page_with_alerts(None).alerts.cards[0].clone();
+    [
+        ("Severity: Severe", crate::popup::Tint::Destructive),
+        ("Severity: Moderate", crate::popup::Tint::Warning),
+    ]
+    .map(|(level, tint)| crate::popup::AlertCard {
+        level,
+        tint,
+        ..base.clone()
+    })
+    .into()
+}
+
+// In each family, a severe card with a title of 60 letters and a moderate
+// card, each laid out at the card's width of 416 px: the chip is as wide
+// as its whole text at 11 px bold with 8 px at each side, the title takes
+// the content of the card less the triangle and its gap, the gap before
+// the chip and the chip, and the long title, wider than that on one
+// line, wraps within it.
+#[test]
+fn the_chip_takes_its_text_and_the_title_the_rest_of_the_line() {
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "the_chip_takes_its_text_and_the_title_the_rest_of_the_line",
+            || {
+                let bold = cosmic::font::bold();
+                let cards = mixed_cards();
+                for level in ["Severity: Severe", "Severity: Moderate"] {
+                    let card = cards.iter().find(|card| card.level == level).unwrap();
+                    let long = crate::popup::AlertCard {
+                        title: LONG_TITLE.to_owned(),
+                        ..card.clone()
+                    };
+                    let (texts, _) = texts_laid_out(alerts::alert_card(&long), 416.0, 0.0);
+                    let chip_text = bounds_of(&texts, level);
+                    let chip = laid_width(level, 11, bold) + 2.0 * 8.0;
+                    assert_close(chip_text.width + 2.0 * 8.0, chip);
+                    // The card's inset, its padding and its border, is the
+                    // same at both sides and ends 26 px before the title.
+                    let title = bounds_of(&texts, LONG_TITLE);
+                    let inset = title.x - 26.0;
+                    assert!(inset >= alerts::CARD_PADDING_X, "{title:?}");
+                    let room = 416.0 - 2.0 * inset - 26.0 - 8.0 - chip;
+                    assert_close(title.width, room);
+                    assert!(laid_width(LONG_TITLE, 15, bold) > room);
+                    let one_line = drawn(widget::text::body(LONG_TITLE).size(15).font(bold).into());
+                    assert!(title.height > 1.5 * one_line.0.size().height, "{title:?}");
+                }
+            },
+        );
+    }
+}
+
+// Given the widest word of its words, the note under the mark is 250 px
+// while that word with 10 px at each side fits, as wide as that word and
+// its sides when it does not, and never wider than the popup's content.
+#[test]
+fn the_note_under_the_mark_keeps_250_px_unless_a_word_needs_more() {
+    assert_close(alerts::note_width_for(100.0, 448.0), 250.0);
+    assert_close(alerts::note_width_for(300.0, 448.0), 320.0);
+    assert_close(alerts::note_width_for(500.0, 448.0), 448.0);
+    assert_eq!(alerts::NOTE_WIDTH, 250.0);
+}
+
+// In each family, the note under the mark of a place outside the alert
+// service's area is 250 px wide and as tall as its padding and its words
+// wrapped at 230 px; a note with a word of 40 letters, wider than 230 px
+// at 12 px, is as wide as that word and 20 px, and no line of its words
+// runs past its edge.
+#[test]
+fn the_note_under_the_mark_holds_its_words_in_each_family() {
+    for family in &FAMILIES {
+        in_family(
+            family,
+            "the_note_under_the_mark_holds_its_words_in_each_family",
+            || {
+                let others = crate::provider::SOURCES[1];
+                let area = crate::provider::Area::Outside;
+                let words = crate::provider::unsupported_statement(others, area, true);
+                let (note, _) = drawn(alerts::no_alerts_note(words.clone()));
+                assert_close(note.size().width, 250.0);
+                let wrapped = widget::container(widget::text(words.clone()).size(12)).width(230.0);
+                let (wrapped, _) = drawn(wrapped.into());
+                assert_close(note.size().height, wrapped.size().height + 2.0 * 6.0);
+
+                let word = "MOUNTAINWOMBATMOUNTAINWOMBATMOUNTAINWOMB";
+                assert_eq!(word.len(), 40);
+                let long = format!("Alerts are not given for {word} here.");
+                let wide = laid_width(word, 12, cosmic::font::default());
+                assert!(wide > 230.0, "{wide}");
+                let (note, _) = drawn(alerts::no_alerts_note(long.clone()));
+                assert_close(note.size().width, wide + 20.0);
+                let (texts, _) = texts_laid_out(alerts::no_alerts_note(long.clone()), 1_000.0, 0.0);
+                let text = bounds_of(&texts, &long);
+                assert!(text.x >= 10.0 - 0.5, "{text:?}");
+                assert!(
+                    text.x + text.width <= note.size().width - 10.0 + 0.5,
+                    "{text:?}"
+                );
+            },
+        );
+    }
+}

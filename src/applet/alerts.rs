@@ -16,7 +16,7 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
-use super::forecast::CARD_SPACING;
+use super::forecast::{CARD_SPACING, text_width};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, card_muted, card_muted_text, muted_text, on_background};
 use crate::icons::glyphs;
@@ -504,7 +504,7 @@ pub(super) const MARK_GLYPH: u16 = 16;
 /// The room around the bell at each side, which makes the round button
 /// of the mark its full size.
 pub(super) const MARK_INSET: f32 = (MARK_SIZE - MARK_GLYPH as f32) / 2.0;
-/// The width of the note that opens under the mark.
+/// The least width of the note that opens under the mark.
 pub(super) const NOTE_WIDTH: f32 = 250.0;
 pub(super) const NOTE_SIZE: u16 = 12;
 /// The padding inside the note, above and below, and at the sides. The
@@ -559,7 +559,8 @@ pub(super) fn no_alerts_mark(
     });
     // The note's left edge is placed so that its right edge meets the
     // mark's; the toolkit keeps it inside the popup.
-    let under = cosmic::iced::Point::new(MARK_SIZE - NOTE_WIDTH, MARK_SIZE + NOTE_GAP);
+    let under =
+        cosmic::iced::Point::new(MARK_SIZE - note_width(&mark.tooltip), MARK_SIZE + NOTE_GAP);
     // The note stays a plain popover, not a modal one: it covers nothing
     // but its own box, so a press outside it closes it and also reaches
     // what it lands on, and the user never spends a press on closing it.
@@ -604,15 +605,38 @@ pub(super) fn mark_style(
 
 /// The note under the mark, with the same words as its tooltip.
 pub(super) fn no_alerts_note(words: String) -> Element<'static, Message> {
+    let width = note_width(&words);
     widget::container(
         widget::text(words)
             .size(NOTE_SIZE)
             .class(theme::Text::Custom(note_text)),
     )
     .padding(NOTE_PADDING)
-    .width(Length::Fixed(NOTE_WIDTH))
+    .width(Length::Fixed(width))
     .class(theme::Container::custom(note_style))
     .into()
+}
+
+/// The width of the note under the mark that says `words`, measured in
+/// the theme's font: 250 px, in which the words wrap, or more when one
+/// word with the side padding needs it, so that a long word in a wide
+/// font is not cut or run past the note's edge.
+pub(super) fn note_width(words: &str) -> f32 {
+    let widest = words
+        .split_whitespace()
+        .map(|word| text_width(word, NOTE_SIZE, cosmic::font::default()))
+        .fold(0.0, f32::max);
+    // The popup's content at its least width, which the note never passes,
+    // whatever width the popup takes.
+    let room = crate::window::POPUP_WIDTH - 2.0 * super::POPUP_PADDING;
+    note_width_for(widest, room)
+}
+
+/// The width of a note whose widest word is `widest_word` wide, in a popup
+/// whose content is `room` wide: that word with the side padding, never
+/// less than `NOTE_WIDTH` and never more than `room`.
+pub(super) fn note_width_for(widest_word: f32, room: f32) -> f32 {
+    (widest_word + 2.0 * NOTE_PADDING[1]).clamp(NOTE_WIDTH, room)
 }
 
 /// The note's box: the card colour, with a thin border in the card's
