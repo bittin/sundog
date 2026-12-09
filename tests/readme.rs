@@ -198,7 +198,7 @@ fn readme_has_a_section_on_the_panel_icon() {
         "asks no service for them",
         "a \"!\" in its corner in the colour of the alert's level",
         "by default blinks every 2 s",
-        "and the marked one until the popup is opened",
+        "until the popup is opened",
         "\"Alert mark on the panel\"",
         "a blink every 1 to 5 s (`Blink every 2 s` is the default), `Steady (no blink)` or `Off`",
     ] {
