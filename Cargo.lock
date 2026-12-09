@@ -903,10 +903,13 @@ name = "cosmic-applet-sundog"
 version = "0.4.0"
 dependencies = [
  "ashpd",
+ "i18n-embed",
+ "i18n-embed-fl",
  "jiff 1.1.0",
  "libc",
  "libcosmic",
  "ron",
+ "rust-embed",
  "rustls",
  "serde",
  "serde_json",

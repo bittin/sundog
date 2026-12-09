@@ -16,11 +16,20 @@ path = "src/main.rs"
 # The links of the About page open through the desktop portal, which is
 # how a Flatpak reaches the browser; only that portal is built.
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "open_uri"] }
+# The texts in other languages come from Fluent catalogs, which rust-embed
+# builds into the release binary and fl! checks against the English catalog
+# at compile time. libcosmic uses the same three crates, so each is pinned
+# exactly at the version that Cargo.lock already holds for it: the tree keeps
+# one copy of each, and an update of libcosmic moves these pins with it. The
+# applet picks its language itself, so it asks only for the Fluent loader.
+i18n-embed = { version = "=0.16.0", default-features = false, features = ["fluent-system"] }
+i18n-embed-fl = "=0.10.1"
 # The time zone database is built into the binary, so that finding the zone
 # of a place reads no file while the popup is drawn.
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 libc = "0.2"
 ron = "0.12"
+rust-embed = "=8.14.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }
