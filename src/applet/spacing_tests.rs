@@ -83,6 +83,7 @@ fn spacings() -> Vec<Spacing> {
         forecast::HIGH_LOW_GAP => 4.0_f32,
         forecast::DAY_ICON_MARGIN => 4.0_f32,
         forecast::DAY_TOOLTIP_GAP => 4.0_f32,
+        forecast::HOUR_TOOLTIP_GAP => 4.0_f32,
         forecast::BAR_ABOVE => 8.0_f32,
         forecast::BAR_INSET => 8.0_f32,
         forecast::BAR_BELOW => 4.0_f32,
@@ -273,13 +274,49 @@ fn the_tooltip_of_a_day_has_its_place_gap_and_delay() {
         .find(|(module, _)| *module == "forecast")
         .map(|(_, code)| code)
         .unwrap();
-    let (_, tooltip) = code
-        .split_once("widget::tooltip(")
-        .expect("the row of days has a tooltip");
+    let (options, gap) = tooltip_options(code, "DAY_TOOLTIP_POSITION");
+    assert_eq!(gap, ".gap(DAY_TOOLTIP_GAP)");
+    assert!(
+        options.contains(".delay(super::TOOLTIP_DELAY)"),
+        "{options}"
+    );
+}
+
+// The options that follow the tooltip call of `forecast` whose arguments
+// name `position`: all of them up to `.into()`, and its gap call alone.
+fn tooltip_options(code: &str, position: &str) -> (String, String) {
+    let (start, _) = code
+        .match_indices("widget::tooltip(")
+        .find(|(start, call)| argument_of(&code[start + call.len()..]).contains(position))
+        .unwrap_or_else(|| panic!("no tooltip names {position}"));
+    let tooltip = &code[start + "widget::tooltip(".len()..];
     let call = argument_of(tooltip);
-    assert!(call.contains("DAY_TOOLTIP_POSITION"), "{call}");
     let options = &tooltip[call.len()..tooltip.find(".into()").unwrap()];
-    assert!(options.contains(".gap(DAY_TOOLTIP_GAP)"), "{options}");
+    let gap = options
+        .find(".gap(")
+        .map(|at| {
+            let rest = &options[at + ".gap(".len()..];
+            format!(".gap({})", argument_of(rest))
+        })
+        .unwrap_or_default();
+    (options.to_owned(), gap)
+}
+
+// The tooltip of an hour's column stands above the column, 4 px from it,
+// after the same rest as a day's tooltip, and the view builds it from
+// these names.
+#[test]
+fn the_tooltip_of_an_hour_has_its_place_gap_and_delay() {
+    use cosmic::widget::tooltip::Position;
+    assert_eq!(forecast::HOUR_TOOLTIP_POSITION, Position::Top);
+    assert_eq!(forecast::HOUR_TOOLTIP_GAP, 4.0);
+    let code = view_sources()
+        .into_iter()
+        .find(|(module, _)| *module == "forecast")
+        .map(|(_, code)| code)
+        .unwrap();
+    let (options, gap) = tooltip_options(code, "HOUR_TOOLTIP_POSITION");
+    assert_eq!(gap, ".gap(HOUR_TOOLTIP_GAP)");
     assert!(
         options.contains(".delay(super::TOOLTIP_DELAY)"),
         "{options}"

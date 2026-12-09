@@ -141,6 +141,11 @@ pub(super) const DAY_TOOLTIP_GAP: f32 = SPACE_XXXS;
 /// far from it as `DAY_TOOLTIP_GAP` says.
 pub(super) const DAY_TOOLTIP_POSITION: widget::tooltip::Position =
     widget::tooltip::Position::Bottom;
+/// The side of an hour's column where its tooltip shows, and the room
+/// between them: above the column, as far from it as a day's tooltip is
+/// from its icon.
+pub(super) const HOUR_TOOLTIP_POSITION: widget::tooltip::Position = widget::tooltip::Position::Top;
+pub(super) const HOUR_TOOLTIP_GAP: f32 = DAY_TOOLTIP_GAP;
 /// The track of a day's bar: the room above it, its height and corner
 /// radius, and how far it stays from each side of its column.
 pub(super) const BAR_ABOVE: f32 = SPACE_XXS;
@@ -852,13 +857,27 @@ fn back_to_now() -> Element<'static, Message> {
 /// for it, which a press of the pointer, or Enter or Space while it has the
 /// keyboard focus, sends for the column's hour. The button adds no padding,
 /// so the whole column takes the press and the strip keeps its size.
+///
+/// The whole column also carries a tooltip with the hour's short forecast,
+/// with the delay, gap and style of a day's tooltip. It stands above the
+/// column rather than under it, because a press opens the hour's text
+/// under the hours card while the pointer still rests on the column, and a
+/// tooltip under the column would cover that text. The tooltip takes no
+/// focus and lets the press through to the button.
 pub(super) fn hour_button(hour: &HourView) -> Element<'static, Message> {
-    buttons::space_presses(
-        widget::button::custom(hour_column(hour))
-            .padding(0)
-            .class(buttons::HOUR.style())
-            .on_press(Message::HourPressed(hour.start)),
+    widget::tooltip(
+        buttons::space_presses(
+            widget::button::custom(hour_column(hour))
+                .padding(0)
+                .class(buttons::HOUR.style())
+                .on_press(Message::HourPressed(hour.start)),
+        ),
+        widget::text(hour.tooltip.clone()),
+        HOUR_TOOLTIP_POSITION,
     )
+    .gap(HOUR_TOOLTIP_GAP)
+    .delay(super::TOOLTIP_DELAY)
+    .into()
 }
 
 /// One column of the strip: the time, the icon, the temperature, and the
@@ -1630,8 +1649,6 @@ pub(super) mod tests {
     // its low, its bar or its chance brings up nothing, so only the icon is
     // wrapped. The pointer sends no message, since the tooltip is no press
     // target and changes nothing.
-    // A pointer that rests on any part of an hour's column brings up
-    // nothing either: only the row of the days has tooltips.
     #[test]
     fn only_a_day_icon_shows_its_condition_under_it_after_a_rest() {
         use crate::applet::tests::{layout_in, leaves};
@@ -1664,19 +1681,59 @@ pub(super) mod tests {
             assert!(shown.is_none(), "part {part}: {shown:?}");
             assert_eq!(sent, 0);
         }
+    }
 
-        // The icon and the other parts of a column of the hours get no
-        // tooltip.
+    // An hour's column stands 200 px down, so that the room above it can
+    // hold a tooltip. A pointer that rests for the 100 ms of the panel's
+    // tooltip on any part of the column, its time, icon, temperature or
+    // chance, brings up one tooltip with the hour's short forecast, which
+    // ends 4 px above the column's top; checked at once, with no rest,
+    // there is none yet. The pointer sends no message, since the tooltip is
+    // no press target and changes nothing. The column's own parts carry no
+    // tooltip of their own: there is one, and the whole column is its
+    // hover area.
+    #[test]
+    fn an_hour_shows_its_short_forecast_above_its_column_after_a_rest() {
+        use crate::applet::tests::{layout_in, leaves};
+        use std::time::Duration;
+
         let page = denver_page();
-        let hour = page.hourly[0].clone();
-        let hour_column = || hour_column(&hour);
-        let parts = leaves(&layout_in(hour_column(), 60.0));
-        assert!(parts.len() > 1, "{parts:?}");
-        for part in 0..parts.len() {
-            let (shown, _) =
-                tooltip_after_rest(hour_column, 60.0, part, Duration::from_millis(120));
-            assert!(shown.is_none(), "hour part {part}: {shown:?}");
+        let hour = page.hourly[3].clone();
+        assert!(!hour.tooltip.trim().is_empty(), "{hour:?}");
+        let above = 200.0;
+        let column = || -> Element<'static, Message> {
+            widget::column![
+                widget::Space::new().height(Length::Fixed(above)),
+                hour_button(&hour),
+            ]
+            .into()
+        };
+        let width = 60.0;
+        let parts = leaves(&layout_in(column(), width));
+        let hour_parts: Vec<usize> = (0..parts.len()).filter(|&i| parts[i].y >= above).collect();
+        assert!(hour_parts.len() > 2, "{parts:?}");
+
+        let (early, sent) = tooltip_after_rest(column, width, hour_parts[0], Duration::ZERO);
+        assert!(early.is_none(), "{early:?}");
+        assert_eq!(sent, 0);
+        for part in hour_parts {
+            let (shown, sent) = tooltip_after_rest(column, width, part, Duration::from_millis(120));
+            let shown = shown.unwrap_or_else(|| panic!("part {part}: no tooltip"));
+            assert_eq!(
+                shown.words,
+                std::slice::from_ref(&hour.tooltip),
+                "part {part}"
+            );
+            let bottom = shown.bounds.y + shown.bounds.height;
+            assert!(
+                (bottom - (above - 4.0)).abs() <= 0.5,
+                "part {part}: {shown:?}"
+            );
+            assert_eq!(sent, 0);
         }
+        let (alone, _) =
+            tooltip_after_rest(|| hour_column(&hour), width, 0, Duration::from_millis(120));
+        assert!(alone.is_none(), "{alone:?}");
     }
 
     // A header taller than one line, as when a long place name or warning

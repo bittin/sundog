@@ -65,10 +65,15 @@ fn page_of_case(case: &str) -> ForecastView {
     })
 }
 
-/// The texts of a drawn element, in the order of the widget tree.
+/// The texts of a drawn element, in the order of the widget tree. The
+/// words of a tooltip that does not show are in the tree too, but the
+/// layout never reaches them, so they take no room at all, while even an
+/// empty text that is laid out takes the height of its line; those are
+/// left out.
 fn drawn(element: Element<'static, Message>) -> Vec<String> {
     texts_in(element, CONTENT_WIDTH)
         .into_iter()
+        .filter(|text| text.needs != Size::ZERO)
         .map(|text| text.content)
         .collect()
 }
