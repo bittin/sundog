@@ -1352,6 +1352,41 @@ fn the_loss_of_a_round_of_the_alerts_alone_keeps_the_rounds() {
     assert!(matches!(job.work, Work::Round));
 }
 
+// Denver at the provider without alerts, which gets the US alerts. Its
+// forecast answers 503 with a pause of 300 s, so one round has failed and
+// the pause is kept when the next round starts at its end. While that
+// round runs, every setting goes back to its default, which has no place:
+// the round is abandoned, no round runs or is due, and the count of failed
+// rounds and the pause are cleared.
+#[test]
+fn a_restore_while_a_round_runs_leaves_the_rounds_with_no_place() {
+    let (forecast, _) = other_answer(OTHER_DENVER);
+    let pairs = [(forecast.as_str(), PAUSE), (DENVER_ALERTS.0, ONE_ALERT)];
+    let (mut refresh, _) = refresh_over(&pairs, None);
+    let now = Time::from_unix(dated(PAUSE));
+    let load = refresh.settings_changed(denver_with_us_alerts(), at(0));
+    let round = refresh.finished(load.unwrap().run_at(now), at(0));
+    let alerts = refresh.finished(round.unwrap().run_at(now), at(8));
+    assert!(
+        refresh
+            .finished(alerts.unwrap().run_at(now), at(8))
+            .is_none()
+    );
+    let job = refresh.poll(at(308)).expect("the round of the schedule");
+    assert!(matches!(job.work, Work::Round));
+    let pause_end = std::time::Duration::from_secs(308);
+    assert_eq!(refresh.schedule().running_since(), Some(pause_end));
+    assert_eq!(refresh.failures(), 1);
+    assert_eq!(refresh.schedule().wait_until(), Some(pause_end));
+
+    assert!(refresh.restore(Settings::default(), at(309)).is_none());
+    assert_eq!(refresh.schedule().state(), crate::schedule::State::Idle);
+    assert_eq!(refresh.failures(), 0);
+    assert_eq!(refresh.schedule().wait_until(), None);
+    assert!(refresh.idle());
+    assert_eq!(refresh.running_job(), None);
+}
+
 // Denver at the provider without alerts gets the US alerts. While the
 // alert request of its round runs, the switch is turned off: the request's
 // answer, when it comes, is dropped, and no alert file is written.

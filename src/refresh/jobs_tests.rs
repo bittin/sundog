@@ -448,6 +448,58 @@ fn the_loss_of_each_kind_tells_the_schedule_what_its_kind_says() {
     assert_eq!(alerts, [format!("schedule Ended({HELD:?})")]);
 }
 
+// The loss of a round of the alerts alone, with what the slot tells the
+// schedule handed to the schedule. Five rounds failed in a row, the last
+// with a wait of 60 s, so the next round is due at the end of the backoff
+// of 160 s, and the wait ends before it. The loss comes after the end of
+// the last round but before the end of its wait. It asks a round, which
+// the schedule makes due at the end of the wait; it is no result of a
+// round, so the count of failed rounds and the end of the wait stay.
+#[test]
+fn the_loss_of_a_round_of_the_alerts_alone_makes_the_round_due_at_the_wait() {
+    use crate::refresh::tests::at;
+    use crate::schedule::{Effect, Schedule, State};
+    use std::time::Duration;
+
+    let mut schedule = Schedule::new(5);
+    schedule.step(at(0), Event::Asked);
+    let mut ended = 0;
+    for round in 1..=5 {
+        assert_eq!(
+            schedule.step(at(ended), Event::Poll),
+            Some(Effect::Start),
+            "round {round}"
+        );
+        let wait_seconds = (round == 5).then_some(60);
+        schedule.step(at(ended), Event::Ended(Outcome::Failure { wait_seconds }));
+        if round < 5 {
+            ended = schedule.due().unwrap().as_secs();
+        }
+    }
+    let wait_end = Duration::from_secs(ended + 60);
+    assert_eq!(
+        schedule.state(),
+        State::Due(Duration::from_secs(ended + 160))
+    );
+    assert_eq!(schedule.wait_until(), Some(wait_end));
+
+    let mut numbers = 5;
+    let (slot, effects) = transition(
+        with_job(Kind::AlertsAlone),
+        SlotEvent::Lost(5),
+        &mut numbers,
+    );
+    assert_eq!(show(&slot), "Idle(empty)");
+    for effect in effects {
+        if let SlotEffect::Schedule(event) = effect {
+            schedule.step(at(ended + 30), event);
+        }
+    }
+    assert_eq!(schedule.state(), State::Due(wait_end));
+    assert_eq!(schedule.failures(), 5);
+    assert_eq!(schedule.wait_until(), Some(wait_end));
+}
+
 /// The boot time of the steps of the checks, and the hold that runs at it
 /// and the one that ended before it.
 const NOW: Duration = Duration::from_secs(1000);
