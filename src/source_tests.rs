@@ -921,6 +921,93 @@ fn a_check_that_asks_for_a_wait_holds_back_every_check() {
     assert!(refresh.take_writes().is_empty());
 }
 
+// As above, a check of Leadville gets a 429 that asks for a wait of 60 s.
+// Within the wait the interval of the rounds changes: the wait stays, so
+// the end of the next forecast round, still within it, asks no area.
+// After the wait, the end of a round asks Leadville again.
+#[test]
+fn a_change_of_the_interval_leaves_the_wait_of_the_checks() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push((LEADVILLE[0].0, "om/hand/too-many-429"));
+    pairs.push((LONDON_POINTS, OUTSIDE));
+    let list = vec![
+        denver(None, Area::Inside),
+        leadville(),
+        london(None, Area::Unknown),
+    ];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let wall = denver_now().unix();
+    let asked =
+        |scenario: &Scenario, url: &str| scenario.urls().iter().filter(|u| *u == url).count();
+    let load = refresh.settings_changed(listing(list.clone()), at(0));
+    assert!(refresh.tick(at(0)).is_none());
+    let ran = drive_at(&mut refresh, load, at(0), wall);
+    assert_eq!(ran, ["load", "round", "alerts", "check"]);
+    assert_eq!(asked(&scenario, LEADVILLE[0].0), 1);
+
+    let other_interval = Settings {
+        refresh_minutes: Settings::default().refresh_minutes + 5,
+        ..listing(list)
+    };
+    let job = refresh.settings_changed(other_interval, at(10));
+    let ran = drive_at(&mut refresh, job, at(10), wall + 10);
+    assert!(!ran.contains(&"check"), "{ran:?}");
+    // A resume within the wait starts a forecast round.
+    let job = refresh.tick(slept(40, 30));
+    let ran = drive_at(&mut refresh, job, slept(40, 30), wall + 40);
+    assert_eq!(ran, ["round", "alerts"]);
+    assert_eq!(asked(&scenario, LEADVILLE[0].0), 1);
+    assert_eq!(asked(&scenario, LONDON_POINTS), 0);
+
+    let job = refresh.tick(slept(100, 60));
+    let ran = drive_at(&mut refresh, job, slept(100, 60), wall + 100);
+    assert_eq!(ran, ["round", "alerts", "check"]);
+    assert_eq!(asked(&scenario, LEADVILLE[0].0), 2);
+}
+
+// Denver is current inside the area, and Leadville and London wait for
+// their areas. While the first round of Denver holds the slot, the refresh
+// hears that the slot may be free, as the end or the loss of a check
+// tells it: no check starts, since a check never runs beside a job. Once
+// the round and its alert request have ended, the check of Leadville
+// starts.
+#[test]
+fn a_check_waits_while_a_job_holds_the_slot() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push(LEADVILLE[0]);
+    pairs.push((LONDON_POINTS, OUTSIDE));
+    let list = vec![
+        denver(None, Area::Inside),
+        leadville(),
+        london(None, Area::Unknown),
+    ];
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let wall = denver_now().unix();
+    let load = refresh.settings_changed(listing(list), at(0)).unwrap();
+    let round = refresh.finished(load.run_at(Time::from_unix(wall)), at(0));
+    assert!(
+        round
+            .as_ref()
+            .is_some_and(|job| matches!(job.work, Work::Round))
+    );
+    for after_check in [true, false] {
+        let job = refresh.slot_freed(at(0), after_check);
+        assert!(job.is_none(), "after a check: {after_check}: {job:?}");
+        assert_eq!(
+            refresh.checks.running(),
+            None,
+            "after a check: {after_check}"
+        );
+    }
+
+    let ran = drive_at(&mut refresh, round, at(0), wall);
+    assert_eq!(ran, ["round", "alerts", "check", "check"]);
+    let urls = scenario.urls();
+    assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, LONDON_POINTS]);
+}
+
 /// A transport whose recorded answers the test replaces between rounds,
 /// so that a service can fail one round and answer the next.
 #[derive(Clone)]
