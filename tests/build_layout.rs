@@ -823,6 +823,128 @@ fn ci_runs_make_check_with_only_the_checkout_and_cache_actions() {
     );
 }
 
+/// The values of the lines `key: "value",` of `text`, in order.
+fn quoted_values(text: &str, key: &str) -> Vec<String> {
+    let start = format!("{key}: \"");
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix(start.as_str()))
+        .filter_map(|rest| rest.strip_suffix("\","))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `text` without the items that only the tests build: each item under a
+/// `#[cfg(test)]` line, up to the closing brace at the item's own indent, or
+/// its one line when it ends there.
+fn without_test_items(text: &str) -> String {
+    let mut kept = String::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if line.trim() != "#[cfg(test)]" {
+            kept.push_str(line);
+            kept.push('\n');
+            continue;
+        }
+        let Some(item) = lines.next() else { break };
+        if item.trim_end().ends_with('{') {
+            let indent = &item[..item.len() - item.trim_start().len()];
+            let end = format!("{indent}}}");
+            lines.by_ref().find(|line| line.trim_end() == end);
+        }
+    }
+    kept
+}
+
+// The tests measure the popup in two font families, which CI installs for
+// the tests only. sundog itself draws with the font that the user sets in
+// COSMIC: it ships no font, loads none by path and names no family, so the
+// families stay out of the bundle and out of the code that is built into
+// it. The families and their packages are read from the table of the test
+// helper, the one file that names them. The test expects CI to install
+// both packages, the Flatpak manifest and every file it installs to name
+// neither package nor family and to install no font file, and the sources
+// outside their test modules to hold no family's name, no named family of
+// the font type and no path of a font file.
+#[test]
+fn fonts_of_the_tests_stay_out_of_the_bundle_and_the_code() {
+    let root = Path::new(ROOT);
+    let helper = read("src/applet/font_tests.rs");
+    let families = quoted_values(&helper, "name");
+    let packages = quoted_values(&helper, "package");
+    assert_eq!(families.len(), 2, "the helper names {families:?}");
+    assert_eq!(packages.len(), 2, "the helper names {packages:?}");
+
+    let workflow = read(".github/workflows/ci.yml");
+    for package in &packages {
+        assert!(
+            workflow.split_whitespace().any(|word| word == package),
+            "CI does not install {package}"
+        );
+    }
+
+    let words: Vec<String> = families
+        .iter()
+        .chain(&packages)
+        .map(|word| word.to_lowercase())
+        .collect();
+    let manifest_path = "flatpak/io.github.elalonde.sundog.json";
+    let manifest_text = read(manifest_path);
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
+    let mut commands = Vec::new();
+    build_commands(&manifest, &mut commands);
+    let mut bundled = vec![(manifest_path.to_owned(), manifest_text)];
+    for command in commands
+        .iter()
+        .filter(|command| command.starts_with("install "))
+    {
+        let source = command
+            .split_whitespace()
+            .nth(2)
+            .expect("an install has a source");
+        if !source.starts_with("target/") {
+            bundled.push((source.to_owned(), read(source)));
+        }
+    }
+    assert!(bundled.len() > 3, "the manifest installs {bundled:?}");
+    let mut found = Vec::new();
+    for (name, text) in &bundled {
+        let lower = text.to_lowercase();
+        for word in words.iter().filter(|word| lower.contains(word.as_str())) {
+            found.push(format!("{name}: {word}"));
+        }
+    }
+    for command in &commands {
+        if command.contains(".ttf") || command.contains(".otf") {
+            found.push(format!("the manifest installs a font: {command}"));
+        }
+    }
+
+    let mut files = Vec::new();
+    rust_files(&root.join("src"), &mut files);
+    assert!(
+        files
+            .iter()
+            .any(|file| file.ends_with("src/applet/forecast.rs"))
+    );
+    let marks: Vec<String> = families
+        .iter()
+        .cloned()
+        .chain(["Family::Name", ".ttf", ".otf"].map(str::to_owned))
+        .collect();
+    for file in files
+        .iter()
+        .filter(|file| !file.to_string_lossy().ends_with("_tests.rs"))
+    {
+        let text = without_test_items(&std::fs::read_to_string(file).unwrap());
+        for line in text.lines() {
+            for mark in marks.iter().filter(|mark| line.contains(mark.as_str())) {
+                found.push(format!("{}: {mark} in {}", file.display(), line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
 /// Adds every Rust file under `folder` to `files`.
 fn rust_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
     for entry in std::fs::read_dir(folder).unwrap() {

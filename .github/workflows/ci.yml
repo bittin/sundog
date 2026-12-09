@@ -20,14 +20,18 @@ jobs:
       # The popup layout tests measure real text, and the bare image has no
       # font at all, so its text comes out too wide and they fail. The DejaVu
       # fonts, with the fontconfig files that make DejaVu Sans the sans-serif
-      # font, give the same text widths as a usual Debian desktop.
+      # font, give the same text widths as a usual Debian desktop. Andika is a
+      # second family with other widths and a taller line, in which the same
+      # tests run again, so that no size of the popup holds only in one font.
+      # Both are for the tests only; the bundle ships no font and uses the
+      # font that the user sets in COSMIC.
       # appstream gives the validator that the test of the metainfo file runs.
       - name: Install dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git make python3 \
             curl gcc libc6-dev pkg-config libxkbcommon-dev \
-            fonts-dejavu-core fontconfig-config appstream
+            fonts-dejavu-core fonts-sil-andika fontconfig-config appstream
       # rustup installs no toolchain here; the first cargo call in the tree
       # installs the one that rust-toolchain.toml names, with its components.
       - name: Install rustup

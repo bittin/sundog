@@ -2568,6 +2568,8 @@ mod day_text_tests;
 #[cfg(test)]
 mod expansion_tests;
 #[cfg(test)]
+mod font_tests;
+#[cfg(test)]
 mod hours_tests;
 #[cfg(test)]
 mod mark_state_tests;
