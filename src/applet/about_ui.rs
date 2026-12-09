@@ -132,7 +132,7 @@ fn heading(shown: &AboutView) -> Element<'static, Message> {
         widget::column::with_capacity(3)
             .push(widget::text::title2(shown.title))
             .push(text_at(shown.version.clone(), ABOUT_TEXT))
-            .push(text_at(shown.summary, ABOUT_TEXT).class(theme::Text::Custom(muted_text)))
+            .push(text_at(shown.summary.clone(), ABOUT_TEXT).class(theme::Text::Custom(muted_text)))
             .spacing(HEADING_GAP)
             .width(Length::Fill)
             .align_x(Alignment::Center),
@@ -150,16 +150,16 @@ fn card_title(title: String) -> Element<'static, Message> {
 }
 
 /// A label at the left of a row, in the muted style of a card.
-fn label(text: &'static str) -> widget::Text<'static, cosmic::Theme> {
+fn label(text: impl Into<String>) -> widget::Text<'static, cosmic::Theme> {
     bare_text(text, LABEL_SIZE, cosmic::font::default()).class(theme::Text::Custom(card_muted_text))
 }
 
 /// A row of facts: the label at the left, the value at the right. The
 /// value takes the rest of the row and keeps to its right end, so the gap
 /// between the two is the least room between them.
-fn fact_row(name: &'static str, value: &str) -> Element<'static, Message> {
+fn fact_row(name: &str, value: &str) -> Element<'static, Message> {
     widget::row::with_capacity(2)
-        .push(label(name))
+        .push(label(name.to_owned()))
         .push(
             widget::container(text_at(value, ABOUT_TEXT))
                 .width(Length::Fill)
@@ -201,7 +201,7 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
         .width(Length::Fill)
         .align_x(Alignment::End);
     widget::row::with_capacity(2)
-        .push(label(source.title))
+        .push(label(source.title.clone()))
         .push(right)
         .spacing(LABEL_GAP)
         .align_y(Alignment::Start)
@@ -216,7 +216,7 @@ fn source_row(source: &SourceRow) -> Element<'static, Message> {
 pub(super) fn credit(source: &SourceRow) -> Element<'static, Message> {
     // The line is the one of the whole credit, as a bare text of its words
     // would have it, so that a font with a taller line is not crowded.
-    let line = bare_line_for(source.attribution, CREDIT_SIZE, cosmic::font::default());
+    let line = bare_line_for(&source.attribution, CREDIT_SIZE, cosmic::font::default());
     rich_text(credit_spans(source, accent(&cosmic::theme::active())))
         .size(CREDIT_SIZE)
         .line_height(LineHeight::Absolute(line.into()))
@@ -229,11 +229,19 @@ pub(super) fn credit(source: &SourceRow) -> Element<'static, Message> {
 /// link in `accent` and underlined, with its address, and the rest plain,
 /// so that it takes the muted colour of the paragraph.
 pub(super) fn credit_spans(source: &SourceRow, accent: Color) -> Vec<CreditSpan> {
-    credit_parts(source.attribution, &source.links)
+    let links: Vec<(&str, &'static str)> = source
+        .links
+        .iter()
+        .map(|(text, address)| (text.as_str(), *address))
+        .collect();
+    credit_parts(&source.attribution, &links)
         .into_iter()
         .map(|(text, address)| match address {
-            Some(address) => span(text).link(address).color(accent).underline(true),
-            None => span(text),
+            Some(address) => span(text.to_owned())
+                .link(address)
+                .color(accent)
+                .underline(true),
+            None => span(text.to_owned()),
         })
         .collect()
 }
@@ -245,10 +253,10 @@ pub(super) type CreditSpan = Span<'static, &'static str, cosmic::font::Font>;
 /// the address it opens when it is one of `links`. Each link is looked for
 /// after the one before it, so the parts never overlap; a link whose text
 /// is not in the line is left out rather than drawn twice.
-pub(super) fn credit_parts(
-    attribution: &'static str,
-    links: &[(&'static str, &'static str)],
-) -> Vec<(&'static str, Option<&'static str>)> {
+pub(super) fn credit_parts<'a>(
+    attribution: &'a str,
+    links: &[(&str, &'static str)],
+) -> Vec<(&'a str, Option<&'static str>)> {
     let mut parts = Vec::with_capacity(2 * links.len() + 1);
     let mut rest = attribution;
     for (text, address) in links {
@@ -288,11 +296,11 @@ fn dot_style(theme: &cosmic::Theme) -> container::Style {
 /// A row of links: the label in the accent colour and the glyph of a link
 /// that leaves the applet at its right end. A press anywhere on the row
 /// opens `address`.
-pub(super) fn link_row(name: &'static str, address: &str) -> Element<'static, Message> {
+pub(super) fn link_row(name: &str, address: &str) -> Element<'static, Message> {
     widget::button::custom(
         widget::row::with_capacity(3)
             .push(
-                bare_text(name, LABEL_SIZE, cosmic::font::default())
+                bare_text(name.to_owned(), LABEL_SIZE, cosmic::font::default())
                     .class(theme::Text::Custom(accent_text)),
             )
             .push(widget::space::horizontal().width(Length::Fill))

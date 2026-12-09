@@ -388,9 +388,9 @@ fn a_credit_line_draws_its_links_in_the_accent_colour_and_underlined() {
         let spans = about_ui::credit_spans(source, accent);
         let text: String = spans.iter().map(|span| span.text.as_ref()).collect();
         assert_eq!(text, source.attribution, "{}", source.title);
-        let links: Vec<(&str, &str)> = spans
+        let links: Vec<(String, &str)> = spans
             .iter()
-            .filter_map(|span| span.link.map(|address| (span.text.as_ref(), address)))
+            .filter_map(|span| span.link.map(|address| (span.text.to_string(), address)))
             .collect();
         assert_eq!(links, source.links, "{}", source.title);
         for span in &spans {

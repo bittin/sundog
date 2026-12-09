@@ -13,11 +13,12 @@ pub const VALUE: Option<&str> = option_env!("SUNDOG_PACKAGE");
 /// a packaging script never claims a package that does not exist.
 // It takes the value as an argument, rather than reading it, so that a test
 // can check each value without a build of its own.
-pub fn text(value: Option<&str>) -> &'static str {
+pub fn text(value: Option<&str>) -> String {
     match value {
-        Some("flatpak") => "Flatpak",
-        Some("deb") => "Debian package",
-        _ => "Built from source",
+        // A product name, which stays as it is in every language.
+        Some("flatpak") => "Flatpak".to_owned(),
+        Some("deb") => crate::i18n::fl!("about-package-debian"),
+        _ => crate::i18n::fl!("about-package-source"),
     }
 }
 
@@ -31,6 +32,7 @@ mod tests {
     // matched by case or by a part of the word.
     #[test]
     fn each_value_of_the_package_variable_gives_its_text() {
+        crate::i18n::testing::english();
         let cases = [
             (Some("flatpak"), "Flatpak"),
             (Some("deb"), "Debian package"),

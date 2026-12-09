@@ -12,6 +12,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::http::RealTransport;
+use crate::i18n::fl;
 use crate::provider::Place;
 
 mod open_meteo;
@@ -95,7 +96,7 @@ pub trait Geocoder: Send + Sync {
 
     /// The credit line that the service's terms ask to be shown wherever
     /// its results are.
-    fn attribution(&self) -> &'static str;
+    fn attribution(&self) -> String;
 
     /// How the service names itself on the About page, so that the page
     /// names none.
@@ -109,32 +110,53 @@ pub fn geocoder() -> Arc<dyn Geocoder> {
 }
 
 /// The label of a result: the name, then the state when there is one that
-/// is not the name itself, then the country, joined by commas, as in
-/// `Denver, Colorado, United States`.
+/// is not the name itself, then the country, as in `Denver, Colorado,
+/// United States` in English. The names are the service's own; only the
+/// way they are joined follows the language in use.
 pub fn label(name: &str, admin1: Option<&str>, country: Option<&str>) -> String {
-    let mut parts = vec![name];
-    parts.extend(admin1.filter(|a| *a != name));
-    parts.extend(country);
-    parts.join(", ")
+    let name = name.to_owned();
+    let region = admin1.filter(|a| *a != name).map(str::to_owned);
+    let country = country.map(str::to_owned);
+    match (region, country) {
+        (Some(region), Some(country)) => fl!(
+            "settings-result-label-region-country",
+            name = name,
+            region = region,
+            country = country
+        ),
+        (Some(region), None) => fl!("settings-result-label-region", name = name, region = region),
+        (None, Some(country)) => {
+            fl!(
+                "settings-result-label-country",
+                name = name,
+                country = country
+            )
+        }
+        (None, None) => name,
+    }
 }
 
 /// The message that the settings page shows for the outcome of a search
 /// for `text`, or none when there are results to list.
 pub fn message(text: &str, outcome: &Outcome) -> Option<String> {
     match outcome {
-        Ok(results) if results.is_empty() => Some(format!("No place found for \"{text}\"")),
+        Ok(results) if results.is_empty() => {
+            Some(fl!("settings-search-none", text = text.to_owned()))
+        }
         Ok(_) => None,
         Err(error) => Some(error_message(error)),
     }
 }
 
 /// The message of a search that failed, as the settings page and the
-/// About page show it.
+/// About page show it, in the language in use.
 pub fn error_message(error: &SearchError) -> String {
     match error {
-        SearchError::Network => "No connection to the place search".to_owned(),
-        SearchError::Service(status) => format!("The place search did not answer (HTTP {status})"),
-        SearchError::Data => "The place search sent an answer that could not be read".to_owned(),
+        SearchError::Network => fl!("settings-search-error-network"),
+        SearchError::Service(status) => {
+            fl!("settings-search-error-service", status = status.to_string())
+        }
+        SearchError::Data => fl!("settings-search-error-data"),
     }
 }
 
@@ -153,6 +175,7 @@ mod tests {
     // the name stands alone.
     #[test]
     fn the_label_joins_name_state_and_country() {
+        crate::i18n::testing::english();
         assert_eq!(
             label("Denver", Some("Colorado"), Some("United States")),
             "Denver, Colorado, United States"

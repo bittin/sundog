@@ -19,6 +19,7 @@ use super::{Message, POPUP_PADDING, Page, card_muted, card_muted_text, on_backgr
 use crate::i18n::fl;
 use crate::icons::glyphs;
 use crate::places::Row;
+use crate::provider::choice_name_shown;
 use crate::settings::{self as page, SettingsView};
 use crate::window::POPUP_WIDTH;
 
@@ -412,7 +413,7 @@ fn small_text(text: impl Into<String>) -> Element<'static, Message> {
 fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
     if let Some(note) = shown.places_note {
         return vec![
-            text_at(note, BODY_TEXT)
+            text_at(page::in_language(note), BODY_TEXT)
                 .class(theme::Text::Custom(card_muted_text))
                 .into(),
         ];
@@ -518,12 +519,12 @@ fn mark(current: bool) -> Element<'static, Message> {
 /// a popover that holds one button for each choice.
 pub(super) fn source_list(index: usize, list: &page::SourceList) -> Element<'static, Message> {
     let mut label = widget::row::with_capacity(3).push(
-        bare_text(list.closed, SOURCE_TEXT, cosmic::font::default()).class(theme::Text::Custom(
-            |theme| text::Style {
+        bare_text(list.closed.clone(), SOURCE_TEXT, cosmic::font::default()).class(
+            theme::Text::Custom(|theme| text::Style {
                 color: Some(on_card(theme)),
                 ..Default::default()
-            },
-        )),
+            }),
+        ),
     );
     if !list.closed_muted.is_empty() {
         label = label.push(
@@ -613,10 +614,14 @@ pub(super) fn source_menu(
         } else {
             cosmic::font::default()
         };
-        let name =
-            bare_text(entry.name, SOURCE_TEXT, name_font).class(theme::Text::Custom(name_style));
-        let note = bare_text(entry.note, SOURCE_NOTE_TEXT, cosmic::font::default())
-            .class(theme::Text::Custom(note_style));
+        let name = bare_text(choice_name_shown(entry.source), SOURCE_TEXT, name_font)
+            .class(theme::Text::Custom(name_style));
+        let note = bare_text(
+            entry.note.clone(),
+            SOURCE_NOTE_TEXT,
+            cosmic::font::default(),
+        )
+        .class(theme::Text::Custom(note_style));
         let chosen = entry.chosen;
         column = column.push(
             widget::button::custom(widget::column::with_capacity(2).push(name).push(note))
@@ -650,7 +655,7 @@ pub(super) fn source_menu_width(entries: &[page::SourceEntry]) -> f32 {
             } else {
                 cosmic::font::default()
             };
-            text_width(entry.name, SOURCE_TEXT, font)
+            text_width(&choice_name_shown(entry.source), SOURCE_TEXT, font)
         })
         .fold(0.0, f32::max);
     // The content of a settings card in the popup at its least width, so
@@ -759,7 +764,7 @@ fn alerts_item(
 fn alerts_switch(switch: &page::AlertsSwitch) -> Element<'static, Message> {
     alerts_item(
         fl!("settings-switch-label"),
-        switch.line.to_owned(),
+        switch.line.clone(),
         false,
         widget::toggler(switch.on)
             .on_toggle(Message::AlertsWithOtherSources)
@@ -830,7 +835,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     column = column.push(padded(search.into(), FIELD_ROW_PADDING.into()));
     if let Some(message) = &shown.search_message {
         column = column.push(padded(
-            text_at(message.clone(), BODY_TEXT).into(),
+            text_at(page::in_language(message), BODY_TEXT).into(),
             MESSAGE_PADDING.into(),
         ));
     }
@@ -842,7 +847,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
         column = column.push(padded(results.into(), RESULTS_PADDING.into()));
     }
     column = column.push(padded(
-        small_text(shown.attribution),
+        small_text(shown.attribution.clone()),
         MESSAGE_PADDING.into(),
     ));
     let coordinates = widget::row::with_capacity(2)
@@ -868,7 +873,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
     column = column.push(padded(coordinates.into(), FIELD_ROW_PADDING.into()));
     if let Some(message) = shown.coordinates_message {
         column = column.push(padded(
-            text_at(message, BODY_TEXT).into(),
+            text_at(page::in_language(message), BODY_TEXT).into(),
             MESSAGE_PADDING.into(),
         ));
     }

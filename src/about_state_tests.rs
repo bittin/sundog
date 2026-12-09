@@ -17,7 +17,9 @@
 use super::tests::at;
 use super::*;
 use crate::about::tests::{Case, case, cases, expected, providers};
-use crate::about::{AboutView, Inputs, RowOf, RunEvent, SourceState, State, about_view};
+use crate::about::{
+    AboutView, Failure, Inputs, RowOf, RunEvent, Served, SourceState, State, about_view,
+};
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::recorded::{DENVER, DENVER_ALERTS, OTHER_DENVER, denver_now};
 use crate::testing::{Scenario, assert_matches_expected, to_json};
@@ -541,23 +543,21 @@ fn each_run_state_gives_the_line_of_each_row() {
     use SourceState::{AlertsFailed, BothFailed, Fine, ForecastFailed};
     let error = ProviderError::Network;
     let alert = ProviderError::Data("alerts".to_owned());
-    let error_line = State::Error(crate::view::error_message(&error));
-    let alert_line = State::Error(crate::view::error_message(&alert));
+    let error_line = State::Error(Failure::Provider(error.clone()));
+    let alert_line = State::Error(Failure::Provider(alert.clone()));
     assert_ne!(error_line, alert_line);
-    let waiting = State::Fixed("Waiting for the first answer".to_owned());
-    let no_place = State::Fixed("Not in use: no place set".to_owned());
+    let waiting = State::Waiting;
+    let no_place = State::NotInUse;
     let now = Time::from_unix(MID + 90);
-    let in_use = |time: &str| State::InUse {
-        places: "In use for Denver".to_owned(),
-        time: time.to_owned(),
+    let denver = Served::All(vec!["Denver".to_owned()]);
+    let in_use = |age: Option<i64>| State::InUse {
+        places: denver.clone(),
+        age,
     };
-    let last = format!("last answer {}", crate::popup::age_words(90));
 
     for t in [None, some(MID)] {
-        let fine_line = match t {
-            Some(_) => in_use(&last),
-            None => in_use("waiting for the first answer"),
-        };
+        // An answer at MID, read 90 seconds later, is 90 seconds old.
+        let fine_line = in_use(t.map(|_| 90));
         let rows = [
             (Fine(t), fine_line, waiting.clone()),
             (
@@ -577,11 +577,7 @@ fn each_run_state_gives_the_line_of_each_row() {
             ),
         ];
         for (state, used, waits) in rows {
-            assert_eq!(
-                state.line(RowOf::InUse("In use for Denver"), now),
-                used,
-                "{state:?}"
-            );
+            assert_eq!(state.line(RowOf::InUse(&denver), now), used, "{state:?}");
             assert_eq!(state.line(RowOf::Waiting, now), waits, "{state:?}");
             assert_eq!(state.line(RowOf::NoPlace, now), no_place, "{state:?}");
         }
@@ -729,7 +725,7 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
         search_source: crate::geocoder::geocoder().source(),
     });
     let us = providers.all()[area_checker()].source();
-    assert_eq!(no_places.sources[0].name, us.name);
+    assert_eq!(no_places.sources[0].name, (us.name)());
     assert_eq!(no_places.sources[0].state, "Not in use: no place set");
 
     network.set_down(false);
@@ -768,7 +764,11 @@ fn us_line_of(refresh: &Refresh, input: &Case, now: Time) -> (String, bool) {
         search_source: crate::geocoder::geocoder().source(),
     });
     let us = providers.all()[area_checker()].source();
-    let row = view.sources.iter().find(|row| row.name == us.name).unwrap();
+    let row = view
+        .sources
+        .iter()
+        .find(|row| row.name == (us.name)())
+        .unwrap();
     (row.state.clone(), row.ok)
 }
 

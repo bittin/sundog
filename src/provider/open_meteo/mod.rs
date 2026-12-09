@@ -23,6 +23,10 @@ use crate::http::Transport;
 use crate::time::Time;
 use request::KIND;
 
+/// The ID of the licence of Open-Meteo's data, which stays as it is in
+/// every language.
+const LICENCE: &str = "CC BY 4.0";
+
 /// The Open-Meteo provider, with the transport its requests go through.
 pub struct OpenMeteo {
     transport: Box<dyn Transport>,
@@ -48,15 +52,28 @@ impl Provider for OpenMeteo {
         // and a note of the changes made: the attribution holds all three,
         // with the credit and the licence as links.
         crate::about::Source {
-            title: "Forecast",
-            name: "Open-Meteo forecast API (alerts not supported)",
+            title: || crate::i18n::fl!("about-source-forecast"),
+            name: || crate::i18n::fl!("about-source-name-om"),
             copied_name: super::full_name(self.identity()),
-            attribution: "Weather data by Open-Meteo.com, licensed under CC BY 4.0. \
-                          Units converted and values rounded by Sundog.",
-            links: &[
-                ("Weather data by Open-Meteo.com", "https://open-meteo.com/"),
-                ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
-            ],
+            attribution: || {
+                crate::i18n::fl!(
+                    "about-attribution-om",
+                    credit = crate::i18n::fl!("popup-source-credit"),
+                    licence = LICENCE.to_owned()
+                )
+            },
+            links: || {
+                vec![
+                    (
+                        crate::i18n::fl!("popup-source-credit"),
+                        "https://open-meteo.com/",
+                    ),
+                    (
+                        LICENCE.to_owned(),
+                        "https://creativecommons.org/licenses/by/4.0/",
+                    ),
+                ]
+            },
         }
     }
 

@@ -12,15 +12,14 @@ use serde::Serialize;
 
 use crate::config::PlaceEntry;
 use crate::geocoder::{self, SearchError};
+use crate::i18n::fl;
 use crate::popup::age_words;
 use crate::provider::{self, ProviderError, Providers};
 use crate::time::Time;
 use crate::view;
 
-/// The title of the page's first line.
+/// The title of the page's first line, the product's name.
 pub const TITLE: &str = "Sundog";
-/// The summary under the version, the same as in the metainfo file.
-pub const SUMMARY: &str = "Weather and alerts in the panel";
 /// The licence and the copyright line of the product's `LICENSE`.
 pub const LICENSE: &str = "MIT License";
 pub const COPYRIGHT: &str = "Copyright (c) 2026 the Sundog authors";
@@ -29,33 +28,41 @@ pub const APP_ID: &str = "io.github.elalonde.sundog";
 /// The project's home, which three of the links share.
 pub const HOME: &str = "https://github.com/elalonde/sundog";
 
-/// How a data source describes itself on the About page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How a data source describes itself on the About page. The texts that
+/// the user reads are functions, called when the page is drawn, so that
+/// each comes in the language in use then; the copied details call the
+/// same functions for their English text.
+#[derive(Clone, Copy, Debug)]
 pub struct Source {
     /// The title of the source's row, which says what the source gives.
-    pub title: &'static str,
+    pub title: fn() -> String,
     /// The name of the service as the card shows it, with its address or
     /// a note in brackets when it has one.
-    pub name: &'static str,
+    pub name: fn() -> String,
     /// The name of the service as the copied details give it, with no
     /// host, since the copied text holds none.
     pub copied_name: &'static str,
     /// The credit line that the service asks for.
-    pub attribution: &'static str,
+    pub attribution: fn() -> String,
     /// The parts of the credit line that are links, each as its text in
     /// the line and its address.
-    pub links: &'static [(&'static str, &'static str)],
+    pub links: fn() -> Vec<(String, &'static str)>,
+}
+
+/// A source with no links in its credit line.
+pub fn no_links() -> Vec<(String, &'static str)> {
+    Vec::new()
 }
 
 /// The source that the test providers give, a service that does not
 /// exist.
 #[cfg(test)]
 pub const TEST_SOURCE: Source = Source {
-    title: "Forecast",
-    name: "Test forecast (forecast.invalid)",
+    title: || "Forecast".to_owned(),
+    name: || "Test forecast (forecast.invalid)".to_owned(),
     copied_name: "Test forecast",
-    attribution: "Data made up for the tests.",
-    links: &[],
+    attribution: || "Data made up for the tests.".to_owned(),
+    links: no_links,
 };
 
 /// What one forecast provider did in this run, kept in memory only: which
@@ -109,8 +116,8 @@ pub enum RunEvent {
 
 /// Which row of the card of data sources reads a provider's state.
 pub(crate) enum RowOf<'a> {
-    /// The row of a provider in use, after the words that name its places.
-    InUse(&'a str),
+    /// The row of a provider in use, with the places it serves.
+    InUse(&'a Served),
     /// The one forecast row when no provider is in use but places are
     /// listed, all waiting for their area.
     Waiting,
@@ -191,20 +198,14 @@ impl SourceState {
             },
         };
         match (row, error) {
-            (RowOf::NoPlace, _) => State::Fixed("Not in use: no place set".to_owned()),
-            (_, Some(error)) => State::Error(view::error_message(error)),
-            (RowOf::Waiting, None) => State::Fixed("Waiting for the first answer".to_owned()),
-            (RowOf::InUse(places), None) => {
-                let time = match self.answered_at() {
-                    // A clock that moved back gives an answer of just now.
-                    Some(at) => format!("last answer {}", age_words(now.seconds_since(at).max(0))),
-                    None => "waiting for the first answer".to_owned(),
-                };
-                State::InUse {
-                    places: places.to_owned(),
-                    time,
-                }
-            }
+            (RowOf::NoPlace, _) => State::NotInUse,
+            (_, Some(error)) => State::Error(Failure::Provider(error.clone())),
+            (RowOf::Waiting, None) => State::Waiting,
+            (RowOf::InUse(places), None) => State::InUse {
+                places: places.clone(),
+                // A clock that moved back gives an answer of just now.
+                age: self.answered_at().map(|at| now.seconds_since(at).max(0)),
+            },
         }
     }
 }
@@ -244,12 +245,12 @@ pub struct Inputs<'a> {
 /// One row of the card of data sources.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SourceRow {
-    pub title: &'static str,
+    pub title: String,
     pub name: String,
     pub state: String,
-    pub attribution: &'static str,
+    pub attribution: String,
     /// The parts of the attribution that are links, as text and address.
-    pub links: Vec<(&'static str, &'static str)>,
+    pub links: Vec<(String, &'static str)>,
     /// Whether the state line tells of a working source, which the page
     /// marks with a small dot; an error line has none.
     #[serde(skip)]
@@ -261,60 +262,125 @@ pub struct SourceRow {
 pub struct AboutView {
     pub title: &'static str,
     pub version: String,
-    pub summary: &'static str,
+    pub summary: String,
     /// The card of facts, as label and value.
-    pub facts: Vec<(&'static str, String)>,
+    pub facts: Vec<(String, String)>,
     pub sources: Vec<SourceRow>,
     /// The card of links, as label and address.
-    pub links: Vec<(&'static str, String)>,
+    pub links: Vec<(String, String)>,
     /// The text that `Copy details` writes to the clipboard.
     pub copy: String,
 }
 
-/// A state line, and whether it is one of the page's own texts, the line of
-/// a provider in use, or the message of an error. The copied details write
-/// each differently.
+/// A state line of the card of data sources, kept as what it tells rather
+/// than as text, so that the card shows it in the language in use and the
+/// copied details give it in English.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum State {
-    Fixed(String),
-    /// The places that a provider in use serves, then the time of its
-    /// newest answer.
-    InUse {
-        places: String,
-        time: String,
-    },
-    Error(String),
+    /// The one forecast row with no place set.
+    NotInUse,
+    /// The one forecast row while every listed place waits for its area.
+    Waiting,
+    /// A provider in use: the places it serves, and the age in seconds of
+    /// its newest answer, none before its first answer of this run.
+    InUse { places: Served, age: Option<i64> },
+    /// The place search: the age in seconds of the answer of the last
+    /// search, none when there was no search since start.
+    Searched(Option<i64>),
+    /// The error of a failed round, alert request or search.
+    Error(Failure),
+}
+
+/// What failed, for a state line that tells of an error.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Failure {
+    Provider(ProviderError),
+    Search(SearchError),
+}
+
+/// The places that a provider in use serves, as the names that its line
+/// shows, in the order of the list.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Served {
+    /// The provider gives these places all that it gives.
+    All(Vec<String>),
+    /// It gives the first places their forecast and the second their
+    /// alerts, which are not the same places.
+    Split(Vec<String>, Vec<String>),
+    /// It gives these places only their alerts.
+    Alerts(Vec<String>),
 }
 
 impl State {
-    /// The line as the card shows it.
+    /// The line as the card shows it, in the language in use.
     fn shown(&self) -> String {
         match self {
-            State::Fixed(text) | State::Error(text) => text.clone(),
-            State::InUse { places, time } => format!("{places} \u{b7} {time}"),
+            State::NotInUse => fl!("about-state-not-in-use"),
+            State::Waiting => fl!("about-state-waiting"),
+            State::InUse { places, age } => in_use_line(places, age.map(age_words)),
+            State::Searched(Some(age)) => fl!("about-search-last", age = age_words(*age)),
+            State::Searched(None) => fl!("about-search-none"),
+            State::Error(Failure::Provider(error)) => view::error_message(error),
+            State::Error(Failure::Search(error)) => geocoder::error_message(error),
         }
     }
 
-    /// The line as the copied details give it. A text of the page reads as
-    /// the middle of a sentence: the dot that joins its parts becomes a
+    /// The line as the copied details give it, in English, since the
+    /// details are a report for the maintainer. A text of the page reads
+    /// as the middle of a sentence: the dot that joins its parts becomes a
     /// comma and its first letter goes to lower case. An error message
-    /// stays as the user saw it.
+    /// stays as the card shows it in English.
     fn copied(&self) -> String {
-        match self {
-            State::Fixed(text) => {
-                let text = text.replace(" · ", ", ");
+        crate::i18n::in_english(|| match self {
+            // The copied text holds no place, so it says only that the
+            // provider is in use.
+            State::InUse { age: Some(age), .. } => {
+                format!("in use, last answer {}", age_words(*age))
+            }
+            State::InUse { age: None, .. } => "in use, waiting for the first answer".to_owned(),
+            State::Error(_) => self.shown(),
+            _ => {
+                let text = self.shown().replace(" · ", ", ");
                 let mut letters = text.chars();
                 match letters.next() {
                     Some(first) => first.to_lowercase().chain(letters).collect(),
                     None => text,
                 }
             }
-            // The copied text holds no place, so it says only that the
-            // provider is in use.
-            State::InUse { time, .. } => format!("in use, {time}"),
-            State::Error(text) => text.clone(),
-        }
+        })
     }
+}
+
+/// The line of a provider in use that serves `places`, with the age of its
+/// newest answer as words, none before its first answer.
+fn in_use_line(places: &Served, age: Option<String>) -> String {
+    match (places, age) {
+        (Served::All(names), Some(age)) => {
+            fl!("about-state-in-use-last", places = joined(names), age = age)
+        }
+        (Served::All(names), None) => fl!("about-state-in-use-waiting", places = joined(names)),
+        (Served::Split(forecast, alerts), Some(age)) => fl!(
+            "about-state-forecast-alerts-last",
+            forecast = joined(forecast),
+            alerts = joined(alerts),
+            age = age
+        ),
+        (Served::Split(forecast, alerts), None) => fl!(
+            "about-state-forecast-alerts-waiting",
+            forecast = joined(forecast),
+            alerts = joined(alerts)
+        ),
+        (Served::Alerts(names), Some(age)) => {
+            fl!("about-state-alerts-last", places = joined(names), age = age)
+        }
+        (Served::Alerts(names), None) => fl!("about-state-alerts-waiting", places = joined(names)),
+    }
+}
+
+/// `names` joined by the separator of a list in the language in use, in
+/// English `, `.
+fn joined(names: &[String]) -> String {
+    names.join(&fl!("settings-list-separator"))
 }
 
 /// The name of a place in a state line: its name up to the first comma,
@@ -324,14 +390,13 @@ impl State {
 fn place_name(entry: &PlaceEntry) -> String {
     match &entry.name {
         Some(name) => name.split(',').next().unwrap_or(name).to_owned(),
-        None => crate::places::TYPED.to_owned(),
+        None => crate::places::typed(),
     }
 }
 
-/// The names of `places`, in the order of the list, joined by commas.
-fn names(places: &[&PlaceEntry]) -> String {
-    let names: Vec<String> = places.iter().map(|entry| place_name(entry)).collect();
-    names.join(", ")
+/// The names of `places`, in the order of the list.
+fn names(places: &[&PlaceEntry]) -> Vec<String> {
+    places.iter().map(|entry| place_name(entry)).collect()
 }
 
 /// The state line of the provider at `index` and its row's source, or none
@@ -363,15 +428,11 @@ fn provider_state(inputs: &Inputs, index: usize) -> Option<State> {
         a.len() == b.len() && a.iter().zip(b).all(|(x, y)| std::ptr::eq(*x, *y))
     };
     let places = if forecast.is_empty() {
-        format!("Alerts for {}", names(&alerts))
+        Served::Alerts(names(&alerts))
     } else if !has_alerts || same(&forecast, &alerts) {
-        format!("In use for {}", names(&forecast))
+        Served::All(names(&forecast))
     } else {
-        format!(
-            "Forecast for {} \u{b7} alerts for {}",
-            names(&forecast),
-            names(&alerts)
-        )
+        Served::Split(names(&forecast), names(&alerts))
     };
     let state = inputs.states.get(index).cloned().unwrap_or_default();
     Some(state.line(RowOf::InUse(&places), inputs.now))
@@ -418,12 +479,9 @@ fn places_line(places: &[PlaceEntry]) -> String {
 /// The place search's state line: a failed last search wins over the age
 /// of an older answer.
 fn search_state(state: &SearchState) -> State {
-    if let Some(error) = &state.error {
-        return State::Error(geocoder::error_message(error));
-    }
-    match state.age_seconds {
-        Some(age) => State::Fixed(format!("Last search {}", age_words(age))),
-        None => State::Fixed("No search since start".to_owned()),
+    match &state.error {
+        Some(error) => State::Error(Failure::Search(error.clone())),
+        None => State::Searched(state.age_seconds),
     }
 }
 
@@ -444,7 +502,6 @@ pub fn notices_address(version: &str) -> String {
 
 /// The About page for `inputs`.
 pub fn about_view(inputs: &Inputs) -> AboutView {
-    let package = crate::package::text(inputs.package);
     // One row for each provider in use, in the order of the providers; with
     // none in use, the one row that tells why.
     let mut rows: Vec<(Source, State)> = (0..inputs.providers.all().len())
@@ -458,11 +515,51 @@ pub fn about_view(inputs: &Inputs) -> AboutView {
         rows.push((inputs.providers.all()[index].source(), state));
     }
     rows.push((inputs.search_source, search_state(&inputs.search)));
+    let sources = rows
+        .iter()
+        .map(|(source, state)| SourceRow {
+            title: (source.title)(),
+            name: (source.name)(),
+            state: state.shown(),
+            attribution: (source.attribution)(),
+            links: (source.links)(),
+            ok: !matches!(state, State::Error(_)),
+        })
+        .collect();
+    AboutView {
+        title: TITLE,
+        version: fl!("about-version", version = inputs.version.to_owned()),
+        summary: fl!("about-summary"),
+        facts: vec![
+            (
+                fl!("about-fact-package"),
+                crate::package::text(inputs.package),
+            ),
+            (fl!("about-fact-license"), LICENSE.to_owned()),
+            (fl!("about-fact-copyright"), COPYRIGHT.to_owned()),
+        ],
+        sources,
+        links: vec![
+            (fl!("about-link-homepage"), HOME.to_owned()),
+            (fl!("about-link-source"), HOME.to_owned()),
+            (fl!("about-link-report"), format!("{HOME}/issues")),
+            (fl!("about-link-notices"), notices_address(inputs.version)),
+        ],
+        copy: crate::i18n::in_english(|| copied_details(inputs, &rows)),
+    }
+}
+
+/// The text that `Copy details` writes to the clipboard, in English
+/// whatever the language in use, since it is a report for the maintainer:
+/// the version, the package and the settings that decide the sources, then
+/// what each source in `rows` is doing. The caller formats it in English.
+fn copied_details(inputs: &Inputs, rows: &[(Source, State)]) -> String {
     let mut copy = format!(
         "{TITLE} {version}\nPackage: {package}\nApp ID: {APP_ID}\n\
          New places use: {new_places}\n{places}\n\
          {switch_label}: {switch}\n",
         version = inputs.version,
+        package = crate::package::text(inputs.package),
         new_places = provider::choice_short_name(provider::chosen(inputs.new_place_source)),
         places = places_line(inputs.places),
         switch_label = provider::ALERTS_WITH_OTHER_SOURCES_COPIED,
@@ -472,43 +569,15 @@ pub fn about_view(inputs: &Inputs) -> AboutView {
             "off"
         },
     );
-    for (source, state) in &rows {
+    for (source, state) in rows {
         copy.push_str(&format!(
             "{} ({}): {}\n",
-            source.title,
+            (source.title)(),
             source.copied_name,
             state.copied()
         ));
     }
-    let sources = rows
-        .iter()
-        .map(|(source, state)| SourceRow {
-            title: source.title,
-            name: source.name.to_owned(),
-            state: state.shown(),
-            attribution: source.attribution,
-            links: source.links.to_vec(),
-            ok: !matches!(state, State::Error(_)),
-        })
-        .collect();
-    AboutView {
-        title: TITLE,
-        version: format!("Version {}", inputs.version),
-        summary: SUMMARY,
-        facts: vec![
-            ("Package", package.to_owned()),
-            ("License", LICENSE.to_owned()),
-            ("Copyright", COPYRIGHT.to_owned()),
-        ],
-        sources,
-        links: vec![
-            ("Homepage", HOME.to_owned()),
-            ("Source code", HOME.to_owned()),
-            ("Report a problem", format!("{HOME}/issues")),
-            ("Third-party notices", notices_address(inputs.version)),
-        ],
-        copy,
-    }
+    copy
 }
 
 #[cfg(test)]
@@ -681,6 +750,7 @@ pub(crate) mod tests {
     // this project does not build as a build from source.
     #[test]
     fn the_title_version_summary_and_facts_of_each_case() {
+        crate::i18n::testing::english();
         for case in cases().iter().map(String::as_str) {
             compare(case, &["title", "version", "summary", "facts"]);
         }
@@ -692,6 +762,7 @@ pub(crate) mod tests {
     // have. Leaving a field out of the page fails here.
     #[test]
     fn each_about_page_matches_its_expected_page_field_by_field() {
+        crate::i18n::testing::english();
         for case in cases().iter().map(String::as_str) {
             let got = crate::testing::to_json(&view_of(case));
             let expected = expected(case)["view"].clone();
@@ -712,6 +783,7 @@ pub(crate) mod tests {
     // found nothing.
     #[test]
     fn the_data_sources_of_each_case() {
+        crate::i18n::testing::english();
         // The error messages of the cases, which alone have no dot.
         let errors = [
             "Unable to reach the weather service",
@@ -739,6 +811,7 @@ pub(crate) mod tests {
     // the branch of its line, since it has no tag.
     #[test]
     fn the_links_of_each_case() {
+        crate::i18n::testing::english();
         for case in cases().iter().map(String::as_str) {
             compare(case, &["links"]);
         }
@@ -789,6 +862,57 @@ pub(crate) mod tests {
             assert!(got.ends_with('\n'));
             assert!(!got.contains("api."), "{case}");
             assert!(!got.contains(" · "), "{case}");
+        }
+    }
+
+    // With the Esperanto test catalog chosen, a case whose forecast round
+    // could not reach the weather service shows that error in Esperanto on
+    // the card, while the text that `Copy details` copies is the English
+    // report of the case's expected file, with the English message of the
+    // error and not the Esperanto one.
+    #[test]
+    fn the_copied_details_stay_english_in_another_language() {
+        crate::i18n::testing::esperanto();
+        let translated = view::error_message(&ProviderError::Network);
+        assert_ne!(translated, "Unable to reach the weather service");
+        let case = cases()
+            .into_iter()
+            .find(|case| {
+                view_of(case)
+                    .sources
+                    .iter()
+                    .any(|row| row.state == translated)
+            })
+            .expect("a case whose round could not reach the service");
+        let copy = view_of(&case).copy;
+        assert!(
+            copy.contains("Unable to reach the weather service"),
+            "{copy}"
+        );
+        assert!(!copy.contains(&translated), "{copy}");
+        assert_eq!(copy, expected(&case)["view"]["copy"].as_str().unwrap());
+    }
+
+    // The metainfo and the desktop file stay English only: the metainfo has
+    // no field marked with a language, and no key of the desktop file names
+    // one, as `Name[eo]` would.
+    #[test]
+    fn the_metainfo_and_the_desktop_file_hold_no_translation() {
+        let read = |file: String| {
+            let path = format!("{}/data/{file}", env!("CARGO_MANIFEST_DIR"));
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+        };
+        let metainfo = read(format!("{APP_ID}.metainfo.xml"));
+        assert!(metainfo.contains("<summary>"), "not the metainfo");
+        assert!(!metainfo.contains("xml:lang"));
+        let desktop = read(format!("{APP_ID}.desktop"));
+        let keys: Vec<&str> = desktop
+            .lines()
+            .filter_map(|line| line.split_once('=').map(|(key, _)| key))
+            .collect();
+        assert!(keys.contains(&"Name"), "not the desktop file");
+        for key in keys {
+            assert!(!key.contains('['), "{key}");
         }
     }
 }

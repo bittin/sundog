@@ -462,20 +462,18 @@ pub fn alert_mark_choice(mark: AlertMark) -> Choice {
 }
 
 /// The end of the muted part of a place's closed source list when the
-/// place has a forecast but no provider of alerts.
+/// place has a forecast but no provider of alerts, in English.
+#[cfg(test)]
 pub const NO_ALERTS_SUFFIX: &str = " \u{b7} alerts not supported";
-
-/// What the closed source list of a place at the default adds after the
-/// name of the provider that its area gives it.
-pub const DEFAULT_SUFFIX: &str = " (default)";
 
 /// One choice in the open source list of a place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SourceEntry {
-    /// The full name of the choice, over its note.
+    /// The full name of the choice, over its note, in English; the page
+    /// draws it in the language in use with `provider::choice_name_shown`.
     pub name: &'static str,
     /// What the choice gives this place, by the place's area.
-    pub note: &'static str,
+    pub note: String,
     /// False for a provider that has no forecast where the place is: it is
     /// listed greyed, so that the user sees why it cannot be chosen, and a
     /// press on it does nothing.
@@ -501,7 +499,7 @@ pub struct SourceList {
     /// The text of the closed list, then the part of it in the muted style:
     /// whether the default chose the provider, and whether the place has no
     /// alerts.
-    pub closed: &'static str,
+    pub closed: String,
     pub closed_muted: String,
     /// The choices of the open list, in order.
     pub entries: Vec<SourceEntry>,
@@ -516,14 +514,23 @@ pub fn source_list(entry: &PlaceEntry, with_others: bool, open: bool) -> SourceL
     let source = entry.source.as_deref().filter(|s| provider::is_source(s));
     let area = entry.area;
     let forecast = provider::provider_of(source, area);
-    let (closed, mut closed_muted) = match (source, forecast) {
-        (Some(chosen), _) => (provider::short_name(chosen), String::new()),
-        (None, Some(given)) => (provider::short_name(given), DEFAULT_SUFFIX.to_owned()),
-        (None, None) => (provider::DEFAULT_SOURCE, String::new()),
+    let unsupported = no_alerts(forecast, area, with_others);
+    let (closed, closed_muted) = match (source, forecast) {
+        (Some(chosen), _) if unsupported => muted_after(provider::short_name(chosen), |source| {
+            fl!("settings-source-closed-unsupported", source = source)
+        }),
+        (Some(chosen), _) => (provider::short_name(chosen).to_owned(), String::new()),
+        (None, Some(given)) if unsupported => muted_after(provider::short_name(given), |source| {
+            fl!(
+                "settings-source-closed-default-unsupported",
+                source = source
+            )
+        }),
+        (None, Some(given)) => muted_after(provider::short_name(given), |source| {
+            fl!("settings-source-closed-default", source = source)
+        }),
+        (None, None) => (provider::default_source(), String::new()),
     };
-    if no_alerts(forecast, area, with_others) {
-        closed_muted.push_str(NO_ALERTS_SUFFIX);
-    }
     let entries = provider::SOURCE_CHOICES
         .into_iter()
         .map(|choice| SourceEntry {
@@ -545,6 +552,19 @@ pub fn source_list(entry: &PlaceEntry, with_others: bool, open: bool) -> SourceL
     }
 }
 
+/// The closed text of a source list whose message puts the provider's
+/// `name` first and its notes after it, split into the name and the notes,
+/// which the list draws muted. A language whose message does not start
+/// with the name gets its whole text in the plain style, so that no word
+/// is lost.
+fn muted_after(name: &str, message: impl Fn(String) -> String) -> (String, String) {
+    let text = message(name.to_owned());
+    match text.strip_prefix(name) {
+        Some(notes) => (name.to_owned(), notes.to_owned()),
+        None => (text, String::new()),
+    }
+}
+
 /// Whether a place with this forecast provider has no provider of alerts:
 /// it has a forecast, so it is not merely waiting for its area, and still
 /// no alerts.
@@ -559,7 +579,7 @@ pub fn new_place_choice(source: Option<&str>) -> Choice {
     Choice {
         entries: choices
             .iter()
-            .map(|choice| crate::provider::choice_name(*choice).to_owned())
+            .map(|choice| crate::provider::choice_name_shown(*choice))
             .collect(),
         shown: position(&choices, &source),
     }
@@ -570,18 +590,14 @@ pub fn new_place_choice(source: Option<&str>) -> Choice {
 pub struct AlertsSwitch {
     pub on: bool,
     /// The line under the label, which says what the state does.
-    pub line: &'static str,
+    pub line: String,
 }
 
 /// The switch for the value `on` of its key.
 pub fn alerts_switch(on: bool) -> AlertsSwitch {
     AlertsSwitch {
         on,
-        line: if on {
-            crate::provider::ALERTS_WITH_OTHER_SOURCES_ON
-        } else {
-            crate::provider::ALERTS_WITH_OTHER_SOURCES_OFF
-        },
+        line: crate::provider::alerts_with_other_sources_line(on),
     }
 }
 
@@ -596,10 +612,6 @@ pub struct AlertMarkItem {
     pub line: String,
 }
 
-/// The start of the line of the alert mark when no listed place has
-/// alerts, in place of the places it serves.
-pub const NO_PLACE_HAS_ALERTS: &str = "No place in My places has alerts.";
-
 /// The name of a place in the line of the alert mark: its title up to the
 /// first comma, `Denver` for `Denver, CO`, so that the line stays short.
 /// A place with no name keeps its whole title, the coordinates, whose
@@ -611,12 +623,23 @@ fn short_title(entry: &PlaceEntry, title: &str) -> String {
     }
 }
 
-/// `items` joined by `, ` and by ` and ` before the last.
+/// `items` joined as a list in the language in use: in English by `, `,
+/// with no comma before the last.
+fn joined(items: &[String]) -> String {
+    items.join(&fl!("settings-list-separator"))
+}
+
+/// `items` joined by the list's separator and by the word `and` before
+/// the last, in the language in use.
 fn and_list(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => fl!(
+            "settings-list-and",
+            items = joined(rest),
+            last = last.clone()
+        ),
     }
 }
 
@@ -659,24 +682,31 @@ pub fn alert_mark_item(list: &[PlaceEntry], rows: &[Row], with_others: bool) -> 
     let mut sentences: Vec<String> = grouped(served)
         .into_iter()
         .map(|(alerts, names)| {
-            format!(
-                "For places with alerts from {}: {}.",
-                provider::short_name(alerts),
-                names.join(", ")
+            fl!(
+                "settings-alert-mark-line-alerts",
+                provider = provider::short_name(alerts).to_owned(),
+                places = joined(&names)
             )
         })
         .collect();
     if !enabled {
-        sentences.push(NO_PLACE_HAS_ALERTS.to_owned());
+        sentences.push(fl!("settings-alert-mark-none"));
     }
     if !unserved.is_empty() {
         let groups: Vec<String> = grouped(unserved)
             .into_iter()
             .map(|(forecast, names)| {
-                format!("{} ({})", and_list(&names), provider::short_name(forecast))
+                fl!(
+                    "settings-alert-mark-group",
+                    places = and_list(&names),
+                    provider = provider::short_name(forecast).to_owned()
+                )
             })
             .collect();
-        sentences.push(format!("{}: alerts not supported.", groups.join(", ")));
+        sentences.push(fl!(
+            "settings-alert-mark-line-unsupported",
+            groups = joined(&groups)
+        ));
     }
     AlertMarkItem {
         enabled,
@@ -1159,7 +1189,7 @@ pub struct SettingsView {
     /// such as `39.74,-104.99`.
     pub results: Vec<(String, String)>,
     /// The credit line of the place search.
-    pub attribution: &'static str,
+    pub attribution: String,
     pub coordinates_field: String,
     /// The message under the coordinates field: why the typed coordinates
     /// were refused, or why a place could not be added.
@@ -1189,9 +1219,32 @@ pub struct SettingsView {
     pub restore: RestoreRow,
 }
 
-/// Everything besides the page's own state that the page shows.
-pub struct Inputs<'a> {
-    pub attribution: &'static str,
+/// The text in the language in use of a fixed message that the page's
+/// state holds in English: the note of an empty list, a search that runs
+/// or is too short, and why typed coordinates or a new place were refused.
+/// The state keeps the English text, which its steps and their tests
+/// compare; the page turns it into the user's language only when it
+/// draws it. Any other text, such as a search message that was written in
+/// the language in use already, is returned as it is.
+pub fn in_language(text: &str) -> String {
+    match text {
+        places::EMPTY => fl!("settings-places-empty"),
+        places::FULL => fl!("settings-places-full"),
+        geocoder::SEARCHING => fl!("settings-searching"),
+        TOO_SHORT => fl!("settings-search-short"),
+        COORDINATES_FORM => fl!("settings-coords-error-form"),
+        HEMISPHERE_ORDER => fl!("settings-coords-error-order"),
+        LATITUDE_RANGE => fl!("settings-coords-error-latitude"),
+        LONGITUDE_RANGE => fl!("settings-coords-error-longitude"),
+        other => other.to_owned(),
+    }
+}
+
+/// Everything besides the page's own state that the page shows. The
+/// credit line may be given as any text that turns into a `String`.
+pub struct Inputs<'a, Credit: Into<String> = String> {
+    /// The credit line of the place search, in the language in use.
+    pub attribution: Credit,
     /// The settings as configured, or their defaults before the first
     /// reading.
     pub settings: &'a crate::config::Settings,
@@ -1200,7 +1253,7 @@ pub struct Inputs<'a> {
 }
 
 /// The settings page from its state and the applet's.
-pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
+pub fn settings_view(page: &SettingsPage, inputs: Inputs<impl Into<String>>) -> SettingsView {
     let list = places::my_places(inputs.settings);
     let rows = places::rows(&list, inputs.settings);
     let with_others = inputs.settings.alerts_with_other_sources;
@@ -1231,7 +1284,7 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
         search_field: page.search_field.clone(),
         search_message,
         results,
-        attribution: inputs.attribution,
+        attribution: inputs.attribution.into(),
         coordinates_field: page.coordinates_field.clone(),
         coordinates_message: match page.message {
             FieldMessage::None => None,

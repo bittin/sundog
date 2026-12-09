@@ -18,8 +18,10 @@ const SEARCH: &str = "https://geocoding-api.open-meteo.com/v1/search?name=";
 const PARAMETERS: &str = "&count=10&language=en&format=json";
 
 /// The credit line that the service's terms and the GeoNames licence ask
-/// for.
-const ATTRIBUTION: &str = "Place search by Open-Meteo.com, location data from GeoNames (CC BY 4.0)";
+/// for, in the language in use.
+fn attribution() -> String {
+    crate::i18n::fl!("settings-attribution-geocoder")
+}
 
 /// The name of the service on the About page and in its copied details.
 const NAME: &str = "Open-Meteo geocoder";
@@ -53,19 +55,19 @@ impl Geocoder for OpenMeteo {
         read(&answer.body)
     }
 
-    fn attribution(&self) -> &'static str {
-        ATTRIBUTION
+    fn attribution(&self) -> String {
+        attribution()
     }
 
     // The page names the service without its host, which the name already
     // makes plain.
     fn source(&self) -> Source {
         Source {
-            title: "Place search",
-            name: NAME,
+            title: || crate::i18n::fl!("about-source-place-search"),
+            name: || crate::i18n::fl!("about-source-name-geocoder"),
             copied_name: NAME,
-            attribution: ATTRIBUTION,
-            links: &[],
+            attribution,
+            links: crate::about::no_links,
         }
     }
 }
@@ -265,6 +267,7 @@ mod tests {
     // the answer whose results lie at the ends of both ranges.
     #[test]
     fn each_recorded_answer_gives_its_expected_outcome() {
+        crate::i18n::testing::english();
         let names: Vec<String> = crate::testing::overlay_names("expected/geo/outcomes")
             .into_iter()
             .filter_map(|f| f.strip_suffix(".json").map(str::to_owned))
@@ -312,6 +315,7 @@ mod tests {
     // out the unusable one would list only nine and end one place early.
     #[test]
     fn ten_results_are_kept_after_an_unusable_one_is_left_out() {
+        crate::i18n::testing::english();
         let want = crate::testing::v02::expected("expected/geo/outcomes/more-than-ten.json");
         let text = want["text"].as_str().unwrap();
         let geocoder = geocoder_over_v02(&[(url(text).as_str(), "geo/derived/more-than-ten")]);
@@ -345,6 +349,7 @@ mod tests {
     // The attribution that the settings page shows comes from here.
     #[test]
     fn the_attribution_names_the_service_and_the_data() {
+        crate::i18n::testing::english();
         let (geocoder, _) = geocoder_over(&[]);
         assert_eq!(
             geocoder.attribution(),

@@ -370,11 +370,51 @@ pub fn start(environment: &Environment) -> &'static Language {
 /// the process's own environment gives, as at start. In the tests, a thread
 /// that chose a language for itself gets that one.
 pub fn language() -> &'static Language {
+    if IN_ENGLISH.get() {
+        return english_only();
+    }
     #[cfg(test)]
     if let Some(chosen) = testing::chosen() {
         return chosen;
     }
     LANGUAGE.get_or_init(|| Language::new(&Catalogs::embedded(), &Environment::from_process()))
+}
+
+std::thread_local! {
+    /// Whether this thread formats a text that stays English in every
+    /// language; `in_english` sets it.
+    static IN_ENGLISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The English catalog alone, as the applet uses it for a US English
+/// locale.
+fn english_only() -> &'static Language {
+    static ONE: OnceLock<Language> = OnceLock::new();
+    ONE.get_or_init(|| {
+        let environment = Environment {
+            lang: Some("en_US.UTF-8".to_owned()),
+            ..Environment::default()
+        };
+        Language::new(&Catalogs::embedded(), &environment)
+    })
+}
+
+/// Runs `make` with English as the language in use on this thread, for a
+/// text that is a report for the maintainer and so stays English whatever
+/// the user's language: the details that the About page copies. The same
+/// code then gives the page in the user's language and the report in
+/// English, so the two cannot drift apart.
+pub fn in_english<T>(make: impl FnOnce() -> T) -> T {
+    // The earlier value comes back even when `make` panics, so that a
+    // failed report never leaves the thread's later texts in English.
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            IN_ENGLISH.set(self.0);
+        }
+    }
+    let _restore = Restore(IN_ENGLISH.replace(true));
+    make()
 }
 
 /// The choice of a language for the tests. The tests of one binary run in

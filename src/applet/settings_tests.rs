@@ -2461,7 +2461,7 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
         &[],
     );
     let settings = applet.settings_view();
-    let attribution = settings.attribution;
+    let attribution = settings.attribution.clone();
     let subtitle = settings.places[1].subtitle.clone();
     let (texts, glyphs) = colours_in(
         settings_ui::settings_body(settings).into(),
@@ -2471,7 +2471,7 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
     assert_eq!(muted_of(&texts), only(in_card), "{texts:?}");
     assert_eq!(colour_of(&texts, &subtitle), in_card);
     assert_eq!(colour_of(&texts, page::FOLLOWS_SYSTEM), in_card);
-    assert_eq!(colour_of(&texts, attribution), in_card);
+    assert_eq!(colour_of(&texts, &attribution), in_card);
     assert!(glyphs.contains(&in_card), "no delete glyph: {glyphs:?}");
     assert!(!glyphs.contains(&on_page), "{glyphs:?}");
 
@@ -2481,10 +2481,10 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
     assert_eq!(glyphs, [on_card]);
 
     let about = applet.about_view();
-    let (summary, label) = (about.summary, about.facts[0].0);
+    let (summary, label) = (about.summary.clone(), about.facts[0].0.clone());
     let (texts, _) = colours_in(about_ui::about_body(about).into(), CONTENT_WIDTH, &theme);
-    assert_eq!(colour_of(&texts, summary), on_page);
-    assert_eq!(colour_of(&texts, label), in_card);
+    assert_eq!(colour_of(&texts, &summary), on_page);
+    assert_eq!(colour_of(&texts, &label), in_card);
 
     let mut alerts = page_with_alerts(None).alerts;
     for card in &mut alerts.cards {

@@ -790,8 +790,16 @@ pub fn unsupported_statement(forecast: &str, area: Area, with_other_sources: boo
 /// the default first, then each provider.
 pub const SOURCE_CHOICES: [Option<&str>; 3] = [None, Some(INSIDE), Some(OUTSIDE)];
 
-/// The name of the default source, which lets the area choose.
+/// The name of the default source, which lets the area choose, in English,
+/// as the copied details of the About page and the choices of a source
+/// list hold it.
 pub const DEFAULT_SOURCE: &str = "Default";
+
+/// The name of the default source in the language in use, as the settings
+/// page draws it.
+pub fn default_source() -> String {
+    fl!("settings-source-default")
+}
 
 /// The full name of a provider, for wherever there is room for it: the
 /// open list of sources, the item for new places and the notes.
@@ -865,6 +873,13 @@ pub fn choice_short_name(choice: Option<&str>) -> &'static str {
     choice.map_or(DEFAULT_SOURCE, short_name)
 }
 
+/// The name of a choice of source as the settings page draws it: the
+/// default in the language in use, or a provider's full name, which stays
+/// as it is in every language.
+pub fn choice_name_shown(choice: Option<&str>) -> String {
+    choice.map_or_else(default_source, |c| full_name(c).to_owned())
+}
+
 /// The choice that a written source stands for: the provider it names, or
 /// the default for none and for a text that names no provider of this
 /// version, as the settings page lists such a place.
@@ -875,18 +890,16 @@ pub fn chosen(source: Option<&str>) -> Option<&'static str> {
 /// The note under a choice of source in the open list of a place with
 /// this area: what the choice gives that place. The default says which
 /// provider the area gives, and a provider says what it serves there.
-pub fn choice_note(choice: Option<&str>, area: Area) -> &'static str {
+pub fn choice_note(choice: Option<&str>, area: Area) -> String {
     match (choice, area) {
-        (None, Area::Inside) => "US National Weather Service here",
-        (None, Area::Outside) => "Open-Meteo here",
-        (None, Area::Unknown) => {
-            "US National Weather Service where it has a forecast, Open-Meteo elsewhere"
-        }
-        (Some(INSIDE), Area::Outside) => "United States only",
-        (Some(INSIDE), _) => "forecast and alerts",
-        (Some(_), Area::Inside) => "forecast only; alerts as set in Alerts",
-        (Some(_), Area::Outside) => "forecast only; alerts not supported",
-        (Some(_), Area::Unknown) => "forecast only",
+        (None, Area::Inside) => fl!("settings-source-note-default-inside"),
+        (None, Area::Outside) => fl!("settings-source-note-default-outside"),
+        (None, Area::Unknown) => fl!("settings-source-note-default-unknown"),
+        (Some(INSIDE), Area::Outside) => fl!("settings-source-note-nws-outside"),
+        (Some(INSIDE), _) => fl!("settings-source-note-nws"),
+        (Some(_), Area::Inside) => fl!("settings-source-note-om-inside"),
+        (Some(_), Area::Outside) => fl!("settings-source-note-om-outside"),
+        (Some(_), Area::Unknown) => fl!("settings-source-note-om-unknown"),
     }
 }
 
@@ -900,12 +913,16 @@ pub const ALERTS_WITH_OTHER_SOURCES: &str = "Show US NWS alerts with other weath
 /// `on` or `off`.
 pub const ALERTS_WITH_OTHER_SOURCES_COPIED: &str = "US NWS alerts with other sources";
 
-/// The line under that switch, on and off. Both end by saying that there
-/// are no alerts abroad, so that no one turns it on to get them there.
-pub const ALERTS_WITH_OTHER_SOURCES_ON: &str = "US places get US NWS alerts with any weather source. \
-     US NWS has no alerts outside the United States.";
-pub const ALERTS_WITH_OTHER_SOURCES_OFF: &str = "US places get alerts only when their source is \
-     US NWS. US NWS has no alerts outside the United States.";
+/// The line under that switch, on and off, in the language in use. Both
+/// end by saying that there are no alerts abroad, so that no one turns it
+/// on to get them there.
+pub fn alerts_with_other_sources_line(on: bool) -> String {
+    if on {
+        fl!("settings-switch-on")
+    } else {
+        fl!("settings-switch-off")
+    }
+}
 
 /// Which answers an area check may use.
 pub enum Through<'a> {

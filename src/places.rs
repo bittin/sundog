@@ -23,11 +23,19 @@ pub const FULL: &str = "My places holds 10 places: remove one to add another";
 /// The line shown in place of the rows when the list is empty.
 pub const EMPTY: &str = "No places yet: search for one or type its coordinates";
 
-/// The second line of a place that has no name.
+/// The second line of a place that has no name, in English.
+#[cfg(test)]
 pub const TYPED: &str = "Typed coordinates";
 
-/// The end of the second line of the current place.
+/// The end of the second line of the current place, in English.
+#[cfg(test)]
 pub const CURRENT: &str = " \u{b7} current place";
+
+/// The words that stand for a place with no name, in the language in use:
+/// the second line of its row, and its name in the About page's lines.
+pub fn typed() -> String {
+    crate::i18n::fl!("settings-place-typed")
+}
 
 /// The place text of an entry, or none for one off the globe.
 fn text_of(entry: &PlaceEntry) -> Option<String> {
@@ -97,12 +105,12 @@ pub fn rows(list: &[PlaceEntry], settings: &Settings) -> Vec<Row> {
             let is_current = current.as_ref() == Some(&text);
             let (title, second) = match &entry.name {
                 Some(name) => (name.clone(), written),
-                None => (written, TYPED.to_owned()),
+                None => (written, typed()),
             };
             Row {
                 title,
                 subtitle: if is_current {
-                    format!("{second}{CURRENT}")
+                    crate::i18n::fl!("settings-place-subtitle-current", subtitle = second)
                 } else {
                     second
                 },
