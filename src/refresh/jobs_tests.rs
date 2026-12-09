@@ -124,21 +124,21 @@ fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
     let ended = |outcome: &str| format!("schedule Ended({outcome})");
     let cases: Vec<(&str, Slot, SlotEvent, String, Vec<String>)> = vec![
         (
-            "1",
+            "first settings, idle",
             idle(),
             SlotEvent::FirstSettings,
             "Loading(6)".into(),
             vec!["start Load 6 with c".into()],
         ),
         (
-            "2",
+            "round due, idle",
             idle(),
             SlotEvent::Poll(Due::Round),
             "Forecast(6)".into(),
             vec!["start Forecast 6 with c".into(), "abandon checks".into()],
         ),
         (
-            "3",
+            "round that can ask nothing, idle",
             idle(),
             SlotEvent::Poll(Due::RoundAsksNothing { wait_seconds: 120 }),
             "Idle(c)".into(),
@@ -148,164 +148,164 @@ fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
             ],
         ),
         (
-            "4",
+            "alerts alone due, idle",
             idle(),
             SlotEvent::Poll(Due::AlertsAlone),
             "AlertsAlone(6)".into(),
             vec!["start AlertsAlone 6 with c".into(), "abandon checks".into()],
         ),
         (
-            "5",
+            "nothing due, idle",
             idle(),
             SlotEvent::Poll(Due::Nothing),
             "Idle(c)".into(),
             vec![],
         ),
         (
-            "7",
+            "load ends",
             with_job(Kind::Load),
             done(5, None),
             "Idle(job)".into(),
             vec!["schedule Asked".into()],
         ),
         (
-            "8",
+            "round ends with a new provider",
             with_job(Kind::Forecast),
             done(5, Some(RoundEnd::NewProvider)),
             "Idle(empty)".into(),
             vec!["schedule PlaceChanged".into(), "start over".into()],
         ),
         (
-            "9",
+            "round ends, its alerts asked",
             with_job(Kind::Forecast),
             done(5, Some(RoundEnd::AlertsAsked(HELD))),
             format!("Alerts(6, {held})"),
             vec![format!("start Alerts({held}) 6 with job")],
         ),
         (
-            "10",
+            "round ends, no alerts asked",
             with_job(Kind::Forecast),
             done(5, Some(RoundEnd::Ended(Outcome::Success))),
             "Idle(job)".into(),
             vec![ended("Success")],
         ),
         (
-            "11",
+            "alert request of a round ends",
             with_job(Kind::Alerts(HELD)),
             done(5, None),
             "Idle(job)".into(),
             vec![ended(&held)],
         ),
         (
-            "12",
+            "alerts alone end",
             with_job(Kind::AlertsAlone),
             done(5, None),
             "Idle(job)".into(),
             vec![],
         ),
         (
-            "13 load",
+            "load lost",
             with_job(Kind::Load),
             SlotEvent::Lost(5),
             "Idle(empty)".into(),
             vec!["schedule Asked".into()],
         ),
         (
-            "13 alerts alone",
+            "alerts alone lost",
             with_job(Kind::AlertsAlone),
             SlotEvent::Lost(5),
             "Idle(empty)".into(),
             vec!["schedule Asked".into()],
         ),
         (
-            "14",
+            "round lost",
             with_job(Kind::Forecast),
             SlotEvent::Lost(5),
             "Idle(empty)".into(),
             vec![ended("Failure { wait_seconds: None }")],
         ),
         (
-            "15",
+            "alert request of a round lost",
             with_job(Kind::Alerts(HELD)),
             SlotEvent::Lost(5),
             "Idle(empty)".into(),
             vec![ended(&held)],
         ),
         (
-            "16 idle",
+            "change of place, idle",
             idle(),
             SlotEvent::PlaceChanged { place: true },
             "Idle(empty)".into(),
             vec!["schedule PlaceChanged".into(), "start over".into()],
         ),
         (
-            "16 no place",
+            "no place, idle",
             idle(),
             SlotEvent::PlaceChanged { place: false },
             "Idle(empty)".into(),
             vec!["schedule NoPlace".into(), "start over".into()],
         ),
         (
-            "17 alerts",
+            "alert provider changed during the alert request of a round",
             with_job(Kind::Alerts(HELD)),
             SlotEvent::AlertProviderChanged,
             format!("Alerts(5, {held})"),
             vec![],
         ),
         (
-            "17 alerts alone",
+            "alert provider changed during alerts alone",
             with_job(Kind::AlertsAlone),
             SlotEvent::AlertProviderChanged,
             "AlertsAlone(5)".into(),
             vec![],
         ),
         (
-            "18 idle",
+            "alert provider changed, idle",
             idle(),
             SlotEvent::AlertProviderChanged,
             "Idle(c)".into(),
             vec![],
         ),
         (
-            "18 load",
+            "alert provider changed during a load",
             with_job(Kind::Load),
             SlotEvent::AlertProviderChanged,
             "Loading(5)".into(),
             vec![],
         ),
         (
-            "18 forecast",
+            "alert provider changed during a round",
             with_job(Kind::Forecast),
             SlotEvent::AlertProviderChanged,
             "Forecast(5)".into(),
             vec![],
         ),
         (
-            "19 idle",
+            "restore, idle",
             idle(),
             SlotEvent::Restore,
             "Idle(empty)".into(),
             vec![],
         ),
         (
-            "20 idle done",
+            "end of an earlier job, idle",
             idle(),
             done(4, None),
             "Idle(c)".into(),
             vec![],
         ),
         (
-            "20 idle lost",
+            "loss of an earlier job, idle",
             idle(),
             SlotEvent::Lost(4),
             "Idle(c)".into(),
             vec![],
         ),
     ];
-    for (row, state, event, next, effects) in cases {
+    for (label, state, event, next, effects) in cases {
         let (state, effects_given, _) = step(state, event);
-        assert_eq!(state, next, "row {row}");
-        assert_eq!(effects_given, effects, "row {row}");
+        assert_eq!(state, next, "{label}");
+        assert_eq!(effects_given, effects, "{label}");
     }
     for kind in JOB_KINDS {
         let same = show(&with_job(kind));
@@ -326,13 +326,17 @@ fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
         assert_eq!(
             place,
             ("Idle(empty)".into(), start_over, true),
-            "16 {kind:?}"
+            "change of place during {kind:?}"
         );
         let restore = step(with_job(kind), SlotEvent::Restore);
-        assert_eq!(restore, ("Idle(empty)".into(), vec![], true), "19 {kind:?}");
+        assert_eq!(
+            restore,
+            ("Idle(empty)".into(), vec![], true),
+            "restore during {kind:?}"
+        );
         let alerts = matches!(kind, Kind::Alerts(_) | Kind::AlertsAlone);
         let switch = step(with_job(kind), SlotEvent::AlertProviderChanged);
-        assert_eq!(switch.2, alerts, "17 and 18 {kind:?}");
+        assert_eq!(switch.2, alerts, "alert provider changed during {kind:?}");
     }
 }
 
@@ -574,7 +578,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
     };
     let cases = vec![
         (
-            "1",
+            "slot freed after a job",
             waiting(&[]),
             None,
             after_job(&["A", "B"]),
@@ -582,7 +586,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "start 6 A",
         ),
         (
-            "1 ended hold",
+            "slot freed after a job, the hold ended",
             waiting(&[]),
             ENDED,
             after_job(&["A"]),
@@ -590,7 +594,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "start 6 A",
         ),
         (
-            "2 hold",
+            "slot freed after a job, the hold runs",
             waiting(&[]),
             RUNS,
             after_job(&["A", "B"]),
@@ -598,7 +602,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "2 none ask",
+            "slot freed after a job, no place to ask",
             waiting(&["B"]),
             None,
             after_job(&[]),
@@ -606,7 +610,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "3",
+            "slot freed after a check",
             waiting(&["A", "B", "C"]),
             None,
             after_check(&["C", "B"]),
@@ -614,7 +618,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "start 6 B",
         ),
         (
-            "4 hold",
+            "slot freed after a check, the hold runs",
             waiting(&["A"]),
             RUNS,
             after_check(&["A"]),
@@ -622,7 +626,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "4 none ask",
+            "slot freed after a check, no place left to ask",
             waiting(&["A"]),
             None,
             after_check(&["B"]),
@@ -630,7 +634,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "5",
+            "check answered",
             checking("A", &["B"]).0,
             None,
             CheckEvent::Answered(5),
@@ -638,7 +642,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "keep A",
         ),
         (
-            "6",
+            "check failed with no wait",
             checking("A", &["B"]).0,
             ENDED,
             CheckEvent::Failed {
@@ -649,7 +653,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "7",
+            "check failed with a wait",
             checking("A", &["B"]).0,
             None,
             fail_wait(5),
@@ -657,7 +661,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "8",
+            "check lost",
             checking("A", &["B"]).0,
             None,
             CheckEvent::Lost(5),
@@ -665,7 +669,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "9 answered",
+            "answer of another check",
             checking("A", &["B"]).0,
             None,
             CheckEvent::Answered(4),
@@ -673,7 +677,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "9 failed",
+            "failure of another check",
             checking("A", &["B"]).0,
             RUNS,
             fail_wait(4),
@@ -681,7 +685,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "9 lost",
+            "loss of another check",
             checking("A", &["B"]).0,
             None,
             CheckEvent::Lost(6),
@@ -689,7 +693,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "10 answered",
+            "answer while no check runs",
             waiting(&["B"]),
             None,
             CheckEvent::Answered(5),
@@ -697,7 +701,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "10 failed",
+            "failure while no check runs",
             waiting(&["B"]),
             None,
             fail_wait(5),
@@ -705,7 +709,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "10 lost",
+            "loss while no check runs",
             waiting(&["B"]),
             None,
             CheckEvent::Lost(5),
@@ -713,7 +717,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "11",
+            "round starts during a check",
             checking("A", &["B"]).0,
             RUNS,
             CheckEvent::RoundStarted,
@@ -721,7 +725,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "12",
+            "round starts while no check runs",
             waiting(&["B"]),
             None,
             CheckEvent::RoundStarted,
@@ -729,7 +733,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "13 checking",
+            "wait of the area service during a check",
             checking("A", &["B"]).0,
             None,
             CheckEvent::AreaServiceWait(300),
@@ -737,7 +741,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "13 idle",
+            "wait of the area service while no check runs",
             waiting(&["B"]),
             RUNS,
             CheckEvent::AreaServiceWait(300),
@@ -745,7 +749,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "13 at most a day",
+            "wait of the area service, at most a day",
             waiting(&[]),
             None,
             CheckEvent::AreaServiceWait(10 * 86_400),
@@ -753,7 +757,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "14",
+            "change of place during a check",
             checking("A", &["B"]).0,
             RUNS,
             CheckEvent::PlaceChanged,
@@ -761,7 +765,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "15",
+            "change of place while no check runs",
             waiting(&["B"]),
             RUNS,
             CheckEvent::PlaceChanged,
@@ -769,7 +773,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "16 job",
+            "slot freed after a job during a check",
             checking("A", &["B"]).0,
             None,
             after_job(&["C"]),
@@ -777,7 +781,7 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
         (
-            "16 check",
+            "slot freed after a check during a check",
             checking("A", &["B"]).0,
             None,
             after_check(&["B"]),
@@ -785,9 +789,9 @@ fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
             "none",
         ),
     ];
-    for (row, state, hold, event, next, effect) in cases {
+    for (label, state, hold, event, next, effect) in cases {
         let given = check_step(state, hold, event);
-        assert_eq!(given, (next.to_owned(), effect.to_owned()), "row {row}");
+        assert_eq!(given, (next.to_owned(), effect.to_owned()), "{label}");
     }
     // The transitions that abandon the check that runs set its flag.
     for event in [CheckEvent::RoundStarted, CheckEvent::PlaceChanged] {

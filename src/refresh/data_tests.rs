@@ -1,5 +1,5 @@
 //! Tests of the forecast data of the place: the transition function driven
-//! by hand through each row of its table and each transition it must never
+//! by hand through each transition of `Data::step` and each one it must never
 //! make, the panel and the popup drawn from each state, and the refresh
 //! that hands the state its events.
 
@@ -67,13 +67,13 @@ fn every_event() -> Vec<DataEvent> {
     ]
 }
 
-// Each row of the table, from each state it names, gives its next state
-// and its one effect: the first reading with a place reads the cache
+// Each transition of `Data::step`, from each state that it starts from,
+// gives its next state and its one effect: the first reading with a place reads the cache
 // files, a later place or provider starts over, no place and a restore
 // drop the data, and the ends of a load or a round fill in the model and
 // the error.
 #[test]
-fn each_row_of_the_table_gives_its_next_state_and_effect() {
+fn each_transition_gives_its_next_state_and_effect() {
     // With nothing read yet, `same` means nothing.
     for same in [true, false] {
         let first = Data::NotStarted.step(read(true, same));
@@ -294,8 +294,8 @@ fn bare(icon: Icon, line: &str) -> Panel {
     }
 }
 
-// Each state draws the panel and the forecast page of its row in the table
-// of views. Before the settings are read the panel waits while the popup
+// Each state draws the panel and the forecast page that it shows, as the
+// cases below list them. Before the settings are read the panel waits while the popup
 // shows the page with no place, as the product always has.
 #[test]
 fn each_state_draws_its_panel_and_its_page() {

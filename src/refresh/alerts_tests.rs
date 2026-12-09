@@ -32,7 +32,8 @@ fn wait(seconds: u64) -> Option<Duration> {
     Some(Duration::from_secs(seconds))
 }
 
-/// One state of each kind, the failed one holding a list and a wait.
+/// One state of each kind, and the failed one twice: with a list and a
+/// wait, and with neither.
 fn every_state() -> Vec<PlaceAlerts> {
     vec![
         PlaceAlerts::NoPlace,
@@ -385,7 +386,9 @@ fn every_change_from_a_failed_request_drops_everything_and_raises_the_number() {
 
 /// The state holds the error and the wait of an alert request apart from
 /// the forecast: no effect of any step is one for the schedule, so an
-/// alert error never fails a round or starts its backoff.
+/// alert error never fails a round or starts its backoff. Every effect
+/// that a step can give passes today, so this test guards the type: it
+/// fails once a step returns a new kind of effect.
 #[test]
 fn no_step_gives_the_schedule_anything() {
     let mut events = vec![AlertEvent::NoPlace, AlertEvent::SettingsSame];
