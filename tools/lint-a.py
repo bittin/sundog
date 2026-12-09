@@ -20,6 +20,12 @@ Lint A would refuse those lines. The private terms check still reads these
 files, so a private term can never hide in them; only the prose patterns are
 skipped.
 
+The catalogs of the languages other than English, each `<tag>/sundog.ftl`,
+are not read at all. Their words belong to another language, and a common
+word there can match a private term or a prose pattern by chance, and
+such a match is no fault of the translation. The English
+catalog is read as before, and every translated text starts from it.
+
 usage: lint-a.py [<root>]
 """
 
@@ -33,7 +39,20 @@ import lint_a  # noqa: E402
 GENERATED = {"Cargo.lock", "THIRD-PARTY.md", "THIRD-PARTY-NOTICES"}
 DATA_FOLDERS = (pathlib.PurePosixPath("tests/data"), pathlib.PurePosixPath("tools/licence-texts"))
 
+CATALOG_FILE = "sundog.ftl"
+ENGLISH = "en"
+
 _doc_lines = lint_a.doc_lines
+_listed_files = lint_a.listed_files
+
+
+def is_translation(name):
+    path = pathlib.PurePosixPath(name)
+    return path.name == CATALOG_FILE and path.parent.name != ENGLISH
+
+
+def listed_files(root):
+    return [name for name in _listed_files(root) if not is_translation(name)]
 
 
 def is_data(path):
@@ -48,6 +67,7 @@ def doc_lines(path, text):
 
 
 lint_a.doc_lines = doc_lines
+lint_a.listed_files = listed_files
 
 if __name__ == "__main__":
     sys.exit(lint_a.main(sys.argv[1:]))

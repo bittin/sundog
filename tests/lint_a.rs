@@ -90,6 +90,29 @@ fn recorded_answers_are_read_for_private_terms_only() {
     assert!(text.contains("private term"), "{text}");
 }
 
+// A catalog of another language is not read at all: a private term and an
+// internal-ID shape in the German and the Esperanto catalogs, in the catalog
+// folder and among the test data, pass. The same words in the English
+// catalog fail, naming it, so English is still read in full.
+#[test]
+fn only_the_english_catalog_is_read() {
+    let tree = Tree::new("catalogs");
+    let english = "hour-now = Now\n";
+    let foreign = format!("# {}\nhour-now = {TERM}\n", admin_field());
+    tree.write("i18n/en/sundog.ftl", english);
+    tree.write("i18n/de/sundog.ftl", &foreign);
+    tree.write("tests/data/loc/eo/sundog.ftl", &foreign);
+    let output = tree.lint();
+    assert!(output.status.success(), "{}", report(&output));
+
+    tree.write("i18n/en/sundog.ftl", &format!("{english}{foreign}"));
+    let output = tree.lint();
+    assert!(!output.status.success());
+    let text = report(&output);
+    assert!(text.contains("i18n/en/sundog.ftl"), "{text}");
+    assert!(!text.contains("i18n/de/"), "{text}");
+}
+
 // Both copies of the third-party notices hold licence texts word for word,
 // with numbered sections in them: each passes with such a text, and each
 // still fails with a private term in it.

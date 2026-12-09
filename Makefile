@@ -15,9 +15,25 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 .PHONY: check deps hook fmt clippy test licences lint-a catalog-report build sway-check flatpak \
-	version-bump package package-check source-archive
+	version-bump package package-check source-archive check-de
 
 check: deps hook fmt clippy test licences lint-a catalog-report
+
+# The whole check under a German locale, once named by LANG alone and once by
+# LC_ALL, so that a test that compares a text with English but forgets to
+# choose English first fails here, and so that the locale is shown to change
+# no number. Every other locale variable is removed first: one left over from
+# the account, such as LC_MESSAGES or LANGUAGE, would choose the language
+# instead and the run would not be German at all. A host without the locale
+# would quietly run in the C locale, so its absence stops the target.
+DE_LOCALE := de_DE.UTF-8
+NO_LOCALE := unset LANGUAGE LANG $$(compgen -e | grep '^LC_');
+
+check-de:
+	@locale -a | grep -qix 'de_DE\.utf-\?8' || \
+		{ echo "make: the locale $(DE_LOCALE) is not installed" >&2; exit 1; }
+	$(NO_LOCALE) LANG=$(DE_LOCALE) $(MAKE) check
+	$(NO_LOCALE) LC_ALL=$(DE_LOCALE) $(MAKE) check
 
 # git is needed only in a clone: an unpacked source archive builds and checks
 # without it.
