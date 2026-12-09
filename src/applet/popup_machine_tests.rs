@@ -377,7 +377,8 @@ fn typed(field: Field, text: &str) -> PageEvent {
 // shown opens the forecast page with the grab, drops the start page, and
 // the window shown then opens nothing. A press with the popup closed opens
 // the forecast page with the grab. Each opening reads the alerts. Every
-// other event, before the start or with the popup closed, changes nothing.
+// other event, before the start or with the popup closed, changes nothing;
+// with the popup closed, so does the panel window shown again.
 #[test]
 fn the_popup_opens_once_from_the_start_and_from_a_press() {
     let mut popup = Popup::Starting(Some(Page::Settings));
@@ -402,7 +403,13 @@ fn the_popup_opens_once_from_the_start_and_from_a_press() {
     assert_eq!((pressed.page, pressed.grab), (Page::Forecast, true));
 
     for state in [Popup::Starting(Some(Page::About)), Popup::Closed] {
-        for event in events_with_no_opening(pressed.id) {
+        let mut events = events_with_no_opening(pressed.id);
+        // The panel window shown opens the start page before the start, so
+        // only the closed popup takes it as an event that changes nothing.
+        if state == Popup::Closed {
+            events.push(PopupEvent::MainWindowShown);
+        }
+        for event in events {
             let mut popup = state.clone();
             assert!(popup.step(event.clone()).is_empty(), "{event:?}");
             assert_eq!(popup, state, "{event:?}");
@@ -828,6 +835,19 @@ fn each_part_event_changes_its_part_alone() {
         assert!(popup.step(settings_part(PageEvent::LineShown)).is_empty());
         assert_eq!(opening(&mut popup).settings.restore(), to);
     }
+}
+
+// Text typed in the search field is a user act. Sent to a popup open on
+// the forecast page as an event that no user act makes, it would skip the
+// check of the page; a debug build stops there with a message that says
+// so, rather than change the settings page while it is not shown.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a user act was sent as a part event")]
+fn a_user_act_sent_as_a_part_event_stops_a_debug_build() {
+    let mut popup = Popup::Closed;
+    popup.step(PopupEvent::ButtonPressed);
+    popup.step(settings_part(typed(Field::Search, "Lead")));
 }
 
 // Before the start and with the popup closed, a computed page changes

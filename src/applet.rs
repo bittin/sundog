@@ -561,7 +561,21 @@ impl Opening {
             // Leaving the page closes the source list and puts the row of
             // Restore Defaults back at rest, so their late events change
             // nothing while another page is shown.
-            PartEvent::Settings(event) => return self.step_settings(event),
+            PartEvent::Settings(event) => {
+                // Only these three reach the page with no user act. A user
+                // act carried here would skip the check of the page that
+                // `act` makes, and change the page while another is shown.
+                debug_assert!(
+                    matches!(
+                        event,
+                        page::PageEvent::SearchAnswered(..)
+                            | page::PageEvent::LineShown
+                            | page::PageEvent::PlacesChanged(_)
+                    ),
+                    "a user act was sent as a part event: {event:?}"
+                );
+                return self.step_settings(event);
+            }
         }
         Vec::new()
     }
@@ -1186,19 +1200,23 @@ impl cosmic::Application for Sundog {
         // The open popup's forecast page is computed again after each
         // message, which its parts then read.
         // The alert cards follow the list first, so that the page never
-        // shows a card in a state that the new list has changed.
+        // shows a card in a state that the new list has changed. The list
+        // and the page are both taken at the moment read above: an alert
+        // that ended between two readings would leave the cards holding a
+        // card that the page no longer draws, and a press on it would be
+        // lost until the next message.
         if self.popup.opening().is_some() {
-            let ids = self.listed_alerts((self.wall)());
+            let ids = self.listed_alerts(now);
             let mut effects = self
                 .popup
                 .step(PopupEvent::Part(PartEvent::AlertsListed(ids)));
-            let page = Box::new(self.forecast_view());
+            let page = Box::new(self.forecast_view_at(now));
             effects.extend(
                 self.popup
                     .step(PopupEvent::Part(PartEvent::PageComputed(page))),
             );
             if effects.contains(&PopupEffect::ComputeAgain) {
-                let page = Box::new(self.forecast_view());
+                let page = Box::new(self.forecast_view_at(now));
                 effects.extend(
                     self.popup
                         .step(PopupEvent::Part(PartEvent::PageComputed(page))),
@@ -2206,20 +2224,27 @@ impl Sundog {
     /// with what the user opened in the open popup; with none open, as a
     /// new opening shows it.
     fn forecast_view(&self) -> ForecastView {
-        let start = Opening::new(Page::Forecast, false);
-        let open = self.popup.opening().unwrap_or(&start);
-        self.forecast_view_with(popup::Expansions {
-            pressed: open.pressed_day.date(),
-            hour: open.hour,
-        })
+        self.forecast_view_at((self.wall)())
     }
 
-    /// The forecast page of [`Self::forecast_view`] with the day and the
-    /// hour of `expansions` pressed and selected in place of the opening's.
-    fn forecast_view_with(&self, expansions: popup::Expansions) -> ForecastView {
+    /// The forecast page of [`Self::forecast_view`] at `now`, for a caller
+    /// that has already read the wall clock and needs the page of that same
+    /// moment.
+    fn forecast_view_at(&self, now: Time) -> ForecastView {
         let start = Opening::new(Page::Forecast, false);
         let open = self.popup.opening().unwrap_or(&start);
-        let now = (self.wall)();
+        let expansions = popup::Expansions {
+            pressed: open.pressed_day.date(),
+            hour: open.hour,
+        };
+        self.forecast_view_with(expansions, now)
+    }
+
+    /// The forecast page at `now` with the day and the hour of `expansions`
+    /// pressed and selected in place of the opening's.
+    fn forecast_view_with(&self, expansions: popup::Expansions, now: Time) -> ForecastView {
+        let start = Opening::new(Page::Forecast, false);
+        let open = self.popup.opening().unwrap_or(&start);
         // The cards as the list of this moment leaves them. After a message
         // the opening's cards already follow it and this changes nothing;
         // a page computed at another time, or with no popup open, gets the
@@ -2311,7 +2336,7 @@ impl Sundog {
         if shown.pressed.is_none() && shown.hour_text.is_none() {
             forecast::popup_cap(shown, width)
         } else {
-            let plain = self.forecast_view_with(popup::Expansions::default());
+            let plain = self.forecast_view_with(popup::Expansions::default(), (self.wall)());
             forecast::popup_cap(&plain, width)
         }
     }
@@ -4414,6 +4439,52 @@ mod tests {
         let _ = applet.update(Message::Pressed(button()));
         assert!(rows(&applet).iter().all(|(_, expanded)| !expanded));
         assert_eq!(rows(&applet).len(), 4);
+    }
+
+    /// A wall clock that moves one second on at each reading, so that two
+    /// readings of it never give the same moment.
+    fn ticking_wall() -> Time {
+        let now = test_wall();
+        set_wall(now.plus(1));
+        now
+    }
+
+    // The open popup shows the alerts of Ocean Shores, and the wall clock
+    // moves one second at each reading. A tick comes at each second from a
+    // little after the end of the Coastal Flood Warning back to well
+    // before it, so that in some run the end falls between any two
+    // readings of one pass. After every tick the cards that the opening
+    // holds name exactly the alerts whose cards the page draws, and over
+    // the runs the warning is both drawn and gone.
+    #[test]
+    fn the_cards_and_the_page_after_a_message_are_of_one_moment() {
+        let fetched = at("2026-11-24T20:36:49Z");
+        let warning_ends = at("2026-11-24T23:00:00Z");
+        let list =
+            crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched);
+        let every: Vec<String> = list.active(fetched).iter().map(|a| a.id.clone()).collect();
+        let mut counts = Vec::new();
+        for before in -2..12 {
+            let mut applet = idle_applet(Anchor::Top);
+            applet.wall = test_wall;
+            set_wall(fetched);
+            applet.refresh.hold_alerts(Some(list.clone()), None);
+            let _ = applet.update(Message::Pressed(button()));
+            applet.wall = ticking_wall;
+            set_wall(warning_ends.plus(-before));
+            let _ = applet.update(Message::Tick);
+
+            let open = applet.popup.opening().expect("the popup stays open");
+            let held: Vec<&String> = every
+                .iter()
+                .filter(|id| open.cards.state(id).is_some())
+                .collect();
+            let page = page_of(&applet);
+            let drawn: Vec<&String> = page.alerts.cards.iter().map(|card| &card.id).collect();
+            assert_eq!(held, drawn, "{before} s before the end");
+            counts.push(drawn.len());
+        }
+        assert!(counts.contains(&every.len()) && counts.contains(&(every.len() - 1)));
     }
 
     /// An applet that shows the recorded clear Denver forecast after one
