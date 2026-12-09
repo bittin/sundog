@@ -135,10 +135,14 @@ fn written_cases() -> Vec<Written3> {
     ]
 }
 
-/// The written values after an own change of `unit` to System.
+/// The written values after an own change of `unit` to System: one more
+/// pair, unless they already hold System for `unit`.
 fn plus_unit(written: &Written) -> Written {
     let mut more = written.clone();
-    more.push(("unit", with_unit(UnitSetting::System)));
+    let system = ("unit", with_unit(UnitSetting::System));
+    if !more.contains(&system) {
+        more.push(system);
+    }
     more
 }
 
@@ -469,6 +473,40 @@ fn an_own_change_only_adds_its_values() {
     }
 }
 
+// Choices of Celsius, System and Celsius again, then a restore of every
+// key twice, all with no reading applied, keep one written value per key
+// and value: Celsius and System for the unit, and one value of each key
+// for the restores, the defaults' unit being System already.
+#[test]
+fn a_value_written_again_adds_nothing() {
+    let mut watch = quiet(base(), &Vec::new());
+    for unit in [
+        UnitSetting::Celsius,
+        UnitSetting::System,
+        UnitSetting::Celsius,
+    ] {
+        watch = watch.step(WatchEvent::Own(vec!["unit"], with_unit(unit))).0;
+    }
+    let defaults = Settings::default();
+    assert_eq!(defaults.unit, UnitSetting::System);
+    for _ in 0..2 {
+        watch = watch
+            .step(WatchEvent::Own(KEYS.to_vec(), defaults.clone()))
+            .0;
+    }
+
+    let mut expected = vec![
+        ("unit", with_unit(UnitSetting::Celsius)),
+        ("unit", with_unit(UnitSetting::System)),
+    ];
+    expected.extend(
+        KEYS.into_iter()
+            .filter(|key| *key != "unit")
+            .map(|key| (key, defaults.clone())),
+    );
+    assert_eq!(watch, quiet(base(), &expected));
+}
+
 // The numbers of the timers rise with each reading over the run, before
 // and after the read at start and after a quiet time has passed.
 #[test]
@@ -502,6 +540,10 @@ fn a_second_read_at_start_changes_nothing() {
 
 // Each key of the config is read and copied by its own field: a take of
 // one key from settings that differ in every key changes that key alone.
+// A base and a reading that both hold coordinates that are not a number,
+// in the place and in its entry of the list, differ only in the interval:
+// the end of the quiet time applies the interval alone, since a value that
+// is not a number is the same as itself.
 #[test]
 fn each_key_is_taken_alone() {
     for key in KEYS {
@@ -513,4 +555,27 @@ fn each_key_is_taken_alone() {
             assert!(same(each, &settings, &from), "{key} {each}");
         }
     }
+
+    let not_a_number = Settings {
+        latitude: Some(f64::NAN),
+        longitude: Some(f64::NAN),
+        places: vec![PlaceEntry {
+            latitude: f64::NAN,
+            longitude: f64::NAN,
+            ..PlaceEntry::default()
+        }],
+        ..base()
+    };
+    let reading = Settings {
+        refresh_minutes: 30,
+        ..not_a_number.clone()
+    };
+    let (waits, _) = quiet(not_a_number, &Vec::new()).step(WatchEvent::Reading(reading));
+    // The keys of the take are compared alone: settings that hold a value
+    // that is not a number never equal each other by `==`.
+    let keys: Vec<Vec<Key>> = match waits.step(WatchEvent::QuietTime(4)).1 {
+        Some(WatchEffect::Apply(takes)) => takes.into_iter().map(|t| t.keys).collect(),
+        effect => panic!("{effect:?}"),
+    };
+    assert_eq!(keys, vec![vec!["refresh_minutes"]]);
 }

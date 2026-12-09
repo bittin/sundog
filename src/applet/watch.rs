@@ -13,16 +13,17 @@
 //! read, and never a value of a key that the applet wrote itself since
 //! then, which is that write coming back.
 
-use crate::config::{KEYS, Settings};
+use crate::config::{KEYS, PlaceEntry, Settings};
 
 /// The name of a key of the config, as `KEYS` gives it.
 pub type Key = &'static str;
 
 /// The values that the applet itself wrote since the config was last
-/// read: one pair per key written, the key and the settings as the change
-/// left them, from which only that key is read. A key written twice has
-/// two pairs, since a reading that holds the older value is the older
-/// write coming back.
+/// read: one pair per key and value written, the key and the settings as
+/// the change left them, from which only that key is read. A key written
+/// with two values has two pairs, since a reading that holds the older
+/// value is the older write coming back. A value written again adds no
+/// pair.
 pub type Written = Vec<(Key, Settings)>;
 
 /// A reading of the watch while the read at start has not answered.
@@ -288,10 +289,19 @@ impl Watch {
     }
 }
 
-/// Records the values that a change of the applet wrote to its keys.
+/// Records the values that a change of the applet wrote to its keys. A
+/// value that the key already holds among them is not added again: the
+/// values are kept until a reading is applied, which may not happen for
+/// the whole run when the watch cannot start or every write fails, and
+/// each reading walks all of them.
 fn add(written: &mut Written, keys: Vec<Key>, values: &Settings) {
     for key in keys {
-        written.push((key, values.clone()));
+        let known = written
+            .iter()
+            .any(|(own, old)| *own == key && same(key, old, values));
+        if !known {
+            written.push((key, values.clone()));
+        }
     }
 }
 
@@ -323,20 +333,55 @@ fn over(reading: &Settings, base: &Settings, written: &Written) -> Take {
 /// Whether `a` and `b` hold the same value of `key`.
 pub fn same(key: Key, a: &Settings, b: &Settings) -> bool {
     match key {
-        "latitude" => a.latitude == b.latitude,
-        "longitude" => a.longitude == b.longitude,
+        "latitude" => same_coordinate(a.latitude, b.latitude),
+        "longitude" => same_coordinate(a.longitude, b.longitude),
         "unit" => a.unit == b.unit,
         "refresh_minutes" => a.refresh_minutes == b.refresh_minutes,
         "place_name" => a.place_name == b.place_name,
         "alert_mark" => a.alert_mark == b.alert_mark,
         "clock" => a.clock == b.clock,
         "decimal_mark" => a.decimal_mark == b.decimal_mark,
-        "places" => a.places == b.places,
+        "places" => {
+            a.places.len() == b.places.len()
+                && a.places
+                    .iter()
+                    .zip(&b.places)
+                    .all(|(a, b)| same_place(a, b))
+        }
         "new_place_source" => a.new_place_source == b.new_place_source,
         "alerts_with_other_sources" => a.alerts_with_other_sources == b.alerts_with_other_sources,
         // Every name of `KEYS` has its arm above, which a test checks.
         _ => true,
     }
+}
+
+/// Whether two coordinates are the same value, compared by their bits.
+/// With `==` a value that is not a number never equals itself, so a config
+/// file that holds one would differ from the base at every reading and be
+/// applied again each time; after a failed write of a place, a later
+/// change of any other key would then undo the user's choice. By bits, 0.0
+/// and -0.0 differ, which at worst applies a value equal to the one held.
+fn same_coordinate(a: Option<f64>, b: Option<f64>) -> bool {
+    a.map(f64::to_bits) == b.map(f64::to_bits)
+}
+
+/// Whether two entries of the list of places are the same, with their
+/// coordinates compared by their bits as in `same_coordinate`. The entry
+/// is taken apart field by field, so that a new field fails to compile
+/// here until it is compared.
+fn same_place(a: &PlaceEntry, b: &PlaceEntry) -> bool {
+    let PlaceEntry {
+        name,
+        latitude,
+        longitude,
+        source,
+        area,
+    } = a;
+    *name == b.name
+        && same_coordinate(Some(*latitude), Some(b.latitude))
+        && same_coordinate(Some(*longitude), Some(b.longitude))
+        && *source == b.source
+        && *area == b.area
 }
 
 /// Copies the value of `key` from `from` into `into`.
