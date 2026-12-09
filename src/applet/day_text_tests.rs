@@ -587,3 +587,145 @@ fn a_day_with_no_chance_in_its_hours_keeps_the_hours_card_and_the_row_in_place()
         assert_eq!(y_of(&before, wanted), y_of(&after, wanted), "{wanted}");
     }
 }
+
+/// Finds the box of the text part of the pressed day.
+#[derive(Default)]
+struct PartBox(Option<Rectangle>);
+
+impl Operation for PartBox {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&*body_scroll::TEXT_PART) {
+            self.0 = Some(bounds);
+        }
+    }
+}
+
+/// A text as the font system laid it out: its words, its number of lines
+/// and the faces that draw its glyphs, each with its ID and weight.
+struct LaidText {
+    words: String,
+    lines: usize,
+    faces: Vec<(
+        cosmic::iced::advanced::graphics::text::cosmic_text::fontdb::ID,
+        cosmic::iced::advanced::graphics::text::cosmic_text::fontdb::Weight,
+    )>,
+}
+
+/// Lays out `element` in `room`, draws it, and gives the box of the text
+/// part and each text drawn, as the font system laid it out.
+fn part_and_texts(element: Element<'_, Message>, room: Size) -> (Rectangle, Vec<LaidText>) {
+    use cosmic::iced::advanced::graphics::text::Text;
+
+    let mut renderer = super::font_tests::measuring_renderer();
+    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
+    let mut part = PartBox::default();
+    ui.operate(&renderer, &mut part);
+    let style = renderer::Style {
+        icon_color: Color::BLACK,
+        text_color: Color::BLACK,
+        scale_factor: 1.0,
+    };
+    ui.draw(
+        &mut renderer,
+        &cosmic::Theme::dark(),
+        &style,
+        mouse::Cursor::Unavailable,
+    );
+    let mut texts = Vec::new();
+    for layer in renderer.layers() {
+        for item in layer.text.iter().flat_map(|item| item.as_slice()) {
+            let Text::Paragraph { paragraph, .. } = item else {
+                continue;
+            };
+            let Some(paragraph) = paragraph.upgrade() else {
+                continue;
+            };
+            let buffer = paragraph.buffer();
+            let words = buffer.lines.iter().map(|line| line.text());
+            let mut laid = LaidText {
+                words: words.collect::<Vec<_>>().join("\n"),
+                lines: 0,
+                faces: Vec::new(),
+            };
+            for run in buffer.layout_runs() {
+                laid.lines += 1;
+                for glyph in run.glyphs {
+                    let face = (glyph.font_id, glyph.font_weight);
+                    if !laid.faces.contains(&face) {
+                        laid.faces.push(face);
+                    }
+                }
+            }
+            texts.push(laid);
+        }
+    }
+    (part.0.expect("the text part is laid out"), texts)
+}
+
+// The Denver forecast with each day of the row pressed in turn, in each
+// font family of the tests, at the popup's width in that family. The text
+// part is as tall as the room above and under its divider and, for each
+// period, the lines of its name and of its text, each line the larger of
+// 21 px and the own line of the faces that draw that text, with the gap
+// between the periods. Every number comes from the layout of the family,
+// so that a part sized by the lines of one font fails in the other, where
+// the texts wrap onto other lines. No text of the card covers another.
+#[test]
+fn the_text_part_is_as_tall_as_its_measured_lines_in_each_family() {
+    for family in &super::font_tests::FAMILIES {
+        super::font_tests::in_family(
+            family,
+            "applet::day_text_tests::the_text_part_is_as_tall_as_its_measured_lines_in_each_family",
+            text_part_holds_its_measured_lines,
+        );
+    }
+}
+
+fn text_part_holds_its_measured_lines() {
+    let mut applet = open_applet();
+    let dates: Vec<_> = page_of(&applet).daily.iter().map(|day| day.date).collect();
+    let width = forecast::popup_width(&page_of(&applet)) - 2.0 * POPUP_PADDING;
+    let room = Size::new(width, 100_000.0);
+    let mut wrapped = false;
+    for date in dates {
+        apply(&mut applet, &[Message::DayPressed(date)]);
+        let pressed = page_of(&applet);
+        let text = pressed
+            .daily_text
+            .clone()
+            .expect("each Denver day has a text");
+        let (part, texts) = part_and_texts(forecast::days_card(&pressed), room);
+        let laid = |words: &str| {
+            texts
+                .iter()
+                .find(|laid| laid.words == words)
+                .unwrap_or_else(|| panic!("{words:?} is not drawn"))
+        };
+        let lines_of = |words: &str| {
+            let laid = laid(words);
+            let line =
+                super::font_tests::own_line(&laid.faces, PERIOD_SIZE).max(forecast::BODY_LINE);
+            laid.lines as f32 * line
+        };
+        let mut tall = TEXT_PART_ABOVE + DIVIDER + TEXT_PART_BELOW;
+        for period in &text.periods {
+            tall += lines_of(&period.name) + lines_of(&period.text);
+        }
+        tall += PERIOD_GAP * (text.periods.len() - 1) as f32;
+        wrapped |= text
+            .periods
+            .iter()
+            .any(|period| laid(&period.text).lines > 1);
+        assert!(
+            (part.height - tall).abs() <= 0.5,
+            "{date}: the text part is {} px, its lines {tall} px",
+            part.height
+        );
+        assert_no_text_over_another(forecast::days_card(&pressed), width);
+    }
+    assert!(wrapped, "no text of a day wraps");
+}
