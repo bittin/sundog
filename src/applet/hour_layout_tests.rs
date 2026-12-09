@@ -6,10 +6,13 @@
 //! the layout, so that the tests hold in any font that draws the texts.
 
 use super::BODY;
-use super::tests::{MEASURED, Popup, Task, Ui, room_at_cap};
+use super::tests::{MEASURED, Popup, Task, Ui, room_in_font};
 use crate::applet::Message;
 use crate::applet::expansion_tests::open_applet;
-use crate::applet::forecast::{self, CARD_PADDING, CARD_SPACING, HOUR_TITLE_BELOW};
+use crate::applet::font_tests::{FAMILIES, in_family, own_line};
+use crate::applet::forecast::{
+    self, BODY_LINE, CARD_PADDING, CARD_SPACING, HOUR_TEXT_SIZE, HOUR_TITLE_BELOW, HOUR_TITLE_SIZE,
+};
 use crate::applet::tests::page_of;
 use crate::popup::ForecastView;
 use cosmic::iced::core::widget::{Id, Operation, operation};
@@ -130,11 +133,16 @@ struct Drawn {
     quads: Vec<(Rectangle, Color, cosmic::iced::Border)>,
     paths: Vec<(Rectangle, String)>,
     texts: Vec<(String, cosmic::iced::Point, Color)>,
-    /// The height of the lines that each text is laid out on by the font
-    /// that draws it, from the top of its first line to the bottom of its
-    /// last.
-    lines: Vec<(String, f32)>,
+    /// Each text with the number of lines that the font lays it out on and
+    /// the faces that draw its glyphs, each with its ID and weight.
+    lines: Vec<(String, usize, Vec<Face>)>,
 }
+
+/// A face of the font system: its ID and the weight it is drawn at.
+type Face = (
+    cosmic::iced::advanced::graphics::text::cosmic_text::fontdb::ID,
+    cosmic::iced::advanced::graphics::text::cosmic_text::fontdb::Weight,
+);
 
 impl Drawn {
     /// The paths drawn in `band`, a box on the screen.
@@ -199,11 +207,17 @@ fn draw(popup: &mut Popup, theme: &cosmic::Theme) -> Drawn {
                     {
                         let lines = paragraph.buffer().lines.iter().map(|line| line.text());
                         let words = lines.collect::<Vec<_>>().join("\n");
-                        let runs = paragraph.buffer().layout_runs();
-                        let height = runs
-                            .map(|run| run.line_top + run.line_height)
-                            .fold(0.0_f32, f32::max);
-                        drawn.lines.push((words.clone(), height));
+                        let (mut count, mut faces) = (0, Vec::new());
+                        for run in paragraph.buffer().layout_runs() {
+                            count += 1;
+                            for glyph in run.glyphs {
+                                let face = (glyph.font_id, glyph.font_weight);
+                                if !faces.contains(&face) {
+                                    faces.push(face);
+                                }
+                            }
+                        }
+                        drawn.lines.push((words.clone(), count, faces));
                         drawn.texts.push((words, *position, *color));
                     }
                 }
@@ -213,10 +227,23 @@ fn draw(popup: &mut Popup, theme: &cosmic::Theme) -> Drawn {
     })
 }
 
-/// The popup of the recorded Denver forecast at its largest height, with
-/// its body at the top.
+/// The popup of the recorded Denver forecast at its width and largest
+/// height in the theme's font, with its body at the top.
 fn denver_at_cap() -> Popup {
-    Popup::new(open_applet(), room_at_cap())
+    let applet = open_applet();
+    let room = room_in_font(&applet);
+    Popup::new(applet, room)
+}
+
+/// Runs `check`, a test of this module named `test`, in each font family.
+fn in_each_family(test: &str, check: fn()) {
+    for family in &FAMILIES {
+        in_family(
+            family,
+            &format!("applet::body_scroll::hour_layout_tests::{test}"),
+            check,
+        );
+    }
 }
 
 fn shown(popup: &Popup) -> ForecastView {
@@ -269,18 +296,27 @@ fn assert_no_point(popup: &mut Popup) {
     assert_eq!(drawn.paths_in(band), Vec::<&(Rectangle, String)>::new());
 }
 
-// The Denver forecast at the popup's largest height, at its width and at a
-// width 128 px less. A press on the fourth column opens the hour's card
-// under the hours card, with the room that is between any two cards, as
-// wide as the hours card, and as tall as its padding, the title's line,
-// the room under the title and the lines of the text, each as the font
-// lays them out. The title and the text are those of the hour, the text
-// wraps onto more lines than the title takes and onto more lines in the
-// narrower popup, and the point stands on the card's top edge under the
-// column's middle.
+// The Denver forecast in each font family, at the popup's largest height
+// in that family, at its width and at a width 128 px less. A press on the
+// fourth column opens the hour's card under the hours card, with the room
+// that is between any two cards, as wide as the hours card, and as tall
+// as its padding, the title's line, the room under the title and the
+// lines of the text. Each line is the larger of 21 px and the own line of
+// the faces that draw its text, so that lines of a fixed height fail in a
+// family whose own line is taller. The title and the text are those of
+// the hour, the text wraps onto more lines than the title takes and onto
+// more lines in the narrower popup, no text of the card covers another,
+// and the point stands on the card's top edge under the column's middle.
 #[test]
 fn a_press_on_a_column_opens_its_card_under_the_hours_card() {
-    let wide = room_at_cap();
+    in_each_family(
+        "a_press_on_a_column_opens_its_card_under_the_hours_card",
+        press_on_a_column_opens_its_card,
+    );
+}
+
+fn press_on_a_column_opens_its_card() {
+    let wide = room_in_font(&open_applet());
     let narrow = cosmic::iced::Size::new(wide.width - 128.0, wide.height);
     let lines =
         [wide, narrow].map(|room| card_under_the_hours_card(Popup::new(open_applet(), room)));
@@ -323,11 +359,13 @@ fn card_under_the_hours_card(mut popup: Popup) -> f32 {
         "{text:?}"
     );
     let drawn = draw(&mut popup, &cosmic::Theme::dark());
-    let lines_of = |words: &str| {
-        let found = drawn.lines.iter().find(|(drawn, _)| drawn == words);
-        found.expect("the text is drawn").1
+    let lines_of = |words: &str, size: u16| {
+        let found = drawn.lines.iter().find(|(drawn, _, _)| drawn == words);
+        let (_, count, faces) = found.expect("the text is drawn");
+        *count as f32 * own_line(faces, size).max(BODY_LINE)
     };
-    let (title_lines, text_lines) = (lines_of(&hour_text.title), lines_of(&hour_text.text));
+    let title_lines = lines_of(&hour_text.title, HOUR_TITLE_SIZE);
+    let text_lines = lines_of(&hour_text.text, HOUR_TEXT_SIZE);
     assert!(
         text_lines > title_lines,
         "the text did not wrap: {text_lines}"
@@ -337,6 +375,11 @@ fn card_under_the_hours_card(mut popup: Popup) -> f32 {
     assert!(
         near(text.width, card.width - 2.0 * CARD_PADDING),
         "{text:?}"
+    );
+    let column = forecast::hour_column_width(&shown(&popup));
+    crate::applet::tests::assert_no_text_over_another(
+        forecast::hour_text_part(&hour_text, 0.0, column),
+        card.width,
     );
 
     // The body moved by the least amount that shows the card from the tip
@@ -361,9 +404,10 @@ fn shown_part(boxes: &Boxes) -> (f32, f32) {
     (top, bottom)
 }
 
-/// The popup of the recorded Denver forecast at its largest height, with
-/// the alerts of the recorded Ocean Shores answer above its hours, so that
-/// its body is taller than the view and scrolls.
+/// The popup of the recorded Denver forecast at its width and largest
+/// height in the theme's font, with the alerts of the recorded Ocean
+/// Shores answer above its hours, so that its body is taller than the view
+/// and scrolls.
 fn denver_with_alerts_at_cap() -> Popup {
     use cosmic::Application;
     let (mut applet, _) = crate::applet::tests::denver_applet();
@@ -372,7 +416,8 @@ fn denver_with_alerts_at_cap() -> Popup {
     applet.refresh.hold_alerts(Some(alerts), None);
     let _ = applet.update(Message::Tick);
     let _ = applet.update(Message::Pressed(crate::applet::tests::button()));
-    let popup = Popup::new(applet, room_at_cap());
+    let room = room_in_font(&applet);
+    let popup = Popup::new(applet, room);
     assert!(!shown(&popup).alerts.cards.is_empty(), "no alert card");
     popup
 }
@@ -381,9 +426,17 @@ fn denver_with_alerts_at_cap() -> Popup {
 // by hand so that the hours card ends at the bottom of the view. A press
 // on the fourth column opens the hour's card below the view; the body
 // moves at once by the least amount that brings the card's last line to
-// the bottom of the view, and the tip of its point stays in view.
+// the bottom of the view, and the tip of its point stays in view. It runs
+// in each font family, whose lines give other edges to the cards.
 #[test]
 fn a_press_brings_the_hours_card_into_view_by_the_least_move() {
+    in_each_family(
+        "a_press_brings_the_hours_card_into_view_by_the_least_move",
+        press_brings_the_hours_card_into_view,
+    );
+}
+
+fn press_brings_the_hours_card_into_view() {
     let mut popup = denver_with_alerts_at_cap();
     let boxes = walk(&mut popup);
     let hours = boxes.hours_card.expect("the hours card is drawn");
@@ -410,9 +463,17 @@ fn a_press_brings_the_hours_card_into_view_by_the_least_move() {
 // way to close the card, a second press on its column, `Back to now` and
 // Escape, leaves the body's offset where it was, held within the shorter
 // content. A press on a day closes the card too and opens the day's text,
-// which moves the body only as far as that text needs.
+// which moves the body only as far as that text needs. It runs in each
+// font family.
 #[test]
 fn a_close_of_the_hours_card_keeps_the_bodys_offset() {
+    in_each_family(
+        "a_close_of_the_hours_card_keeps_the_bodys_offset",
+        close_of_the_hours_card_keeps_the_offset,
+    );
+}
+
+fn close_of_the_hours_card_keeps_the_offset() {
     let largest = |boxes: &Boxes| (boxes.content.height - boxes.view.height).max(0.0);
     type Close = fn(&Popup) -> Message;
     let closes: [(&str, Close); 3] = [
@@ -492,22 +553,32 @@ impl Operation for TextPart {
     }
 }
 
-// The recorded Denver page is shorter than the popup's cap of 816 px; with
-// an hour selected the page grows by the hour's card and the popup stands
-// at the cap, its body scrolling.
+// In each font family, the recorded Denver page is shorter than the
+// popup's cap, the most height that the popup takes for it as that
+// family lays it out; with an hour selected the page grows by the hour's
+// card and the popup stands at that cap, its body scrolling.
 #[test]
 fn the_popup_grows_to_its_cap_with_an_hour_selected() {
-    use crate::applet::forecast::tests::forecast_page;
-    use crate::applet::tests::popup_layout;
-    let mut popup = denver_at_cap();
-    let (closed, _) = popup_layout(forecast_page(shown(&popup)));
-    assert!(
-        closed.height < crate::window::POPUP_MAX_HEIGHT,
-        "{closed:?}"
+    in_each_family(
+        "the_popup_grows_to_its_cap_with_an_hour_selected",
+        popup_grows_to_its_cap,
     );
+}
+
+fn popup_grows_to_its_cap() {
+    use crate::applet::forecast::tests::forecast_page;
+    use crate::applet::tests::popup_layout_under;
+    let mut popup = denver_at_cap();
+    let plain = shown(&popup);
+    let (width, cap) = (
+        forecast::popup_width(&plain),
+        popup.applet.popup_cap(&plain),
+    );
+    let (closed, _) = popup_layout_under(forecast_page(plain), width, cap);
+    assert!(closed.height < cap, "{closed:?} under {cap}");
     popup.send(Message::HourPressed(shown(&popup).hourly[3].start));
-    let (open, _) = popup_layout(forecast_page(shown(&popup)));
-    assert_eq!(open.height, crate::window::POPUP_MAX_HEIGHT);
+    let (open, _) = popup_layout_under(forecast_page(shown(&popup)), width, cap);
+    assert!(near(open.height, cap), "{open:?} at {cap}");
     let boxes = walk(&mut popup);
     assert!(boxes.content.height > boxes.view.height, "{boxes:?}");
 }

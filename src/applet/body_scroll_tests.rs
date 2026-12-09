@@ -8,11 +8,10 @@ use super::*;
 
 use crate::applet::expansion_tests::open_applet;
 use crate::applet::font_tests::{FAMILIES, in_family};
-use crate::applet::tests::{CONTENT_WIDTH, applet_with_model, button, page_of, set_wall};
+use crate::applet::tests::{applet_with_model, button, page_of, set_wall};
 use crate::applet::{Message, POPUP_PADDING, Sundog, forecast};
 use crate::popup::Page;
 use crate::time::Time;
-use crate::window::POPUP_MAX_HEIGHT;
 use cosmic::Application;
 use cosmic::iced::core::{Event, Font, Pixels, Size, clipboard, mouse, window};
 use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
@@ -23,17 +22,12 @@ pub(super) type Ui<'a> = UserInterface<'a, Message, cosmic::Theme, cosmic::Rende
 /// layout places boxes on fractions of a pixel.
 pub(super) const MEASURED: f32 = 0.5;
 
-/// The room of the popup's content at the largest height of the popup.
-pub(super) fn room_at_cap() -> Size {
-    Size::new(CONTENT_WIDTH, POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING)
-}
-
 /// The room of the popup's content for the forecast page that `applet`
 /// shows, at the width and the most height that the popup takes for it in
 /// the theme's font. A test that runs in each font family takes its room
 /// from here, so that the view of the body is the one that the popup has
 /// in that family and not the one of the font the fixed sizes came from.
-fn room_in_font(applet: &Sundog) -> Size {
+pub(super) fn room_in_font(applet: &Sundog) -> Size {
     let shown = applet.shown_forecast();
     Size::new(
         forecast::popup_width(&shown) - 2.0 * POPUP_PADDING,
