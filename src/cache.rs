@@ -24,6 +24,14 @@ use std::collections::BTreeMap;
 /// within a minute.
 const MIN_FRESH_SECONDS: i64 = 60;
 
+/// The first moment at which an answer that arrived at `fetched_at` is no
+/// longer fresh, given the lifetime in seconds that its provider gave it.
+/// The kept answer and the answer handed back to the provider both take
+/// the moment from here, so that the two cannot disagree about one answer.
+fn fresh_until(fetched_at: Time, lifetime: i64) -> Time {
+    fetched_at.plus(lifetime.max(MIN_FRESH_SECONDS))
+}
+
 /// One kept answer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cached {
@@ -223,7 +231,7 @@ pub fn transition(state: MemoryCache, event: Event<'_>) -> (MemoryCache, Option<
                 headers: response.headers.clone(),
                 body: response.body.clone(),
                 fetched_at,
-                fresh_until: fetched_at.plus(lifetime.max(MIN_FRESH_SECONDS)),
+                fresh_until: fresh_until(fetched_at, lifetime),
             };
             let entry = Entry {
                 answer,
@@ -339,7 +347,7 @@ impl MemoryCache {
         Answer {
             body: response.body.clone(),
             fetched_at,
-            fresh_until: fetched_at.plus(lifetime.max(MIN_FRESH_SECONDS)),
+            fresh_until: fresh_until(fetched_at, lifetime),
         }
     }
 
