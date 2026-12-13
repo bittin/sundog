@@ -269,7 +269,7 @@ fn readme_shows_how_to_add_the_applet_to_the_panel() {
 // with the values the unit takes.
 #[test]
 fn readme_shows_how_to_set_the_place_and_the_unit() {
-    let settings = has_section(&readme(), "Set the place and the unit");
+    let settings = has_section(&readme(), "Settings");
     let part = "the settings section";
     assert_says(
         &settings,
@@ -294,7 +294,7 @@ fn readme_shows_how_to_set_the_place_and_the_unit() {
 // way without the page, and names the key that holds the place's name.
 #[test]
 fn readme_sends_the_settings_to_the_page_and_keeps_the_files() {
-    let settings = flowed(&has_section(&readme(), "Set the place and the unit"));
+    let settings = flowed(&has_section(&readme(), "Settings"));
     let part = "the settings section";
     assert_says(
         &settings,
@@ -396,7 +396,7 @@ fn readme_names_the_three_runs_with_saved_answers() {
 #[test]
 fn readme_gives_a_blink_of_two_seconds_as_the_default_alert_mark() {
     let readme = readme();
-    let settings = has_section(&readme, "Set the place and the unit");
+    let settings = has_section(&readme, "Settings");
     let row = settings
         .lines()
         .find(|line| line.starts_with("| `alert_mark` |"))
@@ -425,7 +425,7 @@ fn readme_gives_a_blink_of_two_seconds_as_the_default_alert_mark() {
 // the page.
 #[test]
 fn readme_names_the_keys_of_0_2_and_where_the_system_values_come_from() {
-    let settings = flowed(&has_section(&readme(), "Set the place and the unit"));
+    let settings = flowed(&has_section(&readme(), "Settings"));
     let part = "the settings section";
     for key in [
         "latitude",
@@ -534,7 +534,7 @@ fn readme_has_an_alerts_section_with_the_blink_the_cards_and_the_end() {
 // the second service has no alerts.
 #[test]
 fn readme_names_the_source_of_each_place_and_its_keys() {
-    let settings = flowed(&has_section(&readme(), "Set the place and the unit"));
+    let settings = flowed(&has_section(&readme(), "Settings"));
     let part = "the settings section";
     for words in [
         "the fields `source` and `area`",
