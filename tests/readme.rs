@@ -246,7 +246,7 @@ const FEATURES: &[(&str, &str, &[&str])] = &[
     (
         "Languages",
         "the translations and how a new language is added",
-        &["machine-assisted", "`<tag>/sundog.ftl`"],
+        &["machine-assisted", "`i18n/<tag>/sundog.ftl`"],
     ),
 ];
 

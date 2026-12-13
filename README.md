@@ -280,11 +280,10 @@ translation lacks shows in English. A change of the session's language
 applies at the next start of the applet. The translations other than
 English are machine-assisted; corrections are welcome.
 
-A new language is one catalog file, `<tag>/sundog.ftl` in the catalog folder
-at the top of the source tree, where `<tag>` is the language tag, such as
-`nl` or `pt-PT`, and needs no change of code: the build takes in every
-catalog of that folder. Start from the English catalog, `en/sundog.ftl` in
-the same folder, and translate its messages.
+A new language is one catalog file, `i18n/<tag>/sundog.ftl`, where `<tag>`
+is the language tag, such as `nl` or `pt-PT`, and needs no change of code:
+the build takes in every catalog of the `i18n` folder. Start from the
+English catalog, `i18n/en/sundog.ftl`, and translate its messages.
 
 ## Build
 
