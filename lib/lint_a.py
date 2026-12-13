@@ -40,9 +40,9 @@ HOME_PATH = re.compile(r"(?<![A-Za-z0-9_.-])/(?:home|Users|root)(?:/[A-Za-z0-9._
 
 # Technical words that happen to have the shape of a unit ID.
 COMMON_WORDS = {
-    "amd64", "arm64", "base32", "base64", "i386", "ipv4", "ipv6", "md5", "py3",
-    "sha1", "sha224", "sha256", "sha384", "sha512", "utf16", "utf32", "utf8",
-    "x509", "x86",
+    "amd64", "arm64", "base32", "base64", "i18n", "i386", "ipv4", "ipv6", "md5",
+    "py3", "sha1", "sha224", "sha256", "sha384", "sha512", "utf16", "utf32",
+    "utf8", "x509", "x86",
 }
 VERSION_TAG = re.compile(r"v[0-9]+")
 

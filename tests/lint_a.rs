@@ -166,3 +166,22 @@ fn a_comment_with_a_unit_id_fails() {
     let text = report(&output);
     assert!(text.contains("src/main.rs:1"), "{text}");
 }
+
+// A README line that names the folder of the translated catalogs passes,
+// although the folder's name has the shape of a unit ID; a unit of the
+// process named on the next line still fails, naming that line.
+#[test]
+fn the_catalog_folder_in_a_doc_passes() {
+    let tree = Tree::new("catalog-folder");
+    let line = "Each language is the file `i18n/<tag>/sundog.ftl`.\n";
+    tree.write("README.md", line);
+    let output = tree.lint();
+    assert!(output.status.success(), "{}", report(&output));
+
+    let unit = format!("p{}i{}", 1, 1);
+    tree.write("README.md", &format!("{line}Written for {unit}.\n"));
+    let output = tree.lint();
+    assert!(!output.status.success());
+    let text = report(&output);
+    assert!(text.contains("README.md:2"), "{text}");
+}
