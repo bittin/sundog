@@ -1,12 +1,14 @@
 //! Checks that the README keeps the parts a new user needs: what the applet
-//! is, its name and app icon, and where its data comes from, how to build it,
-//! install and remove it, add it to the panel, what its panel icon shows, how
-//! to set the place, its weather source and the unit, read its alerts, and
-//! test it, and the credit for the forecast and the place search. Each of
-//! these is the only written help for that step, and the credit is a
-//! condition of the data's licence, so a part that goes missing in an edit
-//! fails here. It also checks that the README and the change log write the
-//! applet's name as a person reads it, Sundog, outside code and paths.
+//! is, its name and app icon, and where its data comes from, how to install
+//! it, from a release or from a build, and remove it, add it to the panel,
+//! what its panel icon and its popup show, its alerts, its two weather
+//! sources, its settings, its About page, its theme and font and its
+//! languages, how to build and test it, and the credit for the forecast and
+//! the place search. Each of these is the only written help for that step,
+//! and the credit is a condition of the data's licence, so a part that goes
+//! missing in an edit fails here. It also checks that the README and the
+//! change log write the applet's name as a person reads it, Sundog, outside
+//! code and paths.
 
 use std::path::Path;
 
@@ -41,6 +43,267 @@ fn assert_says(text: &str, part: &str, words: &str) {
 /// phrase matches however the paragraph around it is wrapped.
 fn flowed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// The README's second-level headings are the sections a user reads first,
+// from install to languages, then the build, the tests, the credits and the
+// licence, in that order and with no other. The settings section has the
+// name of the page it describes, not the old heading that named only the
+// place and the unit.
+#[test]
+fn readme_has_the_sections_of_a_user_first_and_the_build_after_them() {
+    let readme = readme();
+    let headings: Vec<&str> = readme
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .map(str::trim_end)
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Install",
+            "Add the applet to the panel",
+            "The panel icon",
+            "The popup",
+            "Alerts",
+            "Weather sources",
+            "Settings",
+            "The About page",
+            "Theme and font",
+            "Languages",
+            "Build",
+            "Testing",
+            "Credits",
+            "Licence",
+        ]
+    );
+    assert!(
+        !readme.contains("## Set the place and the unit"),
+        "the README still has the heading of the place and the unit"
+    );
+}
+
+/// Each feature that a user meets, the section of the README that tells of
+/// it, and the words that the section holds for it. A word in backticks is
+/// held as a code span, as the applet or a command writes it.
+const FEATURES: &[(&str, &str, &[&str])] = &[
+    (
+        "The panel icon",
+        "the weather icon that follows the time of day and the moon",
+        &["time of day", "moon"],
+    ),
+    (
+        "The panel icon",
+        "the tooltip with the age of the data",
+        &["tooltip", "age of the data"],
+    ),
+    (
+        "The panel icon",
+        "the age after the temperature when the data is too old",
+        &["too old"],
+    ),
+    (
+        "The panel icon",
+        "the alert mark and when its blink stops",
+        &["every 2 s", "until the popup is opened"],
+    ),
+    (
+        "The panel icon",
+        "a click anywhere on the applet opens the popup",
+        &["anywhere"],
+    ),
+    (
+        "The popup",
+        "the header with the failed updates and the menu",
+        &[
+            "Unable to reach the weather service",
+            "`Settings`",
+            "`About Sundog`",
+        ],
+    ),
+    (
+        "The popup",
+        "the current conditions and their tiles",
+        &["feels like", "humidity"],
+    ),
+    (
+        "The popup",
+        "the hours card",
+        &["24 hours", "chance of precipitation"],
+    ),
+    (
+        "The popup",
+        "the written forecast of an hour and how it closes",
+        &["written forecast", "Escape"],
+    ),
+    ("The popup", "the tooltip of an hour", &["over an hour"]),
+    (
+        "The popup",
+        "the days ahead and the tooltip of a day",
+        &["5 days", "over a day"],
+    ),
+    (
+        "The popup",
+        "a press on a day shows its hours and its text",
+        &["press on a day"],
+    ),
+    (
+        "The popup",
+        "the way back to the next hours",
+        &["`Back to now`"],
+    ),
+    (
+        "Alerts",
+        "the alert cards, their chip, the line of the others and the statement",
+        &["Severity", "more alerts", "statement"],
+    ),
+    ("Alerts", "a source that has no alerts", &["not supported"]),
+    (
+        "Weather sources",
+        "the two sources and what the default gives",
+        &[
+            "National Weather Service",
+            "Open-Meteo",
+            "no alerts",
+            "`Default`",
+        ],
+    ),
+    (
+        "Settings",
+        "each change applies with no save and no restart",
+        &["at once"],
+    ),
+    ("Settings", "the list of places", &["`My places`"]),
+    (
+        "Settings",
+        "the place search and typed coordinates",
+        &["`Search`", "coordinates"],
+    ),
+    (
+        "Settings",
+        "the source of each place and of a new place",
+        &["`US NWS`", "`New places use`"],
+    ),
+    (
+        "Settings",
+        "the units and formats that follow the desktop",
+        &["`Units and formats`", "COSMIC Settings"],
+    ),
+    ("Settings", "the refresh interval", &["`Refresh every`"]),
+    (
+        "Settings",
+        "the setting of the alert mark",
+        &["`Alert mark on the panel`"],
+    ),
+    (
+        "Settings",
+        "the switch for US alerts with another source",
+        &["`Show US NWS alerts with other weather sources`"],
+    ),
+    (
+        "Settings",
+        "the return of every setting to its default",
+        &["`Restore Defaults`", "saved places"],
+    ),
+    (
+        "Settings",
+        "the config files as the way without the page",
+        &["`~/.config/cosmic/io.github.elalonde.sundog/v1/`"],
+    ),
+    (
+        "The About page",
+        "the version and the data sources",
+        &["version", "`Data sources`"],
+    ),
+    (
+        "The About page",
+        "the copy of the page's facts for a bug report",
+        &["`Copy details`"],
+    ),
+    (
+        "Theme and font",
+        "the light or dark theme",
+        &["light", "dark"],
+    ),
+    (
+        "Theme and font",
+        "the font of the desktop",
+        &["font", "COSMIC Settings"],
+    ),
+    (
+        "Install",
+        "the bundle of a release and its page",
+        &[
+            "`flatpak install --user sundog-<version>.flatpak`",
+            "`https://github.com/elalonde/sundog/releases`",
+        ],
+    ),
+    (
+        "Build",
+        "the source archive of a release that builds offline",
+        &["`sundog-<version>-source.tar.gz`", "no network"],
+    ),
+    (
+        "Languages",
+        "the translations and how a new language is added",
+        &["machine-assisted", "`<tag>/sundog.ftl`"],
+    ),
+];
+
+// Every feature of the list is told in its own section: the section holds
+// each of the feature's words, in any case of letters and however its lines
+// are wrapped. A missing part fails with the feature's name, and the README
+// still opens with the name Sundog.
+#[test]
+fn readme_tells_of_each_user_feature_in_its_section() {
+    let readme = readme();
+    assert_eq!(readme.lines().next(), Some("# Sundog"));
+    let mut missing = Vec::new();
+    for (title, feature, words) in FEATURES {
+        let text = flowed(&has_section(&readme, title)).to_lowercase();
+        for word in *words {
+            if !text.contains(&word.to_lowercase()) {
+                missing.push(format!("{title}: {feature}: \"{word}\""));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the README does not tell of:\n{}",
+        missing.join("\n")
+    );
+}
+
+/// The credits as the README held them when every user feature was added.
+/// They are what the licences of the weather and place data ask for, so the
+/// text stays as it is, links and all.
+const CREDITS: &str = "\
+The forecast of a place whose source is Open-Meteo is
+[weather data by Open-Meteo.com](https://open-meteo.com/), under the licence
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Sundog converts
+the units of the values and rounds them. The models and national weather
+services that Open-Meteo draws on are listed at
+[open-meteo.com/en/licence](https://open-meteo.com/en/licence). Sundog uses
+Open-Meteo's free API, which is for non-commercial use: Sundog is free, with
+no advertisements and no subscriptions. The forecast and the alerts of a
+place whose source is US NWS are data from the
+[U.S. National Weather Service](https://www.weather.gov/).
+
+The place search uses the
+[Open-Meteo geocoding API](https://open-meteo.com/), with location data from
+[GeoNames](https://www.geonames.org/), under the licence
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The settings page
+shows the same credit, as plain text, under the search field, and the About
+page names both sources of data, the forecast's and the place search's, with
+the state of each.";
+
+// The credits section is the fixed text above, byte for byte, between the
+// blank lines after its heading and before the next one, so that an edit of
+// the rest of the README cannot drop a link or reword the credit.
+#[test]
+fn readme_keeps_the_credits_word_for_word() {
+    let credits = has_section(&readme(), "Credits");
+    assert_eq!(credits, format!("\n{CREDITS}\n"));
 }
 
 // The opening says what the applet does, that the data is from the National
