@@ -476,6 +476,7 @@ fn with_menu(shown: &ForecastView) -> ForecastView {
 // of the page with the warning line, past 816 px.
 #[test]
 fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
+    crate::i18n::testing::english();
     for (index, family) in FAMILIES.iter().enumerate() {
         in_family(
             family,

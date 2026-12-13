@@ -2902,6 +2902,7 @@ mod tests {
     // is all that the headless sway check can see of the popup.
     #[test]
     fn the_start_option_opens_its_page_and_logs_it_once_shown() {
+        crate::i18n::testing::english();
         for (page, line) in [
             (Page::Forecast, "popup shown: forecast"),
             (Page::Settings, "popup shown: settings"),
