@@ -147,6 +147,7 @@ fn accent_fills(
 // before `5 DAYS`. A page with no forecast has no card of the hours.
 #[test]
 fn the_body_has_the_conditions_then_the_hours_then_the_days() {
+    crate::i18n::testing::english();
     use BodyPart::{Alerts, Conditions, Days, Hours, Message as Note};
 
     let model = crate::provider::sample_model();
@@ -219,6 +220,7 @@ fn the_hours_are_drawn_in_their_own_card_and_not_in_the_conditions() {
 // columns.
 #[test]
 fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
+    crate::i18n::testing::english();
     let shown = denver_page();
     let texts = drawn(hours_card(&shown));
     assert_eq!(texts[0], shown.hours_title.to_uppercase());
@@ -271,6 +273,7 @@ fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
 // time at the regular weight, and no line.
 #[test]
 fn the_first_hour_of_a_day_is_marked_in_the_accent_colour() {
+    crate::i18n::testing::english();
     let shown = denver_page();
     let marked = HourView {
         precipitation: Some("40%".to_owned()),
@@ -540,6 +543,7 @@ fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
 // a place name of 62 characters wrapped on its place line.
 #[test]
 fn no_text_of_a_forecast_page_is_drawn_over_another_in_either_family() {
+    crate::i18n::testing::english();
     use crate::applet::tests::assert_no_text_over_another;
 
     for family in &FAMILIES {
@@ -605,6 +609,7 @@ fn no_text_of_a_forecast_page_is_drawn_over_another_in_either_family() {
 // own family, and the two are compared here.
 #[test]
 fn the_denver_page_is_taller_in_the_family_with_taller_lines() {
+    crate::i18n::testing::english();
     use super::font_tests::{drawn, own_line};
 
     const TEST: &str =

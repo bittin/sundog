@@ -304,6 +304,7 @@ fn source_line_box(current: &CurrentView) -> (Rectangle, f32) {
 // about 14 px tall.
 #[test]
 fn both_forms_of_the_source_line_stand_on_the_body_line() {
+    crate::i18n::testing::english();
     let denver = current_of(&denver_applet());
     assert!(denver.source_link.is_none());
     let expected = london_expected("celsius");

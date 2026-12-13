@@ -223,6 +223,7 @@ fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
 // reads every source file outside the provider layer, catches that.
 #[test]
 fn the_about_page_of_each_case_comes_from_the_applet_state() {
+    crate::i18n::testing::english();
     for case in cases().iter().map(String::as_str) {
         let applet = applet_in_case(case);
         let got = crate::testing::to_json(&applet.about_view());
@@ -530,6 +531,7 @@ fn a_failed_opener_of_a_credit_link_logs_one_line_and_the_popup_still_closes() {
 // the notices that the product holds at its root.
 #[test]
 fn the_notices_link_points_at_the_file_of_the_notices() {
+    crate::i18n::testing::english();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(root.join("THIRD-PARTY.md").is_file());
     for case in cases().iter().map(String::as_str) {

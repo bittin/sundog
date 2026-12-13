@@ -461,6 +461,7 @@ fn the_text_part_opens_under_the_row_and_moves_nothing_above_it() {
 // while the periods of the text part are drawn under the row.
 #[test]
 fn a_press_opens_the_text_part_with_the_row_and_the_cards_above_in_place() {
+    crate::i18n::testing::english();
     let mut applet = open_applet();
     let shown = page_of(&applet);
     let room = page_room();
@@ -538,6 +539,7 @@ fn a_press_opens_the_text_part_with_the_row_and_the_cards_above_in_place() {
 // day in the row stay where they were on the page.
 #[test]
 fn a_day_with_no_chance_in_its_hours_keeps_the_hours_card_and_the_row_in_place() {
+    crate::i18n::testing::english();
     let mut applet = open_applet();
     let shown = page_of(&applet);
     let rainy = shown

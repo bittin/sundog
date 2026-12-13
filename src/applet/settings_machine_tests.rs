@@ -136,6 +136,7 @@ fn search_states() -> [Search; 4] {
 // other event keeps each state.
 #[test]
 fn the_search_follows_its_events_from_each_state() {
+    crate::i18n::testing::english();
     let k = 7;
     for state in search_states() {
         let label = format!("{state:?}");

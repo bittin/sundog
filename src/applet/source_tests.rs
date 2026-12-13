@@ -304,6 +304,7 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
 // place's own source. A place added starts at the source of new places.
 #[test]
 fn each_step_of_each_source_sequence_shows_its_rows_and_writes_its_keys() {
+    crate::i18n::testing::english();
     for name in SEQUENCES {
         let case = case(name);
         let mut applet = applet_with(start_of(name, &case["start"]));
@@ -533,6 +534,7 @@ fn an_area_answer_from_a_round_closes_the_list_of_its_row() {
 // the source already chosen writes nothing.
 #[test]
 fn the_source_of_new_places_is_written_alone() {
+    crate::i18n::testing::english();
     let mut applet = applet_with(denver_and_london());
     let folder = settings_files(&applet);
     let shown = applet.settings_view();
@@ -570,6 +572,7 @@ fn the_source_of_new_places_is_written_alone() {
 // but the value of its list.
 #[test]
 fn new_places_use_is_the_last_row_of_add_a_place() {
+    crate::i18n::testing::english();
     let applet = applet_with(denver_and_london());
     let shown = applet.settings_view();
     let texts: Vec<String> = alerts::tests::texts_in(settings_ui::add_place(&shown), CONTENT_WIDTH)
@@ -650,6 +653,7 @@ fn control_of(node: &Node) -> Point {
 // value of the key; an enabled one opens.
 #[test]
 fn each_alert_case_gives_its_switch_line_mark_line_and_unsupported_rows() {
+    crate::i18n::testing::english();
     let switch_label = crate::provider::ALERTS_WITH_OTHER_SOURCES;
     for row in crate::testing::v02::read_tsv("expected/settings/alerts.tsv") {
         let name = &row["case"];
@@ -743,6 +747,7 @@ fn a_missing_switch_key_reads_as_on() {
 // closed list says so. A toggle on puts every text back.
 #[test]
 fn a_toggle_of_the_switch_writes_its_key_alone_and_changes_the_lines_at_once() {
+    crate::i18n::testing::english();
     let rows = crate::testing::v02::read_tsv("expected/settings/alerts.tsv");
     let row = |name: &str| rows.iter().find(|r| r["case"] == name).unwrap().clone();
     let (on, off) = (row("mock-switch-on"), row("mock-switch-off"));

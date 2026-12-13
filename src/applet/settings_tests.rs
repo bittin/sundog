@@ -2399,6 +2399,7 @@ fn a_forecast_names_a_typed_place_after_the_place_nearby() {
 // colour.
 #[test]
 fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
+    crate::i18n::testing::english();
     use crate::applet::tests::{colours_in, denver_page, page_with_alerts};
 
     let theme = cosmic::Theme::dark();

@@ -184,6 +184,7 @@ fn press_on_day(shown: &ForecastView, index: usize) -> Vec<String> {
 // one pressed; a press on a column sends only the press of its own day.
 #[test]
 fn no_card_expands_and_only_a_column_of_the_days_takes_a_press() {
+    crate::i18n::testing::english();
     let mut applet = open_applet();
     let shown = page_of(&applet);
     let condition = &shown.current.as_ref().unwrap().condition;
@@ -232,6 +233,7 @@ fn no_card_expands_and_only_a_column_of_the_days_takes_a_press() {
 // column and then on the second leaves the second pressed, not none.
 #[test]
 fn a_press_on_a_day_presses_it_and_a_second_press_or_back_to_now_lets_it_go() {
+    crate::i18n::testing::english();
     let mut applet = open_applet();
     let shown = page_of(&applet);
     let third = shown.daily[2].date;

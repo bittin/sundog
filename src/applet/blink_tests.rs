@@ -209,6 +209,7 @@ fn a_new_period_starts_the_blink_again_from_the_badged_frame() {
 // moment the update came, the steady badge, or the plain icon.
 #[test]
 fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period() {
+    crate::i18n::testing::english();
     let start = at("2026-11-24T20:36:49Z");
     let mut applet = blinking_applet(AlertMark::default(), start);
     let _ = applet.update(Message::Pressed(super::tests::button()));

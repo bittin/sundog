@@ -391,6 +391,7 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
 // leave a file of the other in the folder.
 #[test]
 fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
+    crate::i18n::testing::english();
     for name in CASES {
         let expected = case(name);
         let start = &expected["start"];

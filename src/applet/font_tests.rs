@@ -648,6 +648,7 @@ fn each_least_size_is_a_named_floor_under_its_measure() {
 // than 52 px.
 #[test]
 fn every_hour_column_holds_its_widest_text_on_either_clock() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,
@@ -789,6 +790,7 @@ fn the_popup_is_as_wide_as_its_row_of_days_and_its_menu() {
 // 12 px from the list's left edge with at least 12 px to its right edge.
 #[test]
 fn the_source_list_holds_each_name_on_one_line() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,

@@ -3240,6 +3240,7 @@ mod tests {
     // reopening computes the page afresh, with no day pressed.
     #[test]
     fn the_open_popup_follows_the_clock_the_forecast_and_the_unit() {
+        crate::i18n::testing::english();
         let model = crate::provider::sample_model();
         let first = model.hourly.entries[0].clone();
         assert!(first.start <= model.now && model.now < first.end);
@@ -4787,6 +4788,7 @@ mod tests {
     // moon, all with no new round.
     #[test]
     fn the_moon_appears_at_the_tick_after_it_rises() {
+        crate::i18n::testing::english();
         let (mut applet, provider) = denver_applet();
         let rows: Vec<_> = crate::testing::v02::read_tsv("expected/sky/moon-altitude.tsv")
             .into_iter()
@@ -4872,6 +4874,7 @@ mod tests {
     // forecast, as the panel shows it in its tooltip.
     #[test]
     fn each_state_of_the_forecast_has_its_panel_and_its_page() {
+        crate::i18n::testing::english();
         use crate::provider::ProviderError;
         use crate::refresh::tests::at;
         let model = crate::provider::sample_model();

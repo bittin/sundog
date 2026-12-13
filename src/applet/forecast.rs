@@ -2427,6 +2427,7 @@ pub(super) mod tests {
     // target and changes nothing.
     #[test]
     fn only_a_day_icon_shows_its_condition_under_it_after_a_rest() {
+        crate::i18n::testing::english();
         use crate::applet::tests::{layout_in, leaves};
         use std::time::Duration;
 
@@ -2550,6 +2551,7 @@ pub(super) mod tests {
     // whole within the popup's largest height.
     #[test]
     fn the_menu_stays_in_view_with_a_long_warning() {
+        crate::i18n::testing::english();
         let model = crate::provider::sample_model();
         let error = crate::provider::ProviderError::Data("unreadable".to_owned());
         let shown = popup::forecast_view(&popup::Inputs {
@@ -2592,6 +2594,7 @@ pub(super) mod tests {
     // under the place line, then the one card with its text, then the menu.
     #[test]
     fn the_page_is_a_body_of_cards_with_the_menu_after_it() {
+        crate::i18n::testing::english();
         let shown = denver_page();
         let texts = drawn(forecast_page(shown.clone()));
         for heading in ["Next 24 hours", "Next 7 days"] {

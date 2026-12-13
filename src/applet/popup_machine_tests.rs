@@ -240,6 +240,7 @@ fn each_opening_starts_with_no_day_pressed() {
 // show is taken as it is, marks no column and opens no words.
 #[test]
 fn the_page_draws_the_pressed_day_as_given() {
+    crate::i18n::testing::english();
     let mut applet = open_applet();
     let fourth = page_of(&applet).daily[3].date;
     applet.popup.opening_mut().unwrap().pressed_day = PressedDay::Day(fourth);
@@ -1324,6 +1325,7 @@ fn a_press_selects_an_hour_and_each_close_lets_it_go() {
 // hour and the text of the day at once.
 #[test]
 fn an_hour_of_the_pressed_day_shows_with_the_text_of_the_day() {
+    crate::i18n::testing::english();
     let mut applet = open_applet();
     // Friday is the fourth day of the Denver row.
     let friday = page_of(&applet).daily[3].date;
