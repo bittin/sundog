@@ -241,6 +241,7 @@ fn the_files_of_one_run_give_the_model_at_the_next_start() {
 // after the observation, the same model is marked with its age.
 #[test]
 fn at_start_the_panel_shows_the_model_of_the_disk_with_its_age() {
+    crate::i18n::testing::english();
     let folder = scratch("nws-cache-panel");
     let disk = DiskCache::new(folder.clone(), "nws");
     round(

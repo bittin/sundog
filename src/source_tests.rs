@@ -618,6 +618,7 @@ fn outside_goes_on_with_the_other_provider_and_shows_no_error() {
 // of a service that cannot be reached. The next round asks the area again.
 #[test]
 fn a_timeout_of_the_first_point_request_fails_the_round_and_writes_nothing() {
+    crate::i18n::testing::english();
     let (mut refresh, scenario) = refresh_over(&[(POINTS, TIMEOUT)], None);
     let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
     let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());

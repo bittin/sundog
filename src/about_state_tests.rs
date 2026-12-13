@@ -187,6 +187,7 @@ fn drive(refresh: &mut Refresh, mut job: Option<Job>, second: u64, wall: i64) ->
 // for" with an age of just now, and so do the copied details.
 #[test]
 fn an_alert_answer_after_a_failed_round_keeps_the_round_error() {
+    crate::i18n::testing::english();
     let name = case_where(|_, us| {
         us["alert_error"].is_null() && us.get("alert_error").is_some() && !us["error"].is_null()
     });
@@ -226,6 +227,7 @@ fn an_alert_answer_after_a_failed_round_keeps_the_round_error() {
 // card and the copied details give the line of that error.
 #[test]
 fn a_failed_alert_request_after_an_answered_round_gives_its_error() {
+    crate::i18n::testing::english();
     let name = case_where(|_, us| us["alert_error"].is_object());
     let input = case(&name);
     let mut pairs = DENVER.to_vec();
@@ -256,6 +258,7 @@ fn a_failed_alert_request_after_an_answered_round_gives_its_error() {
 // the source for new places waiting for its first answer.
 #[test]
 fn a_failed_area_check_of_the_shown_place_is_a_failed_round() {
+    crate::i18n::testing::english();
     let name = case_where(|input, us| {
         !us["error"].is_null()
             && input["places"]
@@ -294,6 +297,7 @@ fn a_failed_area_check_of_the_shown_place_is_a_failed_round() {
 // is in use, with no error line.
 #[test]
 fn a_failed_observation_sets_no_error() {
+    crate::i18n::testing::english();
     let observations: Vec<&str> = DENVER
         .iter()
         .filter(|(_, file)| file.contains("observation"))
@@ -611,6 +615,7 @@ fn outside_settings(input: &Case) -> Settings {
 // and its row shows it again once the place is back.
 #[test]
 fn a_change_of_place_and_an_abandoned_round_leave_the_run_state() {
+    crate::i18n::testing::english();
     let name = case_where(|_, us| us["alert_error"].is_object());
     let input = case(&name);
     let mut pairs = DENVER.to_vec();
@@ -680,6 +685,7 @@ fn an_alert_answer_of_an_earlier_alert_provider_leaves_the_run_state() {
 // of the US service, says no place is set.
 #[test]
 fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
+    crate::i18n::testing::english();
     let name = case_where(|_, us| us["alert_error"].is_object());
     let input = case(&name);
     let mut pairs = DENVER.to_vec();
@@ -809,6 +815,7 @@ fn the_removal_of_the_last_place_drops_the_round_error_and_keeps_the_rest() {
 // says it is in use for Denver, with that age, until its next round ends.
 #[test]
 fn a_provider_that_keeps_only_the_alerts_of_a_place_drops_its_round_error() {
+    crate::i18n::testing::english();
     let name = case_where(|_, us| us["alert_error"].is_object());
     let input = case(&name);
     let other = crate::testing::recorded(OTHER_DENVER).meta["url"].clone();

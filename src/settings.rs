@@ -1409,6 +1409,7 @@ mod tests {
     // file and broken ones that only the reading of a key file resolves.
     #[test]
     fn each_row_of_the_choices_gives_its_entries_and_its_value() {
+        crate::i18n::testing::english();
         let rows: Vec<_> = crate::testing::v02::read_tsv("expected/settings/choices.tsv")
             .into_iter()
             .filter(|row| row["setting"] != "alert_mark")
@@ -1456,6 +1457,7 @@ mod tests {
     // system, and shows the entry of the configured value.
     #[test]
     fn the_alert_mark_list_shows_the_configured_value() {
+        crate::i18n::testing::english();
         for (index, mark) in ALERT_MARKS.into_iter().enumerate() {
             let choice = alert_mark_choice(mark);
             assert_eq!(
@@ -1552,6 +1554,7 @@ mod tests {
     // gives the table's list of choices in order and the choice shown.
     #[test]
     fn each_configured_interval_gives_its_choices() {
+        crate::i18n::testing::english();
         let rows = read_tsv("expected/settings/intervals.tsv");
         assert!(rows.len() >= 10);
         for row in rows {

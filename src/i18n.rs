@@ -743,7 +743,15 @@ mod tests {
     // of a message, with and without a variable.
     #[test]
     fn fl_gives_the_english_text_after_an_english_start() {
-        let language = start(&Environment::default());
+        // The language is made as `start` makes it, but chosen for this
+        // thread alone: `start` keeps the first language of the process,
+        // which another test may already have taken from the locale of the
+        // account that runs the tests.
+        let language: &'static Language = Box::leak(Box::new(Language::new(
+            &Catalogs::embedded(),
+            &Environment::default(),
+        )));
+        testing::choose(language);
         assert_eq!(language.tags(), ["en"]);
         // Called by its path, as the other modules of the applet call it.
         assert_eq!(crate::i18n::fl!("hour-now"), "Now");

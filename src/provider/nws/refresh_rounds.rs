@@ -256,6 +256,7 @@ fn with_no_cache_folder_the_rounds_still_give_the_model() {
 // file; only the start does.
 #[test]
 fn a_change_from_no_place_reads_no_cache_file() {
+    crate::i18n::testing::english();
     let folder = crate::testing::scratch("nws-no-place-then-denver");
     std::fs::copy(
         crate::testing::data("expected/cache/hourly-good.json"),
