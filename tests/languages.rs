@@ -482,3 +482,105 @@ fn the_catalog_report_prints_one_line_and_passes_for_each_faulty_catalog() {
         );
     }
 }
+
+/// The first line of every catalog other than English.
+const TRANSLATION_FIRST_LINE: &str = "# machine-assisted; corrections are welcome";
+
+/// A new catalog folder `name` that holds the English catalog and, under
+/// the test tag `eo`, a stand-in translation: the first line of a
+/// translation, then the message lines of the English catalog, less the
+/// message `left_out` when one is named. The stand-in keeps the English
+/// texts, so it differs from English only by the messages it lacks.
+fn stand_in_translation(name: &str, left_out: Option<&str>) -> PathBuf {
+    let folder = scratch(name);
+    let english = read("i18n/en/sundog.ftl");
+    std::fs::create_dir(folder.join("en")).unwrap();
+    std::fs::write(folder.join("en/sundog.ftl"), &english).unwrap();
+    let mut text = format!("{TRANSLATION_FIRST_LINE}\n");
+    for line in english.lines() {
+        let Some((id, _)) = line.split_once(" = ") else {
+            continue;
+        };
+        if is_message_id(id) && Some(id) != left_out {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    std::fs::create_dir(folder.join("eo")).unwrap();
+    std::fs::write(folder.join("eo/sundog.ftl"), text).unwrap();
+    folder
+}
+
+/// The output of the catalog report on the catalog folder `folder`.
+fn catalog_report(folder: &Path) -> String {
+    let output = Command::new("bash")
+        .arg(Path::new(ROOT).join("tools/catalog-report.sh"))
+        .arg(folder)
+        .output()
+        .expect("cannot run the catalog report");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+// The count of entries in the catalog report is taken from the English
+// catalog, so that a translation that lacks a message shows the gap. A
+// stand-in translation with every English message reports all of them,
+// and one that lacks a single message reports one fewer of the same
+// total; the total is counted here from the English catalog itself, so a
+// new English message changes no number in this test.
+#[test]
+fn the_catalog_report_counts_a_translation_against_the_english_messages() {
+    let ids: Vec<String> = read("i18n/en/sundog.ftl")
+        .lines()
+        .filter_map(|line| line.split_once(" = "))
+        .map(|(id, _)| id.to_owned())
+        .filter(|id| is_message_id(id))
+        .collect();
+    let total = ids.len();
+    assert!(total > 1);
+
+    let whole = stand_in_translation("catalog-report-whole", None);
+    assert_eq!(
+        catalog_report(&whole),
+        format!("catalog eo: {total} of {total} entries, 0 unknown, 0 lines that do not parse\n")
+    );
+
+    let lacking = stand_in_translation("catalog-report-lacking", Some(&ids[0]));
+    assert_eq!(
+        catalog_report(&lacking),
+        format!(
+            "catalog eo: {} of {total} entries, 0 unknown, 0 lines that do not parse\n",
+            total - 1
+        )
+    );
+}
+
+// `make lang-fit`, handed a stand-in translation whose texts are the
+// English ones in place of the shipped catalogs, passes: a translation no
+// longer than English cuts no text of any page. The target is run as the
+// maintainer runs it, so a change of the target that breaks it fails here
+// too, and it must run its one check: a target that names a test the
+// binary lacks would pass without measuring anything. The make variables
+// of an outer `make check` are removed, so that the inner make does not
+// try to share the outer one's job slots.
+#[test]
+fn make_lang_fit_passes_on_a_translation_with_the_english_texts() {
+    let folder = stand_in_translation("lang-fit-english", None);
+    let output = Command::new("make")
+        .arg("-C")
+        .arg(ROOT)
+        .arg("lang-fit")
+        .env("SUNDOG_FIT_CATALOGS", &folder)
+        .env_remove("MAKEFLAGS")
+        .env_remove("MFLAGS")
+        .env_remove("MAKELEVEL")
+        .output()
+        .expect("cannot run make");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("test result: ok. 1 passed;"), "{text}");
+}
