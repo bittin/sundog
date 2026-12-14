@@ -220,10 +220,11 @@ pub struct HourlyEntry {
     /// amount of rain alone.
     pub precip_mm: Option<f64>,
     /// The provider's own words for the hour, such as
-    /// `Slight Chance Light Snow`. Only the written forecast of an hour
-    /// reads them; the hours card, the tooltip and the days keep the words
-    /// of `condition_text` or of the condition, so that a provider's words
-    /// here change no other text.
+    /// `Slight Chance Light Snow`. The written forecast of an hour and the
+    /// tooltip of its column in the hours card read them. The words that
+    /// the hours card, the panel's tooltip and the days show for the
+    /// condition stay those of `condition_text` or of the condition, so
+    /// that a provider's words here never replace them.
     pub short_text: Option<String>,
 }
 
