@@ -815,6 +815,23 @@ fn make_screenshots_runs_its_tool_and_is_no_stage_of_check() {
     assert!(!runs_tool("check"), "make check also makes the screenshots");
 }
 
+// The README shows the settings page and the popup with an alert from two
+// committed pictures. Each has to be there and be a PNG file: a picture
+// that is missing, or saved in another format under the PNG name, would
+// show as a broken image.
+#[test]
+fn readme_pictures_are_png_files() {
+    const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
+    for name in ["settings.png", "alerts.png"] {
+        let path = Path::new(ROOT).join("docs/screenshots").join(name);
+        let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{name} is missing"));
+        assert!(
+            bytes.starts_with(&PNG_SIGNATURE),
+            "{name} is not a PNG file"
+        );
+    }
+}
+
 // `make lang-fit` runs the one test that lays every page out with the
 // shipped translations, by its exact path and with the tests that only a
 // target asks for: a test filter that names no test would pass with
