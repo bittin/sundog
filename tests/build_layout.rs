@@ -129,7 +129,9 @@ fn lock_pins_libcosmic_to_its_commit() {
     assert!(section.contains("default-features = false"));
 }
 
-// libcosmic is built with exactly the features the applet needs. The
+// libcosmic is built with exactly the features the applet needs, its
+// accessibility feature among them, which hands the names of the buttons
+// to a screen reader. The
 // feature "applet", and every feature that turns it on, would bring in the
 // panel's configuration crates, which are under the GPL; "desktop" would
 // bring in another GPL crate of the settings daemon.
@@ -151,7 +153,14 @@ fn libcosmic_has_exactly_its_features() {
     names.sort_unstable();
     assert_eq!(
         names,
-        ["autosize", "multi-window", "tokio", "wayland", "winit"]
+        [
+            "a11y",
+            "autosize",
+            "multi-window",
+            "tokio",
+            "wayland",
+            "winit"
+        ]
     );
     assert_eq!(
         toml_string(section, "default-features").as_deref(),

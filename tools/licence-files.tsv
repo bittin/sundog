@@ -4,5 +4,6 @@ cosmic-config	MPL-2.0	../LICENSE
 cosmic-config-derive	MPL-2.0	../LICENSE
 cosmic-theme	MPL-2.0	../LICENSE
 dnd	MIT	../LICENSE
+iced_accessibility	MIT	../LICENSE
 libcosmic	MPL-2.0	LICENSE
 mime	MIT	../LICENSE
