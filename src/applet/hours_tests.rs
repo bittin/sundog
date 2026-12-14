@@ -709,37 +709,141 @@ fn key_on(
     messages
 }
 
-// The hours card of the Denver page is laid out with each column's button
-// in place of the column, the button without its tooltip, which hands on
-// no accessibility tree, and the card's tree is read as the screen reader
-// gets it. Each hour of the strip gives exactly one button node, in the
-// strip's order, and its name is the hour's name in the view state.
+/// The id and the box of each widget that takes the focus, in the order of
+/// the focus.
+#[derive(Default)]
+struct Focusables(Vec<(cosmic::iced::core::widget::Id, cosmic::iced::Rectangle)>);
+
+impl cosmic::iced::core::widget::Operation for Focusables {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn cosmic::iced::core::widget::Operation),
+    ) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        id: Option<&cosmic::iced::core::widget::Id>,
+        bounds: cosmic::iced::Rectangle,
+        _state: &mut dyn cosmic::iced::core::widget::operation::Focusable,
+    ) {
+        if let Some(id) = id {
+            self.0.push((id.clone(), bounds));
+        }
+    }
+}
+
+// The hours card of the Denver page is laid out as the popup builds it,
+// each column's button inside the tooltip of its hour, and the card's
+// tree is read as the screen reader gets it. Each hour of the strip gives
+// exactly one button node, in the strip's order, named with the hour's
+// name in the view state. Each node is the column's button itself, with
+// the id that the button gives when the focus walks the card, so that a
+// screen reader that acts on the node acts on the button. No node carries
+// the words of a tooltip.
 #[test]
 fn each_column_of_the_strip_hands_the_screen_reader_its_hours_name() {
     use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+    use iced_accessibility::A11yId;
     use iced_accessibility::accesskit::Role;
     let shown = denver_page();
     assert!(!shown.hours_back);
     assert!(shown.hourly.len() > 1);
     let mut renderer =
         cosmic::Renderer::new(cosmic::iced::Font::default(), cosmic::iced::Pixels(14.0));
-    let card = super::forecast::hours_card_of(&shown, super::forecast::hour_target);
-    let ui = UserInterface::build(card, card_room(), Cache::default(), &mut renderer);
+    let mut ui = UserInterface::build(
+        hours_card(&shown),
+        card_room(),
+        Cache::default(),
+        &mut renderer,
+    );
     let tree = ui.a11y_nodes(cosmic::iced::mouse::Cursor::Unavailable);
-    let names: Vec<Option<String>> = tree
-        .root()
+    let nodes: Vec<_> = tree.root().iter().chain(tree.children()).collect();
+    let buttons: Vec<(A11yId, Option<String>)> = nodes
         .iter()
-        .chain(tree.children())
-        .map(|node| node.node())
-        .filter(|node| node.role() == Role::Button)
-        .map(|node| node.label().map(str::to_owned))
+        .filter(|node| node.node().role() == Role::Button)
+        .map(|node| (node.id().clone(), node.node().label().map(str::to_owned)))
         .collect();
-    let expected: Vec<Option<String>> = shown
-        .hourly
-        .iter()
-        .map(|hour| Some(hour.name.clone()))
+    let mut focusables = Focusables::default();
+    ui.operate(&renderer, &mut focusables);
+    assert_eq!(focusables.0.len(), shown.hourly.len());
+    let expected: Vec<(A11yId, Option<String>)> = focusables
+        .0
+        .into_iter()
+        .zip(&shown.hourly)
+        .map(|((id, _), hour)| (A11yId::from(id), Some(hour.name.clone())))
         .collect();
-    assert_eq!(names, expected);
+    assert_eq!(buttons, expected);
+    for node in &nodes {
+        let label = node.node().label();
+        assert!(
+            shown.hourly.iter().all(|hour| label != Some(&hour.tooltip)),
+            "{label:?}"
+        );
+    }
+}
+
+// A pointer that rests for the panel's 100 ms on a column of the strip in
+// the Denver page brings up that hour's short forecast in a tooltip whose
+// box ends 4 px above the column and spans the column's middle, and the
+// pointer sends no message. The second to the fourth column are tried, in
+// the strip's view; the first one's tooltip may be pushed in from the
+// window's edge.
+#[test]
+fn a_rest_on_a_column_shows_its_hours_tooltip_above_it() {
+    use super::forecast::HOUR_TOOLTIP_GAP;
+    use super::forecast::tests::{forecast_page, tooltip_after_rest};
+    use super::tests::{layout_in, leaves};
+    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+    crate::i18n::testing::english();
+    let shown = denver_page();
+    let page = || forecast_page(shown.clone());
+    let parts = leaves(&layout_in(page(), CONTENT_WIDTH));
+    let mut renderer =
+        cosmic::Renderer::new(cosmic::iced::Font::default(), cosmic::iced::Pixels(14.0));
+    let mut ui = UserInterface::build(
+        page(),
+        Size::new(CONTENT_WIDTH, f32::INFINITY),
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut focusables = Focusables::default();
+    ui.operate(&renderer, &mut focusables);
+    let width = hour_column_width(&shown);
+    let columns: Vec<_> = focusables
+        .0
+        .into_iter()
+        .map(|(_, bounds)| bounds)
+        .filter(|bounds| bounds.width == width)
+        .collect();
+    assert_eq!(columns.len(), shown.hourly.len());
+    for (column, hour) in columns.iter().zip(&shown.hourly).skip(1).take(3) {
+        assert!(column.x + column.width < CONTENT_WIDTH, "{column:?}");
+        let part = parts
+            .iter()
+            .position(|part| column.contains(part.center()))
+            .expect("the column draws its time");
+        let (tooltip, sent) = tooltip_after_rest(
+            page,
+            CONTENT_WIDTH,
+            part,
+            std::time::Duration::from_millis(120),
+        );
+        let tooltip = tooltip.expect("the tooltip shows after the rest");
+        assert_eq!(tooltip.words, std::slice::from_ref(&hour.tooltip));
+        let bottom = tooltip.bounds.y + tooltip.bounds.height;
+        assert!(
+            (bottom - (column.y - HOUR_TOOLTIP_GAP)).abs() < 0.5,
+            "{tooltip:?} {column:?}"
+        );
+        let middle = column.center_x();
+        assert!(
+            tooltip.bounds.x <= middle && middle <= tooltip.bounds.x + tooltip.bounds.width,
+            "{tooltip:?} {column:?}"
+        );
+        assert_eq!(sent, 0);
+    }
 }
 
 // A keyboard user presses Space with no column focused, which sends

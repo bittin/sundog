@@ -1637,14 +1637,17 @@ fn back_to_now() -> Element<'static, Message> {
 /// tooltip under the column would cover that text. The tooltip takes no
 /// focus and lets the press through to the button.
 pub(super) fn hour_button(hour: &HourView, width: f32) -> Element<'static, Message> {
-    widget::tooltip(
-        hour_target(hour, width),
-        bare_text(hour.tooltip.clone(), TOOLTIP_TEXT, cosmic::font::default()),
-        HOUR_TOOLTIP_POSITION,
-    )
-    .gap(HOUR_TOOLTIP_GAP)
-    .delay(super::TOOLTIP_DELAY)
-    .into()
+    let words = hour.tooltip.clone();
+    buttons::through_tooltip(hour_target(hour, width), move |stand_in| {
+        widget::tooltip(
+            stand_in,
+            bare_text(words, TOOLTIP_TEXT, cosmic::font::default()),
+            HOUR_TOOLTIP_POSITION,
+        )
+        .gap(HOUR_TOOLTIP_GAP)
+        .delay(super::TOOLTIP_DELAY)
+        .into()
+    })
 }
 
 /// The button of one column, without its tooltip: the press target that
