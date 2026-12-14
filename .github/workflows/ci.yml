@@ -45,14 +45,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # A cold build of libcosmic takes about ten minutes; the cache keeps the
-      # downloaded crates and the build of the same Cargo.lock.
+      # The cache keeps the downloaded crates of the same Cargo.lock, so that a
+      # run does not fetch them again. The build folder stays out of it: after
+      # make check it is larger than the free disk of the runner, so its save
+      # could never complete, and when the full disk also stopped the runner's
+      # own log, the job failed although make check had passed.
       - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
           key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       # The container runs as root over a workspace that the runner owns, and git
       # refuses such a clone unless it is marked as safe.
@@ -60,3 +62,8 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: make check
         run: make check
+      # The cache is saved after the last step, and the build of make check
+      # leaves the runner almost no free disk; removing the build folder first
+      # gives the saved crates room.
+      - name: Free the disk for the cache
+        run: rm -rf target
