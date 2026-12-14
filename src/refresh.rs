@@ -952,6 +952,11 @@ impl Refresh {
         &self.schedule
     }
 
+    #[cfg(test)]
+    pub fn pause(&self) -> Pause {
+        self.pause
+    }
+
     /// New settings have been read. The first reading starts the applet:
     /// with a place, the disk cache is read before any request. Later, a
     /// new place drops the model and the answers of the old one and is
@@ -1330,6 +1335,7 @@ impl Refresh {
         // Only an idle slot asks the schedule: while a job runs, its end or
         // its loss polls again.
         let idle = self.slot.is_idle();
+        let round_runs = self.schedule.running_since().is_some();
         let started = idle && self.schedule.step(now, Event::Poll) == Some(Effect::Start);
         // The plan of the alerts alone hears every poll, also one in which
         // a job holds the cache, so that a round it must skip moves on to
@@ -1340,6 +1346,7 @@ impl Refresh {
             from_another_provider: self.alerts_from_another_provider(),
             cache_held: started || !idle,
             alert_wait_runs: self.alerts.wait().is_some_and(|until| now.boot < until),
+            round_runs,
         };
         let alerts_alone = self.pause_step(now, PauseEvent::Poll(facts));
         let due = if started {

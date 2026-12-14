@@ -389,6 +389,52 @@ fn a_pause_of_the_forecast_does_not_hold_back_the_alerts_of_another_provider() {
     assert!(refresh.alert_error().is_none());
 }
 
+// The same pause of the forecast, but the tick comes 15 s after the round
+// started, while that round's alert request still runs, and the request
+// ends at 20 s. The schedule takes the forecast's wait only then, so the
+// tick finds no wait yet; it must still keep the pause: the due time of
+// the refresh is the round's start plus the interval of 5 minutes, and a
+// poll then asks the alerts alone. Once the wait is over, the poll that
+// starts the next round of the schedule ends the pause.
+#[test]
+fn a_tick_during_the_alert_request_of_a_round_keeps_the_pause() {
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), UNAVAILABLE),
+        (DENVER_ALERTS.0, ONE_ALERT),
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let wall = dated(UNAVAILABLE);
+    let refresh = &mut applet.refresh;
+    let settings = Settings {
+        refresh_minutes: 5,
+        ..denver(Some(OTHER), Area::Inside, true, vec![])
+    };
+    let load = refresh.settings_changed(settings, at(0));
+    let now = Time::from_unix(wall);
+    let round = refresh.finished(load.unwrap().run_at(now), at(0));
+    let alerts = refresh.finished(round.unwrap().run_at(now), at(8));
+    assert!(alerts.is_some(), "the round asks the alerts");
+    assert!(refresh.tick(at(15)).is_none());
+    drive(refresh, alerts, 20, wall - 20);
+    assert_eq!(scenario.urls(), [forecast.0.as_str(), DENVER_ALERTS.0]);
+
+    let interval = 5 * 60;
+    assert_eq!(refresh.due(at(20)), Some(Duration::from_secs(interval)));
+    let job = refresh.poll(at(interval));
+    assert!(job.is_some(), "no round of the alerts alone");
+    drive(refresh, job, interval, wall - interval as i64);
+    assert_eq!(asked_after(&scenario, 2), [DENVER_ALERTS.0]);
+
+    let end = refresh
+        .schedule()
+        .wait_until()
+        .expect("the forecast's wait");
+    assert!(end > Duration::from_secs(interval));
+    assert!(refresh.poll(at(end.as_secs())).is_some());
+    assert_eq!(refresh.pause(), crate::schedule::Pause::NoPause);
+}
+
 // The forecast of the other provider and the US alerts both answer 503
 // with `Retry-After` 300 s after their date, and the round ends 8 s after
 // it started, so both waits end at 308 s. The round of the alerts alone

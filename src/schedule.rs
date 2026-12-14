@@ -398,6 +398,10 @@ pub struct PollFacts {
     /// The wait that the last alert error asked for still runs, so no alert
     /// request may be made.
     pub alert_wait_runs: bool,
+    /// A round of the schedule ran before the schedule heard this poll.
+    /// It is read before that step, so that the poll which starts a round
+    /// does not count that round as already running.
+    pub round_runs: bool,
 }
 
 /// The one thing that a step of the pause can ask of the refresh.
@@ -435,6 +439,16 @@ impl Pause {
                     return (self, None);
                 };
                 if !schedule.waits(now) {
+                    if facts.round_runs {
+                        // The forecast of the running round may have ended
+                        // with a wait while its alert request still runs:
+                        // the schedule takes that wait only when the round
+                        // ends. Ending the pause now would drop the rounds
+                        // of the alerts alone for the whole wait. No due
+                        // time is given while the wait does not run, and
+                        // the poll at the round's end reads the wait.
+                        return (self, None);
+                    }
                     // The round of the schedule that comes due at the end
                     // of the wait asks the forecast and the alerts.
                     return (Pause::NoPause, None);
@@ -1263,6 +1277,18 @@ mod tests {
             from_another_provider,
             cache_held,
             alert_wait_runs,
+            round_runs: false,
+        })
+    }
+
+    /// The same poll while a round of the schedule runs.
+    fn in_round(poll: PauseEvent) -> PauseEvent {
+        let PauseEvent::Poll(facts) = poll else {
+            unreachable!()
+        };
+        PauseEvent::Poll(PollFacts {
+            round_runs: true,
+            ..facts
         })
     }
 
@@ -1288,6 +1314,7 @@ mod tests {
             for held in [false, true] {
                 for alert_wait in [false, true] {
                     all.push(facts(other, held, alert_wait));
+                    all.push(in_round(facts(other, held, alert_wait)));
                 }
             }
         }
@@ -1317,12 +1344,34 @@ mod tests {
             assert_eq!(pause_after(pause, None, 1000, ended(false)), (no, None));
         }
 
-        // The forecast's wait is over: the round of the schedule asks the
-        // alerts, and the pause ends whatever the facts.
+        // The forecast's wait is over and no round of the schedule runs:
+        // the round that comes due asks the alerts, and the pause ends
+        // whatever the other facts.
         for poll in all_facts() {
+            let PauseEvent::Poll(fact) = poll else {
+                unreachable!()
+            };
+            assert_eq!(pause_after(no, Some(2000), 1000, poll), (no, None));
+            if fact.round_runs {
+                continue;
+            }
             assert_eq!(pause_after(paused(900), None, 1000, poll), (no, None));
             assert_eq!(pause_after(paused(900), Some(1000), 1000, poll), (no, None));
-            assert_eq!(pause_after(no, Some(2000), 1000, poll), (no, None));
+        }
+        // A round of the schedule runs and has no wait yet, as while the
+        // alert request of a round whose forecast ended with a wait still
+        // runs: the pause stays as it was, also with its time passed, and
+        // gives no due time.
+        let round = schedule_in(running(800, false), 1, None);
+        for poll in all_facts()
+            .into_iter()
+            .filter(|poll| *poll == in_round(*poll))
+        {
+            for at in [900, 1000, 1100] {
+                let (next, effect) = paused(at).step(&round, secs(1000), poll);
+                assert_eq!((next, effect), (paused(at), None), "{at} {poll:?}");
+                assert_eq!(next.due(&round, secs(1000), true), None);
+            }
         }
         // The wait runs and the round is not yet due.
         for poll in all_facts() {
@@ -1384,7 +1433,10 @@ mod tests {
     // Each forbidden move of the pause. After a poll in which the
     // forecast's wait is over, or in which the wait of an alert error runs,
     // also with a job that holds the cache, no due time is left at or
-    // before now. Only the end of a forecast with a wait and the switch
+    // before now; while a round of the schedule runs with no wait yet,
+    // the pause stays with its time passed but gives no due time, and the
+    // same poll with no round running ends it. Only the end of a forecast
+    // with a wait and the switch
     // during the wait leave NoPause. The end of the wait is read from the
     // schedule alone: a round that the schedule ends with no wait ends the
     // pause at the next poll. With the alerts from the forecast's own
@@ -1409,6 +1461,16 @@ mod tests {
                     }
                 }
             }
+        }
+        let round = schedule_in(running(800, false), 1, None);
+        let idle = waiting(None);
+        for at in [500, 1000] {
+            let poll = facts(true, true, false);
+            let (next, _) = paused(at).step(&round, secs(1000), in_round(poll));
+            assert_eq!(next, paused(at));
+            assert_eq!(next.due(&round, secs(1000), true), None);
+            let (next, _) = paused(at).step(&idle, secs(1000), poll);
+            assert_eq!(next, Pause::NoPause);
         }
 
         let mut events = all_facts();
