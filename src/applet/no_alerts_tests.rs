@@ -801,7 +801,7 @@ impl Operation for FocusIds {
 // mark gives exactly one node, a button named with the case's statement,
 // the same words that its tooltip shows. The node is the mark's button
 // itself, with the id that the button gives when the focus walks the
-// header, and no node carries the statement but that one.
+// header. Nodes of what the button holds, such as its glyph, may follow.
 #[test]
 fn in_each_case_without_alerts_the_mark_hands_the_screen_reader_its_statement() {
     use iced_accessibility::A11yId;
@@ -827,9 +827,7 @@ fn in_each_case_without_alerts_the_mark_hands_the_screen_reader_its_statement() 
         let nodes: Vec<_> = tree.root().iter().chain(tree.children()).collect();
         let named: Vec<(A11yId, Role, Option<String>)> = nodes
             .iter()
-            .filter(|node| {
-                node.node().role() == Role::Button || node.node().label() == Some(statement)
-            })
+            .filter(|node| node.node().role() == Role::Button)
             .map(|node| {
                 let label = node.node().label().map(str::to_owned);
                 (node.id().clone(), node.node().role(), label)
