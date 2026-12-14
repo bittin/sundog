@@ -70,8 +70,13 @@ fn key_folder(root: &std::path::Path) -> std::path::PathBuf {
 /// The settings of a sequence's start: its files written in a test config
 /// folder, each as the sequence gives its text, then read as the applet
 /// reads them. Gives the problems of the reading too.
-fn start_of(name: &str, start: &Value) -> (Settings, Vec<String>) {
-    let folder = scratch(&format!("sources-start-{name}"));
+///
+/// `test` names the calling test and is part of the folder's name. Two
+/// tests that run at the same time each need their own folder: with a
+/// shared one, one test empties the folder while the other writes into
+/// it, and the emptying fails because the folder is not empty.
+fn start_of(test: &str, name: &str, start: &Value) -> (Settings, Vec<String>) {
+    let folder = scratch(&format!("sources-start-{test}-{name}"));
     if let Some(text) = start["places_file"].as_str() {
         std::fs::write(folder.join("places"), text).unwrap();
     }
@@ -132,7 +137,7 @@ fn source_of(value: &Value) -> Option<&'static str> {
 fn each_source_sequence_reads_its_files() {
     for name in SEQUENCES {
         let case = case(name);
-        let (settings, problems) = start_of(name, &case["start"]);
+        let (settings, problems) = start_of("read", name, &case["start"]);
         let broken = problems.iter().any(|p| p.starts_with("setting places:"));
         if case["read"].is_null() {
             assert!(settings.places.is_empty(), "{name}");
@@ -317,7 +322,7 @@ fn action_of(settings: &Settings, step: &Value) -> places::Action {
 fn each_source_step_writes_its_keys_and_changes_the_provider() {
     for name in SEQUENCES {
         let case = case(name);
-        let (start, _) = start_of(name, &case["start"]);
+        let (start, _) = start_of("steps", name, &case["start"]);
         let root = scratch(&format!("sources-steps-{name}"));
         let folder = Folder::Root(root.clone());
         let files = key_folder(&root);
