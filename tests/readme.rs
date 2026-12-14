@@ -35,6 +35,19 @@ fn part(readme: &str, title: &str) -> String {
         .join("\n")
 }
 
+/// The opening of the README: the text after the title line `# Sundog` and
+/// before the heading `## Install`. It has no heading of its own, so
+/// `part` cannot find it.
+fn opening(readme: &str) -> String {
+    readme
+        .lines()
+        .skip_while(|line| line.trim_end() != "# Sundog")
+        .skip(1)
+        .take_while(|line| line.trim_end() != "## Install")
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The text with every run of spaces and line breaks made one space, so
 /// that a phrase matches however its paragraph is wrapped.
 fn flowed(text: &str) -> String {
@@ -246,12 +259,14 @@ fn readme_settings_show_every_unit_and_format_choice() {
     }
 }
 
-// The README shows the app icon from its file in the tree, the settings
-// part the picture of the settings page, and the alerts part the picture of
-// an alert, each with alt text that says what it shows to a reader who
-// cannot see it. A renamed or moved file would leave a broken image.
+// The README shows the app icon from its file in the tree, the opening the
+// picture of the popup, the settings part the picture of the settings page,
+// and the alerts part the picture of an alert, each with alt text that says
+// what it shows to a reader who cannot see it. A renamed or moved file
+// would leave a broken image, and a picture of the popup moved out of the
+// opening would no longer be the first thing a reader sees.
 #[test]
-fn readme_shows_the_app_icon_and_its_two_pictures_with_alt_text() {
+fn readme_shows_the_app_icon_and_its_three_pictures_with_alt_text() {
     let readme = readme();
     let icon = "data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg";
     assert!(
@@ -264,6 +279,14 @@ fn readme_shows_the_app_icon_and_its_two_pictures_with_alt_text() {
         Path::new(ROOT).join(icon).is_file(),
         "the app icon that the README shows is not in the tree"
     );
+    let popup = "docs/screenshots/popup.png";
+    assert!(
+        links(&opening(&readme))
+            .iter()
+            .any(|(image, alt, target)| *image && target == popup && !alt.trim().is_empty()),
+        "the opening of the README does not show {popup} with alt text"
+    );
+    assert!(Path::new(ROOT).join(popup).is_file(), "{popup} is missing");
     for (title, picture) in [
         ("Settings", "docs/screenshots/settings.png"),
         ("Alerts", "docs/screenshots/alerts.png"),
