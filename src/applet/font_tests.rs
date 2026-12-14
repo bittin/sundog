@@ -645,7 +645,9 @@ fn each_least_size_is_a_named_floor_under_its_measure() {
 // lays it out. The width is the same with an hour selected and with the
 // strip scrolled to either end. A selected column of `12 AM` has 8 px at
 // each side of its bold time, and in the test font that column is wider
-// than 52 px.
+// than 52 px. A temperature or a chance wider than every other text, in a
+// column that the strip does not show at its start, decides the width
+// alone.
 #[test]
 fn every_hour_column_holds_its_widest_text_on_either_clock() {
     crate::i18n::testing::english();
@@ -717,6 +719,27 @@ fn every_hour_column_holds_its_widest_text_on_either_clock() {
                             assert!(width > 52.0, "{width}");
                         }
                     }
+
+                    // A temperature, and then a chance, far wider than
+                    // every other text of the strip, in the 20th column,
+                    // which the strip does not show at its start: the
+                    // column width is that text with 8 px at each side,
+                    // because the strip must not change its width when it
+                    // scrolls that column into view.
+                    let semibold = cosmic::font::semibold();
+                    let temperature = "-1000000000°";
+                    let wide = laid_width(temperature, 14, bold);
+                    assert!(wide > widest + 16.0, "{wide} {widest}");
+                    let mut far = shown.clone();
+                    far.hourly[19].temperature = temperature.to_owned();
+                    assert_close(forecast::hour_column_width(&far), wide + 16.0);
+
+                    let chance = "1000000000000%";
+                    let wide = laid_width(chance, 11, semibold);
+                    assert!(wide > widest + 16.0, "{wide} {widest}");
+                    let mut far = shown.clone();
+                    far.hourly[19].precipitation = Some(chance.to_owned());
+                    assert_close(forecast::hour_column_width(&far), wide + 16.0);
                 }
             },
         );
