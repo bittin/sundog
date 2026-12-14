@@ -2,6 +2,44 @@
 
 The changes of each release of Sundog, the newest first.
 
+## 1.0.1
+
+What changed: the README is rewritten from a blank page in plain prose.
+Its opening shows a picture of the popup and gives an overview of every
+feature of Sundog: the panel icon and its tooltip, the hours and days of
+the popup, the alerts, the two weather sources, the settings, the
+forecast kept for when you are offline, the About page, the theme and
+font, and the languages. Further down, pictures show the settings page
+and an alert card in the popup. The alt text of the app icon now says
+what the icon shows: a yellow sun with a puppy's face and floppy brown
+ears, on a blue sky. The description that software centres show now
+names both weather sources: the US National Weather Service for places
+in the United States and its territories, and Open-Meteo for places
+elsewhere, or for a US place when you choose it in the settings. The
+applet itself does not change.
+
+For contributors: the README tests no longer measure its prose or
+its structure; they check only facts that can be wrong, such as the
+place examples, the unit choices, the pictures and the app icon. A new
+target, `make screenshots`, makes the pictures of the settings page and
+of the alert again in a headless sway session, from saved answers and
+with no network; it needs grim and is not part of `make check`. The
+picture of the popup is a fixed file taken on a COSMIC desktop.
+The comment and docs check, tools/lint-a.sh, now reads only the path of
+a file that has a NUL byte, such as a picture, since its bytes would
+match the patterns by chance.
+
+Files and formats: no new file and no new setting. The settings, the
+cache and the alerts that were seen keep their files and their format.
+The release has the bundle sundog-1.0.1.flatpak and the source archive
+sundog-1.0.1-source.tar.gz.
+
+Migration: none needed.
+
+Requested by: the maintainer, after reading the README of 1.0.0.
+
+Units: 0 minor, 9 patch, 9 none
+
 ## 1.0.0
 
 What changed: a click on an hour of the hours card, or Enter on an hour
