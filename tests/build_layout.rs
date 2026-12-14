@@ -785,6 +785,36 @@ fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
     );
 }
 
+// `make screenshots` makes the pictures of the README again with its tool.
+// The tool needs a capture program that many machines lack, and the
+// pictures are committed, so `make check` must not run it: a check that
+// needs that program would fail on every machine without it.
+#[test]
+fn make_screenshots_runs_its_tool_and_is_no_stage_of_check() {
+    let dry_run = |target: &str| {
+        let output = Command::new("make")
+            .args(["--dry-run", "--no-print-directory", target])
+            .current_dir(ROOT)
+            .env_remove("MAKEFLAGS")
+            .env_remove("MFLAGS")
+            .env_remove("MAKELEVEL")
+            .output()
+            .expect("cannot run make");
+        assert!(output.status.success(), "make has no target {target}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let runs_tool = |target: &str| {
+        dry_run(target)
+            .lines()
+            .any(|line| line.trim() == "tools/screenshots.sh")
+    };
+    assert!(
+        runs_tool("screenshots"),
+        "make screenshots does not run tools/screenshots.sh"
+    );
+    assert!(!runs_tool("check"), "make check also makes the screenshots");
+}
+
 // `make lang-fit` runs the one test that lays every page out with the
 // shipped translations, by its exact path and with the tests that only a
 // target asks for: a test filter that names no test would pass with
