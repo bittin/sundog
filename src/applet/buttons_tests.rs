@@ -192,7 +192,8 @@ fn the_menu_buttons_take_their_corners_and_colours_from_the_class() {
 // class it is drawn with in the one place for classes: `Search` is
 // standard, `Add` and `Copy details` suggested, `Back` a text button and
 // the delete button of a place an icon button, `Restore…` and `Cancel`
-// standard, `Restore` destructive and `Back to now` a link. Each view
+// standard, `Restore` destructive, `Back to now` a link and a column of the
+// hours strip a text button, so it has no fill at rest. Each view
 // takes the class of these buttons from that place and names no class of
 // its own for a standard, suggested or icon button.
 #[test]
@@ -206,12 +207,17 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
     assert_eq!(buttons::CANCEL, Class::Standard);
     assert_eq!(buttons::RESTORE, Class::Destructive);
     assert_eq!(buttons::BACK_TO_NOW, Class::Link);
+    assert_eq!(buttons::HOUR, Class::Text);
     assert!(matches!(Class::Link.style(), cosmic::theme::Button::Link));
     let views = [
         (
             "forecast",
             include_str!("forecast.rs"),
-            vec!["buttons::MENU.style()", "buttons::BACK_TO_NOW.style()"],
+            vec![
+                "buttons::MENU.style()",
+                "buttons::BACK_TO_NOW.style()",
+                "buttons::HOUR.style()",
+            ],
         ),
         (
             "settings_ui",
