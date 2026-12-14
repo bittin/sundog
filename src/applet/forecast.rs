@@ -1096,13 +1096,25 @@ pub(super) fn source_spans(
 /// that there is no hour left. The card takes no press, so a press or a
 /// drag to scroll the hours reaches only the strip.
 pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
+    hours_card_of(shown, hour_button)
+}
+
+/// The card of the hours with each column made by `column` from its hour
+/// and width. The popup takes [`hour_button`]; a test takes the button
+/// without its tooltip, since the toolkit's tooltip hands on no
+/// accessibility tree, and so reads what the rest of the card gives a
+/// screen reader.
+pub(super) fn hours_card_of(
+    shown: &ForecastView,
+    column: fn(&HourView, f32) -> Element<'static, Message>,
+) -> Element<'static, Message> {
     let hours: Element<'static, Message> = match &shown.hourly_note {
         Some(note) => muted_line(note.clone(), NOTE_SIZE),
         None => {
             let width = hour_column_width(shown);
             let mut row = widget::row::with_capacity(shown.hourly.len()).spacing(HOUR_GAP);
             for hour in &shown.hourly {
-                row = row.push(hour_button(hour, width));
+                row = row.push(column(hour, width));
             }
             // The bar gets a row of its own under the columns, as the body's
             // bar gets a strip of its own at its side. libcosmic draws the
@@ -1492,6 +1504,20 @@ mod follow_focus {
                 .operate(&mut tree.children[0], layout, renderer, operation);
         }
 
+        // The strip's accessibility tree goes on as it is; without this the
+        // toolkit's default gives an empty tree, and a screen reader would
+        // find no column.
+        fn a11y_nodes(
+            &self,
+            layout: Layout<'_>,
+            state: &Tree,
+            cursor: mouse::Cursor,
+        ) -> iced_accessibility::A11yTree {
+            self.strip
+                .as_widget()
+                .a11y_nodes(layout, &state.children[0], cursor)
+        }
+
         fn update(
             &mut self,
             tree: &mut Tree,
@@ -1612,19 +1638,27 @@ fn back_to_now() -> Element<'static, Message> {
 /// focus and lets the press through to the button.
 pub(super) fn hour_button(hour: &HourView, width: f32) -> Element<'static, Message> {
     widget::tooltip(
-        buttons::space_presses(
-            widget::button::custom(hour_column(hour))
-                .padding(0)
-                .width(Length::Fixed(width))
-                .class(buttons::HOUR.style())
-                .on_press(Message::HourPressed(hour.start)),
-        ),
+        hour_target(hour, width),
         bare_text(hour.tooltip.clone(), TOOLTIP_TEXT, cosmic::font::default()),
         HOUR_TOOLTIP_POSITION,
     )
     .gap(HOUR_TOOLTIP_GAP)
     .delay(super::TOOLTIP_DELAY)
     .into()
+}
+
+/// The button of one column, without its tooltip: the press target that
+/// selects the hour, which also takes Space as Enter. It carries the
+/// hour's accessible name, which a screen reader says for the column.
+pub(super) fn hour_target(hour: &HourView, width: f32) -> Element<'static, Message> {
+    buttons::space_presses(
+        widget::button::custom(hour_column(hour))
+            .padding(0)
+            .width(Length::Fixed(width))
+            .class(buttons::HOUR.style())
+            .name(hour.name.clone())
+            .on_press(Message::HourPressed(hour.start)),
+    )
 }
 
 /// One column of the strip: the time, the icon, the temperature, and the

@@ -905,6 +905,7 @@ dependencies = [
  "ashpd",
  "i18n-embed",
  "i18n-embed-fl",
+ "iced_accessibility",
  "jiff 1.1.0",
  "libc",
  "libcosmic",

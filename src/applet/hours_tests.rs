@@ -709,6 +709,39 @@ fn key_on(
     messages
 }
 
+// The hours card of the Denver page is laid out with each column's button
+// in place of the column, the button without its tooltip, which hands on
+// no accessibility tree, and the card's tree is read as the screen reader
+// gets it. Each hour of the strip gives exactly one button node, in the
+// strip's order, and its name is the hour's name in the view state.
+#[test]
+fn each_column_of_the_strip_hands_the_screen_reader_its_hours_name() {
+    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+    use iced_accessibility::accesskit::Role;
+    let shown = denver_page();
+    assert!(!shown.hours_back);
+    assert!(shown.hourly.len() > 1);
+    let mut renderer =
+        cosmic::Renderer::new(cosmic::iced::Font::default(), cosmic::iced::Pixels(14.0));
+    let card = super::forecast::hours_card_of(&shown, super::forecast::hour_target);
+    let ui = UserInterface::build(card, card_room(), Cache::default(), &mut renderer);
+    let tree = ui.a11y_nodes(cosmic::iced::mouse::Cursor::Unavailable);
+    let names: Vec<Option<String>> = tree
+        .root()
+        .iter()
+        .chain(tree.children())
+        .map(|node| node.node())
+        .filter(|node| node.role() == Role::Button)
+        .map(|node| node.label().map(str::to_owned))
+        .collect();
+    let expected: Vec<Option<String>> = shown
+        .hourly
+        .iter()
+        .map(|hour| Some(hour.name.clone()))
+        .collect();
+    assert_eq!(names, expected);
+}
+
 // A keyboard user presses Space with no column focused, which sends
 // nothing; then moves the focus to the first column of the strip, as Tab
 // does, and presses Enter and then Space. Each of the two sends that

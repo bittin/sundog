@@ -57,6 +57,13 @@ git = "https://github.com/pop-os/libcosmic"
 default-features = false
 features = ["winit", "wayland", "tokio", "multi-window", "autosize", "a11y"]
 
+# The toolkit's accessibility types, which libcosmic does not export. The
+# applet's own wrapper widgets name them to hand on the accessibility tree
+# of the button they wrap. The crate comes from the libcosmic repository,
+# at the same pinned commit.
+[dependencies.iced_accessibility]
+git = "https://github.com/pop-os/libcosmic"
+
 [dev-dependencies]
 # The tests run the applet's timed tasks on a paused clock, which reaches
 # each wait at once and still tells how long the wait was.

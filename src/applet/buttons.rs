@@ -205,6 +205,20 @@ mod space_presses {
             );
         }
 
+        // The button's accessibility node, with its name, goes on as it
+        // is; the toolkit's default would give an empty tree and hide the
+        // button from a screen reader.
+        fn a11y_nodes(
+            &self,
+            layout: Layout<'_>,
+            state: &Tree,
+            cursor: mouse::Cursor,
+        ) -> iced_accessibility::A11yTree {
+            self.content
+                .as_widget()
+                .a11y_nodes(layout, &state.children[0], cursor)
+        }
+
         fn update(
             &mut self,
             tree: &mut Tree,
