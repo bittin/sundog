@@ -1669,7 +1669,19 @@ impl Sundog {
             }
             Message::CopyDetails => return self.page_act(PageAct::CopyDetails),
             Message::Blink => {}
+            // Only the tooltip of the panel button sends these; the popup
+            // opens and closes its own surface. The tooltip's delay is a
+            // task that ends with the create of its surface. The applet
+            // runs that task itself, so that the create comes back here
+            // and meets the popup as it is then: a press during the delay
+            // opens the popup, and the create that follows is dropped.
             Message::Surface(action) => {
+                if !tooltip_action_passes(self.popup.opening().is_some(), &action) {
+                    return Task::none();
+                }
+                if let cosmic::surface::Action::Task(make) = action {
+                    return make().map(|action| cosmic::Action::App(Message::Surface(action)));
+                }
                 return surface_task(action);
             }
         }
@@ -2453,6 +2465,14 @@ impl Sundog {
     }
 }
 
+/// Whether an action of the panel button's tooltip goes on to libcosmic,
+/// with the popup open when `open` is set. While the popup is open only
+/// the close of the tooltip passes: the tooltip would cover the popup,
+/// since both are placed against the button.
+fn tooltip_action_passes(open: bool, action: &cosmic::surface::Action<Message>) -> bool {
+    !open || matches!(action, cosmic::surface::Action::DestroyPopup(_))
+}
+
 /// Hands a surface action to libcosmic, which opens or closes the surface.
 fn surface_task(action: cosmic::surface::Action<Message>) -> Task<Message> {
     cosmic::task::message(cosmic::Action::Surface(action))
@@ -2728,6 +2748,8 @@ mod source_tests;
 mod spacing_tests;
 #[cfg(test)]
 mod start_log_tests;
+#[cfg(test)]
+mod tooltip_tests;
 #[cfg(test)]
 mod wake_tests;
 #[cfg(test)]
