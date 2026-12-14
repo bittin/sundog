@@ -9,7 +9,7 @@
     <name>the Sundog authors</name>
   </developer>
   <description>
-    <p>Sundog is a weather applet for the COSMIC panel. It shows the current temperature and conditions for your place. Click it to see the next 24 hours, the days ahead and any active weather alerts.</p>
+    <p>Sundog is a weather applet for the COSMIC panel. It shows the current temperature and conditions for the place you choose. Click it to see the next 24 hours, the days ahead and any active weather alerts.</p>
     <p>For places in the United States and its territories, the forecast and alerts come from the US National Weather Service. For places elsewhere, the forecast comes from Open-Meteo, which you can also choose for a US place in the settings. Sundog is not made or endorsed by the National Weather Service or Open-Meteo.</p>
   </description>
   <launchable type="desktop-id">io.github.elalonde.sundog.desktop</launchable>

@@ -1,6 +1,6 @@
 # Sundog
 
-![The Sundog app icon, a small sun](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
+![The Sundog app icon: a yellow sun with a puppy's face and floppy brown ears, on a blue sky](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
 
 Sundog is a weather applet for the COSMIC panel. It shows the current
 temperature and conditions on the panel. Click it to open the forecast.
@@ -62,19 +62,19 @@ flatpak uninstall --user io.github.elalonde.sundog
 3. Pick Sundog from the list. A search for "weather" finds it too.
 
 Sundog starts with no place, so the panel shows `--°F` and a cloud with a
-question mark. Click it, press `Settings` and add your place as shown under
+question mark. Click it, press `Settings` and add a place as shown under
 [Settings](#settings).
 
 ## The panel icon
 
-The panel shows the temperature next to an icon of the current weather.
-The icons are Sundog's own, drawn in a light and a dark version, and both
-weather sources use them.
+The panel shows the temperature next to an icon for the current weather.
+The icons are Sundog's own, in a light and a dark version, and they are
+the same for both weather sources.
 
-The icon follows the time of day at your place: sunrise, day, sunset and
+The icon follows the time of day at the place: sunrise, day, sunset and
 night. On a clear or partly cloudy night it shows the moon in its current
-phase while the moon is up. Sundog works out the sun and the moon on your
-computer, from the place and the clock.
+phase while the moon is up. Sundog calculates sunrise, sunset and the moon
+on your computer, from the place and the clock.
 
 Hover over the icon for its tooltip:
 
@@ -96,7 +96,7 @@ Click anywhere on the panel button to open the popup.
 
 ## The popup
 
-The popup opens on the forecast, with the name of your place at the top.
+The popup opens on the forecast, with the place's name at the top.
 Two buttons at the bottom open `Settings` and `About Sundog`.
 
 The current conditions come first: the weather icon, the temperature and
@@ -106,7 +106,7 @@ the condition, and today's high and low. Tiles below them show
 `Measured at KAPA at 11:35 AM` for a weather station.
 
 The `Next 24 hours` card shows the icon, the temperature and the chance of
-precipitation for every hour. Scroll it sideways to see the later hours.
+precipitation for each hour. Scroll it sideways to see the later hours.
 Hover over an hour for a tooltip with its forecast in a few words.
 
 Click an hour to read its written forecast under the card: the
@@ -116,9 +116,9 @@ keyboard, move to the hour with Tab and press Enter. To close the
 forecast, click the hour again, press Escape or press `Back to now`.
 Click another hour to read that one instead.
 
-Under the hours, `5 days` lists the days from tomorrow with their icons,
-their highs and lows, and a bar that shows the range. Hover over a day's
-icon for its forecast in a few words.
+Under the hours, `5 days` shows the five days from tomorrow. Each day has
+an icon, its high and low, and a bar for its temperature range. Hover over
+a day's icon for its forecast in a few words.
 
 Click a day to see its hours in the card. The day's written forecast
 opens under the row of days, and the popup scrolls to it. If an hour's
@@ -153,9 +153,9 @@ alert makes it blink again.
 The panel icon's tooltip adds the first alert's title and how many more
 are active, such as `Winter Storm Warning and 2 more`.
 
-The setting `Alert mark on the panel` chooses how the mark shows:
-`Blink every 1 s` up to `Blink every 5 s`, `Steady (no blink)` or `Off`.
-The default is `Blink every 2 s`.
+On the settings page, under `Alerts`, `Alert mark on the panel` sets how
+the mark shows: `Blink every 1 s` up to `Blink every 5 s`,
+`Steady (no blink)` or `Off`. The default is `Blink every 2 s`.
 
 Open-Meteo has no alerts. A place in the United States that uses
 Open-Meteo still gets its alerts from the US National Weather Service
@@ -175,12 +175,13 @@ forecast and the alerts for places in the United States and its
 territories. Open-Meteo gives the forecast for any place in the world, with
 no alerts.
 
-Every place in `My places` has its own source. The list in its row offers
-`Default`, `US National Weather Service` and `Open-Meteo`. `Default` uses
-the National Weather Service for a place in the United States and
-Open-Meteo for a place anywhere else.
+Each place in `My places` has its own source. Choose it from the list in
+the place's row: `Default`, `US National Weather Service` or `Open-Meteo`.
+`Default` uses the National Weather Service for a place in the United
+States and Open-Meteo for a place anywhere else.
 
-`New places use` sets the source that a place starts with when you add it.
+`New places use`, in the `Add a place` card, sets the source of the places
+you add later.
 
 ## Settings
 
@@ -191,15 +192,16 @@ it. `Back` returns to the forecast.
 
 ### My places
 
-`My places` holds up to 10 places. Click a place to make it the current
-one, or click its bin to remove it.
+`My places` holds up to 10 places. The panel and the popup show one of
+them, the current place. Click a place to make it current, or click its
+bin to remove it.
 
 ### Add a place
 
-In the card `Add a place`, type a town in the search field, press `Search`
-and pick a result. Or type coordinates in the field
-`Latitude, longitude` and press `Add`. The new place joins My places and
-becomes the current place.
+In the `Add a place` card, type a town in the search field, press `Search`
+and pick a result. Or type coordinates in the `Latitude, longitude` field
+and press `Add`. The new place joins `My places` and becomes the current
+place.
 
 These examples work as typed:
 
@@ -220,18 +222,19 @@ letters S and W.
 
 A place that you add by coordinates shows them as its title, such as
 `39.74, -104.99`, with `Typed coordinates` under it. Once the first
-forecast arrives, the name of a nearby town becomes its title.
+forecast arrives, a nearby town's name becomes its title.
 
 ### Units and formats
 
 `Units and formats` has three items. They start at `System settings`,
-which follows COSMIC Settings until you choose a value.
+which follows COSMIC Settings until you choose a value. The entry shows
+the value it takes now, such as `System settings · °F, mph, in`.
 
-| Item | Choices | `System settings` takes |
+| Item | Choices | What `System settings` uses |
 | --- | --- | --- |
 | `Units` | `System settings`, `°F, mph, in`, `°C, km/h, cm` | °F when your region is the United States, °C elsewhere |
-| `Clock` | `System settings`, `12-hour (6:10 PM)`, `24-hour (18:10)` | the 24-hour time switch of the COSMIC clock |
-| `Decimal mark` | `System settings`, `0.6`, `0,6` | the number format of your region |
+| `Clock` | `System settings`, `12-hour (6:10 PM)`, `24-hour (18:10)` | the `24-hour time` switch of COSMIC's panel clock |
+| `Decimal mark` | `System settings`, `0.6`, `0,6` | your region's number format |
 
 Sundog uses the decimal mark in rain and snow amounts. If you change your
 region in COSMIC Settings, Sundog follows after your next login.
@@ -242,20 +245,20 @@ region in COSMIC Settings, Sundog follows after your next login.
 `10 min`, `15 min`, `30 min`, `1 h` or `2 h`. The default is 15 minutes.
 
 `Restore Defaults` puts every setting back to its default and empties
-My places. Sundog asks first, since this cannot be undone.
+`My places`. Sundog asks first, since this cannot be undone.
 
-Sundog keeps your settings in `~/.config/cosmic/io.github.elalonde.sundog/v1/`,
-and the page writes them for you.
+The settings page saves your settings in
+`~/.config/cosmic/io.github.elalonde.sundog/v1/`.
 
 ## Offline and old data
 
 Sundog saves the forecast and the alerts it receives. When it starts, it
-shows the saved data for your place at once, before it asks for anything
-new.
+shows the saved data for the current place at once, before it asks for
+anything new.
 
 When Sundog cannot reach the weather service, the popup says
-`Unable to reach the weather service since` and the time. The tooltip of
-the panel icon says what failed.
+`Unable to reach the weather service since` and the time. The panel
+icon's tooltip says what failed.
 
 When the data gets too old to trust, the panel adds its age after the
 temperature, such as `72°F · 3h`. The popup then says how old it is, such
@@ -268,18 +271,18 @@ current again within 15 minutes.
 
 ## About Sundog
 
-Press `About Sundog` in the popup to see the version of Sundog, how it was
-installed and its licence. `Data sources` lists the services for the
-forecast, the alerts and the place search, with the places that use them
-and when they last answered. `Links` opens the homepage, the source code,
-the page to report a problem and the third-party notices.
+Press `About Sundog` in the popup to see Sundog's version, how it was
+installed and its licence. `Data sources` lists the services behind the
+forecast, the alerts and the place search. For each service it names the
+places that use it and says when it last responded. `Links` has
+`Homepage`, `Source code`, `Report a problem` and `Third-party notices`.
 
 `Copy details` copies the facts on the page as text, ready to paste into a
 bug report.
 
 ## Theme and font
 
-The panel icon and the popup follow the light or dark theme of COSMIC.
+The panel icon and the popup follow COSMIC's light or dark theme.
 
 The text uses the font you chose in COSMIC Settings. Sundog ships no font
 of its own and sizes the panel and the popup to fit yours.
@@ -299,9 +302,9 @@ them, so its results can differ from the English examples under
 
 The translations are machine-assisted, and corrections are welcome. To add
 a language, add the file `i18n/<tag>/sundog.ftl`, where `<tag>` is a
-language tag such as `nl`, and translate the messages of
-`i18n/en/sundog.ftl`. The build picks up the new file with no change to
-the code.
+language tag such as `nl`, and translate the messages in
+`i18n/en/sundog.ftl`. The build picks up the new file without a code
+change.
 
 ## Build
 
@@ -329,62 +332,65 @@ of your own. The CI runs the same command.
 
 `make flatpak` builds the Flatpak bundle and needs `flatpak` and
 `flatpak-builder`. On its first run it downloads the runtimes from Flathub
-into a Flatpak installation of its own, apart from yours. The builder's
-files, the repository and the bundle go under `target/flatpak/`, and the
-bundle is `target/flatpak/sundog.flatpak`.
+into its own Flatpak installation and leaves yours alone. Everything it
+builds goes under `target/flatpak/`. The bundle is
+`target/flatpak/sundog.flatpak`.
 
 A release uses four more targets:
 
 - `make version-bump VERSION=X.Y.Z` sets the version in `Cargo.toml`,
-  `Cargo.lock` and `VERSION`. For a version with no label such as `-dev`,
+  `Cargo.lock` and `VERSION`. For a version with no suffix such as `-dev`,
   it also writes the release and its date into the metainfo file.
 - `make package` builds the bundle and copies it to
   `dist/sundog-<version>.flatpak`.
-- `make package-check` installs that copy and starts it in a headless sway.
-  `make flatpak` runs both of these targets.
+- `make package-check` installs that copy and starts it in a headless sway
+  session. `make flatpak` runs both of these targets.
 - `make source-archive` writes `dist/sundog-<version>-source.tar.gz`, which
   holds the source and every crate it builds from.
 
-Every release publishes the source archive `sundog-<version>-source.tar.gz`
+Each release publishes the source archive `sundog-<version>-source.tar.gz`
 next to the bundle. It needs no network: unpack it and run `make` in its
-top folder, or `CI=true make check` to test it.
+top folder to build and test it.
 
 ## Testing
 
 The tests in `make check` run on recorded responses from the weather
 services and never go online.
 
-`make sway-check` starts a headless sway session and runs Sundog in it,
-once for every case below. A run passes when the applet keeps running for
-at least 10 seconds and shows its window without a frame.
+`make sway-check` starts a headless sway session and runs Sundog in it
+once for each case below. It needs `sway`. A run passes when the applet
+stays up for at least 10 seconds and shows its window without a frame.
 
 - Sundog as it starts in the panel.
 - `SUNDOG_OPEN=popup`, `SUNDOG_OPEN=settings` and `SUNDOG_OPEN=about`. The
-  popup has to open on that page and reach the screen.
-- One run `lang-<tag>` for every shipped translation. It repeats the popup
-  run with `LC_ALL` set to that language, and fails when a text is cut.
-- Last, the edge run. It presses the panel button at the middle of every
-  edge, and the popup has to open with no resize border in the way.
+  popup must open on that page and be drawn.
+- One run `lang-<tag>` for each shipped translation. It repeats the popup
+  run with `LC_ALL` set to that language, and fails when a label is cut
+  off.
+- The edge run, last. It clicks the panel button at the middle of each of
+  its four edges, and the popup must open every time. A window with a
+  resize border would take those clicks as a resize.
 
-Then `tools/sway-check.sh --from-disk` starts Sundog with saved answers.
-With a saved Denver forecast, the panel has to show the saved temperature
-before any request. With a saved severe alert, the mark has to blink, and
-with the popup open the alert comes first and the mark is steady.
+Then `tools/sway-check.sh --from-disk` starts Sundog on saved responses.
+With a saved Denver forecast, the panel must show the saved temperature
+before any request. With a saved severe alert, the mark must blink. With
+the popup open, the alert must come first and the mark must be steady.
 
-Last, `tests/sway-check-test.sh` tests the check itself. The check has to
+Finally, `tests/sway-check-test.sh` tests the check itself. The check must
 fail for an applet that exits at start, shows no window, ignores
 `SUNDOG_OPEN` or breaks any other condition of the runs.
 
-Every run uses new, empty folders, so the check reads none of your settings
+Each run uses new, empty folders, so the check reads none of your settings
 and sends no request to the weather services.
 
-`SUNDOG_OPEN` is a test aid. Set it to `popup`, `settings` or `about`, and
-Sundog opens the popup on that page once its panel window shows. A headless
-sway has no pointer to click with. Any other value is ignored.
+`SUNDOG_OPEN` is a test aid, since a headless sway session has no pointer
+to click with. Set it to `popup`, `settings` or `about`, and Sundog opens
+the popup on that page once its panel window shows. Sundog ignores any
+other value.
 
-`make flatpak` makes the same runs through `flatpak run`, with the saved
-answers, and passes `SUNDOG_OPEN` as an `--env=` option. It skips the edge
-run, since the pointer helper it needs is not in the bundle.
+`make flatpak` repeats these runs through `flatpak run`, the ones on saved
+responses too, and passes `SUNDOG_OPEN` as an `--env=` option. It skips
+the edge run, since the pointer helper it needs is not in the bundle.
 
 `make lang-fit` checks that no shipped translation cuts off a label at the
 popup's narrowest width. A half-finished translation can fail it, so it is
@@ -419,10 +425,10 @@ The place search uses the
 from [GeoNames](https://www.geonames.org/) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Sundog shows these credits too. The settings page names the place search
-and GeoNames under the search field. For a place on Open-Meteo, the popup
-credits it under the current conditions. The About page names every data
-source.
+Sundog shows these credits too. The settings page credits the place
+search and GeoNames under the search field. The popup credits Open-Meteo
+under the current conditions of a place that uses it. The About page lists
+all the data sources.
 
 ## Licence
 
