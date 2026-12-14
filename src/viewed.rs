@@ -105,11 +105,12 @@ impl Viewed {
     /// not in the set at its turn goes last, and the set is then cut back
     /// to its bound by dropping the oldest. So an ID of `ids` that a new ID
     /// before it pushed out comes back, last; when `ids` holds no more IDs
-    /// than the bound, every one of them is in the set after the call, so
-    /// no alert the popup shows is left unread. Gives whether an ID was
-    /// added, which counts as a change even when more IDs than the bound
-    /// leave the set as it started; writing that same set again does no
-    /// harm.
+    /// than the bound, every ID that the call adds is in the set after it.
+    /// An ID that was already in the set keeps its place, so a new ID after
+    /// it in `ids` can still push it out, and its alert is then unread
+    /// again. Gives whether an ID was added, which counts as a change even
+    /// when more IDs than the bound leave the set as it started; writing
+    /// that same set again does no harm.
     pub fn add(&mut self, place: &str, ids: &[String]) -> bool {
         let mut changed = false;
         for id in ids {
