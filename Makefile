@@ -15,7 +15,7 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 .PHONY: check deps hook fmt clippy test licences lint-a catalog-report build sway-check flatpak \
-	version-bump package package-check source-archive check-de lang-fit
+	version-bump package package-check source-archive check-de lang-fit screenshots
 
 check: deps hook fmt clippy test licences lint-a catalog-report
 
@@ -102,6 +102,13 @@ sway-check: build
 	tools/sway-check.sh
 	tools/sway-check.sh --from-disk
 	tests/sway-check-test.sh
+
+# The two pictures of the README, docs/screenshots/settings.png and
+# docs/screenshots/alerts.png, made again in a headless sway session from
+# recorded answers. It needs the capture program grim. The pictures are
+# committed, so the target is not part of check.
+screenshots: build
+	tools/screenshots.sh
 
 # Set the version in Cargo.toml, Cargo.lock and VERSION at once, as in
 # `make version-bump VERSION=0.2.0`; the tool refuses a version of another form.

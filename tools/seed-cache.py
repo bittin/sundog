@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write recorded answers into a cache folder as the applet's own cache files.
 
-usage: seed-cache.py <cache folder> <provider> <place> <age seconds> <answer.json>...
+usage: seed-cache.py [--fresh <seconds>] <cache folder> <provider> <place> <age seconds> <answer.json>...
 
 Each answer is a recorded body with a `.meta` file beside it that gives its
 `kind`, `url`, `status` and `date`. The files are written in the form the
@@ -14,6 +14,11 @@ same amount: the newest answer then arrived `age seconds` ago. Each answer is
 written as already stale, so that the first round asks again for all of
 them; the forecast on the panel at start can then only come from these
 files.
+
+With --fresh, each answer instead stays fresh for that many seconds after
+it arrived, so that the applet uses it as it is and asks for nothing while
+it lasts. The screenshots need that: a request on a machine with no network
+would fail and put an error line into the picture.
 """
 
 import datetime
@@ -54,6 +59,14 @@ def shifted_body(body, shift):
 
 
 def main(args):
+    # Without --fresh an answer is fresh for one second only, so that it is
+    # stale by the time the applet reads it.
+    fresh_seconds = 1
+    if args[:1] == ["--fresh"]:
+        if len(args) < 2 or not args[1].isdigit() or int(args[1]) < 1:
+            sys.exit("--fresh needs a whole number of seconds above 0")
+        fresh_seconds = int(args[1])
+        args = args[2:]
     if len(args) < 5:
         sys.exit(__doc__.strip().split("\n\n")[1])
     folder, provider, place, age = args[0], args[1], args[2], int(args[3])
@@ -80,7 +93,7 @@ def main(args):
             "url": meta["url"],
             "status": int(meta["status"]),
             "fetched_at": utc_text(fetched),
-            "fresh_until": utc_text(fetched + datetime.timedelta(seconds=1)),
+            "fresh_until": utc_text(fetched + datetime.timedelta(seconds=fresh_seconds)),
             "body": shifted_body(body, shift),
         }
         path = os.path.join(folder, f"{provider}-{meta['kind']}.json")
