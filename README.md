@@ -5,6 +5,8 @@
 Sundog is a weather applet for the COSMIC panel. It shows the current
 temperature and conditions on the panel. Click it to open the forecast.
 
+![The Sundog popup for Denver, Colorado: 36°F and clear with tiles for the current conditions, then the next 24 hours, the next 5 days, and the Settings and About Sundog buttons](docs/screenshots/popup.png)
+
 - The weather icon on the panel follows the time of day, with the moon in
   its phase on a clear night. Its tooltip gives a short forecast and the
   age of the data.
