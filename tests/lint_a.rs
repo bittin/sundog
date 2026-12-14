@@ -167,6 +167,31 @@ fn a_comment_with_a_unit_id_fails() {
     assert!(text.contains("src/main.rs:1"), "{text}");
 }
 
+// A file with a NUL byte, such as a picture, is no text: a unit ID among its
+// bytes passes, while the same bytes without the NUL fail, naming the file.
+// A private term in the path of such a file still fails.
+#[test]
+fn a_file_with_a_nul_byte_is_checked_by_its_path_only() {
+    let tree = Tree::new("binary");
+    let unit = format!("p{}i{}", 1, 1);
+    tree.write("docs/picture.png", &format!("\u{89}PNG\0 {unit} \n"));
+    let output = tree.lint();
+    assert!(output.status.success(), "{}", report(&output));
+
+    tree.write("docs/picture.png", &format!("PNG {unit} \n"));
+    let output = tree.lint();
+    assert!(!output.status.success());
+    let text = report(&output);
+    assert!(text.contains("docs/picture.png:1"), "{text}");
+
+    fs::remove_file(tree.root.join("docs/picture.png")).unwrap();
+    tree.write(&format!("docs/{TERM}.png"), "\u{89}PNG\0\n");
+    let output = tree.lint();
+    assert!(!output.status.success());
+    let text = report(&output);
+    assert!(text.contains("private term in the path"), "{text}");
+}
+
 // A README line that names the folder of the translated catalogs passes,
 // although the folder's name has the shape of a unit ID; a unit of the
 // process named on the next line still fails, naming that line.

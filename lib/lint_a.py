@@ -792,10 +792,17 @@ def lint_tree(root, term_pattern, patterns=None):
     names = listed_files(root)
     for name in names:
         path = pathlib.Path(name)
-        text = (pathlib.Path(root) / path).read_text(encoding="utf-8", errors="replace")
+        data = (pathlib.Path(root) / path).read_bytes()
         if term_pattern:
             for match in term_pattern.finditer(name):
                 problems.append(f"{name}: private term in the path: {match.group()}")
+        # A file with a NUL byte, such as a picture, is no text: its bytes
+        # would match the patterns by chance, differently each time it is
+        # made, so only its path is checked.
+        if b"\0" in data:
+            continue
+        text = data.decode("utf-8", errors="replace")
+        if term_pattern:
             for number, line in enumerate(text.splitlines(), 1):
                 for match in term_pattern.finditer(line):
                     problems.append(f"{name}:{number}: private term: {match.group()}")
