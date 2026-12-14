@@ -129,8 +129,9 @@ struct Opening {
     /// The pressed day of the row of days.
     pressed_day: PressedDay,
     /// The start of the selected hour of the hours strip, whose text opens
-    /// under the hours card. It changes only with the pressed day, in
-    /// `step_day`.
+    /// under the hours card. It changes only together with the pressed
+    /// day, through `Selection::step`: in `step_day`, and in `computed`
+    /// when a new page no longer has the hour.
     hour: Option<Time>,
     /// Where the body of the forecast page stands, as its scrollable last
     /// reported it. The page is built anew when it comes back from another
