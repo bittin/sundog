@@ -299,9 +299,10 @@ libxkbcommon-dev appstream`.
 
 A first build compiles libcosmic and takes about ten minutes. `make flatpak`
 also needs `flatpak` and `flatpak-builder`; it downloads the runtimes from
-Flathub the first time and keeps them, with the builder's files, under
-`~/.cache/jig/sundog/`, apart from your own Flatpak installation. The bundle
-is `target/flatpak/sundog.flatpak`.
+Flathub the first time and keeps them under `~/.cache/jig/sundog/`, apart
+from your own Flatpak installation. The builder's files, the repo and the
+bundle are under `target/flatpak/`; the bundle is
+`target/flatpak/sundog.flatpak`.
 
 The last stage of `make check` also looks for a terms file that only the
 project's own setup has, and stops without it. In a clone of your own, run
