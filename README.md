@@ -1,400 +1,414 @@
 # Sundog
 
-![The app icon of Sundog, a sun pup](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
+![The Sundog app icon, a small sun](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
 
-Sundog is a weather applet for the COSMIC panel, listed under that name in
-COSMIC Settings, with the sun pup above as its app icon. It shows the
-current temperature and an icon for the current weather of one place, and a
-tooltip with a brief forecast and the age of the data. A click on it opens a
-popup with the active weather alerts, the current conditions, the next 24
-hours and the days ahead, a settings page and an About page.
+Sundog is a weather applet for the COSMIC panel. It shows the temperature
+and the weather at your place, and a click opens a popup with the forecast.
 
-For a place in the United States, the forecast and the alerts come from the
-US National Weather Service (api.weather.gov); for a place elsewhere, the
-forecast comes from Open-Meteo (open-meteo.com), which has no alerts. Each
-place can also be set to either source in the settings page. Sundog is not
-made or endorsed by the National Weather Service or by Open-Meteo.
+- The panel icon shows the temperature and a weather icon that follows the
+  time of day. Its tooltip gives a short forecast and the age of the data.
+- The popup shows the current conditions, the next 24 hours and the next 5
+  days. Click an hour or a day to read its forecast in words.
+- Weather alerts for places in the United States appear as cards in the
+  popup and as a `!` on the panel icon.
+- Sundog has two weather sources: the US National Weather Service for the
+  United States, and Open-Meteo for anywhere in the world.
+- On the settings page you find places by name or add them by coordinates,
+  and you choose the units, the clock and the decimal mark.
+- When you are offline, Sundog shows the forecast it saved last and tells
+  you how old it is.
+- The About page shows the version and the state of the data sources, and
+  copies the details for a bug report.
+- Sundog follows the light or dark theme of COSMIC and the font you chose.
+- Its texts are in seven languages.
+
+Sundog is not made or endorsed by the US National Weather Service or by
+Open-Meteo.
 
 ## Install
 
-Each release publishes the Flatpak bundle `sundog-<version>.flatpak` on the
-release page
-[`https://github.com/elalonde/sundog/releases`](https://github.com/elalonde/sundog/releases).
-Download it and install it for your account with
-`flatpak install --user sundog-<version>.flatpak`; Flatpak fetches the
-runtime it needs from Flathub.
+Download `sundog-<version>.flatpak` from the
+[release page](https://github.com/elalonde/sundog/releases) and install it
+for your account:
 
-A bundle that you build yourself with `make flatpak` installs the same way,
-for your account; Flatpak fetches the runtime it needs from Flathub:
+```
+flatpak install --user sundog-<version>.flatpak
+```
 
-    flatpak install --user target/flatpak/sundog.flatpak
+Flatpak fetches the runtime that Sundog needs from Flathub.
 
-To remove it:
+A bundle that you build yourself with `make flatpak` installs the same way:
 
-    flatpak uninstall --user io.github.elalonde.sundog
+```
+flatpak install --user target/flatpak/sundog.flatpak
+```
 
-## Add the applet to the panel
+To remove Sundog:
 
-Open COSMIC Settings, go to Desktop, then Panel, then Configure panel
-applets, choose Add applet, and pick Sundog; a search for "weather" finds it
-too. The applet shows `--°F` until a place is set and the first forecast is
-read.
+```
+flatpak uninstall --user io.github.elalonde.sundog
+```
+
+## Add Sundog to the panel
+
+1. Open COSMIC Settings and go to Desktop, then Panel.
+2. Choose Configure panel applets, then Add applet.
+3. Pick Sundog from the list. A search for "weather" finds it too.
+
+Sundog starts with no place, so the panel shows `--°F` and a cloud with a
+question mark. Click it, press `Settings` and add your place as shown under
+[Settings](#settings).
 
 ## The panel icon
 
-The icons on the panel and in the popup are Sundog's own, one for each kind
-of weather that the National Weather Service reports, graupel among them, in
-a light and a dark version for the panel's theme. Weather of two kinds, such
-as snow and sleet, shows both. The weather that Open-Meteo reports takes the
-same icons.
+The panel shows the temperature next to an icon of the current weather.
+The icons are Sundog's own, drawn in a light and a dark version, and both
+weather sources use them.
 
-The icon of the current conditions follows the time of day at the place:
-sunrise, day, sunset and night. At night a clear or partly cloudy sky shows
-the moon in its phase while the moon is above the horizon, with stars on a
-clear night and clouds over part of the moon on a partly cloudy one; no icon
-shows the moon by day. The applet computes the times of sunrise and sunset,
-the phase of the moon and whether the moon is up on the device, from the
-place's coordinates and the clock, and asks no service for them. The tooltip
-names what the icon shows, with the temperature and the next period of the
-forecast.
+The icon follows the time of day at your place: sunrise, day, sunset and
+night. On a clear or partly cloudy night it shows the moon in its current
+phase while the moon is up. Sundog works out the sun and the moon on your
+computer, from the place and the clock.
 
-The tooltip also names a town near the place and gives the age of the data,
-such as `Updated 5 min ago`. Before the first forecast the applet shows
-`--°F` (or `--°C`). When the updates fail and the data it still has is too
-old, the panel shows its age after the temperature, such as `72°F · 3h`, and
-the tooltip says what failed.
+Hold the pointer over the icon to see its tooltip. It names a town near
+your place and gives the weather, the temperature and the next period of
+the forecast. The last line says how old the data is, such as
+`Updated 5 min ago`.
 
-A click anywhere on the applet in the panel, up to its edges, opens the
-popup.
+Before the first forecast arrives, the panel shows `--°F` (or `--°C`) and
+the tooltip says `Waiting for the forecast`. With no place set, the tooltip
+says `No place set`.
 
-While an alert is active, the icon carries a "!" in its corner in the colour
-of the alert's level, and by default blinks every 2 s between the plain icon
-and the marked one until the popup is opened. The setting "Alert mark on the
-panel", on the settings page, chooses a blink every 1 to 5 s
-(`Blink every 2 s` is the default), `Steady (no blink)` or `Off`; the section
-"Alerts" below tells more.
+Click anywhere on the panel button to open the popup.
 
 ## The popup
 
-The popup opens on its forecast page. The header shows the place and a menu
-with `Settings` and `About Sundog`. When the updates fail, the header says
-`Unable to reach the weather service since <time>`.
+The popup opens on the forecast, with the name of your place at the top.
+Two buttons at the bottom open `Settings` and `About Sundog`.
 
-Under the header are the current conditions: the icon, the temperature and
-the condition, today's high and low, and tiles with feels like, wind with
-gusts, humidity, precipitation, snow and the time of the update. A line
-under them says where the values come from: measured at a station, the
-forecast for the hour, or the forecast model of Open-Meteo.
+The current conditions come first: the weather icon, the temperature and
+the condition, and today's high and low. Tiles below them show
+`Feels like`, `Wind` with gusts, `Humidity`, `Precipitation`, `Snow` and
+`Updated`. A line under the tiles says where the values come from, such as
+`Measured at KAPA at 11:35 AM` for a weather station.
 
-The hours card shows the next 24 hours, each hour with its icon, its
-temperature and its chance of precipitation; the strip scrolls sideways.
-With the pointer over an hour, a tooltip gives its forecast in a few words.
-A click on an hour, or Enter on an hour that you reach with the Tab key,
-opens a written forecast of that hour under the hours card: the conditions,
-the temperature and what it feels like, the wind and its gusts, the chance
-and amount of rain or snow, the humidity and the dew point. A second click
-on the same hour, `Escape`, `Back to now` or a press on a day closes it, and
-a click on another hour moves it there.
+The `Next 24 hours` card shows the icon, the temperature and the chance of
+precipitation for every hour. Scroll it sideways to see the later hours.
+Hover over an hour for a tooltip with its forecast in a few words.
 
-Below the hours are the next 5 days, from tomorrow: each day's icon, its
-high and low, and a bar of its range. With the pointer over a day's icon, a
-tooltip gives its forecast in a few words, as over an hour. A press on a day
-shows that day's hours in the hours card and opens the day's forecast text
-under the row of days, scrolled into view. `Back to now` returns the hours
-card to the next 24 hours and closes a pressed day and the text of an hour.
+Click an hour to read its forecast in words under the card. It gives the
+conditions, the temperature and feels like, wind and gusts, the chance and
+amount of rain or snow, humidity and dew point. From the keyboard, reach the hour with Tab
+and press Enter. Click the hour again, press Escape or press `Back to now`
+to close the text. A click on another hour moves the text there.
+
+Under the hours, `5 days` lists the days from tomorrow with their icons,
+their highs and lows, and a bar that shows the range. Hover over a day's
+icon for its forecast in a few words.
+
+Click a day to see its hours in the card. The day's forecast text opens
+under the row of days, and the popup scrolls to it. A click on a day also
+closes the text of an hour. `Back to now` brings back the next 24 hours and
+closes both texts.
 
 ## Alerts
 
-The applet shows the active weather alerts of the National Weather Service
-for the place: warnings, watches, advisories and statements. They are
-checked at each refresh, together with the forecast.
+![The Sundog popup for Denver with a Winter Storm Warning card above the current conditions, and a red alert mark on the panel icon](docs/screenshots/alerts.png)
 
-While an alert is active, the icon on the panel blinks every 2 s by default
-between the weather icon and the same icon with a "!" in its corner. The
-"!" is red for an extreme or severe alert, amber for a moderate one and
-grey for a minor alert or one of unknown severity, after the most serious
-alert that is active. The setting "Alert mark on the panel" chooses how the
-mark shows: a blink every 1 to 5 s, steady (no blink), or off. The tooltip
-names the first alert and how many more there are.
+For a place in the United States, Sundog shows the active alerts of the US
+National Weather Service: warnings, watches, advisories and statements. It
+checks them at every refresh, together with the forecast.
 
-The popup shows each active alert as a card at the top, above the
-forecast: its title, its level, one line that says what it is, and when it
-ends. The level is a chip such as `Severity: Severe`. A press on the card
-opens the complete NWS statement in place, in the card: the headline, what
-NWS says, what to do, the times, the area and the office that issued it.
-The popup shows two cards; when more alerts are active, a line under them
-says how many more alerts there are, such as `and 2 more alerts`, and a
-press on it shows their cards too. The cards show on the forecast page only:
-the settings page and the About page show none, and Back returns to the
-cards as they were left, with the same statements open.
+Every alert is a card at the top of the forecast page. The card shows the
+title, a chip such as `Severity: Severe`, one line on what the alert is
+about, and its times. Press `Show the full NWS statement` to read the whole
+statement inside the card. The popup shows two cards, and a line such as
+`and 2 more alerts` opens the rest.
 
-The blink stops for every active alert when the popup is opened; the "!"
-stays while the alert is active. When NWS updates an alert, the update is a
-new alert; it, and any new alert that arrives while the popup is closed,
-blinks again until the popup is opened. The applet keeps the alerts that
-were seen across a restart.
+When the alerts could not be refreshed, a line that starts with
+`Alerts could not be updated` says why. Sundog keeps showing the alerts it
+has until they end.
 
-An alert is shown until its end, also when no new answer arrives, for
-example when the network is down: the applet keeps the last alerts it
-received, and drops each one once its end has passed. An alert that the
-service sends with no end is shown until its message expires, and one
-with neither for a day after it was received. When the alerts could
-not be updated, the popup says so under the alerts it still shows.
+While an alert is active, the panel icon carries a `!` in the colour of the
+most serious alert. It is red for an extreme or severe alert, amber for a
+moderate one, and grey for a minor or unknown one. The mark blinks until
+you open the popup, then stays while the alert lasts. A new or updated
+alert makes it blink again.
 
-A place whose source has no alerts, such as a place outside the United
-States on Open-Meteo, shows a crossed-out bell in the popup's header. Its
-tooltip, which a press on the bell also opens, says that alerts are not
-supported by that source, and what to do instead: follow your national
-weather service, or, for a place in the United States, turn on the alerts
-of US NWS in the settings. The last line of the panel's tooltip says the
-same, and the panel shows no mark for that place.
+The tooltip of the panel icon adds the title of the first alert and the
+number of the others, such as `Winter Storm Warning and 2 more`.
+
+The setting `Alert mark on the panel` chooses how the mark shows:
+`Blink every 1 s` up to `Blink every 5 s`, `Steady (no blink)` or `Off`.
+The default is `Blink every 2 s`.
+
+Open-Meteo has no alerts. A place that uses it shows a crossed-out bell at
+the top of the popup, and its tooltip says
+`Alerts are not supported by Open-Meteo` and what to do instead. The last
+line of the panel's tooltip says the same, and the panel shows no mark.
+
+A place in the United States can use Open-Meteo for its forecast and still
+get the alerts of the US National Weather Service. The switch
+`Show US NWS alerts with other weather sources` does this, and it is on by
+default.
 
 ## Weather sources
 
 Sundog has two weather sources. The US National Weather Service gives the
-forecast and the alerts, for a place in the United States. Open-Meteo gives
-the forecast only, for every place in the world; it has no alerts.
+forecast and the alerts for places in the United States and its
+territories. Open-Meteo gives the forecast for any place in the world, with
+no alerts.
 
-Each place has its own source, chosen in `My places` on the settings page.
-`Default` gives a place in the United States the forecast of the National
-Weather Service, and a place elsewhere the forecast of Open-Meteo; `US NWS`
-and `Open-Meteo` keep the place on that source. A place in the United
-States whose source is Open-Meteo still gets the alerts of US NWS while the
-switch `Show US NWS alerts with other weather sources` is on, as it is by
-default.
+Every place in `My places` has its own source. The list in its row offers
+`Default`, `US National Weather Service` and `Open-Meteo`. `Default` uses
+the National Weather Service for a place in the United States and
+Open-Meteo for a place anywhere else.
+
+`New places use` sets the source that a place starts with when you add it.
 
 ## Settings
 
-The place, the unit and the refresh interval are set in the settings page of
-the popup: click the applet in the panel, then press `Settings`. Each change
-applies at once, with no button to save and no restart.
+![The Sundog settings page with the empty My places list, the Add a place card with its search and coordinates fields, and the Units and formats items](docs/screenshots/settings.png)
 
-- `My places`: the list of your places, up to 10, with the current place
-  marked. Press a place to make it the current one, or its bin to remove it.
-  Each place has its own weather source, chosen in the drop-down of its row:
-  `Default`, `US NWS` or `Open-Meteo`. `New places use` sets the source that
-  a newly added place starts at.
-- `Add a place`: type a place name and press `Search`, then pick one of the
-  results; or type the coordinates as latitude and longitude, such as
-  `39.74, -104.99` or `39.74°N 104.99°W`, and press `Add`. Either way the
-  place joins My places and becomes the current place.
-- `Units and formats`: the units, the clock and the decimal mark of snow
-  amounts, each `System settings` or a fixed choice: `°F, mph, in` or
-  `°C, km/h, cm`; 12-hour or 24-hour; `0.6` or `0,6`. Each follows COSMIC
-  Settings until you choose a value, and the entry `System settings` names
-  what the desktop gives now.
-- `Refresh`: how often the forecast is read again, in `Refresh every`.
-- `Alerts`: whether a US place whose source is Open-Meteo still gets the
-  alerts of US NWS, in `Show US NWS alerts with other weather sources`, and
-  how the panel marks an active alert, in `Alert mark on the panel`:
-  a blink every 1 to 5 s, `Steady (no blink)` or `Off`.
-- `Restore Defaults`: after a question that asks you to confirm, every
-  setting and the saved places go back to their defaults. This cannot be
-  undone.
+Open the popup and press `Settings`. A change applies as soon as you make
+it. `Back` returns to the forecast.
 
-Without the page, for example on a machine set up by a script, the same
-settings are files in `~/.config/cosmic/io.github.elalonde.sundog/v1/`, one
-value per file, in the RON form that COSMIC uses. The page writes these files
-too, and the applet reads a changed file at once, with no restart. For Denver,
-in degrees Celsius:
+### My places
 
-    dir=~/.config/cosmic/io.github.elalonde.sundog/v1
-    mkdir -p "$dir"
-    printf 'Some(39.74)' > "$dir/latitude"
-    printf 'Some(-104.99)' > "$dir/longitude"
-    printf 'Celsius' > "$dir/unit"
+`My places` holds up to 10 places. Click a place to make it the current
+one, or click its bin to remove it.
 
-| File | Value | Default |
+### Add a place
+
+In the card `Add a place`, type a town in the search field, press `Search`
+and pick a result. Or type coordinates in the field
+`Latitude, longitude` and press `Add`. The new place joins My places and
+becomes the current place.
+
+These examples work as typed:
+
+| Field | Form | Type this | You get |
+| --- | --- | --- | --- |
+| Search | a town name | `Denver` | first result `Denver, Colorado, United States` |
+| Search | a US town with its state | `Leadville, CO` | first result `Leadville, Colorado, United States` |
+| Search | a town outside the US | `Paris` | first result `Paris, Île-de-France Region, France` |
+| Search | a name with accents | `Zürich` | first result `Zurich, Canton of Zurich, Switzerland` |
+| Coordinates | decimals with a comma | `39.74, -104.99` | the place `39.74, -104.99` |
+| Coordinates | decimals with a space | `39.74 -104.99` | the place `39.74, -104.99` |
+| Coordinates | degree signs | `48.26°, -113.91°` | the place `48.26, -113.91` |
+| Coordinates | hemisphere letters | `48.26°N 113.91°W` | the place `48.26, -113.91` |
+| Coordinates | south and east | `33.87S 151.21E` | the place `-33.87, 151.21` |
+
+Type the latitude first. South and west are negative numbers, or the
+letters S and W.
+
+A place that you add by coordinates shows them as its title, such as
+`39.74, -104.99`, with `Typed coordinates` under it. Once the first
+forecast arrives, the name of a nearby town becomes its title.
+
+### Units and formats
+
+`Units and formats` has three items. They start at `System settings`,
+which follows COSMIC Settings until you choose a value.
+
+| Item | Choices | `System settings` takes |
 | --- | --- | --- |
-| `latitude` | `Some(<degrees>)`, from -90 to 90, north positive: the current place | none |
-| `longitude` | `Some(<degrees>)`, from -180 to 180, east positive: the current place | none |
-| `place_name` | `Some("<name>")` or `None`: the name shown for the current place | none |
-| `places` | the list of My places, such as `[(name: Some("Denver, CO"), latitude: 39.74, longitude: -104.99)]` | `[]` |
-| `unit` | `System`, `Celsius` or `Fahrenheit` | `System` |
-| `clock` | `System`, `TwelveHour` or `TwentyFourHour` | `System` |
-| `decimal_mark` | `System`, `Point` or `Comma` | `System` |
-| `refresh_minutes` | minutes between two updates, such as `15` | `15` |
-| `alert_mark` | `Blink(1)` to `Blink(5)`, a blink every 1 to 5 s, `Steady` or `Off`: how the panel marks an active alert | `Blink(2)` |
-| `new_place_source` | `None` for `Default`, `Some("nws")` or `Some("open-meteo")`: the source a new place starts at | `None` |
-| `alerts_with_other_sources` | `true` or `false`: whether a US place whose source is Open-Meteo gets the alerts of US NWS | `true` |
+| `Units` | `System settings`, `°F, mph, in`, `°C, km/h, cm` | °F when your region is the United States, °C elsewhere |
+| `Clock` | `System settings`, `12-hour (6:10 PM)`, `24-hour (18:10)` | the 24-hour time switch of the COSMIC clock |
+| `Decimal mark` | `System settings`, `0.6`, `0,6` | the number format of your region |
 
-The place is set only when both coordinates are there and in range; with no
-place, the applet makes no request. A file that is missing or does not read
-gives that setting its default. The search writes the name of the place it
-found to `place_name`; typed coordinates write `None`, and the popup then
-names the place by the nearest town that the forecast gives. `place_name` is
-not read when no place is set.
+The decimal mark is used for snow amounts. A new region in COSMIC Settings
+applies after your next login.
 
-`places` holds My places, each with an optional name and its coordinates;
-the current place stays in `latitude`, `longitude` and `place_name`. When the
-current place is not in the list, as in a setup without `places`, the page
-shows it as the first row.
+### Refresh and defaults
 
-An entry of `places` can also have the fields `source` and `area`, such as
-`(name: Some("London"), latitude: 51.51, longitude: -0.13, source:
-Some("open-meteo"), area: Outside)`. `source` is the place's weather source:
-`None`, or no field, for `Default`, `Some("nws")` for US NWS and
-`Some("open-meteo")` for Open-Meteo. `area` is `Unknown`, `Inside` or
-`Outside`: whether the place is inside the area of US NWS, as the applet
-last learned it; leave it out, and the applet asks. `Default` gives a place
-inside that area, in the United States, the forecast of US NWS, and a place
-outside it the forecast of Open-Meteo; while the area is not known, the
-applet first asks US NWS whether the place is inside it. Open-Meteo has no
-alerts, so a place outside the United States has none. A place in the United
-States whose source is Open-Meteo gets the alerts of US NWS while
-`alerts_with_other_sources` is `true`.
+`Refresh every` sets how often Sundog asks for a new forecast: `5 min`,
+`10 min`, `15 min`, `30 min`, `1 h` or `2 h`. The default is 15 minutes.
 
-`System` follows the desktop, as set in COSMIC Settings: the unit takes the
-measurement locale of the session from Region & Language (°F for the
-territory `US` or a locale with none, else °C), the clock takes the switch
-"24-hour time" of COSMIC's panel clock at once, and the decimal mark takes
-the numeric locale of the session. A new locale applies after the next
-login.
+`Restore Defaults` puts every setting back to its default and empties
+My places. Sundog asks first, since this cannot be undone.
 
-## The About page
+Sundog keeps your settings in `~/.config/cosmic/io.github.elalonde.sundog/v1/`,
+and the page writes them for you.
 
-`About Sundog` in the popup's menu opens the About page. It shows the
-version of Sundog, how it was packaged (Flatpak, a Debian package, or built
-from source), its licence, the `Data sources` with the state of each (which
-places use it and when it last answered), and links to the homepage, the
-source code, the page to report a problem and the third-party notices.
-`Copy details` copies the facts of the page as text, ready to paste into a
+## Offline and old data
+
+Sundog saves the forecast and the alerts it receives. When it starts, it
+shows the saved data for your place at once, before it asks for anything
+new.
+
+When Sundog cannot reach the weather service, the popup says
+`Unable to reach the weather service since` and the time. The tooltip of
+the panel icon says what failed.
+
+When the data gets too old to trust, the panel adds its age after the
+temperature, such as `72°F · 3h`. The popup then says `Out of date` with
+the time of the last update.
+
+Sundog refreshes at the interval of `Refresh every`, and at once when your
+computer wakes from a suspend. When an update fails, it keeps trying and
+waits longer after every failure. The panel is current again within 15
+minutes of the network coming back.
+
+## About Sundog
+
+Press `About Sundog` in the popup to see the version of Sundog, how it was
+installed and its licence. `Data sources` lists the services for the
+forecast, the alerts and the place search, with the places that use them
+and when they last answered. `Links` opens the homepage, the source code,
+the page to report a problem and the third-party notices.
+
+`Copy details` copies the facts on the page as text, ready to paste into a
 bug report.
 
 ## Theme and font
 
-The panel icon and the popup follow the light or dark theme of COSMIC: the
-icons come in a light and a dark version, and the popup takes the colours
-of the theme.
+The panel icon and the popup follow the light or dark theme of COSMIC.
 
-The text is drawn in the font chosen in COSMIC Settings. Sundog brings no
-font of its own, and sizes the panel and the popup to fit that font.
+The text uses the font you chose in COSMIC Settings. Sundog ships no font
+of its own and sizes the panel and the popup to fit yours.
 
 ## Languages
 
 Sundog's texts are in English, German, Spanish, French, Italian, Brazilian
-Portuguese and Swedish. The applet chooses the language once, at start, from
-the language of the session, as Region & Language in COSMIC Settings sets
-it; a language that Sundog does not have gives English, and a text that a
-translation lacks shows in English. A change of the session's language
-applies at the next start of the applet. The translations other than
-English are machine-assisted; corrections are welcome.
+Portuguese (`pt-BR`) and Swedish. Sundog takes the language of your session
+when it starts, and falls back to English for a language it does not have.
+A change of language applies the next time Sundog starts.
 
-A new language is one catalog file, `i18n/<tag>/sundog.ftl`, where `<tag>`
-is the language tag, such as `nl` or `pt-PT`, and needs no change of code:
-the build takes in every catalog of the `i18n` folder. Start from the
-English catalog, `i18n/en/sundog.ftl`, and translate its messages.
+The units follow `Units and formats`, not the language. Texts from the
+weather services, such as alert statements, show as the service sent them.
+The place search gives names in Sundog's language when it has them, so its
+results can differ from the English examples under [Settings](#settings).
+
+The translations are machine-assisted, and corrections are welcome. To add
+a language, add the file `i18n/<tag>/sundog.ftl`, where `<tag>` is a
+language tag such as `nl`, and translate the messages of
+`i18n/en/sundog.ftl`. The build picks up the new file with no change to
+the code.
 
 ## Build
 
-The build needs Rust (the version in `rust-toolchain.toml`, which rustup
-installs on its own), git, python3, pkg-config, the development files of
-xkbcommon, and `appstreamcli`, with which the tests check the AppStream
-file of the app. On Debian: `apt install git python3 pkg-config
-libxkbcommon-dev appstream`.
+You need Rust, git, python3, pkg-config, the development files of
+xkbcommon, and AppStream. Rustup installs the Rust version named in
+`rust-toolchain.toml`. On Debian:
 
-    make check        # format, lints, tests, licence check
-    make sway-check   # start the applet in a headless sway and check it stays up
-    make flatpak      # build the Flatpak bundle and start it in a headless sway
+```
+apt install git python3 pkg-config libxkbcommon-dev appstream
+```
 
-A first build compiles libcosmic and takes about ten minutes. `make flatpak`
-also needs `flatpak` and `flatpak-builder`; it downloads the runtimes from
-Flathub the first time and keeps them under `~/.cache/jig/sundog/`, apart
-from your own Flatpak installation. The builder's files, the repo and the
-bundle are under `target/flatpak/`; the bundle is
-`target/flatpak/sundog.flatpak`.
+Then build and test:
 
-The last stage of `make check` also looks for a terms file that only the
-project's own setup has, and stops without it. In a clone of your own, run
-`CI=true make check`, as the CI workflow does: that stage then checks
-everything but those terms.
+```
+make check
+```
 
-A release uses four more targets. `make version-bump VERSION=X.Y.Z` sets the
-version in `Cargo.toml`, `Cargo.lock` and `VERSION`, and for a version with no
-label such as `-dev` also writes the version and the day's date into the
-`releases` element of the metainfo file. `make package` builds the
-bundle and copies it to `dist/sundog-<version>.flatpak`, and `make
-package-check` installs that copy and starts it in a headless sway; `make
-flatpak` runs both. `make source-archive` writes
-`dist/sundog-<version>-source.tar.gz`, which holds the source and every crate
-it is built from, so that it builds with no network: unpack it and run `make`
-in its top folder.
+`make check` checks the format, runs Clippy and the tests, and checks the
+licences. The first build compiles libcosmic and takes about ten minutes.
+The last stage looks for a terms file that only the project's own setup
+has. In a clone of your own, run `CI=true make check` instead, as the CI
+does.
 
-Each release publishes that source archive, `sundog-<version>-source.tar.gz`,
-beside the bundle on the release page. Unpacked, it builds and runs
-`CI=true make check` with no network.
+`make flatpak` builds the Flatpak bundle and needs `flatpak` and
+`flatpak-builder`. On its first run it downloads the runtimes from Flathub
+into a Flatpak installation of its own, apart from yours. The builder's
+files, the repository and the bundle go under `target/flatpak/`, and the
+bundle is `target/flatpak/sundog.flatpak`.
+
+A release uses four more targets:
+
+- `make version-bump VERSION=X.Y.Z` sets the version in `Cargo.toml`,
+  `Cargo.lock` and `VERSION`. For a version with no label such as `-dev`,
+  it also writes the release and its date into the metainfo file.
+- `make package` builds the bundle and copies it to
+  `dist/sundog-<version>.flatpak`.
+- `make package-check` installs that copy and starts it in a headless sway.
+  `make flatpak` runs both of these targets.
+- `make source-archive` writes `dist/sundog-<version>-source.tar.gz`, which
+  holds the source and every crate it builds from.
+
+Every release publishes the source archive `sundog-<version>-source.tar.gz`
+next to the bundle. It needs no network: unpack it and run `make` in its
+top folder, or `CI=true make check` to test it.
 
 ## Testing
 
-`make sway-check` starts a headless sway and runs the applet in it five
-times, for at least 10 s each: as it starts in the panel, with
-`SUNDOG_OPEN=popup`, with `SUNDOG_OPEN=settings`, with `SUNDOG_OPEN=about`,
-and last the edge run.
-Every run has to keep the applet running and show its window without a
-frame; after the first 10 s the check looks again every 0.2 s, for up to 30 s
-more, so that a slow machine does not fail an applet that works. The runs
-with `SUNDOG_OPEN` also have to log that the popup reached the screen,
-on the forecast page, the settings page and the About page. The edge run
-gives the headless seat a pointer and presses the panel button at the middle
-of its top, left, right and bottom edge: each press has to open the popup,
-and the applet must neither ask to resize its window nor turn the pointer
-into a resize arrow, which a resize border around the button would do.
-`tools/sway-check.sh --from-disk` runs the applet three more times, with
-saved answers. The first starts with the Denver place and a saved forecast,
-and has to show the saved temperature before any request. The second starts
-with a place in Dallas and a saved severe alert, and has to show the alert
-mark blinking on the panel, since nobody has seen the alert yet. The third
-starts with the same alert and `SUNDOG_OPEN=popup`, and has to show the
-alert first in the popup and the mark steady, since opening the popup marks
-the alert as viewed. Every run uses new,
-empty folders, so the check reads no settings of yours and makes no request
-to the weather service. Last, it tests the check itself: the check has to
-fail for an applet that exits at start, never shows a window, has a frame
-around its window, does not show the saved forecast or the saved alert, shows
-the saved alert as viewed before the popup opened or still unviewed after it
-opened, ignores `SUNDOG_OPEN`,
-exits after the popup opened, opens the settings page when asked for the
-About page, exits after the About page opened, does not open the popup at an
-edge, or asks to resize its window there.
+The tests of `make check` use recorded answers of the weather services and
+never go online.
 
-`make flatpak` runs these runs through `flatpak run`, the runs with saved
-answers among them, and `flatpak run` gets `SUNDOG_OPEN` as its `--env=`
-option. It skips the edge run with
-a line that says so: the pointer helper is built in the source tree and is
-not in the bundle, whose window comes from the same code.
+`make sway-check` starts a headless sway session and runs Sundog in it,
+once for every case below. A run passes when the applet keeps running for
+at least 10 seconds and shows its window without a frame.
 
-`SUNDOG_OPEN` is a test aid. Set to `popup`, `settings` or `about` when the
-applet starts, it opens the popup by itself on the forecast page, the
-settings page or the About page, once the panel window is shown, since a
-headless sway has no pointer of its own to click the applet with. Any other
-value is ignored.
+- Sundog as it starts in the panel.
+- `SUNDOG_OPEN=popup`, `SUNDOG_OPEN=settings` and `SUNDOG_OPEN=about`. The
+  popup has to open on that page and reach the screen.
+- One run `lang-<tag>` for every shipped translation. It repeats the popup
+  run with `LC_ALL` set to that language, and fails when a text is cut.
+- Last, the edge run. It presses the panel button at the middle of every
+  edge, and the popup has to open with no resize border in the way.
+
+Then `tools/sway-check.sh --from-disk` starts Sundog with saved answers.
+With a saved Denver forecast, the panel has to show the saved temperature
+before any request. With a saved severe alert, the mark has to blink, and
+with the popup open the alert comes first and the mark is steady.
+
+Last, `tests/sway-check-test.sh` tests the check itself. The check has to
+fail for an applet that exits at start, shows no window, ignores
+`SUNDOG_OPEN` or breaks any other condition of the runs.
+
+Every run uses new, empty folders, so the check reads none of your settings
+and sends no request to the weather services.
+
+`SUNDOG_OPEN` is a test aid. Set it to `popup`, `settings` or `about`, and
+Sundog opens the popup on that page once its panel window shows. A headless
+sway has no pointer to click with. Any other value is ignored.
+
+`make flatpak` makes the same runs through `flatpak run`, with the saved
+answers, and passes `SUNDOG_OPEN` as an `--env=` option. It skips the edge
+run, since the pointer helper it needs is not in the bundle.
+
+`make lang-fit` checks that no shipped translation cuts a text at the
+popup's narrowest width. It reads the shipped catalogs, which an unfinished
+translation can break, so it is not part of `make check`.
+
+`make check-de` runs `make check` under the German locale `de_DE.UTF-8`,
+once set by `LANG` and once by `LC_ALL`. It catches a test that compares a
+text with English but forgets to choose English. The locale has to be
+installed.
+
+`make screenshots` makes the pictures of this README again,
+`docs/screenshots/settings.png` and `docs/screenshots/alerts.png`. It runs
+Sundog in its own headless sway session on recorded answers, and needs the
+capture program `grim`.
 
 ## Credits
 
-The forecast of a place whose source is Open-Meteo is
+The forecast of a place on Open-Meteo is
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the licence
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Sundog converts
-the units of the values and rounds them. The models and national weather
-services that Open-Meteo draws on are listed at
-[open-meteo.com/en/licence](https://open-meteo.com/en/licence). Sundog uses
-Open-Meteo's free API, which is for non-commercial use: Sundog is free, with
-no advertisements and no subscriptions. The forecast and the alerts of a
-place whose source is US NWS are data from the
-[U.S. National Weather Service](https://www.weather.gov/).
+the units and rounds the values. Open-Meteo lists the weather models and
+services behind its data at
+[open-meteo.com/en/licence](https://open-meteo.com/en/licence). Sundog is
+free, and it uses Open-Meteo's free API, which is for non-commercial use.
+
+For a place on the US National Weather Service, the forecast and the alerts
+are data of the [National Weather Service](https://www.weather.gov/).
 
 The place search uses the
-[Open-Meteo geocoding API](https://open-meteo.com/), with location data from
-[GeoNames](https://www.geonames.org/), under the licence
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The settings page
-shows the same credit, as plain text, under the search field, and the About
-page names both sources of data, the forecast's and the place search's, with
-the state of each.
+[Open-Meteo geocoding API](https://open-meteo.com/), with location data
+from [GeoNames](https://www.geonames.org/) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Sundog shows these credits too. The settings page names the place search
+and GeoNames under the search field. For a place on Open-Meteo, the popup
+credits it under the current conditions. The About page names every data
+source.
 
 ## Licence
 
-MIT, in `LICENSE`. The licences of the libraries the applet is built from are
-in `THIRD-PARTY.md`, which ends with the credit of the weather and place data
-and the text of the licence CC BY 4.0; the bundle carries both files in
-`/app/share/licenses/io.github.elalonde.sundog/`. `THIRD-PARTY-NOTICES` holds
-the same text under the name that a release publishes, and `SOURCE-OFFER`
-says where to get the source of those libraries.
+Sundog is under the MIT licence, in `LICENSE`. `THIRD-PARTY.md` lists the
+licences of the libraries it is built from, and ends with the data credits
+and the text of CC BY 4.0. `THIRD-PARTY-NOTICES` holds the same text under
+the name that a release publishes. `SOURCE-OFFER` says where to get the
+source of those libraries. The bundle carries `LICENSE`, `THIRD-PARTY.md`
+and `SOURCE-OFFER` in `/app/share/licenses/io.github.elalonde.sundog/`.
