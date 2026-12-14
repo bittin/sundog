@@ -819,12 +819,30 @@ fn pressed_mark(sent: &[Message]) -> bool {
 
 /// Enter, pressed once on the interface `ui`, and the messages it sent.
 fn enter(ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer) -> Vec<Message> {
+    use cosmic::iced::keyboard::{Key, key::Named};
+    key_once(ui, renderer, Key::Named(Named::Enter))
+}
+
+/// Space, pressed once on the interface `ui`, and the messages it sent.
+/// Space comes as the character of a space, not as a named key.
+fn space(ui: &mut Ui<'_>, renderer: &mut cosmic::Renderer) -> Vec<Message> {
+    use cosmic::iced::keyboard::Key;
+    key_once(ui, renderer, Key::Character(" ".into()))
+}
+
+/// `pressed`, pressed once on the interface `ui` with the pointer away
+/// from it, and the messages it sent.
+fn key_once(
+    ui: &mut Ui<'_>,
+    renderer: &mut cosmic::Renderer,
+    pressed: cosmic::iced::keyboard::Key,
+) -> Vec<Message> {
     use cosmic::iced::keyboard::{self, key};
 
     let away = Point::new(1.0, 5_000.0);
     let event = Event::Keyboard(keyboard::Event::KeyPressed {
-        key: keyboard::Key::Named(key::Named::Enter),
-        modified_key: keyboard::Key::Named(key::Named::Enter),
+        key: pressed.clone(),
+        modified_key: pressed,
         physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
         location: keyboard::Location::Standard,
         modifiers: keyboard::Modifiers::default(),
@@ -898,6 +916,49 @@ fn enter_on_the_focused_mark_keeps_its_note_open_until_a_second_enter() {
     assert!(note_after(&mut applet, back), "the focus opens it again");
     let first = enter(&mut ui, &mut renderer);
     assert!(note_after(&mut applet, first), "the first Enter keeps it");
+}
+
+// The same keyboard user presses Space in place of Enter, as on any
+// other button. Space on the focused mark sends one press and nothing
+// else, the first keeps the note open and the second closes it. Once
+// the focus has left the mark, Space sends nothing.
+#[test]
+fn space_on_the_focused_mark_presses_it_as_enter_does() {
+    crate::i18n::testing::english();
+    let mut applet = london_applet();
+    let mark = london_mark();
+    let header = Header {
+        place: "London".to_owned(),
+        warning: None,
+    };
+    let mut renderer = renderer();
+    let mut ui = ui_of(
+        forecast::tests::header(&header, Some(&mark), MarkNote::START),
+        &mut renderer,
+    );
+
+    ui.operate(&renderer, &mut SetFocus(true));
+    let focused = nudge(&mut ui, &mut renderer);
+    assert!(note_after(&mut applet, focused));
+
+    let first = space(&mut ui, &mut renderer);
+    assert!(
+        matches!(first[..], [Message::NoAlertsMarkPressed]),
+        "{first:?}"
+    );
+    assert!(note_after(&mut applet, first), "the first Space keeps it");
+    let second = space(&mut ui, &mut renderer);
+    assert!(
+        matches!(second[..], [Message::NoAlertsMarkPressed]),
+        "{second:?}"
+    );
+    assert!(!note_after(&mut applet, second), "the second closes it");
+
+    ui.operate(&renderer, &mut SetFocus(false));
+    let left = nudge(&mut ui, &mut renderer);
+    assert_eq!(focus_messages(&left), [false]);
+    let unfocused = space(&mut ui, &mut renderer);
+    assert!(unfocused.is_empty(), "{unfocused:?}");
 }
 
 // A keyboard user reaches the mark of a place without alerts, which opens

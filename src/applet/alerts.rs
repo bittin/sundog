@@ -496,7 +496,9 @@ pub(super) const NOTE_GAP: f32 = 6.0;
 /// note is open and whether the mark had the focus at the last look. A
 /// press on a mark whose note the focus opened keeps it open. A second
 /// press closes it, as do Escape, a press outside it, and the loss of the
-/// focus. The mark does nothing else.
+/// focus. The mark does nothing else. A press is one of the pointer, or
+/// Enter or Space while the mark has the focus; the toolkit's button takes
+/// Enter alone, so Space reaches it as Enter.
 pub(super) fn no_alerts_mark(
     mark: &popup::Unsupported,
     note: super::MarkNote,
@@ -513,7 +515,7 @@ pub(super) fn no_alerts_mark(
         })
         .on_press(Message::NoAlertsMarkPressed);
     let tooltip = widget::tooltip(
-        button,
+        super::buttons::space_presses(button),
         bare_text(mark.tooltip.clone(), TOOLTIP_TEXT, cosmic::font::default()),
         widget::tooltip::Position::Bottom,
     )
