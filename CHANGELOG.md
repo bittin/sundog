@@ -2,6 +2,61 @@
 
 The changes of each release of Sundog, the newest first.
 
+## 1.0.0
+
+What changed: a click on an hour of the hours card, or Enter on an hour
+reached with the Tab key, now opens a written forecast of that hour under
+the card: its conditions, the temperature and what it feels like, the
+wind and its gusts, the chance and amount of rain or snow, the humidity
+and the dew point. A second click on the same hour, Escape, `Back to now`
+or a press on a day closes it, and a click on another hour moves it
+there. With the pointer over an hour, a tooltip now gives its forecast in
+a few words, as over a day, with the National Weather Service and with
+Open-Meteo. Sundog now speaks German, Spanish, French, Italian, Brazilian
+Portuguese and Swedish beside English, chosen from your session's
+language; the translations are machine-assisted, and corrections are
+welcome. Sundog now draws its text in the font chosen in COSMIC Settings
+and measures each text in that font, so the panel and the popup fit any
+system font; before, some boxes and line heights assumed the default
+font. The README now describes every feature of Sundog. Every dependency
+is updated: libcosmic, every Rust crate, the Rust toolchain (1.98.1), the
+Flatpak runtime and the GitHub Actions of CI; the runtime stays on 25.08,
+the newest that the COSMIC BaseApp has. A release now builds Sundog once,
+in the release profile, and uses that build again. Smaller issues left
+open at 0.4.0 are fixed, most of them in comments, tests and the README.
+
+Fixes: a screen reader now hears the name of each hour of the hours card
+and the name of the crossed-out bell of a place without alerts. Space on
+the focused bell now opens its tooltip, as Enter does. The note of the
+bell now breaks a word too long for its line and stays within the popup.
+The tooltip of the panel button no longer opens over the popup when its
+delay ends after the popup has opened. An answer of the National Weather
+Service about the area of a place now updates the source of its alerts
+even when the forecast keeps its source, so the bell and its statement
+follow at once. A pause in the checks of the alerts is no longer dropped
+by a poll that comes while the alerts are being fetched; before, the next
+check of the alerts could come later than its interval.
+
+Tests: the three tests that 0.4.0 skipped when the tests ran as root, in
+the CI check, run again with no skip, and pass as root and as a normal
+user. They are
+each_write_and_removal_moves_the_number_of_the_last_change_on_disk,
+a_folder_that_cannot_be_written_keeps_every_entry_with_a_log_line and
+a_folder_that_cannot_be_written_leaves_the_job_its_answers.
+
+Files and formats: no new file and no new setting. The settings, the
+cache and the alerts that were seen keep their files and their format.
+The release has the bundle sundog-1.0.0.flatpak and the source archive
+sundog-1.0.0-source.tar.gz.
+
+Migration: none needed. The settings and the seen alerts of 0.4 are read
+as they are. The language follows the session's language at the next
+start of the applet.
+
+Requested by: the maintainer, from daily use of 0.4.
+
+Units: 42 minor, 9 patch, 42 none
+
 ## 0.4.0
 
 What changed: opening the popup now stops the blink of the "!" of an
