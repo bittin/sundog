@@ -2,25 +2,31 @@
 
 ![The Sundog app icon, a small sun](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
 
-Sundog is a weather applet for the COSMIC panel. It shows the temperature
-and the weather at your place, and a click opens a popup with the forecast.
+Sundog is a weather applet for the COSMIC panel. It shows the current
+temperature and conditions on the panel. Click it to open the forecast.
 
-- The panel icon shows the temperature and a weather icon that follows the
-  time of day. Its tooltip gives a short forecast and the age of the data.
+- The weather icon on the panel follows the time of day, with the moon in
+  its phase on a clear night. Its tooltip gives a short forecast and the
+  age of the data.
 - The popup shows the current conditions, the next 24 hours and the next 5
   days. Click an hour or a day to read its forecast in words.
 - Weather alerts for places in the United States appear as cards in the
-  popup and as a `!` on the panel icon.
+  popup and as a `!` on the panel icon. The `!` blinks until you open the
+  popup. A setting changes how fast it blinks, holds it steady or turns it
+  off.
 - Sundog has two weather sources: the US National Weather Service for the
-  United States, and Open-Meteo for anywhere in the world.
-- On the settings page you find places by name or add them by coordinates,
-  and you choose the units, the clock and the decimal mark.
+  United States, and Open-Meteo for anywhere in the world. A US place can
+  use either one.
+- On the settings page you save up to 10 places, found by name or typed as
+  coordinates. You also choose the units, the clock, the decimal mark and
+  how often Sundog refreshes.
 - When you are offline, Sundog shows the forecast it saved last and tells
   you how old it is.
 - The About page shows the version and the state of the data sources, and
-  copies the details for a bug report.
-- Sundog follows the light or dark theme of COSMIC and the font you chose.
-- Its texts are in seven languages.
+  copies them for a bug report.
+- Sundog follows COSMIC's light or dark theme and uses the font you set
+  there.
+- The interface comes in seven languages.
 
 Sundog is not made or endorsed by the US National Weather Service or by
 Open-Meteo.
@@ -70,10 +76,17 @@ night. On a clear or partly cloudy night it shows the moon in its current
 phase while the moon is up. Sundog works out the sun and the moon on your
 computer, from the place and the clock.
 
-Hold the pointer over the icon to see its tooltip. It names a town near
-your place and gives the weather, the temperature and the next period of
-the forecast. The last line says how old the data is, such as
-`Updated 5 min ago`.
+Hover over the icon for its tooltip:
+
+```
+Denver, CO
+Clear, full moon
+28°F, feels like 21°F
+Tuesday: Mostly clear, high 52°F
+Updated 5 min ago
+```
+
+The last line says how old the data is.
 
 Before the first forecast arrives, the panel shows `--°F` (or `--°C`) and
 the tooltip says `Waiting for the forecast`. With no place set, the tooltip
@@ -96,36 +109,38 @@ The `Next 24 hours` card shows the icon, the temperature and the chance of
 precipitation for every hour. Scroll it sideways to see the later hours.
 Hover over an hour for a tooltip with its forecast in a few words.
 
-Click an hour to read its forecast in words under the card. It gives the
-conditions, the temperature and feels like, wind and gusts, the chance and
-amount of rain or snow, humidity and dew point. From the keyboard, reach the hour with Tab
-and press Enter. Click the hour again, press Escape or press `Back to now`
-to close the text. A click on another hour moves the text there.
+Click an hour to read its written forecast under the card: the
+conditions, the temperature and what it feels like, wind and gusts, the
+chance and amount of rain or snow, humidity and dew point. From the
+keyboard, move to the hour with Tab and press Enter. To close the
+forecast, click the hour again, press Escape or press `Back to now`.
+Click another hour to read that one instead.
 
 Under the hours, `5 days` lists the days from tomorrow with their icons,
 their highs and lows, and a bar that shows the range. Hover over a day's
 icon for its forecast in a few words.
 
-Click a day to see its hours in the card. The day's forecast text opens
-under the row of days, and the popup scrolls to it. A click on a day also
-closes the text of an hour. `Back to now` brings back the next 24 hours and
-closes both texts.
+Click a day to see its hours in the card. The day's written forecast
+opens under the row of days, and the popup scrolls to it. If an hour's
+forecast was open, it closes. `Back to now` brings back the next 24 hours
+and closes both forecasts.
 
 ## Alerts
 
 ![The Sundog popup for Denver with a Winter Storm Warning card above the current conditions, and a red alert mark on the panel icon](docs/screenshots/alerts.png)
 
-For a place in the United States, Sundog shows the active alerts of the US
+For a place in the United States, Sundog shows active alerts from the US
 National Weather Service: warnings, watches, advisories and statements. It
-checks them at every refresh, together with the forecast.
+checks for alerts whenever it refreshes the forecast.
 
-Every alert is a card at the top of the forecast page. The card shows the
-title, a chip such as `Severity: Severe`, one line on what the alert is
-about, and its times. Press `Show the full NWS statement` to read the whole
-statement inside the card. The popup shows two cards, and a line such as
-`and 2 more alerts` opens the rest.
+Alerts appear as cards at the top of the forecast page. A card shows the
+alert's title, a label such as `Severity: Severe`, one line on what the
+alert is about, and when it starts and ends. Press
+`Show the full NWS statement` to read the whole statement inside the card.
+The popup shows the first two alerts. With more, press the line under
+them, such as `and 2 more alerts`, to show the rest.
 
-When the alerts could not be refreshed, a line that starts with
+When Sundog cannot refresh the alerts, a line that starts with
 `Alerts could not be updated` says why. Sundog keeps showing the alerts it
 has until they end.
 
@@ -135,22 +150,23 @@ moderate one, and grey for a minor or unknown one. The mark blinks until
 you open the popup, then stays while the alert lasts. A new or updated
 alert makes it blink again.
 
-The tooltip of the panel icon adds the title of the first alert and the
-number of the others, such as `Winter Storm Warning and 2 more`.
+The panel icon's tooltip adds the first alert's title and how many more
+are active, such as `Winter Storm Warning and 2 more`.
 
 The setting `Alert mark on the panel` chooses how the mark shows:
 `Blink every 1 s` up to `Blink every 5 s`, `Steady (no blink)` or `Off`.
 The default is `Blink every 2 s`.
 
-Open-Meteo has no alerts. A place that uses it shows a crossed-out bell at
-the top of the popup, and its tooltip says
-`Alerts are not supported by Open-Meteo` and what to do instead. The last
-line of the panel's tooltip says the same, and the panel shows no mark.
+Open-Meteo has no alerts. A place in the United States that uses
+Open-Meteo still gets its alerts from the US National Weather Service
+while `Show US NWS alerts with other weather sources` is on. The switch is
+on the settings page under `Alerts`, and it is on by default.
 
-A place in the United States can use Open-Meteo for its forecast and still
-get the alerts of the US National Weather Service. The switch
-`Show US NWS alerts with other weather sources` does this, and it is on by
-default.
+A place that cannot get alerts shows a crossed-out bell at the top of the
+popup. Hover over the bell to read `Alerts are not supported by Open-Meteo.`
+and what to do: follow your national weather service, or turn the switch
+back on for a US place. The last line of the panel icon's tooltip says the
+same, and the panel shows no mark.
 
 ## Weather sources
 
@@ -217,8 +233,8 @@ which follows COSMIC Settings until you choose a value.
 | `Clock` | `System settings`, `12-hour (6:10 PM)`, `24-hour (18:10)` | the 24-hour time switch of the COSMIC clock |
 | `Decimal mark` | `System settings`, `0.6`, `0,6` | the number format of your region |
 
-The decimal mark is used for snow amounts. A new region in COSMIC Settings
-applies after your next login.
+Sundog uses the decimal mark in rain and snow amounts. If you change your
+region in COSMIC Settings, Sundog follows after your next login.
 
 ### Refresh and defaults
 
@@ -242,13 +258,13 @@ When Sundog cannot reach the weather service, the popup says
 the panel icon says what failed.
 
 When the data gets too old to trust, the panel adds its age after the
-temperature, such as `72°F · 3h`. The popup then says `Out of date` with
-the time of the last update.
+temperature, such as `72°F · 3h`. The popup then says how old it is, such
+as `Out of date, updated 3 h ago`.
 
-Sundog refreshes at the interval of `Refresh every`, and at once when your
-computer wakes from a suspend. When an update fails, it keeps trying and
-waits longer after every failure. The panel is current again within 15
-minutes of the network coming back.
+Sundog refreshes as often as `Refresh every` says, and at once when your
+computer wakes from suspend. When a refresh fails, it tries again and
+waits longer after each failure. Once the network is back, the panel is
+current again within 15 minutes.
 
 ## About Sundog
 
@@ -270,15 +286,16 @@ of its own and sizes the panel and the popup to fit yours.
 
 ## Languages
 
-Sundog's texts are in English, German, Spanish, French, Italian, Brazilian
-Portuguese (`pt-BR`) and Swedish. Sundog takes the language of your session
-when it starts, and falls back to English for a language it does not have.
-A change of language applies the next time Sundog starts.
+Sundog comes in English, German, Spanish, French, Italian, Brazilian
+Portuguese (`pt-BR`) and Swedish. It uses your session's language when it
+starts, and English when it has no translation for it. If you change the
+language, Sundog follows the next time it starts.
 
-The units follow `Units and formats`, not the language. Texts from the
-weather services, such as alert statements, show as the service sent them.
-The place search gives names in Sundog's language when it has them, so its
-results can differ from the English examples under [Settings](#settings).
+The units follow `Units and formats`, not the language. Sundog does not
+translate what the weather services send, such as alert statements. The
+place search returns names in your language when the search service has
+them, so its results can differ from the English examples under
+[Settings](#settings).
 
 The translations are machine-assisted, and corrections are welcome. To add
 a language, add the file `i18n/<tag>/sundog.ftl`, where `<tag>` is a
@@ -288,25 +305,27 @@ the code.
 
 ## Build
 
-You need Rust, git, python3, pkg-config, the development files of
-xkbcommon, and AppStream. Rustup installs the Rust version named in
+You need Rust, git, make, a C compiler, python3, pkg-config, the
+xkbcommon development files and AppStream. The tests also need the fonts
+DejaVu Sans and Andika. Rustup installs the Rust version named in
 `rust-toolchain.toml`. On Debian:
 
 ```
-apt install git python3 pkg-config libxkbcommon-dev appstream
+apt install build-essential git python3 pkg-config libxkbcommon-dev \
+    appstream fonts-dejavu-core fonts-sil-andika
 ```
 
 Then build and test:
 
 ```
-make check
+CI=true make check
 ```
 
-`make check` checks the format, runs Clippy and the tests, and checks the
-licences. The first build compiles libcosmic and takes about ten minutes.
-The last stage looks for a terms file that only the project's own setup
-has. In a clone of your own, run `CI=true make check` instead, as the CI
-does.
+`make check` verifies the formatting, runs Clippy and the tests, checks the
+licences and lints the comments and docs. The first build compiles
+libcosmic and takes about ten minutes. Without `CI=true`, the lint also
+looks for a word list that only the maintainers have, and fails in a clone
+of your own. The CI runs the same command.
 
 `make flatpak` builds the Flatpak bundle and needs `flatpak` and
 `flatpak-builder`. On its first run it downloads the runtimes from Flathub
@@ -332,8 +351,8 @@ top folder, or `CI=true make check` to test it.
 
 ## Testing
 
-The tests of `make check` use recorded answers of the weather services and
-never go online.
+The tests in `make check` run on recorded responses from the weather
+services and never go online.
 
 `make sway-check` starts a headless sway session and runs Sundog in it,
 once for every case below. A run passes when the applet keeps running for
@@ -367,32 +386,33 @@ sway has no pointer to click with. Any other value is ignored.
 answers, and passes `SUNDOG_OPEN` as an `--env=` option. It skips the edge
 run, since the pointer helper it needs is not in the bundle.
 
-`make lang-fit` checks that no shipped translation cuts a text at the
-popup's narrowest width. It reads the shipped catalogs, which an unfinished
-translation can break, so it is not part of `make check`.
+`make lang-fit` checks that no shipped translation cuts off a label at the
+popup's narrowest width. A half-finished translation can fail it, so it is
+not part of `make check`.
 
 `make check-de` runs `make check` under the German locale `de_DE.UTF-8`,
-once set by `LANG` and once by `LC_ALL`. It catches a test that compares a
-text with English but forgets to choose English. The locale has to be
-installed.
+set once through `LANG` and once through `LC_ALL`. It catches a test that
+expects English text without selecting English first. You need that
+locale installed.
 
-`make screenshots` makes the pictures of this README again,
+`make screenshots` regenerates the two screenshots in this README,
 `docs/screenshots/settings.png` and `docs/screenshots/alerts.png`. It runs
-Sundog in its own headless sway session on recorded answers, and needs the
-capture program `grim`.
+Sundog in its own headless sway session on recorded responses, and needs
+the capture program `grim`.
 
 ## Credits
 
-The forecast of a place on Open-Meteo is
-[weather data by Open-Meteo.com](https://open-meteo.com/), under the licence
+For a place that uses Open-Meteo, the forecast is
+[weather data by Open-Meteo.com](https://open-meteo.com/), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Sundog converts
 the units and rounds the values. Open-Meteo lists the weather models and
 services behind its data at
 [open-meteo.com/en/licence](https://open-meteo.com/en/licence). Sundog is
-free, and it uses Open-Meteo's free API, which is for non-commercial use.
+free and uses Open-Meteo's free API, which is for non-commercial use.
 
-For a place on the US National Weather Service, the forecast and the alerts
-are data of the [National Weather Service](https://www.weather.gov/).
+For a place that uses the US National Weather Service, the forecast and
+the alerts come from the
+[National Weather Service](https://www.weather.gov/).
 
 The place search uses the
 [Open-Meteo geocoding API](https://open-meteo.com/), with location data
@@ -406,9 +426,10 @@ source.
 
 ## Licence
 
-Sundog is under the MIT licence, in `LICENSE`. `THIRD-PARTY.md` lists the
-licences of the libraries it is built from, and ends with the data credits
-and the text of CC BY 4.0. `THIRD-PARTY-NOTICES` holds the same text under
-the name that a release publishes. `SOURCE-OFFER` says where to get the
-source of those libraries. The bundle carries `LICENSE`, `THIRD-PARTY.md`
-and `SOURCE-OFFER` in `/app/share/licenses/io.github.elalonde.sundog/`.
+Sundog is released under the MIT licence. Its text is in `LICENSE`.
+`THIRD-PARTY.md` lists the licences of the libraries that Sundog is built
+from, then the data credits and the text of CC BY 4.0.
+`THIRD-PARTY-NOTICES` is a copy of it, under the name that a release
+publishes. `SOURCE-OFFER` says where to get those libraries' source. The
+bundle carries `LICENSE`, `THIRD-PARTY.md` and `SOURCE-OFFER` in
+`/app/share/licenses/io.github.elalonde.sundog/`.
