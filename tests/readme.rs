@@ -108,6 +108,25 @@ fn without_links(text: &str) -> String {
     out
 }
 
+/// The text with every image `![alt](file)` taken out. The alt text
+/// describes a picture, so a feature named only there is not told in the
+/// prose that a reader follows.
+fn without_images(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((start, stop, label, target)) = next_link(rest) {
+        if rest[..start].ends_with('!') {
+            out.push_str(&rest[..start - 1]);
+        } else {
+            out.push_str(&rest[..start]);
+            out.push_str(&format!("[{label}]({target})"));
+        }
+        rest = &rest[stop..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The texts between backticks.
 fn code_spans(text: &str) -> Vec<String> {
     text.split('`')
@@ -606,14 +625,15 @@ const FEATURES: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
-// Every feature is told in its own part, by the texts that a user sees or
-// types, in any letter case and however the lines are wrapped. A feature
-// that an edit moves to another part, or drops, fails with its name.
+// Every feature is told in the prose of its own part, by the texts that a
+// user sees or types, in any letter case and however the lines are
+// wrapped. The alt text of a screenshot does not count. A feature that an
+// edit moves to another part, or drops, fails with its name.
 #[test]
 fn readme_tells_of_every_feature_in_its_part() {
     let readme = readme();
     for (title, feature, texts) in FEATURES {
-        let text = flowed(&part(&readme, title)).to_lowercase();
+        let text = flowed(&without_images(&part(&readme, title))).to_lowercase();
         for words in *texts {
             assert!(
                 text.contains(&words.to_lowercase()),
@@ -914,8 +934,11 @@ fn counted_runs(text: &str) -> Vec<String> {
 #[test]
 fn readme_testing_names_every_run_and_no_count_of_them() {
     let testing = flowed(&part(&readme(), "Testing"));
+    // The runs are named `lang-` and the language tag. The README names
+    // them by the pattern `lang-<tag>`, which `make lang-fit` cannot stand
+    // in for.
     for words in [
-        "lang-",
+        "lang-<tag>",
         "LC_ALL",
         "SUNDOG_OPEN",
         "--from-disk",
@@ -1025,6 +1048,24 @@ fn readme_credits_the_data_with_the_terms_and_links_of_its_licences() {
         ),
         "the credits do not link the licence CC BY 4.0"
     );
+    // The forecast of Open-Meteo and the place names of GeoNames are both
+    // under CC BY 4.0, so the paragraph that credits each one links the
+    // licence. A check of the whole part would pass with one link left.
+    let licence = "(https://creativecommons.org/licenses/by/4.0/)";
+    for credit in [
+        "[weather data by Open-Meteo.com]",
+        "(https://www.geonames.org/)",
+    ] {
+        let paragraph = part(&readme(), "Credits")
+            .split("\n\n")
+            .map(flowed)
+            .find(|paragraph| paragraph.contains(credit))
+            .unwrap_or_else(|| panic!("the credits have no paragraph with {credit}"));
+        assert!(
+            paragraph.contains(&format!("[CC BY 4.0]{licence}")),
+            "the credit {credit} does not link the licence CC BY 4.0"
+        );
+    }
     for target in [
         "https://open-meteo.com/en/licence",
         "https://www.weather.gov/",
