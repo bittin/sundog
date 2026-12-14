@@ -946,7 +946,7 @@ fn the_note_under_the_mark_holds_its_words_in_each_family() {
                 let others = crate::provider::SOURCES[1];
                 let area = crate::provider::Area::Outside;
                 let words = crate::provider::unsupported_statement(others, area, true);
-                let (note, _) = drawn(alerts::no_alerts_note(words.clone()));
+                let (note, _) = drawn(alerts::no_alerts_note(words.clone(), CONTENT_WIDTH));
                 assert_close(note.size().width, 250.0);
                 let wrapped = widget::container(forecast::bare_text(
                     words.clone(),
@@ -962,9 +962,13 @@ fn the_note_under_the_mark_holds_its_words_in_each_family() {
                 let long = format!("Alerts are not given for {word} here.");
                 let wide = laid_width(word, 12, cosmic::font::default());
                 assert!(wide > 230.0, "{wide}");
-                let (note, _) = drawn(alerts::no_alerts_note(long.clone()));
+                let (note, _) = drawn(alerts::no_alerts_note(long.clone(), CONTENT_WIDTH));
                 assert_close(note.size().width, wide + 20.0);
-                let (texts, _) = texts_laid_out(alerts::no_alerts_note(long.clone()), 1_000.0, 0.0);
+                let (texts, _) = texts_laid_out(
+                    alerts::no_alerts_note(long.clone(), CONTENT_WIDTH),
+                    1_000.0,
+                    0.0,
+                );
                 let text = bounds_of(&texts, &long);
                 assert!(text.x >= 10.0 - 0.5, "{text:?}");
                 assert!(
@@ -1027,7 +1031,7 @@ fn the_texts_of_the_about_page_and_the_alerts_take_their_measured_lines() {
 
                 let words = "No alerts here.";
                 let (note_line, note_own) = line_and_own_line(
-                    alerts::no_alerts_note(words.to_owned()),
+                    alerts::no_alerts_note(words.to_owned(), CONTENT_WIDTH),
                     words,
                     12,
                     cosmic::font::default(),

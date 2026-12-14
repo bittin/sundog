@@ -348,14 +348,21 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
 /// The number of lines into which the layout broke the text `content` of
 /// `element`, laid out at most `width` wide.
 fn line_count(element: Element<'_, Message>, width: f32, content: &str) -> usize {
+    line_widths(element, width, content).len()
+}
+
+/// The width of each line into which the layout broke the text `content`
+/// of `element`, laid out at most `width` wide.
+fn line_widths(element: Element<'_, Message>, width: f32, content: &str) -> Vec<f32> {
     use cosmic::iced::core::widget::{Tree, text::State, tree};
     type Paragraph = <cosmic::Renderer as cosmic::iced::core::text::Renderer>::Paragraph;
 
-    fn find(tree: &Tree, content: &str) -> Option<usize> {
+    fn find(tree: &Tree, content: &str) -> Option<Vec<f32>> {
         if tree.tag == tree::Tag::of::<State<Paragraph>>() {
             let paragraph = &tree.state.downcast_ref::<State<Paragraph>>().paragraph;
             if paragraph.as_text().content == content {
-                return Some(paragraph.raw().buffer().layout_runs().count());
+                let runs = paragraph.raw().buffer().layout_runs();
+                return Some(runs.map(|run| run.line_w).collect());
             }
         }
         tree.children.iter().find_map(|child| find(child, content))
@@ -418,7 +425,7 @@ fn a_long_place_name_title_and_statement_wrap_in_each_family() {
                 let others = crate::provider::SOURCES[1];
                 let statement = crate::provider::unsupported_statement(others, Area::Outside, true);
                 let title = || alerts::alert_card(&card);
-                let note = || alerts::no_alerts_note(statement.clone());
+                let note = || alerts::no_alerts_note(statement.clone(), CONTENT_WIDTH);
                 type Build<'a> = &'a dyn Fn() -> Element<'static, Message>;
                 let texts: [(&str, u16, Font, Build<'_>, f32); 3] = [
                     (
@@ -498,7 +505,7 @@ fn the_words_of_the_note_take_the_text_colour_of_the_card() {
 
     for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
         assert_ne!(on_card(&theme), on_background(&theme));
-        let note = alerts::no_alerts_note("Alerts are not supported.".to_owned());
+        let note = alerts::no_alerts_note("Alerts are not supported.".to_owned(), CONTENT_WIDTH);
         let (texts, _) = colours_in(note, 250.0, &theme);
         assert_eq!(
             texts,
@@ -612,8 +619,77 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
     assert_eq!(mark_in(&focused), mark_in(&open));
     assert!(focused.focusables[0].1, "the mark keeps the focus");
 
-    let sizes = super::tests::sizes_in(alerts::no_alerts_note(mark.tooltip.clone()), 250.0);
+    let sizes = super::tests::sizes_in(
+        alerts::no_alerts_note(mark.tooltip.clone(), CONTENT_WIDTH),
+        250.0,
+    );
     assert_eq!(sizes, [(mark.tooltip.clone(), 12.0)]);
+}
+
+// A statement of one word wider than the note can be in a popup of its
+// least width, where the note takes the whole content of 448 px and its
+// words 428 px. The word breaks between its letters onto two lines or
+// more, and no line is wider than the 428 px, so no part of the word runs
+// past the note's edge.
+#[test]
+fn a_word_wider_than_the_note_breaks_inside_the_word() {
+    let word = "MOUNTAINWOMBAT".repeat(8);
+    let lines_room = CONTENT_WIDTH - 2.0 * alerts::NOTE_PADDING[1];
+    let wide = forecast::text_width(&word, alerts::NOTE_SIZE, cosmic::font::default());
+    assert!(wide > lines_room, "{wide}");
+    assert_eq!(alerts::note_width(&word, CONTENT_WIDTH), CONTENT_WIDTH);
+
+    let note = alerts::no_alerts_note(word.clone(), CONTENT_WIDTH);
+    let lines = line_widths(note, CONTENT_WIDTH, &word);
+    assert!(lines.len() >= 2, "{lines:?}");
+    for line in &lines {
+        assert!(*line <= lines_room + 0.5, "{lines:?}");
+    }
+}
+
+// The forecast page of a place without alerts, with a long name of a day
+// that makes the popup wider than its least width, and the note open on a
+// statement of one word that is wider than the 428 px of the note's words
+// at the least width, but fits the content of this wider popup with
+// 10 px at each side. The note is as wide as that word and its sides, and
+// not cut back to the popup's least width.
+#[test]
+fn the_note_grows_with_a_popup_wider_than_its_least_width() {
+    crate::i18n::testing::english();
+    let mut shown = super::tests::denver_page();
+    assert!(!shown.daily.is_empty());
+    shown.daily[0].day = "WEDNESDAY".repeat(3);
+    let content = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
+    let lines_room = CONTENT_WIDTH - 2.0 * alerts::NOTE_PADDING[1];
+    assert!(content - 20.0 > lines_room + 40.0, "{content}");
+
+    // One word halfway between the note's words at the least width and
+    // the wider content less the note's sides.
+    let middle = (lines_room + content - 20.0) / 2.0;
+    let width_of =
+        |word: &str| forecast::text_width(word, alerts::NOTE_SIZE, cosmic::font::default());
+    let mut word = String::new();
+    while width_of(&word) < middle {
+        word.push_str("MOUNTAIN");
+    }
+    let wide = width_of(&word);
+    assert!(
+        wide > lines_room && wide + 20.0 < content,
+        "{wide} {content}"
+    );
+
+    shown.alerts.unsupported = Some(Unsupported {
+        glyph: popup::UNSUPPORTED_GLYPH,
+        tooltip: word.clone(),
+    });
+    let cap = forecast::tests::cap_of(&shown);
+    let page = forecast::forecast_page_with(shown, PRESSED_OPEN, 0.0, cap);
+    let (_, text, note) = open_note_in(page, &word, content);
+    assert!((note.width - (wide + 20.0)).abs() < 0.5, "{note:?} {wide}");
+    assert!(
+        text.x + text.width <= note.x + note.width - 10.0 + 0.5,
+        "{text:?}"
+    );
 }
 
 /// Lays out `header` with its note open, in a window as wide as the
@@ -621,15 +697,25 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
 /// `words`, and the box of the note: the smallest container around the
 /// words.
 fn open_note(header: Element<'_, Message>, words: &str) -> (Rectangle, Rectangle, Rectangle) {
+    open_note_in(header, words, CONTENT_WIDTH)
+}
+
+/// The boxes of [`open_note`], with `element` laid out in a popup whose
+/// content is `content` wide.
+fn open_note_in(
+    element: Element<'_, Message>,
+    words: &str,
+    content: f32,
+) -> (Rectangle, Rectangle, Rectangle) {
     // The popup's window is wider than its content by its padding, and the
     // note may reach into that padding, so the window here is wider too.
-    let padded = widget::container(header)
+    let padded = widget::container(element)
         .padding(POPUP_PADDING)
-        .width(Length::Fixed(CONTENT_WIDTH + 2.0 * POPUP_PADDING));
+        .width(Length::Fixed(content + 2.0 * POPUP_PADDING));
     let mut renderer = renderer();
     let mut ui = UserInterface::build(
         Element::from(padded),
-        Size::new(applet_window::POPUP_WIDTH, 1_000.0),
+        Size::new(content + 2.0 * POPUP_PADDING, 1_000.0),
         Cache::default(),
         &mut renderer,
     );
@@ -639,7 +725,7 @@ fn open_note(header: Element<'_, Message>, words: &str) -> (Rectangle, Rectangle
     let note = open
         .containers
         .iter()
-        .filter(|b| b.contains(text.position()) && b.width < CONTENT_WIDTH)
+        .filter(|b| b.contains(text.position()) && b.width < content)
         .min_by(|a, b| a.area().total_cmp(&b.area()))
         .copied()
         .expect("the note has a box");

@@ -311,12 +311,16 @@ fn forecast_page_in(
     // The first card keeps the same room under the header as every card
     // has under the one before it.
     let body = widget::container(body).padding([CARD_SPACING, 0.0, 0.0, 0.0]);
+    // The popup takes the width of this page, so the mark's note may grow
+    // up to the content of that width.
+    let room = popup_width(&shown) - 2.0 * POPUP_PADDING;
     forecast_layout(
         header_with(
             &shown.header,
             shown.alerts.unsupported.as_ref(),
             note,
             place,
+            room,
         ),
         body.into(),
         menu,
@@ -446,13 +450,15 @@ pub(super) fn forecast_layout<'a>(
 /// it. Without the mark such a place would look like one whose provider
 /// has no active alert, and the user would read that as all clear. The
 /// warning line stays under both, across the whole width. `note` is the
-/// mark's note, and `wrapping` how the place name is laid out: wrapped as
-/// the page draws it, or on one line as the popup's most height counts it.
+/// mark's note, `wrapping` how the place name is laid out: wrapped as the
+/// page draws it, or on one line as the popup's most height counts it, and
+/// `room` the width of the popup's content, which the note never passes.
 fn header_with(
     shown: &Header,
     unsupported: Option<&Unsupported>,
     note: MarkNote,
     wrapping: Wrapping,
+    room: f32,
 ) -> Element<'static, Message> {
     let place = text_in(shown.place.clone(), PLACE_SIZE, cosmic::font::bold())
         .wrapping(wrapping)
@@ -460,7 +466,7 @@ fn header_with(
     let place_line: Element<'static, Message> = match unsupported {
         Some(mark) => widget::row::with_capacity(2)
             .push(place)
-            .push(alerts::no_alerts_mark(mark, note))
+            .push(alerts::no_alerts_mark(mark, note, room))
             .spacing(MARK_GAP)
             .align_y(Alignment::Center)
             .into(),
@@ -2222,13 +2228,14 @@ pub(super) mod tests {
     }
 
     /// The header as the page draws it, with the place name wrapped within
-    /// the width.
+    /// the width, in a popup of its least width.
     pub(in crate::applet) fn header(
         shown: &Header,
         unsupported: Option<&Unsupported>,
         note: MarkNote,
     ) -> Element<'static, Message> {
-        header_with(shown, unsupported, note, Wrapping::Word)
+        let room = POPUP_WIDTH - 2.0 * POPUP_PADDING;
+        header_with(shown, unsupported, note, Wrapping::Word, room)
     }
 
     /// The most height of the popup for `shown`, measured from the same

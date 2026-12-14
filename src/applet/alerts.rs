@@ -498,10 +498,12 @@ pub(super) const NOTE_GAP: f32 = 6.0;
 /// press closes it, as do Escape, a press outside it, and the loss of the
 /// focus. The mark does nothing else. A press is one of the pointer, or
 /// Enter or Space while the mark has the focus; the toolkit's button takes
-/// Enter alone, so Space reaches it as Enter.
+/// Enter alone, so Space reaches it as Enter. `room` is the width of the
+/// popup's content, which the note never passes.
 pub(super) fn no_alerts_mark(
     mark: &popup::Unsupported,
     note: super::MarkNote,
+    room: f32,
 ) -> Element<'static, Message> {
     let bell = glyphs::bytes(mark.glyph).unwrap_or_default();
     let button = widget::button::icon(super::forecast::glyph_handle(bell))
@@ -528,8 +530,10 @@ pub(super) fn no_alerts_mark(
     });
     // The note's left edge is placed so that its right edge meets the
     // mark's; the toolkit keeps it inside the popup.
-    let under =
-        cosmic::iced::Point::new(MARK_SIZE - note_width(&mark.tooltip), MARK_SIZE + NOTE_GAP);
+    let under = cosmic::iced::Point::new(
+        MARK_SIZE - note_width(&mark.tooltip, room),
+        MARK_SIZE + NOTE_GAP,
+    );
     // The note stays a plain popover, not a modal one: it covers nothing
     // but its own box, so a press outside it closes it and also reaches
     // what it lands on, and the user never spends a press on closing it.
@@ -539,7 +543,7 @@ pub(super) fn no_alerts_mark(
         .position(widget::popover::Position::Point(under));
     if note.is_open() {
         popover = popover
-            .popup(no_alerts_note(mark.tooltip.clone()))
+            .popup(no_alerts_note(mark.tooltip.clone(), room))
             .on_close(Message::NoAlertsNoteClosed);
     }
     popover.into()
@@ -572,11 +576,18 @@ pub(super) fn mark_style(
     style
 }
 
-/// The note under the mark, with the same words as its tooltip.
-pub(super) fn no_alerts_note(words: String) -> Element<'static, Message> {
-    let width = note_width(&words);
+/// The note under the mark, with the same words as its tooltip, in a
+/// popup whose content is `room` wide.
+///
+/// The words wrap by word, and a word too wide for the note's line breaks
+/// between its letters, since the toolkit's default wrapping never breaks
+/// a word and would run it past the note's edge.
+pub(super) fn no_alerts_note(words: String, room: f32) -> Element<'static, Message> {
+    let width = note_width(&words, room);
     widget::container(
-        bare_text(words, NOTE_SIZE, cosmic::font::default()).class(theme::Text::Custom(note_text)),
+        bare_text(words, NOTE_SIZE, cosmic::font::default())
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .class(theme::Text::Custom(note_text)),
     )
     .padding(NOTE_PADDING)
     .width(Length::Fixed(width))
@@ -585,17 +596,17 @@ pub(super) fn no_alerts_note(words: String) -> Element<'static, Message> {
 }
 
 /// The width of the note under the mark that says `words`, measured in
-/// the theme's font: 250 px, in which the words wrap, or more when one
-/// word with the side padding needs it, so that a long word in a wide
-/// font is not cut or run past the note's edge.
-pub(super) fn note_width(words: &str) -> f32 {
+/// the theme's font, in a popup whose content is `room` wide: 250 px, in
+/// which the words wrap, or more when one word with the side padding
+/// needs it, so that a long word in a wide font stays whole on its line.
+/// The note is never wider than `room`, the content of the popup in view,
+/// which is wider than its least width when a wide font widens the popup;
+/// a word that does not fit even then breaks inside the word.
+pub(super) fn note_width(words: &str, room: f32) -> f32 {
     let widest = words
         .split_whitespace()
         .map(|word| text_width(word, NOTE_SIZE, cosmic::font::default()))
         .fold(0.0, f32::max);
-    // The popup's content at its least width, which the note never passes,
-    // whatever width the popup takes.
-    let room = crate::window::POPUP_WIDTH - 2.0 * super::POPUP_PADDING;
     note_width_for(widest, room)
 }
 
