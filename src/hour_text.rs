@@ -57,9 +57,9 @@ pub fn title(start: Time, zone: &TimeZone, clock: Clock) -> String {
 /// with its unit, and the chance of precipitation when the column shows
 /// one, such as `Tuesday, 10 AM, 36°F, 16% chance of precipitation`. A
 /// chance that the column hides, because it is unknown or rounds to 0, is
-/// left out here too. The name is kept in the view state of the column;
-/// no widget hands it on to a screen reader yet, because libcosmic is
-/// built without its accessibility feature.
+/// left out here too. The column's button carries the name as its
+/// accessible name, for a screen reader; the toolkit's tooltip around the
+/// column does not yet hand it on.
 pub fn name(entry: &HourlyEntry, zone: &TimeZone, clock: Clock, unit: Unit) -> String {
     let title = title(entry.start, zone, clock);
     let temp = temperature(entry.temperature_c, unit);

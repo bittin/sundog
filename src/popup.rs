@@ -642,9 +642,10 @@ pub struct HourView {
     pub selected: bool,
     /// The spoken name of the column, such as `Tuesday, 10 AM, 36°F, 16%
     /// chance of precipitation`, since its short time and bare degrees say
-    /// little when heard alone. It is built and kept here only: no widget
-    /// hands it on to a screen reader yet, because libcosmic is built
-    /// without its accessibility feature, which the button's name needs.
+    /// little when heard alone. The column's button carries it as its
+    /// accessible name, for a screen reader. The toolkit's tooltip around
+    /// the column does not yet hand the button's name on, so a screen
+    /// reader does not get it until the toolkit's tooltip does.
     pub name: String,
     /// The words of the column's tooltip: the forecast's short words for
     /// the hour.
