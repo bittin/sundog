@@ -640,9 +640,11 @@ pub struct HourView {
     pub precipitation: Option<String>,
     /// Whether this is the column of the selected hour.
     pub selected: bool,
-    /// What a screen reader says for the column, such as `Tuesday, 10 AM,
-    /// 36°F, 16% chance of precipitation`, since its short time and bare
-    /// degrees say little when heard alone.
+    /// The spoken name of the column, such as `Tuesday, 10 AM, 36°F, 16%
+    /// chance of precipitation`, since its short time and bare degrees say
+    /// little when heard alone. It is built and kept here only: no widget
+    /// hands it on to a screen reader yet, because libcosmic is built
+    /// without its accessibility feature, which the button's name needs.
     pub name: String,
     /// The words of the column's tooltip: the forecast's short words for
     /// the hour.

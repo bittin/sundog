@@ -53,11 +53,13 @@ pub fn title(start: Time, zone: &TimeZone, clock: Clock) -> String {
     )
 }
 
-/// The name that a screen reader says for the column of an hour: the
-/// title, the temperature with its unit, and the chance of precipitation
-/// when the column shows one, such as `Tuesday, 10 AM, 36°F, 16% chance of
-/// precipitation`. A chance that the column hides, because it is unknown
-/// or rounds to 0, is left out here too.
+/// The spoken name of the column of an hour: the title, the temperature
+/// with its unit, and the chance of precipitation when the column shows
+/// one, such as `Tuesday, 10 AM, 36°F, 16% chance of precipitation`. A
+/// chance that the column hides, because it is unknown or rounds to 0, is
+/// left out here too. The name is kept in the view state of the column;
+/// no widget hands it on to a screen reader yet, because libcosmic is
+/// built without its accessibility feature.
 pub fn name(entry: &HourlyEntry, zone: &TimeZone, clock: Clock, unit: Unit) -> String {
     let title = title(entry.start, zone, clock);
     let temp = temperature(entry.temperature_c, unit);
