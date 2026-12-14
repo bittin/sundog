@@ -515,16 +515,22 @@ pub(super) fn no_alerts_mark(
             hovered: Box::new(|focused, theme| mark_style(theme, focused, false)),
             pressed: Box::new(|focused, theme| mark_style(theme, focused, true)),
         })
+        .name(mark.tooltip.clone())
         .on_press(Message::NoAlertsMarkPressed);
-    let tooltip = widget::tooltip(
-        super::buttons::space_presses(button),
-        bare_text(mark.tooltip.clone(), TOOLTIP_TEXT, cosmic::font::default()),
-        widget::tooltip::Position::Bottom,
-    )
-    .gap(NOTE_GAP)
-    .delay(super::TOOLTIP_DELAY);
+    let words = mark.tooltip.clone();
+    let pressable = super::buttons::space_presses(button);
+    let tooltip = super::buttons::through_tooltip(pressable, move |stand_in| {
+        widget::tooltip(
+            stand_in,
+            bare_text(words, TOOLTIP_TEXT, cosmic::font::default()),
+            widget::tooltip::Position::Bottom,
+        )
+        .gap(NOTE_GAP)
+        .delay(super::TOOLTIP_DELAY)
+        .into()
+    });
     let watched = Element::new(FocusWatch {
-        content: tooltip.into(),
+        content: tooltip,
         focused: note.focused(),
         on_change: Message::NoAlertsMarkFocused,
     });
@@ -748,6 +754,20 @@ mod focus_watch {
                 renderer,
                 operation,
             );
+        }
+
+        // The mark's accessibility node, with its name, goes on as it is;
+        // the toolkit's default would give an empty tree and hide the mark
+        // from a screen reader.
+        fn a11y_nodes(
+            &self,
+            layout: Layout<'_>,
+            state: &Tree,
+            cursor: mouse::Cursor,
+        ) -> iced_accessibility::A11yTree {
+            self.content
+                .as_widget()
+                .a11y_nodes(layout, &state.children[0], cursor)
         }
 
         fn update(

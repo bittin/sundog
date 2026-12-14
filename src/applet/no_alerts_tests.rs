@@ -777,6 +777,84 @@ fn in_each_case_without_alerts_the_note_shows_the_statement_of_the_case() {
     assert_eq!(marked.len(), 5, "{marked:?}");
 }
 
+/// The id of each widget that takes the focus, in the order of the focus.
+#[derive(Default)]
+struct FocusIds(Vec<WidgetId>);
+
+impl Operation for FocusIds {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        id: Option<&WidgetId>,
+        _bounds: Rectangle,
+        _state: &mut dyn operation::Focusable,
+    ) {
+        self.0.extend(id.cloned());
+    }
+}
+
+// In each case of a place without alerts, the header is laid out as the
+// popup builds it, and its tree is read as the screen reader gets it. The
+// mark gives exactly one node, a button named with the case's statement,
+// the same words that its tooltip shows. The node is the mark's button
+// itself, with the id that the button gives when the focus walks the
+// header, and no node carries the statement but that one.
+#[test]
+fn in_each_case_without_alerts_the_mark_hands_the_screen_reader_its_statement() {
+    use iced_accessibility::A11yId;
+    use iced_accessibility::accesskit::Role;
+    crate::i18n::testing::english();
+    let mut marked = Vec::new();
+    for name in case_names() {
+        let (page, case) = case_page(&name);
+        let Some(statement) = case["alerts"]["unsupported"]["tooltip"].as_str() else {
+            continue;
+        };
+        marked.push(name.trim_end_matches(".json").to_owned());
+        let mark = page
+            .alerts
+            .unsupported
+            .clone()
+            .expect("the case has a mark");
+        assert_eq!(mark.tooltip, statement, "{name}");
+        let header = forecast::tests::header(&page.header, Some(&mark), MarkNote::START);
+        let mut renderer = renderer();
+        let mut ui = ui_of(header, &mut renderer);
+        let tree = ui.a11y_nodes(mouse::Cursor::Unavailable);
+        let nodes: Vec<_> = tree.root().iter().chain(tree.children()).collect();
+        let named: Vec<(A11yId, Role, Option<String>)> = nodes
+            .iter()
+            .filter(|node| {
+                node.node().role() == Role::Button || node.node().label() == Some(statement)
+            })
+            .map(|node| {
+                let label = node.node().label().map(str::to_owned);
+                (node.id().clone(), node.node().role(), label)
+            })
+            .collect();
+        let mut ids = FocusIds::default();
+        ui.operate(&renderer, &mut ids);
+        let [id] = &ids.0[..] else {
+            panic!("{name}: the mark alone takes the focus: {:?}", ids.0);
+        };
+        assert_eq!(
+            named,
+            [(
+                A11yId::from(id.clone()),
+                Role::Button,
+                Some(statement.to_owned())
+            )],
+            "{name}"
+        );
+    }
+    // The same five cases as in the test of the tooltip; the count keeps
+    // the loop from passing on none.
+    assert_eq!(marked.len(), 5, "{marked:?}");
+}
+
 /// An applet whose current place, London, has the forecast of the
 /// provider without alerts, with the popup open on the forecast page.
 fn london_applet() -> Sundog {
