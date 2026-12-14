@@ -1100,10 +1100,8 @@ pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
 }
 
 /// The card of the hours with each column made by `column` from its hour
-/// and width. The popup takes [`hour_button`]; a test takes the button
-/// without its tooltip, since the toolkit's tooltip hands on no
-/// accessibility tree, and so reads what the rest of the card gives a
-/// screen reader.
+/// and width. The popup takes [`hour_button`], the button with its
+/// tooltip.
 pub(super) fn hours_card_of(
     shown: &ForecastView,
     column: fn(&HourView, f32) -> Element<'static, Message>,
@@ -1636,6 +1634,10 @@ fn back_to_now() -> Element<'static, Message> {
 /// under the hours card while the pointer still rests on the column, and a
 /// tooltip under the column would cover that text. The tooltip takes no
 /// focus and lets the press through to the button.
+///
+/// The tooltip is built through [`buttons::through_tooltip`], which hands
+/// a screen reader the button's own accessibility node with the hour's
+/// name; the toolkit's tooltip alone would hand on nothing.
 pub(super) fn hour_button(hour: &HourView, width: f32) -> Element<'static, Message> {
     let words = hour.tooltip.clone();
     buttons::through_tooltip(hour_target(hour, width), move |stand_in| {
@@ -1652,7 +1654,8 @@ pub(super) fn hour_button(hour: &HourView, width: f32) -> Element<'static, Messa
 
 /// The button of one column, without its tooltip: the press target that
 /// selects the hour, which also takes Space as Enter. It carries the
-/// hour's accessible name, which a screen reader says for the column.
+/// hour's accessible name, which reaches a screen reader through the
+/// tooltip that [`hour_button`] puts around it.
 pub(super) fn hour_target(hour: &HourView, width: f32) -> Element<'static, Message> {
     buttons::space_presses(
         widget::button::custom(hour_column(hour))

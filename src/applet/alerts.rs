@@ -500,6 +500,11 @@ pub(super) const NOTE_GAP: f32 = 6.0;
 /// Enter or Space while the mark has the focus; the toolkit's button takes
 /// Enter alone, so Space reaches it as Enter. `room` is the width of the
 /// popup's content, which the note never passes.
+///
+/// The button's accessible name is the tooltip's own words, so the two
+/// cannot differ, and [`super::buttons::through_tooltip`] passes the
+/// button through the tooltip, so a screen reader says those words for the
+/// mark.
 pub(super) fn no_alerts_mark(
     mark: &popup::Unsupported,
     note: super::MarkNote,

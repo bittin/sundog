@@ -58,8 +58,8 @@ pub fn title(start: Time, zone: &TimeZone, clock: Clock) -> String {
 /// one, such as `Tuesday, 10 AM, 36°F, 16% chance of precipitation`. A
 /// chance that the column hides, because it is unknown or rounds to 0, is
 /// left out here too. The column's button carries the name as its
-/// accessible name, for a screen reader; the toolkit's tooltip around the
-/// column does not yet hand it on.
+/// accessible name, and the applet passes the button through the tooltip
+/// around the column, so a screen reader says the name for the column.
 pub fn name(entry: &HourlyEntry, zone: &TimeZone, clock: Clock, unit: Unit) -> String {
     let title = title(entry.start, zone, clock);
     let temp = temperature(entry.temperature_c, unit);
