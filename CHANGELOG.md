@@ -28,6 +28,11 @@ picture of the popup is a fixed file taken on a COSMIC desktop.
 The comment and docs check, tools/lint-a.sh, now reads only the path of
 a file that has a NUL byte, such as a picture, since its bytes would
 match the patterns by chance.
+CI keeps only the downloaded crates in its cache, no longer the build
+folder, and removes the build folder before the cache is saved. The
+build folder never fit on the disk of the runner, and when the full
+disk also stopped the runner's log, a run failed after make check had
+passed.
 
 Files and formats: no new file and no new setting. The settings, the
 cache and the alerts that were seen keep their files and their format.
@@ -38,7 +43,7 @@ Migration: none needed.
 
 Requested by: the maintainer, after reading the README of 1.0.0.
 
-Units: 0 minor, 9 patch, 9 none
+Units: 0 minor, 9 patch, 11 none
 
 ## 1.0.0
 
