@@ -1151,13 +1151,24 @@ impl Refresh {
             return false;
         };
         let old_use = self.forecast_use();
+        let source_before = self.alerts_from();
         self.settings = write.applied_to(&settings);
         self.end_forecast_use(&old_use);
         self.writes.push(write);
         // An area that changes only where the alerts come from starts no
         // round: the answer came in a round, which asks the alerts of the
-        // new alert provider itself. The step never gives both effects.
-        if effects.alert_provider_changed {
+        // new alert provider itself. The whole source of the alerts is
+        // compared, not only which provider gives them: a place that gets
+        // its first forecast provider, one without alerts, and a place
+        // whose statement now names the switch for US alerts both keep
+        // no alert provider, yet must show the new statement. The read of
+        // the cache files hands over the source its state already holds,
+        // so the check below compares with the settings before the write.
+        if !effects.provider_changed {
+            debug_assert!(
+                !effects.alert_provider_changed || self.alerts_from() != source_before,
+                "the area changed the alert provider but not the source of the alerts"
+            );
             self.alert_provider_changed(alerts_before, false);
         }
         effects.provider_changed

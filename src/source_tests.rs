@@ -592,7 +592,8 @@ fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
 // London at the default with its area not known: the point request gets
 // the 404 of a place outside the US service, which gives the area outside;
 // the same round goes on with the other provider, whose forecast is shown, and the
-// view never sees the error of a place not covered.
+// view never sees the error of a place not covered. The place now has a
+// forecast provider without alerts, so it shows that it gets none.
 #[test]
 fn outside_goes_on_with_the_other_provider_and_shows_no_error() {
     let forecast = other_answer(OTHER_LONDON);
@@ -610,6 +611,42 @@ fn outside_goes_on_with_the_other_provider_and_shows_no_error() {
         [("51.51,-0.13".to_owned(), Area::Outside)]
     );
     assert_eq!(places::provider(refresh.settings().unwrap()), Some(OTHER));
+    assert!(
+        matches!(refresh.alerts, PlaceAlerts::NotSupported(_)),
+        "{:?}",
+        refresh.alerts
+    );
+    assert!(refresh.alert_source().unsupported.is_some());
+}
+
+// Denver at the other provider with its area not known and the switch
+// that lends US alerts to other sources off: its statement says that the
+// area is not known. The check answers inside, and the statement then
+// names the switch, which would give the place alerts there.
+#[test]
+fn an_area_answer_changes_the_statement_of_a_place_without_alerts() {
+    crate::i18n::testing::english();
+    let forecast = other_answer(OTHER_DENVER);
+    let pairs = [DENVER[0], (forecast.0.as_str(), forecast.1)];
+    let (mut refresh, _) = refresh_over(&pairs, None);
+    let settings = Settings {
+        alerts_with_other_sources: false,
+        ..listing(vec![denver(Some(OTHER), Area::Unknown)])
+    };
+    let load = refresh.settings_changed(settings, at(0));
+    drive_at(&mut refresh, load, at(0), dated(forecast.1));
+    assert_eq!(
+        areas_written(&mut refresh),
+        [("39.74,-104.99".to_owned(), Area::Inside)]
+    );
+    assert_eq!(
+        refresh.alert_source().unsupported,
+        Some(crate::provider::unsupported_statement(
+            OTHER,
+            Area::Inside,
+            false
+        ))
+    );
 }
 
 // The point request of Denver at the default times out: the area stays not
