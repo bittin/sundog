@@ -445,10 +445,11 @@ fn format(
 static LANGUAGE: OnceLock<Language> = OnceLock::new();
 
 /// Chooses the language from the given environment, unless one was chosen
-/// already in this process, and returns the language in use. The applet
-/// calls it once at start, before it draws a text. A test that compares a
-/// text with English calls it first with an environment that gives English,
-/// so that the account's own locale cannot change the text.
+/// already in this process, and returns the language in use. Only `main`
+/// calls it, once at start, before the applet draws a text. A test does
+/// not call it, because it keeps the first language of the process, which
+/// another test may already have taken from the account's locale; a test
+/// chooses a language for its own thread with `testing::english()`.
 pub fn start(environment: &Environment) -> &'static Language {
     LANGUAGE.get_or_init(|| Language::new(&Catalogs::embedded(), environment))
 }
@@ -739,10 +740,10 @@ mod tests {
         );
     }
 
-    // After a start with no locale variable set, fl! gives the English text
-    // of a message, with and without a variable.
+    // With a language made from an environment with no locale variable set,
+    // fl! gives the English text of a message, with and without a variable.
     #[test]
-    fn fl_gives_the_english_text_after_an_english_start() {
+    fn fl_gives_the_english_text_with_no_locale_set() {
         // The language is made as `start` makes it, but chosen for this
         // thread alone: `start` keeps the first language of the process,
         // which another test may already have taken from the locale of the
