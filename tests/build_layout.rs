@@ -2,7 +2,8 @@
 //! the desktop entry, the metainfo file, the stages of `make check` and the CI
 //! workflow that runs them. A wrong value in any of these builds fine on one
 //! machine and breaks the panel or a clean clone on another, so the tests pin
-//! each one.
+//! each one. The last tests check that the notes on the origin of the test
+//! data are words that a reader of the public tree understands.
 
 use std::path::Path;
 use std::process::Command;
@@ -1438,5 +1439,82 @@ fn every_script_takes_the_cache_folder_from_one_file() {
             let line = code.iter().find(|line| line.contains(own));
             assert!(line.is_none(), "{script} has its own rule: {line:?}");
         }
+    }
+}
+
+/// The first word of `text` that is a number of the project's internal
+/// records: one of a few capital letters, a hyphen and a number, and for the
+/// letter C a lower-case word between the two.
+fn internal_number(text: &str) -> Option<&str> {
+    let is_number = |part: &&str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let is_name = |part: &&str| part.starts_with(char::is_alphabetic);
+    text.split(|c: char| !c.is_alphanumeric() && c != '-')
+        .find(|word| {
+            let parts: Vec<&str> = word.split('-').collect();
+            (0..parts.len()).any(|at| match parts[at] {
+                "R" | "F" | "Q" | "IQ" | "OI" => parts.get(at + 1).is_some_and(is_number),
+                "C" => {
+                    parts.get(at + 1).is_some_and(is_name)
+                        && parts.get(at + 2).is_some_and(is_number)
+                }
+                _ => false,
+            })
+        })
+}
+
+// Each recorded answer of the test data has a .meta file, whose source line
+// says where the answer comes from: received live, written by hand, or
+// derived from another answer and how. The public reads that line and has no
+// list of the project's internal rule numbers, so a number there explains
+// nothing. The test reads the source line of every .meta file and expects
+// words alone.
+#[test]
+fn source_lines_of_the_test_data_name_no_internal_numbers() {
+    let mut files = Vec::new();
+    tree_files(&Path::new(ROOT).join("tests/data"), &mut files);
+    files.retain(|file| file.extension().is_some_and(|end| end == "meta"));
+    assert!(!files.is_empty(), "no .meta file under tests/data");
+    let mut found = Vec::new();
+    for file in &files {
+        let name = file.strip_prefix(ROOT).unwrap().display();
+        let text = std::fs::read_to_string(file)
+            .unwrap_or_else(|error| panic!("cannot read {name}: {error}"));
+        let sources: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("source:"))
+            .collect();
+        assert_eq!(sources.len(), 1, "{name} has not one source line");
+        if let Some(word) = internal_number(sources[0]) {
+            found.push(format!("{name}: {word}"));
+        }
+    }
+    assert!(found.is_empty(), "internal numbers in: {found:#?}");
+}
+
+// The test of the source lines passes on clean data whether or not its
+// search works. This one gives the search each kind of internal number,
+// alone, between other signs and inside a longer word, and expects it found;
+// then ordinary words with hyphens and digits, and expects nothing.
+#[test]
+fn internal_numbers_are_found_and_ordinary_words_are_not() {
+    for letters in ["R", "F", "Q", "IQ", "OI", "C-data"] {
+        let number = format!("{letters}-12");
+        for text in [
+            number.clone(),
+            format!("derived: a list ({number}), cut"),
+            format!("derived: {number}/next"),
+        ] {
+            assert_eq!(internal_number(&text), Some(number.as_str()), "{text}");
+        }
+        let longer = format!("pre-{number}");
+        assert_eq!(internal_number(&longer), Some(longer.as_str()));
+    }
+    for text in [
+        "live",
+        "derived: the answer with the offset -25200 at 2026-12-07T19:15-07:00",
+        "derived: nws/hand/unavailable-503 without hourly.dew_point_2m",
+        "derived: a C-shaped list, UTF-8, the unit F, R-value and Q",
+    ] {
+        assert_eq!(internal_number(text), None, "{text}");
     }
 }
