@@ -1,6 +1,6 @@
 # Sundog
 
-![The Sundog app icon: a yellow sun with a puppy's face and floppy brown ears, on a blue sky](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
+![The Sundog app icon: a yellow sun with short rays, a puppy's face and floppy brown ears](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
 
 Sundog is a weather applet for the COSMIC panel. It shows the current
 temperature and conditions on the panel. Click it to open the forecast.
