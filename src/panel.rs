@@ -85,7 +85,7 @@ impl PanelInputs {
             value(BACKGROUND_VARIABLE).as_deref(),
         );
         for problem in problems {
-            eprintln!("cosmic-applet-sundog: {problem}");
+            crate::log(&problem);
         }
         inputs
     }

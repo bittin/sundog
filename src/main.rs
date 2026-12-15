@@ -41,9 +41,11 @@ mod viewed;
 mod window;
 
 /// Prints one line to standard error, where the panel's session log
-/// collects the output of its applets.
+/// collects the output of its applets. The line starts with the name of
+/// this program, because the log mixes the lines of every applet. Every
+/// line of the applet is printed here, so that none misses the name.
 pub fn log(text: &str) {
-    eprintln!("cosmic-applet-sundog: {text}");
+    eprintln!("cosmic-ext-applet-sundog: {text}");
     #[cfg(test)]
     LOGGED.with(|logged| logged.borrow_mut().push(text.to_owned()));
 }

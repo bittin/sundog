@@ -15,8 +15,10 @@ use i18n_embed::{I18nAssets, LanguageLoader};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
-/// The line that the applet logs for each start, before the tags chosen.
-const LANGUAGE_LINE: &str = "cosmic-applet-sundog: language: ";
+/// The line that the applet logs for each start, before the tags chosen. It
+/// starts with the program's name, which tells the applet's lines from those
+/// of other programs in the same log.
+const LANGUAGE_LINE: &str = "cosmic-ext-applet-sundog: language: ";
 
 fn read(file: &str) -> String {
     std::fs::read_to_string(Path::new(ROOT).join(file))
