@@ -30,9 +30,6 @@ temperature and conditions on the panel. Clicking it opens the forecast:
   there.
 - The interface comes in seven languages.
 
-Sundog is not made or endorsed by the US National Weather Service or by
-Open-Meteo.
-
 ## Install
 
 Download `sundog-<version>.flatpak` from the
@@ -95,37 +92,6 @@ the tooltip says `Waiting for the forecast`. With no place set, the tooltip
 says `No place set`.
 
 Click anywhere on the panel button to open the popup.
-
-## The popup
-
-The popup opens on the forecast, with the place's name at the top.
-Two buttons at the bottom open `Settings` and `About Sundog`.
-
-The current conditions come first: the weather icon, the temperature and
-the condition, and today's high and low. Tiles below them show
-`Feels like`, `Wind` with gusts, `Humidity`, `Precipitation`, `Snow` and
-`Updated`. A line under the tiles says where the values come from, such as
-`Measured at KAPA at 11:35 AM` for a weather station.
-
-The `Next 24 hours` card shows the icon, the temperature and the chance of
-precipitation for each hour. Scroll it sideways to see the later hours.
-Hover over an hour for a tooltip with its forecast in a few words.
-
-Click an hour to read its written forecast under the card: the
-conditions, the temperature and what it feels like, wind and gusts, the
-chance and amount of rain or snow, humidity and dew point. From the
-keyboard, move to the hour with Tab and press Enter. To close the
-forecast, click the hour again, press Escape or press `Back to now`.
-Click another hour to read that one instead.
-
-Under the hours, `5 days` shows the five days from tomorrow. Each day has
-an icon, its high and low, and a bar for its temperature range. Hover over
-a day's icon for its forecast in a few words.
-
-Click a day to see its hours in the card. The day's written forecast
-opens under the row of days, and the popup scrolls to it. If an hour's
-forecast was open, it closes. `Back to now` brings back the next 24 hours
-and closes both forecasts.
 
 ## Alerts
 
@@ -270,17 +236,6 @@ Sundog refreshes as often as `Refresh every` says, and at once when your
 computer wakes from suspend. When a refresh fails, it tries again and
 waits longer after each failure. Once the network is back, the panel is
 current again within 15 minutes.
-
-## About Sundog
-
-Press `About Sundog` in the popup to see Sundog's version, how it was
-installed and its licence. `Data sources` lists the services behind the
-forecast, the alerts and the place search. For each service it names the
-places that use it and says when it last responded. `Links` has
-`Homepage`, `Source code`, `Report a problem` and `Third-party notices`.
-
-`Copy details` copies the facts on the page as text, ready to paste into a
-bug report.
 
 ## Theme and font
 
