@@ -75,7 +75,7 @@ done
 if [ "$#" -eq 0 ]; then
 	# Cargo builds into CARGO_TARGET_DIR when it is set, so the binary is
 	# looked for there first; a fixed target/ would run a stale build.
-	set -- "${CARGO_TARGET_DIR:-$here/../target}/debug/cosmic-applet-sundog"
+	set -- "${CARGO_TARGET_DIR:-$here/../target}/debug/cosmic-ext-applet-sundog"
 fi
 command=("$@")
 if [ "$#" -eq 1 ] && [ ! -x "$1" ]; then

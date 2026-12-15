@@ -346,7 +346,7 @@ fn the_ids_of_the_calls_are_read_from_code_only() {
 // C locale.
 #[test]
 fn the_start_logs_the_language_it_chose() {
-    let binary = Path::new(env!("CARGO_BIN_EXE_cosmic-applet-sundog"));
+    let binary = Path::new(env!("CARGO_BIN_EXE_cosmic-ext-applet-sundog"));
     let output = start(binary, &[("LANG", "C.UTF-8"), ("LANGUAGE", "de")]);
     assert_eq!(logged_tags(&output), "en");
 }
@@ -391,7 +391,7 @@ fn a_build_without_debug_assertions_reads_no_catalog_file() {
             "--locked",
             "--offline",
             "--bin",
-            "cosmic-applet-sundog",
+            "cosmic-ext-applet-sundog",
         ])
         .args([
             "--config",
@@ -417,7 +417,7 @@ fn a_build_without_debug_assertions_reads_no_catalog_file() {
     );
 
     std::fs::rename(tree.join("i18n"), tree.join("i18n-moved")).unwrap();
-    let binary = base.join("target/debug/cosmic-applet-sundog");
+    let binary = base.join("target/debug/cosmic-ext-applet-sundog");
     let output = start(&binary, &[("LANG", "eo")]);
     assert_eq!(logged_tags(&output), "eo, en");
 }

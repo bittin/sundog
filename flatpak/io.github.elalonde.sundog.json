@@ -6,7 +6,7 @@
   "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
   "base": "com.system76.Cosmic.BaseApp",
   "base-version": "stable",
-  "command": "cosmic-applet-sundog",
+  "command": "cosmic-ext-applet-sundog",
   "finish-args": [
     "--socket=wayland",
     "--share=ipc",
@@ -17,12 +17,12 @@
   "build-options": {
     "append-path": "/usr/lib/sdk/rust-stable/bin",
     "env": {
-      "CARGO_HOME": "/run/build/cosmic-applet-sundog/cargo"
+      "CARGO_HOME": "/run/build/cosmic-ext-applet-sundog/cargo"
     }
   },
   "modules": [
     {
-      "name": "cosmic-applet-sundog",
+      "name": "cosmic-ext-applet-sundog",
       "buildsystem": "simple",
       "build-options": {
         "build-args": ["--share=network"],
@@ -32,7 +32,7 @@
       },
       "build-commands": [
         "cargo build --release --locked",
-        "install -Dm755 target/release/cosmic-applet-sundog /app/bin/cosmic-applet-sundog",
+        "install -Dm755 target/release/cosmic-ext-applet-sundog /app/bin/cosmic-ext-applet-sundog",
         "install -Dm644 data/io.github.elalonde.sundog.desktop /app/share/applications/io.github.elalonde.sundog.desktop",
         "install -Dm644 LICENSE /app/share/licenses/io.github.elalonde.sundog/LICENSE",
         "install -Dm644 THIRD-PARTY.md /app/share/licenses/io.github.elalonde.sundog/THIRD-PARTY.md",

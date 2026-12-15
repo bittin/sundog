@@ -88,7 +88,7 @@ build:
 # its message. It reads the shipped catalogs, which a contributor's unfinished
 # translation may break, so it is no stage of check.
 lang-fit:
-	$(NO_NETWORK) cargo test --locked --bin cosmic-applet-sundog -- \
+	$(NO_NETWORK) cargo test --locked --bin cosmic-ext-applet-sundog -- \
 		applet::fit_tests::no_shipped_translation_cuts_a_text_at_the_least_width \
 		--exact --ignored
 

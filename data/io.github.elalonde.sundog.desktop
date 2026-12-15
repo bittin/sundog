@@ -2,7 +2,7 @@
 Name=Sundog
 Comment=Weather and alerts in the panel
 Type=Application
-Exec=cosmic-applet-sundog
+Exec=cosmic-ext-applet-sundog
 Terminal=false
 Categories=COSMIC;
 Keywords=COSMIC;Applet;Weather;Forecast;Alerts;

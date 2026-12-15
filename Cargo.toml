@@ -9,7 +9,7 @@ repository = "https://github.com/elalonde/sundog"
 publish = false
 
 [[bin]]
-name = "cosmic-applet-sundog"
+name = "cosmic-ext-applet-sundog"
 path = "src/main.rs"
 
 [dependencies]

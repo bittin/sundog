@@ -42,7 +42,7 @@ fn manifest_names_its_app_runtime_base_and_command() {
     );
     assert_eq!(text("base").as_deref(), Some("com.system76.Cosmic.BaseApp"));
     assert_eq!(text("base-version").as_deref(), Some("stable"));
-    assert_eq!(text("command").as_deref(), Some("cosmic-applet-sundog"));
+    assert_eq!(text("command").as_deref(), Some("cosmic-ext-applet-sundog"));
 }
 
 // The sandbox gets exactly these five permissions: the Wayland socket and
@@ -96,7 +96,7 @@ fn the_module_builds_locked_and_installs_binary_entry_and_licences() {
         "the module does not build with cargo build --release --locked"
     );
     let installs = [
-        ("target/release/cosmic-applet-sundog", "/app/bin/"),
+        ("target/release/cosmic-ext-applet-sundog", "/app/bin/"),
         (
             "data/io.github.elalonde.sundog.desktop",
             "/app/share/applications/",

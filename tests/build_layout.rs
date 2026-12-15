@@ -35,8 +35,9 @@ fn lock_packages(lock: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
-// The package has the name and edition the panel and the bundle expect, one
-// binary of the same name, and the Rust version that cargo resolves against.
+// The package has its name, edition and licence and the Rust version that
+// cargo resolves against, and it builds the binary under the name that the
+// panel and the bundle start.
 #[test]
 fn package_has_its_name_edition_licence_and_rust_version() {
     let manifest = read("Cargo.toml");
@@ -52,8 +53,8 @@ fn package_has_its_name_edition_licence_and_rust_version() {
     );
     assert_eq!(env!("CARGO_PKG_NAME"), "cosmic-applet-sundog");
     assert!(
-        Path::new(env!("CARGO_BIN_EXE_cosmic-applet-sundog")).exists(),
-        "the binary cosmic-applet-sundog is not built"
+        Path::new(env!("CARGO_BIN_EXE_cosmic-ext-applet-sundog")).exists(),
+        "the binary cosmic-ext-applet-sundog is not built"
     );
 }
 
@@ -445,7 +446,7 @@ fn desktop_entry_has_exactly_its_keys() {
         "Name=Sundog",
         "Comment=Weather and alerts in the panel",
         "Type=Application",
-        "Exec=cosmic-applet-sundog",
+        "Exec=cosmic-ext-applet-sundog",
         "Terminal=false",
         "Categories=COSMIC;",
         "Keywords=COSMIC;Applet;Weather;Forecast;Alerts;",
@@ -487,7 +488,7 @@ const METAINFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   <content_rating type="oars-1.1"/>
   <provides>
     <id>com.system76.CosmicApplet</id>
-    <binary>cosmic-applet-sundog</binary>
+    <binary>cosmic-ext-applet-sundog</binary>
   </provides>
 </component>
 "#;
