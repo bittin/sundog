@@ -36,7 +36,7 @@ fn lock_packages(lock: &str, name: &str) -> Vec<String> {
 }
 
 // The package has its name, edition and licence and the Rust version that
-// cargo resolves against, and it builds the binary under the name that the
+// cargo resolves against, and it builds one binary, under the name that the
 // panel and the bundle start.
 #[test]
 fn package_has_its_name_edition_licence_and_rust_version() {
@@ -52,6 +52,12 @@ fn package_has_its_name_edition_licence_and_rust_version() {
         Some(RUST_VERSION)
     );
     assert_eq!(env!("CARGO_PKG_NAME"), "cosmic-applet-sundog");
+    let binaries: Vec<Option<String>> = manifest
+        .split("[[bin]]")
+        .skip(1)
+        .map(|table| toml_string(table, "name"))
+        .collect();
+    assert_eq!(binaries, [Some("cosmic-ext-applet-sundog".to_string())]);
     assert!(
         Path::new(env!("CARGO_BIN_EXE_cosmic-ext-applet-sundog")).exists(),
         "the binary cosmic-ext-applet-sundog is not built"

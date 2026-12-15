@@ -45,6 +45,41 @@ fn manifest_names_its_app_runtime_base_and_command() {
     assert_eq!(text("command").as_deref(), Some("cosmic-ext-applet-sundog"));
 }
 
+// The program's name stands in four places of the manifest: the command that
+// flatpak runs, the name of the module, the line that installs the binary,
+// and the folder of Cargo's downloads, which lies in the build folder that
+// flatpak-builder names after the module. Each is compared whole, because a
+// command that differs from the installed binary is found only when someone
+// starts the bundle, and a Cargo folder under another name lies outside the
+// module's build folder. The last check finds the program under another
+// prefix on any other line.
+#[test]
+fn manifest_gives_the_program_one_name_in_every_place() {
+    let manifest = manifest();
+    let module = &manifest["modules"][0];
+    assert_eq!(manifest["command"], "cosmic-ext-applet-sundog");
+    assert_eq!(module["name"], "cosmic-ext-applet-sundog");
+    assert_eq!(
+        manifest["build-options"]["env"]["CARGO_HOME"],
+        "/run/build/cosmic-ext-applet-sundog/cargo"
+    );
+    let installed: Vec<&str> = strings(&module["build-commands"])
+        .into_iter()
+        .filter(|command| command.contains("/app/bin"))
+        .collect();
+    assert_eq!(
+        installed,
+        ["install -Dm755 target/release/cosmic-ext-applet-sundog \
+          /app/bin/cosmic-ext-applet-sundog"]
+    );
+    let text = serde_json::to_string(&manifest).unwrap();
+    assert_eq!(
+        text.matches("applet-sundog").count(),
+        text.matches("cosmic-ext-applet-sundog").count(),
+        "a line of the manifest gives the program another name"
+    );
+}
+
 // The sandbox gets exactly these five permissions: the Wayland socket and
 // IPC to draw, the network for the weather service, the COSMIC config folder
 // for the theme and the applet's settings, and the settings daemon's bus
