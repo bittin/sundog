@@ -395,7 +395,7 @@ fn a_build_without_debug_assertions_reads_no_catalog_file() {
         ])
         .args([
             "--config",
-            "profile.dev.package.cosmic-applet-sundog.debug-assertions=false",
+            "profile.dev.package.cosmic-ext-applet-sundog.debug-assertions=false",
             // rust-embed's own types change with the same setting, so it
             // and libcosmic, which uses its derive too, must agree with the
             // code that the derive writes.

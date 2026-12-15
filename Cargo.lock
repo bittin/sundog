@@ -899,26 +899,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cosmic-applet-sundog"
-version = "1.0.1"
-dependencies = [
- "ashpd",
- "i18n-embed",
- "i18n-embed-fl",
- "iced_accessibility",
- "jiff 1.1.0",
- "libc",
- "libcosmic",
- "ron",
- "rust-embed",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
- "ureq",
-]
-
-[[package]]
 name = "cosmic-client-toolkit"
 version = "0.2.0"
 source = "git+https://github.com/pop-os/cosmic-protocols#7410f60f26c711ee4b69e42453cb913fbfeb1922"
@@ -959,6 +939,26 @@ source = "git+https://github.com/pop-os/libcosmic#3479b2fdd44c91d573628afd28888b
 dependencies = [
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "cosmic-ext-applet-sundog"
+version = "1.0.1"
+dependencies = [
+ "ashpd",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "iced_accessibility",
+ "jiff 1.1.0",
+ "libc",
+ "libcosmic",
+ "ron",
+ "rust-embed",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]

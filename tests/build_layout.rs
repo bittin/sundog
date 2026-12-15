@@ -43,7 +43,7 @@ fn package_has_its_name_edition_licence_and_rust_version() {
     let manifest = read("Cargo.toml");
     assert_eq!(
         toml_string(&manifest, "name").as_deref(),
-        Some("cosmic-applet-sundog")
+        Some("cosmic-ext-applet-sundog")
     );
     assert_eq!(toml_string(&manifest, "edition").as_deref(), Some("2024"));
     assert_eq!(toml_string(&manifest, "license").as_deref(), Some("MIT"));
@@ -51,7 +51,7 @@ fn package_has_its_name_edition_licence_and_rust_version() {
         toml_string(&manifest, "rust-version").as_deref(),
         Some(RUST_VERSION)
     );
-    assert_eq!(env!("CARGO_PKG_NAME"), "cosmic-applet-sundog");
+    assert_eq!(env!("CARGO_PKG_NAME"), "cosmic-ext-applet-sundog");
     let binaries: Vec<Option<String>> = manifest
         .split("[[bin]]")
         .skip(1)
@@ -76,7 +76,7 @@ fn version_is_the_same_in_every_place_that_holds_it() {
     let manifest = read("Cargo.toml");
     assert_eq!(toml_string(&manifest, "version").as_deref(), Some(version));
     let lock = read("Cargo.lock");
-    let own: Vec<String> = lock_packages(&lock, "cosmic-applet-sundog")
+    let own: Vec<String> = lock_packages(&lock, "cosmic-ext-applet-sundog")
         .into_iter()
         .filter(|block| toml_string(block, "source").is_none())
         .collect();

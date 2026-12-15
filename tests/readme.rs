@@ -479,7 +479,7 @@ fn the_name_check_finds_lower_case_names_and_leaves_identifiers() {
                 Settings and About sundog.\n\
                 The icons are sundog's own.\n\
                 See [sundog](https://github.com/elalonde/sundog).\n\
-                Run `cosmic-applet-sundog` or open ~/.config/cosmic/io.github.elalonde.sundog/v1/.\n\
+                Run `cosmic-ext-applet-sundog` or open ~/.config/cosmic/io.github.elalonde.sundog/v1/.\n\
                 The bundle sundog-0.2.0.flatpak and https://github.com/elalonde/sundog.\n\
                 \n\
                 \x20   flatpak uninstall --user io.github.elalonde.sundog\n\

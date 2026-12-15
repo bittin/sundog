@@ -1,6 +1,6 @@
 # Third-party software
 
-cosmic-applet-sundog is built from the packages below. This file is
+cosmic-ext-applet-sundog is built from the packages below. This file is
 written by `tools/licences.py`; `make check` fails when it is out of date.
 
 | Package | Version | Licence | Source |

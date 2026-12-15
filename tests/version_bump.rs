@@ -124,7 +124,7 @@ fn lock_version(text: &str) -> String {
     let own = text
         .split("[[package]]")
         .find(|block| {
-            block.contains("name = \"cosmic-applet-sundog\"") && !block.contains("source = ")
+            block.contains("name = \"cosmic-ext-applet-sundog\"") && !block.contains("source = ")
         })
         .unwrap();
     version_line(own)
@@ -179,7 +179,7 @@ fn bump_sets_the_version_in_all_three_files_and_nothing_else() {
     let lock = copy.read("Cargo.lock");
     let own = lock
         .split("[[package]]")
-        .find(|block| block.contains("name = \"cosmic-applet-sundog\""))
+        .find(|block| block.contains("name = \"cosmic-ext-applet-sundog\""))
         .unwrap();
     assert!(own.contains("version = \"0.1.0\"\n"), "{own}");
 }
@@ -319,9 +319,10 @@ fn bump_refuses_a_version_of_another_form_and_changes_no_file() {
 #[test]
 fn bump_changes_no_file_when_the_lock_has_no_own_entry() {
     let copy = Copy::new("no-entry");
-    let lock = copy
-        .read("Cargo.lock")
-        .replace("name = \"cosmic-applet-sundog\"", "name = \"another-name\"");
+    let lock = copy.read("Cargo.lock").replace(
+        "name = \"cosmic-ext-applet-sundog\"",
+        "name = \"another-name\"",
+    );
     fs::write(copy.folder.join("Cargo.lock"), &lock).unwrap();
     let output = copy.bump("0.3.0");
     assert!(!output.status.success());
