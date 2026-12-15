@@ -1,10 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <title>Sundog</title>
   <defs>
-    <linearGradient id="ab-sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#52AEFF"/>
-      <stop offset="1" stop-color="#2D68DE"/>
-    </linearGradient>
     <radialGradient id="ab-sun" cx="0.42" cy="0.36" r="0.72">
       <stop offset="0" stop-color="#FFF2B0"/>
       <stop offset="0.5" stop-color="#FFC63D"/>
@@ -15,7 +11,6 @@
       <stop offset="1" stop-color="#7E4520"/>
     </linearGradient>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#ab-sky)"/>
   <g stroke="#FFD25C" stroke-width="6" stroke-linecap="round">
     <path d="M64 13v9M64 110v9M13 66h9M106 66h9M28 30l6.4 6.4M93.6 95.6L100 102M100 30l-6.4 6.4M34.4 95.6L28 102"/>
   </g>
