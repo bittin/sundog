@@ -338,6 +338,11 @@ into its own Flatpak installation and leaves yours alone. Everything it
 builds goes under `target/flatpak/`. The bundle is
 `target/flatpak/sundog.flatpak`.
 
+The build and test tools keep their large state, the Flatpak runtimes and
+the scratch folders of the sway check, in the folder that
+`SUNDOG_CACHE_DIR` names; if you don't set it, they use
+`${XDG_CACHE_HOME:-$HOME/.cache}/sundog-build`.
+
 A release uses four more targets:
 
 - `make version-bump VERSION=X.Y.Z` sets the version in `Cargo.toml`,
