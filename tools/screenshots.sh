@@ -17,7 +17,9 @@
 # The session is set up as tools/sway-check.sh sets up its own: sway's
 # headless backend with the pixman renderer, so that no display or graphics
 # card is needed, and new, empty config, cache, state and runtime folders
-# under one new folder in ~/.cache/jig/sundog/, which is removed at the end.
+# under one new folder, which is removed at the end. That folder is in the
+# build cache folder, which SUNDOG_CACHE_DIR names and tools/cache-dir.sh
+# chooses when it is not set.
 # The applet so reads no settings of the account, and with an empty config
 # it draws the theme that libcosmic gives by default. Every proxy variable
 # points at a closed local port, so a request of the applet fails at once
@@ -80,8 +82,8 @@ if [ "$#" -eq 1 ] && [ ! -x "$1" ]; then
 	fail "the applet is not built: $1 (cargo build)"
 fi
 
-cache_root="$HOME/.cache/jig/sundog"
-mkdir -p "$cache_root"
+# Sets cache_root, the build cache folder, and makes the folder.
+source "$here/cache-dir.sh"
 base=$(mktemp -d "$cache_root/screenshots.XXXXXX")
 sway_pid=
 applet_pid=

@@ -14,7 +14,8 @@
 # and runs the applet from it in sway, once with no place and once with
 # a saved forecast. make flatpak runs both.
 #
-# The runtimes and the installed bundle stay under ~/.cache/jig/sundog/, so
+# The runtimes and the installed bundle stay in the build cache folder, which
+# SUNDOG_CACHE_DIR names and tools/cache-dir.sh chooses when it is not set, so
 # the account's own Flatpak installation is never touched. The builder's
 # state, the repo, the build folder and the bundle are under target/flatpak/
 # of this tree, so that two builds from two clones, such as a release built
@@ -29,7 +30,8 @@ set -euo pipefail
 app_id=io.github.elalonde.sundog
 flathub=https://dl.flathub.org/repo/flathub.flatpakrepo
 root=$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")/..")
-cache_root="$HOME/.cache/jig/sundog"
+# Sets cache_root, the build cache folder.
+source "$root/tools/cache-dir.sh"
 out="$root/target/flatpak"
 bundle="$out/sundog.flatpak"
 

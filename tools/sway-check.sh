@@ -15,8 +15,10 @@
 # The command starts the applet; it is the debug binary of Cargo's target
 # folder by default (CARGO_TARGET_DIR, else target/). Every
 # folder that sway and the applet read or write is a new, empty folder under
-# one new folder in ~/.cache/jig/sundog/, so the run leaves nothing behind
-# and the applet sees no config: with no place set, it makes no request.
+# one new folder in the build cache folder, which SUNDOG_CACHE_DIR names and
+# tools/cache-dir.sh chooses when it is not set. The new folder is removed at
+# the end, so the run leaves nothing behind, and the applet sees no config:
+# with no place set, it makes no request.
 #
 # The applet runs four times in the same sway, one after the other: as it
 # starts in the panel, then with SUNDOG_OPEN=popup, SUNDOG_OPEN=settings and
@@ -196,8 +198,8 @@ fi
 [[ $settle_seconds =~ ^[0-9]+$ ]] ||
 	fail "SWAY_CHECK_SETTLE_SECONDS is not a number of seconds: $settle_seconds"
 
-cache_root="$HOME/.cache/jig/sundog"
-mkdir -p "$cache_root"
+# Sets cache_root, the build cache folder, and makes the folder.
+source "$here/cache-dir.sh"
 base=$(mktemp -d "$cache_root/sway-check.XXXXXX")
 sway_pid=
 applet_pid=

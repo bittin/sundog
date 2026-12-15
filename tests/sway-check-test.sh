@@ -29,7 +29,9 @@ set -euo pipefail
 
 here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 check="$here/../tools/sway-check.sh"
-cache_root="$HOME/.cache/jig/sundog"
+# Sets cache_root, the build cache folder, where the check makes the folder of
+# each run. The test looks there for what a run leaves behind.
+source "$here/../tools/cache-dir.sh"
 failures=0
 
 fail() {
@@ -62,7 +64,6 @@ written_by_run='(cosmic|sundog|sway|wayland-|fontconfig|mesa_shader)'
 # that the test does not wait half a minute for each of them.
 broken_settle=(env SWAY_CHECK_SETTLE_SECONDS=2)
 
-mkdir -p "$cache_root"
 marker=$(mktemp "$cache_root/sway-check-test.XXXXXX")
 logs=$(mktemp -d "$cache_root/sway-check-test-logs.XXXXXX")
 trap 'rm -f -- "$marker"; rm -rf -- "$logs"' EXIT
