@@ -2,6 +2,42 @@
 
 The changes of each release of Sundog, the newest first.
 
+## 1.0.2
+
+What changed: the program is now named `cosmic-ext-applet-sundog`; it was
+`cosmic-applet-sundog`. The COSMIC naming rules keep the prefix `cosmic-`
+for System76's own projects and ask other projects to use `cosmic-ext-`.
+Each line that the applet writes to the log now starts with the new name.
+The name Sundog and the app ID `io.github.elalonde.sundog` stay.
+
+The app icon no longer has a blue tile behind the sun. Its background is
+transparent, so in a store, the launcher or the settings it sits on the
+page like the icons beside it.
+
+The weather, the settings and what the applet shows do not change.
+
+For people who build Sundog: the Cargo package has the new name too, so a
+build makes `target/release/cosmic-ext-applet-sundog`. The Flatpak
+runtimes and the scratch folders of the test tools, which can take
+several gigabytes, were in a fixed folder. They are now in the folder
+that `SUNDOG_CACHE_DIR` names, which must be an absolute path. If you
+don't set it, the tools use
+`${XDG_CACHE_HOME:-$HOME/.cache}/sundog-build`.
+
+Files and formats: no new setting. The settings, the cache and the alerts
+that were seen keep their files and their format. The program's file is
+now `cosmic-ext-applet-sundog`. The release has the bundle
+sundog-1.0.2.flatpak and the source archive sundog-1.0.2-source.tar.gz.
+
+Migration: none needed if you install the bundle or a package. The panel
+keeps Sundog, with its places and settings, on the upgrade. A script or a
+log filter that names `cosmic-applet-sundog` needs the new name.
+
+Requested by: the maintainer, to prepare Sundog for the COSMIC Flatpak
+repository and the list of COSMIC applets.
+
+Units: 0 minor, 6 patch, 9 none
+
 ## 1.0.1
 
 What changed: the README is rewritten from a blank page in plain prose.

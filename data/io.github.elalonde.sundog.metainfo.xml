@@ -26,6 +26,6 @@
     <binary>cosmic-ext-applet-sundog</binary>
   </provides>
   <releases>
-    <release version="1.0.1" date="2026-12-14"/>
+    <release version="1.0.2" date="2026-12-15"/>
   </releases>
 </component>
