@@ -13,8 +13,10 @@ use super::tests::{
 };
 use crate::config::{CurrentWrite, PlaceEntry};
 use crate::refresh::tests::{Counting, denver_settings};
+use crate::test_inputs::alerts_of;
 use crate::test_places::{denver, entry, leadville, list_value, settings_listing, start_of};
 use crate::test_provider::Silent;
+use crate::test_values::Fields;
 use cosmic::Application;
 use std::time::Instant;
 
@@ -216,14 +218,10 @@ fn a_chosen_result_becomes_the_place_with_its_name() {
     applet.send(search.run());
 
     let want = crate::testing::v02::expected("expected/geo/outcomes/denver.json");
-    let want: Vec<(String, String)> = want["results"]
-        .as_array()
-        .unwrap()
+    let want: Vec<(String, String)> = want
+        .list("results")
         .iter()
-        .map(|r| {
-            let text = |k: &str| r[k].as_str().unwrap().to_owned();
-            (text("label"), text("place"))
-        })
+        .map(|r| (r.text("label").to_owned(), r.text("place").to_owned()))
         .collect();
     let shown = applet.settings_view();
     assert_eq!(shown.results.len(), 10);
@@ -1129,11 +1127,7 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
     let (model, settings) = clear_denver();
     let mut applet = applet_showing(model, settings.clone());
     applet.wall = super::tests::test_wall;
-    let now = super::tests::at(
-        tooltip_case("denver-clear-sunrise")["input"]["now"]
-            .as_str()
-            .unwrap(),
-    );
+    let now = tooltip_case("denver-clear-sunrise")["input"].time("now");
     super::tests::set_wall(now);
     applet.open_page(Page::Settings);
 
@@ -1302,18 +1296,14 @@ fn the_sunrise_time_of_the_tooltip_follows_the_clock_setting() {
     applet.open_page(Page::Settings);
     let lines = |name: &str| -> Vec<String> {
         let case = tooltip_case(name);
-        let lines = case["lines"].as_array().unwrap();
-        lines
-            .iter()
-            .map(|line| line.as_str().unwrap().to_owned())
-            .collect()
+        case.texts("lines").into_iter().map(str::to_owned).collect()
     };
     // The two cases differ in their clock alone.
     let mut input = tooltip_case("denver-clear-sunrise")["input"].clone();
     assert_eq!(input["clock"], "12");
     input["clock"] = "24".into();
     assert_eq!(input, tooltip_case("denver-clear-sunrise-24-hour")["input"]);
-    let now = super::tests::at(input["now"].as_str().unwrap());
+    let now = input.time("now");
     super::tests::set_wall(now);
 
     let tooltip = |applet: &mut Sundog, clock, mark| {
@@ -1430,7 +1420,7 @@ fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
 fn ocean_shores_applet(clock: ClockSetting) -> (Sundog, serde_json::Value) {
     let input = crate::testing::v02::expected("expected/alerts/view/several.json")["input"].clone();
     let mut model = crate::provider::sample_model();
-    model.time_zone = Some(input["time_zone"].as_str().unwrap().to_owned());
+    model.time_zone = Some(input.text("time_zone").to_owned());
     let settings = Settings {
         latitude: Some(46.97),
         longitude: Some(-124.16),
@@ -1438,10 +1428,9 @@ fn ocean_shores_applet(clock: ClockSetting) -> (Sundog, serde_json::Value) {
         ..Settings::default()
     };
     let mut applet = applet_showing(model, settings);
-    let fetched = super::tests::at(input["fetched_at"].as_str().unwrap());
     applet.wall = super::tests::test_wall;
-    super::tests::set_wall(super::tests::at(input["now"].as_str().unwrap()));
-    let alerts = crate::provider::sample_alerts_v02(input["answer"].as_str().unwrap(), fetched);
+    super::tests::set_wall(input.time("now"));
+    let alerts = alerts_of(&input).expect("the case has alerts");
     applet.refresh.hold_alerts(Some(alerts), None);
     applet.open_page(Page::Forecast);
     (applet, input)
@@ -1907,28 +1896,34 @@ fn step(applet: &mut Sundog, step: &serde_json::Value) -> Stepped {
     }
 }
 
+/// The search result that a step `add_result` of a sequence presses, from
+/// the label and the coordinates in the argument of the step.
+#[track_caller]
+pub(super) fn result_of(arg: &serde_json::Value) -> geocoder::GeoResult {
+    let label = arg.text("label").to_owned();
+    geocoder::GeoResult {
+        id: None,
+        name: label.clone(),
+        latitude: arg.number("latitude"),
+        longitude: arg.number("longitude"),
+        admin1: None,
+        country: None,
+        country_code: None,
+        timezone: None,
+        label,
+        place: String::new(),
+    }
+}
+
 /// The task that the update returns for one step of a sequence of My
 /// places. A name from the place nearby comes with a forecast, not a
 /// press, so that step does what the update does when one arrives.
 fn step_task(applet: &mut Sundog, step: &serde_json::Value) -> Task<Message> {
     let arg = step["arg"].clone();
     let index = || arg.as_u64().unwrap() as usize;
-    match step["action"].as_str().unwrap() {
+    match step.text("action") {
         "add_result" => {
-            let label = arg["label"].as_str().unwrap().to_owned();
-            let result = geocoder::GeoResult {
-                id: None,
-                name: label.clone(),
-                latitude: arg["latitude"].as_f64().unwrap(),
-                longitude: arg["longitude"].as_f64().unwrap(),
-                admin1: None,
-                country: None,
-                country_code: None,
-                timezone: None,
-                label,
-                place: String::new(),
-            };
-            show_results(applet, vec![result]);
+            show_results(applet, vec![result_of(&arg)]);
             applet.update(Message::Choose(0))
         }
         "add_typed" => {
@@ -1964,7 +1959,7 @@ fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
         let (settings, _) = start_of("places-steps", name, &case["start"]);
         let mut applet = applet_with(settings, &[]);
         applet.open_page(Page::Settings);
-        for (index, want) in case["steps"].as_array().unwrap().iter().enumerate() {
+        for (index, want) in case.list("steps").iter().enumerate() {
             let label = format!("{name} step {index} {}", want["action"]);
             let done = step(&mut applet, want);
             let keys = done.keys;
@@ -2114,13 +2109,8 @@ fn check_settings_page(
             .iter()
             .find(|r| r["setting"] == key && r["config"] == config && r["system"] == system)
             .unwrap_or_else(|| panic!("{label}: no choice row for {key} {config} {system}"));
-        let entries: Vec<&str> = page[key]["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| e.as_str().unwrap())
-            .collect();
-        assert_eq!(entries.join(" | "), row["entries"], "{label}: {key}");
+        let entries = page[key].texts("entries").join(" | ");
+        assert_eq!(entries, row["entries"], "{label}: {key}");
         assert_eq!(
             page[key]["shown"].to_string(),
             row["shown"],
@@ -2134,14 +2124,13 @@ fn check_settings_page(
         .iter()
         .find(|r| r["config"] == minutes)
         .unwrap_or_else(|| panic!("{label}: no interval row for {minutes}"));
-    let offered: Vec<String> = page["refresh_choices"]
-        .as_array()
-        .unwrap()
+    let offered: Vec<String> = page
+        .list("refresh_choices")
         .iter()
         .map(|m| crate::settings::minutes_text(m.as_u64().unwrap() as u32))
         .collect();
     assert_eq!(offered.join(", "), row["options"], "{label}");
-    let shown = crate::settings::minutes_text(page["refresh_shown"].as_u64().unwrap() as u32);
+    let shown = crate::settings::minutes_text(page.whole("refresh_shown") as u32);
     assert_eq!(shown, row["selected"], "{label}");
 
     let marks = crate::settings::ALERT_MARKS;
@@ -2187,7 +2176,7 @@ fn the_settings_page_of_each_step_of_each_sequence_is_plain_data() {
             &none,
             &format!("{name} start"),
         );
-        for (index, want) in case["steps"].as_array().unwrap().iter().enumerate() {
+        for (index, want) in case.list("steps").iter().enumerate() {
             let label = format!("{name} step {index} {}", want["action"]);
             let _ = step(&mut applet, want);
             check_settings_page(&applet, &want["after"]["rows"], &want["message"], &label);

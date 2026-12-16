@@ -27,6 +27,19 @@ pub fn leadville() -> PlaceEntry {
     entry("Leadville", 39.25, -106.29)
 }
 
+/// The place that an expected file writes as the list of its name or
+/// `null`, its latitude, its longitude, its source or `null`, and its area.
+#[track_caller]
+pub fn listed_place(value: &Value) -> PlaceEntry {
+    PlaceEntry {
+        name: value[0].as_str().map(str::to_owned),
+        latitude: value[1].as_f64().unwrap(),
+        longitude: value[2].as_f64().unwrap(),
+        source: value[3].as_str().map(str::to_owned),
+        area: serde_json::from_value(value[4].clone()).unwrap(),
+    }
+}
+
 /// Settings that list `places`, the first of them the current place.
 #[track_caller]
 pub fn settings_listing(places: Vec<PlaceEntry>) -> Settings {

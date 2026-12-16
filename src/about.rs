@@ -583,6 +583,7 @@ fn copied_details(inputs: &Inputs, rows: &[(Source, State)]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::test_places::listed_place;
     use crate::test_values::{Fields, error_of};
     use serde_json::Value;
 
@@ -662,18 +663,6 @@ pub(crate) mod tests {
         )
     }
 
-    /// A place of an input, written as name, latitude, longitude, source
-    /// and area.
-    fn place(value: &Value) -> PlaceEntry {
-        PlaceEntry {
-            name: value[0].as_str().map(str::to_owned),
-            latitude: value[1].as_f64().unwrap(),
-            longitude: value[2].as_f64().unwrap(),
-            source: value[3].as_str().map(str::to_owned),
-            area: serde_json::from_value(value[4].clone()).unwrap(),
-        }
-    }
-
     /// The input of `case`. The state of each provider is found by the
     /// identity that the provider gives, so that no service is named here.
     pub(crate) fn case(case: &str) -> Case {
@@ -706,7 +695,7 @@ pub(crate) mod tests {
         Case {
             version: input.text("version").to_owned(),
             package: input["package"].as_str().map(str::to_owned),
-            places: input.list("places").iter().map(place).collect(),
+            places: input.list("places").iter().map(listed_place).collect(),
             new_place_source: input["new_place_source"].as_str().map(str::to_owned),
             alerts_with_other_sources: input.flag("alerts_with_other_sources"),
             states,

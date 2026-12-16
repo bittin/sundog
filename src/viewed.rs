@@ -527,14 +527,14 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::testing::v02::read_tsv;
     use crate::testing::{overlay, scratch};
     use std::os::unix::fs::PermissionsExt;
 
     /// The entries `[id, place]` as the expected tables write them.
-    fn entries_of(value: &Value) -> Vec<Entry> {
+    pub(crate) fn entries_of(value: &Value) -> Vec<Entry> {
         value
             .as_array()
             .unwrap()

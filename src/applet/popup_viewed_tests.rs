@@ -13,8 +13,10 @@ use super::alert_steps_tests::{card_parts, click_card, drawn_cards, middle};
 use super::test_applet::new_applet;
 use super::tests::{at, button, run_task, set_wall, show_tooltip, test_wall};
 use crate::test_provider::{Almanac, Canned, HOURLY_URL, OUTLOOK_URL, WARNINGS_URL};
+use crate::view::tests::mark_value;
+use crate::viewed::tests::entries_of;
 use cosmic::Application;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -135,31 +137,6 @@ impl Replay {
             self.deliver(message);
         }
     }
-}
-
-/// The entries `[id, place]` of a column of the table.
-fn entries_of(value: &Value) -> Vec<viewed::Entry> {
-    value
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|pair| viewed::Entry {
-            id: pair[0].as_str().unwrap().to_owned(),
-            place: pair[1].as_str().unwrap().to_owned(),
-        })
-        .collect()
-}
-
-/// The panel's alert mark as the table writes it, or null with none.
-fn mark_value(mark: Option<&view::Mark>) -> Value {
-    mark.map_or(Value::Null, |mark| {
-        json!({
-            "level": mark.level.name(),
-            "badge": mark.badge,
-            "frames": mark.frames.name(),
-            "unviewed": mark.unviewed,
-        })
-    })
 }
 
 /// How the replay opens the popup the first time.

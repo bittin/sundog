@@ -10,13 +10,15 @@
 
 use super::*;
 
+use super::settings_tests::{result_of, show_results};
 use super::test_applet::{new_applet, settled_applet};
 use super::test_page::{TestPage, card_room, click};
 use super::tests::{CONTENT_WIDTH, layout_in, run_task, settings_files};
 use crate::config::{AlertMark, PlaceEntry};
 use crate::provider::Area;
 use crate::settings::{NO_ALERTS_SUFFIX, SourceList};
-use crate::test_places::{denver, entry, settings_listing, start_of};
+use crate::test_places::{denver, entry, listed_place, settings_listing, start_of};
+use crate::test_values::Fields;
 use cosmic::Application;
 use cosmic::iced::Point;
 use cosmic::iced::core::layout::Node;
@@ -134,7 +136,7 @@ fn open_rows(applet: &Sundog) -> Vec<usize> {
 /// from a round, and is applied as the applet applies one.
 fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
     let arg = &step["arg"];
-    match step["action"].as_str().unwrap() {
+    match step.text("action") {
         "set_source" => {
             let index = arg[0].as_u64().unwrap() as usize;
             let want = source_of(&arg[1]);
@@ -166,20 +168,7 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
         }
         "set_new_place_source" => applet.update(Message::NewPlaceSource(source_of(arg))),
         "add_result" => {
-            let label = arg["label"].as_str().unwrap().to_owned();
-            let result = geocoder::GeoResult {
-                id: None,
-                name: label.clone(),
-                latitude: arg["latitude"].as_f64().unwrap(),
-                longitude: arg["longitude"].as_f64().unwrap(),
-                admin1: None,
-                country: None,
-                country_code: None,
-                timezone: None,
-                label,
-                place: String::new(),
-            };
-            super::settings_tests::show_results(applet, vec![result]);
+            show_results(applet, vec![result_of(arg)]);
             applet.update(Message::Choose(0))
         }
         "add_typed" => {
@@ -238,7 +227,7 @@ fn each_step_of_each_source_sequence_shows_its_rows_and_writes_its_keys() {
             "{name} initial"
         );
         let folder = settings_files(&applet);
-        for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+        for (index, step) in case.list("steps").iter().enumerate() {
             let label = format!("{name} step {index} {} {}", step["action"], step["arg"]);
             if let Ok(entries) = std::fs::read_dir(&folder) {
                 for entry in entries {
@@ -429,13 +418,8 @@ fn the_source_of_new_places_is_written_alone() {
     let shown = applet.settings_view();
     // The full names, in order, as the expected files give the entries of
     // a row's open list.
-    let entries = &case("choose-source")["initial"]["rows"][0]["entries"];
-    let names: Vec<&str> = entries
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["name"].as_str().unwrap())
-        .collect();
+    let row = &case("choose-source")["initial"]["rows"][0];
+    let names: Vec<&str> = row.list("entries").iter().map(|e| e.text("name")).collect();
     assert_eq!(shown.new_place_source.entries, names);
     assert_eq!(shown.new_place_source.shown, 0);
     let other = Some(crate::provider::SOURCES[1]);
@@ -472,23 +456,6 @@ fn new_places_use_is_the_last_row_of_add_a_place() {
     assert!(label.is_some_and(|at| at + 2 >= texts.len()), "{texts:?}");
 }
 
-/// A place of a case of the alert settings: `[name or null, latitude,
-/// longitude, source or null, area]`.
-fn case_place(value: &Value) -> PlaceEntry {
-    let area = match value[4].as_str().unwrap() {
-        "Inside" => Area::Inside,
-        "Outside" => Area::Outside,
-        _ => Area::Unknown,
-    };
-    PlaceEntry {
-        name: value[0].as_str().map(str::to_owned),
-        latitude: value[1].as_f64().unwrap(),
-        longitude: value[2].as_f64().unwrap(),
-        source: value[3].as_str().map(str::to_owned),
-        area,
-    }
-}
-
 /// The settings of a case of the alert settings with `current` as the
 /// current place, or none.
 fn case_settings(
@@ -496,7 +463,7 @@ fn case_settings(
     current: Option<usize>,
 ) -> Settings {
     let list: Value = serde_json::from_str(&row["places"]).unwrap();
-    let places: Vec<PlaceEntry> = list.as_array().unwrap().iter().map(case_place).collect();
+    let places: Vec<PlaceEntry> = list.as_array().unwrap().iter().map(listed_place).collect();
     let here = current.map(|i| places[i].clone());
     Settings {
         latitude: here.as_ref().map(|p| p.latitude),

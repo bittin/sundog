@@ -569,7 +569,7 @@ pub fn error_message(error: &ProviderError) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::provider::Condition;
     use crate::provider::{Source, sample_model, sample_model_with_own_words, second_sample_model};
@@ -939,7 +939,7 @@ mod tests {
     }
 
     /// The mark as the expected table writes it, or null for no mark.
-    fn mark_value(mark: Option<&Mark>) -> Value {
+    pub(crate) fn mark_value(mark: Option<&Mark>) -> Value {
         mark.map_or(Value::Null, |mark| {
             json!({
                 "level": mark.level.name(),

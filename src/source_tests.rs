@@ -23,6 +23,7 @@ use crate::provider::recorded::{
     UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
 };
 use crate::test_places::{list_value, settings_listing, start_of};
+use crate::test_values::Fields;
 use crate::testing::{Scenario, assert_matches_expected, dated, recorded, scratch};
 use serde_json::{Value, json};
 
@@ -230,15 +231,15 @@ fn text_at(settings: &Settings, index: usize) -> String {
 fn action_of(settings: &Settings, step: &Value) -> places::Action {
     let arg = &step["arg"];
     let index = || arg.as_u64().unwrap() as usize;
-    match step["action"].as_str().unwrap() {
+    match step.text("action") {
         "set_source" => {
             places::Action::SetSource(arg[0].as_u64().unwrap() as usize, source_of(&arg[1]))
         }
         "set_new_place_source" => places::Action::SetNewPlaceSource(source_of(arg)),
         "add_result" => places::Action::Add(PlaceEntry {
-            name: Some(arg["label"].as_str().unwrap().to_owned()),
-            latitude: arg["latitude"].as_f64().unwrap(),
-            longitude: arg["longitude"].as_f64().unwrap(),
+            name: Some(arg.text("label").to_owned()),
+            latitude: arg.number("latitude"),
+            longitude: arg.number("longitude"),
             ..PlaceEntry::default()
         }),
         "add_typed" => {
@@ -288,7 +289,7 @@ fn each_source_step_writes_its_keys_and_changes_the_provider() {
             );
         }
         let mut settings = start;
-        for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+        for (index, step) in case.list("steps").iter().enumerate() {
             let label = format!("{name} step {index} {} {}", step["action"], step["arg"]);
             if files.exists() {
                 std::fs::remove_dir_all(&files).unwrap();
