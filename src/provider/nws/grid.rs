@@ -132,11 +132,8 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_values::time_of as t;
     use serde_json::json;
-
-    fn t(text: &str) -> Time {
-        parse_iso(text).unwrap().time
-    }
 
     fn snow(values: Value) -> Layer {
         let body =

@@ -4278,9 +4278,7 @@ mod tests {
         }
     }
 
-    pub(super) fn at(text: &str) -> Time {
-        crate::time::parse_iso(text).unwrap().time
-    }
+    pub(super) use crate::test_values::time_of as at;
 
     /// Answers the read at start with the settings that the applet holds.
     /// A test applet gets its settings straight from the refresh, and the

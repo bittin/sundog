@@ -359,19 +359,8 @@ pub fn moon(moment: Time, latitude: f64, longitude: f64) -> Moon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_values::{date_of, time_of};
     use crate::testing::{close, v02};
-    use crate::time::parse_iso;
-
-    fn moment(text: &str) -> Time {
-        parse_iso(text).unwrap_or_else(|| panic!("{text}")).time
-    }
-
-    fn date(text: &str) -> Date {
-        // The expected files write dates as `YYYY-MM-DD`; midnight UTC of
-        // the date gives it back.
-        let at = moment(&format!("{text}T00:00:00Z"));
-        Date::from_days(at.unix().div_euclid(86_400))
-    }
 
     fn number(text: &str) -> f64 {
         text.parse().unwrap_or_else(|_| panic!("{text}"))
@@ -395,7 +384,7 @@ mod tests {
             let got = sun_day(
                 number(&row["latitude"]),
                 number(&row["longitude"]),
-                date(&row["date"]),
+                date_of(&row["date"]),
             );
             assert_eq!(got.name(), row["state"], "{case}");
             let (sunrise, sunset) = match got {
@@ -421,10 +410,11 @@ mod tests {
     // 23:37:48Z, each cut to the whole second.
     #[test]
     fn denver_sees_the_sun_rise_and_set_on_november_28() {
-        let SunDay::Normal { sunrise, sunset } = sun_day(39.74, -104.99, date("2026-11-28")) else {
+        let SunDay::Normal { sunrise, sunset } = sun_day(39.74, -104.99, date_of("2026-11-28"))
+        else {
             panic!("Denver has a sunrise and a sunset in November");
         };
-        let midnight = moment("2026-11-28T00:00:00Z");
+        let midnight = time_of("2026-11-28T00:00:00Z");
         let text = |minutes: f64| midnight.plus((minutes * 60.0).floor() as i64).to_string();
         assert_eq!(text(sunrise), "2026-11-28T13:58:47Z");
         assert_eq!(text(sunset), "2026-11-28T23:37:48Z");
@@ -445,7 +435,7 @@ mod tests {
         let mut windows = std::collections::BTreeSet::new();
         for row in rows {
             let case = format!("{} {}", row["place"], row["moment"]);
-            let at = moment(&row["moment"]);
+            let at = time_of(&row["moment"]);
             let latitude = number(&row["latitude"]);
             let longitude = number(&row["longitude"]);
             let sun = sun(at, latitude, longitude);
@@ -481,7 +471,7 @@ mod tests {
         let rows = v02::read_tsv("expected/sky/moon.tsv");
         assert!(rows.len() >= 50);
         for row in rows {
-            let at = moment(&row["moment"]);
+            let at = time_of(&row["moment"]);
             let age = moon_age_days(at);
             let expected = number(&row["age_days"]);
             assert!(
@@ -508,7 +498,7 @@ mod tests {
         for row in rows {
             let case = format!("{} {}", row["place"], row["moment"]);
             let got = moon(
-                moment(&row["moment"]),
+                time_of(&row["moment"]),
                 number(&row["latitude"]),
                 number(&row["longitude"]),
             );
@@ -539,14 +529,14 @@ mod tests {
     // still down, and at noon there is no event.
     #[test]
     fn a_moment_near_a_sunrise_names_that_sunrise() {
-        let after = sun(moment("2026-11-24T14:04:30Z"), 39.74, -104.99);
+        let after = sun(time_of("2026-11-24T14:04:30Z"), 39.74, -104.99);
         assert_eq!(after.time_of_day, TimeOfDay::Sunrise);
         assert!(after.up);
-        assert_eq!(after.event, Some(moment("2026-11-24T13:54:30Z")));
-        let before = sun(moment("2026-11-24T13:25:30Z"), 39.74, -104.99);
+        assert_eq!(after.event, Some(time_of("2026-11-24T13:54:30Z")));
+        let before = sun(time_of("2026-11-24T13:25:30Z"), 39.74, -104.99);
         assert_eq!(before.time_of_day, TimeOfDay::Sunrise);
         assert!(!before.up);
-        let noon = sun(moment("2026-11-24T19:00:00Z"), 39.74, -104.99);
+        let noon = sun(time_of("2026-11-24T19:00:00Z"), 39.74, -104.99);
         assert_eq!(
             (noon.time_of_day, noon.up, noon.event),
             (TimeOfDay::Day, true, None)
@@ -557,7 +547,7 @@ mod tests {
     // age between 0 and a month, so its phase is one of the eight.
     #[test]
     fn a_moment_before_2000_has_an_age_within_one_month() {
-        let age = moon_age_days(moment("1999-12-31T00:00:00Z"));
+        let age = moon_age_days(time_of("1999-12-31T00:00:00Z"));
         assert!((0.0..SYNODIC_MONTH_DAYS).contains(&age), "{age}");
     }
 
@@ -576,7 +566,7 @@ mod tests {
             assert_eq!(north.mirrored(), south);
             assert_eq!(south.mirrored(), north);
         }
-        let at = moment("2026-11-20T00:00:00Z");
+        let at = time_of("2026-11-20T00:00:00Z");
         assert_eq!(phase_seen(at, 0.0), moon_phase(at));
     }
 }

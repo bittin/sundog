@@ -8,9 +8,10 @@ use super::request::LIFETIME_SECONDS;
 use super::wmo;
 use crate::icons;
 use crate::provider::{Answer, Condition, Forecast, Source};
+use crate::test_values::time_of;
 use crate::testing::to_json;
 use crate::testing::v02::{answered_at, expected, read_tsv, recorded};
-use crate::time::{OffsetTime, Time, parse_iso};
+use crate::time::{OffsetTime, Time};
 
 /// The four recorded places and the UTC offset of each answer.
 const PLACES: [(&str, i64); 4] = [
@@ -39,10 +40,6 @@ fn model_of(file: &str) -> Forecast {
     model_at(file, answered_at(file))
 }
 
-fn instant(text: &str) -> Time {
-    parse_iso(text).unwrap().time
-}
-
 /// The models of the four recorded places at their own `Date`, with the
 /// expected model of each.
 fn places() -> Vec<(&'static str, i64, Forecast, serde_json::Value)> {
@@ -59,7 +56,7 @@ fn places() -> Vec<(&'static str, i64, Forecast, serde_json::Value)> {
 /// The Denver answer at 02:30 local of the next day, long after it was
 /// fetched, with its expected model.
 fn denver_later() -> (Forecast, serde_json::Value) {
-    let model = model_at("om/denver/forecast", instant("2026-12-08T09:30:00Z"));
+    let model = model_at("om/denver/forecast", time_of("2026-12-08T09:30:00Z"));
     (model, expected("expected/om/denver/model-later.json"))
 }
 
@@ -101,7 +98,7 @@ fn assert_parts(case: &str, model: &Forecast, want: &serde_json::Value, parts: &
 
 /// The hourly entry of a model that starts at `start`.
 fn hour_at<'a>(model: &'a Forecast, start: &str) -> &'a crate::provider::HourlyEntry {
-    let start = instant(start);
+    let start = time_of(start);
     model
         .hourly
         .entries
@@ -135,7 +132,7 @@ fn each_recorded_place_gives_its_hours_and_current_conditions() {
             &["now", "time_zone", "nearby", "current", "hourly"],
         );
         let first = &model.hourly.entries[0];
-        assert_eq!(first.start, instant("2026-12-08T02:00:00Z"), "{place}");
+        assert_eq!(first.start, time_of("2026-12-08T02:00:00Z"), "{place}");
         assert!(first.start <= model.now && model.now < first.end, "{place}");
         let current = model.current.as_ref().unwrap();
         assert_eq!(current.source, Source::Forecast, "{place}");
@@ -152,7 +149,7 @@ fn each_recorded_place_gives_its_hours_and_current_conditions() {
     let mut places = places();
     let (_, _, denver, _) = places.remove(0);
     let current = denver.current.as_ref().unwrap();
-    assert_eq!(current.time, instant("2026-12-07T19:15:00-07:00"));
+    assert_eq!(current.time, time_of("2026-12-07T19:15:00-07:00"));
     let (_, _, leadville, _) = places.remove(0);
     let body = answer::read(&recorded("om/leadville/forecast").body).unwrap();
     let snow = |row| body.hourly.number("snowfall", row);
@@ -234,13 +231,13 @@ fn the_instant_of_a_local_hour_takes_away_the_offset() {
     let wellington = model_of("om/wellington/forecast");
     hour_at(&wellington, "2026-12-08T15:00:00+13:00");
     assert_eq!(
-        instant("2026-12-08T15:00:00+13:00"),
-        instant("2026-12-08T02:00:00Z")
+        time_of("2026-12-08T15:00:00+13:00"),
+        time_of("2026-12-08T02:00:00Z")
     );
     let denver = model_of("om/denver/forecast");
     let hour = hour_at(&denver, "2026-12-07T19:00:00-07:00");
-    assert_eq!(hour.start, instant("2026-12-08T02:00:00Z"));
-    assert_eq!(hour.end, instant("2026-12-08T03:00:00Z"));
+    assert_eq!(hour.start, time_of("2026-12-08T02:00:00Z"));
+    assert_eq!(hour.end, time_of("2026-12-08T03:00:00Z"));
 }
 
 // The Denver answer read at 02:30 local of the next day gives the hours
@@ -251,7 +248,7 @@ fn a_later_now_starts_the_hours_at_the_hour_that_holds_it() {
     let (model, want) = denver_later();
     assert_parts("later", &model, &want, &["now", "current", "hourly"]);
     let first = &model.hourly.entries[0];
-    assert_eq!(first.start, instant("2026-12-08T02:00:00-07:00"));
+    assert_eq!(first.start, time_of("2026-12-08T02:00:00-07:00"));
     let current = model.current.as_ref().unwrap();
     assert_eq!(current.precip_chance_pct, first.precip_chance_pct);
     assert_eq!(current.snow_mm, first.snow_mm);
@@ -372,7 +369,7 @@ fn each_answer_gives_its_daily_entries() {
     let feels = || feels.iter().copied();
     assert_eq!(day.feels_like_high_c, feels().reduce(f64::max));
     assert_eq!(day.feels_like_low_c, feels().reduce(f64::min));
-    assert_eq!(day.end, instant("2026-12-08T00:00:00-07:00"));
+    assert_eq!(day.end, time_of("2026-12-08T00:00:00-07:00"));
 }
 
 // Each recorded place, the later Denver model and each derived answer give
@@ -417,7 +414,7 @@ fn the_periods_are_named_by_the_local_date_of_now() {
         ["Overnight", "Today", "Tonight", "Wednesday"]
     );
     let overnight = &later.daily.periods[0];
-    assert_eq!(overnight.start, instant("2026-12-07T17:00:00-07:00"));
+    assert_eq!(overnight.start, time_of("2026-12-07T17:00:00-07:00"));
     assert_eq!(overnight.temperature_c, Some(-6.7));
 }
 
@@ -453,7 +450,7 @@ fn the_day_flag_cuts_the_periods_and_picks_the_temperature() {
     let model = model_of("om/derived/null-values");
     let night = &model.daily.periods[0];
     assert!(!night.is_day);
-    assert_eq!(night.end, instant("2026-12-08T09:00:00-07:00"));
+    assert_eq!(night.end, time_of("2026-12-08T09:00:00-07:00"));
 
     let body = answer::read(&recorded("om/derived/no-is-day").body).unwrap();
     let temperatures: Vec<f64> = (0..body.hourly.times.len())
