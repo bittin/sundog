@@ -8,7 +8,7 @@ use crate::disk_cache::{self, DiskCache};
 use crate::http::USER_AGENT;
 use crate::test_values::Fields;
 use crate::testing::v02::{answered_at, expected, read_tsv, recorded, scenario};
-use crate::testing::{Scenario, assert_matches_expected, overlay, scratch, to_json};
+use crate::testing::{Scenario, assert_matches_expected, names_in, overlay, scratch, to_json};
 use std::sync::atomic::AtomicBool;
 
 /// The four recorded places, each with coordinates of more decimals than
@@ -568,16 +568,6 @@ fn every_answer_that_reads_lives_840_seconds_whatever_its_headers() {
         assert!(kept.is_fresh(now.plus(lifetime - 1)), "{file}");
         assert!(!kept.is_fresh(now.plus(lifetime)), "{file}");
     }
-}
-
-/// The names of the entries of a folder, sorted.
-fn names_in(folder: &std::path::Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(folder)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
 }
 
 // A round of Denver that receives the Denver answer writes it as the one

@@ -1287,21 +1287,13 @@ mod tests {
         assert!(!json.contains("condition_text"));
     }
 
-    fn model_with(current: bool) -> Forecast {
-        let mut model = nws::denver_model();
-        if !current {
-            model.current = None;
-        }
-        model
-    }
-
     // The age of the panel's data counts from the fetch of the current
     // conditions when there are any, is 0 when the clock is behind that
     // fetch, and counts from the hourly answer when there are no current
     // conditions; the freshness follows the same choice.
     #[test]
     fn age_and_freshness_come_from_the_current_conditions_else_the_hourly_answer() {
-        let model = model_with(true);
+        let model = nws::denver_model();
         let current = model.current.clone().unwrap();
         assert_ne!(current.fetched_at, model.hourly.fetched_at);
         assert_ne!(current.fresh_until, model.hourly.fresh_until);
@@ -1310,7 +1302,10 @@ mod tests {
         assert_eq!(model.age_seconds(current.fetched_at.plus(-30)), 0);
         assert_eq!(model.fresh_until(), current.fresh_until);
 
-        let model = model_with(false);
+        let model = Forecast {
+            current: None,
+            ..nws::denver_model()
+        };
         assert_eq!(
             model.age_seconds(later),
             later.seconds_since(model.hourly.fetched_at)

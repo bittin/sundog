@@ -724,8 +724,7 @@ pub fn end_requests(disk: Option<&DiskCache>, cache: &mut MemoryCache, abandoned
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::scratch;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::testing::{mode, names_in, scratch};
 
     const AT: Time = Time::from_unix(1_795_483_945);
 
@@ -741,10 +740,6 @@ mod tests {
         }
     }
 
-    fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
-    }
-
     // A written file sits in a folder made for the user only, is readable
     // by the user only, and leaves no partial file behind; read back, it
     // gives the answer with its own times, and a removal takes it away.
@@ -758,11 +753,7 @@ mod tests {
         assert_eq!(mode(&folder), 0o700);
         let file = folder.join("sample-daily.json");
         assert_eq!(mode(&file), 0o600);
-        let names: Vec<_> = fs::read_dir(&folder)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        assert_eq!(names, ["sample-daily.json"]);
+        assert_eq!(names_in(&folder), ["sample-daily.json"]);
 
         let read = disk.load("1.00,2.00", AT.plus(60), &|_, _| true);
         let mut expected = cached;
@@ -882,8 +873,8 @@ mod tests {
 #[cfg(test)]
 mod step_tests {
     use super::*;
-    use crate::testing::{ReadOnlyFolder, data, make_fifo, overlay, scratch};
-    use std::os::unix::fs::PermissionsExt;
+    use crate::test_values::time_of;
+    use crate::testing::{ReadOnlyFolder, data, make_fifo, mode, names_in, overlay, scratch};
     use std::thread;
     use std::time::Duration;
 
@@ -914,12 +905,12 @@ mod step_tests {
 
     /// A minute after the recorded Denver files were fetched.
     fn denver_now() -> Time {
-        parse_iso("2026-11-24T01:32:47Z").unwrap().time
+        time_of("2026-11-24T01:32:47Z")
     }
 
     /// A minute after the recorded alert file was fetched.
     fn coast_now() -> Time {
-        parse_iso("2026-11-24T20:37:49Z").unwrap().time
+        time_of("2026-11-24T20:37:49Z")
     }
 
     fn reads_any(_: &str, _: &[u8]) -> bool {
@@ -970,15 +961,6 @@ mod step_tests {
         matches!(state, FileState::Usable(_))
     }
 
-    fn entries(folder: &Path) -> Vec<String> {
-        let mut names: Vec<String> = fs::read_dir(folder)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        names
-    }
-
     /// The change that writes the answer of the recorded good hourly file.
     fn write_hourly() -> DiskChange {
         let disk = DiskCache::new(PathBuf::new(), provider());
@@ -999,10 +981,6 @@ mod step_tests {
             },
             Some(&flag),
         )
-    }
-
-    fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
     fn is_link(path: &Path) -> bool {
@@ -1091,7 +1069,7 @@ mod step_tests {
             }
             let _ = fs::remove_dir(&hourly).or_else(|_| fs::remove_file(&hourly));
         }
-        assert_eq!(entries(&folder), [alerts_file()]);
+        assert_eq!(names_in(&folder), [alerts_file()]);
     }
 
     // The read of the folder and the read of one kind, by the state of
@@ -1152,19 +1130,19 @@ mod step_tests {
             make_fifo,
         ] {
             make(&hourly);
-            let before = entries(&folder);
+            let before = names_in(&folder);
             assert!(read_folder(&disk, denver(), None).answers.is_empty());
             assert!(
                 read_kind(&disk, denver(), "hourly", None)
                     .answers
                     .is_empty()
             );
-            assert_eq!(entries(&folder), before);
+            assert_eq!(names_in(&folder), before);
             assert_eq!(logged(), 0);
             let _ = fs::remove_dir(&hourly).or_else(|_| fs::remove_file(&hourly));
         }
 
-        assert_eq!(entries(&folder), Vec::<String>::new());
+        assert_eq!(names_in(&folder), Vec::<String>::new());
         assert!(read_folder(&disk, denver(), None).answers.is_empty());
         assert!(
             read_kind(&disk, denver(), "alerts", None)
@@ -1196,7 +1174,7 @@ mod step_tests {
                 FileState::Unusable(_)
             ));
             remover.remove_kinds(&["hourly", "alerts"]);
-            assert_eq!(entries(&folder), Vec::<String>::new());
+            assert_eq!(names_in(&folder), Vec::<String>::new());
             remover.remove_kinds(&["hourly", "alerts"]);
             let target = link(&folder, &recorded("hourly-good.json"), hourly_file());
             remover.remove_kinds(&["hourly"]);
@@ -1214,7 +1192,7 @@ mod step_tests {
         put(&folder, &recorded("hourly-good.json"), hourly_file());
         put(&folder, &recorded("hourly-broken.json"), alerts_file());
         in_job.remove_kinds(&["hourly", "alerts"]);
-        assert_eq!(entries(&folder), [alerts_file(), hourly_file()]);
+        assert_eq!(names_in(&folder), [alerts_file(), hourly_file()]);
         assert_eq!(logged(), 0);
     }
 
@@ -1300,7 +1278,7 @@ mod step_tests {
         ));
         let outcome = read_folder(&disk, denver(), None);
         assert_eq!(outcome.answers.len(), 1);
-        assert_eq!(entries(&folder), [hourly_file()]);
+        assert_eq!(names_in(&folder), [hourly_file()]);
         assert_eq!(logged(), 1);
     }
 
@@ -1323,7 +1301,7 @@ mod step_tests {
 
         for make in [|_: &Path| {}, |p: &Path| fs::create_dir(p).unwrap()] {
             make(&folder.join(alerts_file()));
-            let before = entries(&folder);
+            let before = names_in(&folder);
             for reader in [&disk, &store] {
                 assert!(read_folder(reader, coast(), None).answers.is_empty());
                 assert!(
@@ -1332,7 +1310,7 @@ mod step_tests {
                         .is_empty()
                 );
             }
-            assert_eq!(entries(&folder), before);
+            assert_eq!(names_in(&folder), before);
             assert_eq!(logged(), 0);
             let _ = fs::remove_file(folder.join(alerts_file()));
         }
@@ -1366,7 +1344,7 @@ mod step_tests {
         let mut cache = owing(&folder);
         end_requests(None, &mut cache, &AtomicBool::new(false));
         assert_eq!(cache.take_disk_changes(), []);
-        assert_eq!(entries(&folder), [alerts_file(), hourly_file()]);
+        assert_eq!(names_in(&folder), [alerts_file(), hourly_file()]);
     }
 
     /// A memory cache bound to Denver that owes the disk the write of one
@@ -1401,7 +1379,7 @@ mod step_tests {
         RENAME_FAILS.set(false);
         assert!(!made);
         assert_eq!(fs::read(folder.join(hourly_file())).unwrap(), before);
-        assert_eq!(entries(&folder), [hourly_file()]);
+        assert_eq!(names_in(&folder), [hourly_file()]);
         assert_eq!(logged(), 1);
     }
 
@@ -1424,7 +1402,7 @@ mod step_tests {
                 .get(&folder.join("hourly").display().to_string())
                 .is_some()
         );
-        assert_eq!(entries(&folder), Vec::<String>::new());
+        assert_eq!(names_in(&folder), Vec::<String>::new());
     }
 
     /// Whether `step` is still waiting after a while, which it does only
@@ -1459,17 +1437,17 @@ mod step_tests {
             read.join().unwrap();
             removal.join().unwrap();
         });
-        assert_eq!(entries(&folder), [alerts_file(), hourly_file()]);
+        assert_eq!(names_in(&folder), [alerts_file(), hourly_file()]);
 
         thread::scope(|scope| {
             let held = disk.hold();
             let restore = scope.spawn(|| disk.remove_kinds(&["hourly", "alerts"]));
             assert!(waits(&restore));
-            assert_eq!(entries(&folder), [alerts_file(), hourly_file()]);
+            assert_eq!(names_in(&folder), [alerts_file(), hourly_file()]);
             drop(held);
             restore.join().unwrap();
         });
-        assert_eq!(entries(&folder), Vec::<String>::new());
+        assert_eq!(names_in(&folder), Vec::<String>::new());
     }
 
     // The cache files of two providers in one folder share one queue: a
@@ -1486,11 +1464,11 @@ mod step_tests {
             let held = other_provider.hold();
             let removal = scope.spawn(|| recorded_provider.remove_kinds(&["hourly"]));
             assert!(waits(&removal));
-            assert_eq!(entries(&folder), [hourly_file()]);
+            assert_eq!(names_in(&folder), [hourly_file()]);
             drop(held);
             removal.join().unwrap();
         });
-        assert_eq!(entries(&folder), Vec::<String>::new());
+        assert_eq!(names_in(&folder), Vec::<String>::new());
     }
 
     // While the queue of the folder is held, the write of a job waits. When
@@ -1515,7 +1493,7 @@ mod step_tests {
                     in_job.step(changes, in_job.job_flag())
                 });
                 assert!(waits(&step), "abandoned: {abandoned}");
-                assert_eq!(entries(&folder), Vec::<String>::new());
+                assert_eq!(names_in(&folder), Vec::<String>::new());
                 if abandoned {
                     job.set();
                 }
@@ -1523,7 +1501,7 @@ mod step_tests {
                 step.join().unwrap();
             });
             let made: &[&str] = if abandoned { &[] } else { &[hourly_file()] };
-            assert_eq!(entries(&folder), made, "abandoned: {abandoned}");
+            assert_eq!(names_in(&folder), made, "abandoned: {abandoned}");
         }
     }
 
@@ -1546,7 +1524,7 @@ mod step_tests {
             left: &left,
         };
         assert!(forecast.step(read, None).answers.is_empty());
-        assert_eq!(entries(&folder), [alerts_file(), hourly_file()]);
+        assert_eq!(names_in(&folder), [alerts_file(), hourly_file()]);
         assert_eq!(logged(), 0);
         let lent = read_kind(&lender, coast, "alerts", None);
         assert_eq!(lent.answers.len(), 1);

@@ -93,7 +93,7 @@ fn write_alert_file(disk: &DiskCache, kind: &str, place: &str, at: crate::time::
 #[test]
 fn the_start_reads_the_alert_file_of_another_alert_provider() {
     let folder = scratch("alert-file-of-another-provider");
-    let at = crate::time::parse_iso("2026-11-24T20:40:00Z").unwrap().time;
+    let at = crate::test_values::time_of("2026-11-24T20:40:00Z");
     let place = super::Place::new(39.74, -104.99);
     let providers = silent_providers();
     let all = providers.all();

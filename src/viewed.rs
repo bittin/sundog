@@ -530,8 +530,7 @@ impl Store {
 pub(crate) mod tests {
     use super::*;
     use crate::testing::v02::read_tsv;
-    use crate::testing::{overlay, scratch};
-    use std::os::unix::fs::PermissionsExt;
+    use crate::testing::{mode, names_in, overlay, scratch};
 
     /// The entries `[id, place]` as the expected tables write them.
     pub(crate) fn entries_of(value: &Value) -> Vec<Entry> {
@@ -548,10 +547,6 @@ pub(crate) mod tests {
 
     fn json(text: &str) -> Value {
         serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"))
-    }
-
-    fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
     /// A cache folder of its own for one test, holding `bytes` as the file.
@@ -747,11 +742,7 @@ pub(crate) mod tests {
                 );
                 assert_eq!(mode(&file), 0o600, "{step}");
                 assert_eq!(mode(store.folder()), 0o700, "{step}");
-                let names: Vec<_> = fs::read_dir(store.folder())
-                    .unwrap()
-                    .map(|e| e.unwrap().file_name())
-                    .collect();
-                assert_eq!(names, [FILE_NAME], "{step}");
+                assert_eq!(names_in(store.folder()), [FILE_NAME], "{step}");
             } else {
                 assert_eq!(fs::read(&file).ok(), before, "{step}");
                 assert!(row["file_viewed"] == "null", "{step}");

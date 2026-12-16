@@ -11,8 +11,9 @@ use crate::provider::Provider;
 use crate::provider::{Forecast, Place, ProviderError};
 use crate::refresh::Refresh;
 use crate::refresh::tests::{at, denver_settings};
-use crate::testing::{Scenario, data, scratch};
-use crate::time::{Time, parse_iso};
+use crate::test_values::time_of;
+use crate::testing::{Scenario, data, names_in, scratch};
+use crate::time::Time;
 use crate::view;
 use serde_json::Value;
 use std::fs;
@@ -42,15 +43,6 @@ fn json(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
-fn names(folder: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(folder)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    names
-}
-
 // A cold Denver round writes one file for each kind, the observation being
 // that of KAPA, the station that gives the current conditions. The hourly
 // file has exactly the fields of the expected good file, the body as it
@@ -65,7 +57,7 @@ fn a_round_writes_each_kind_with_its_body_as_received_and_removes_a_dropped_one(
     round(&provider, Some(&disk), &denver(), denver_now(), &mut cache).unwrap();
 
     assert_eq!(
-        names(&folder),
+        names_in(&folder),
         [
             "nws-forecast.json",
             "nws-griddata.json",
@@ -108,7 +100,7 @@ fn refused_files_and_files_of_another_place_are_ignored_and_removed() {
     let disk = DiskCache::new(folder.clone(), "nws");
     let provider = nws(Scenario::new(&[]));
     let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
-    let now: Time = parse_iso("2026-11-24T02:00:00Z").unwrap().time;
+    let now = time_of("2026-11-24T02:00:00Z");
 
     place_file(&folder, "hourly-good.json");
     let used = disk.load(DENVER_TEXT, now, &reads_as);
@@ -152,7 +144,7 @@ fn the_store_of_read_alerts_is_neither_used_nor_removed_at_start() {
     let disk = DiskCache::new(folder.clone(), "nws");
     let provider = nws(Scenario::new(&[]));
     let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
-    let now: Time = parse_iso("2026-11-24T02:00:00Z").unwrap().time;
+    let now = time_of("2026-11-24T02:00:00Z");
     for (name, used) in [
         ("hourly-good.json", 1),
         ("hourly-broken.json", 0),
@@ -191,9 +183,9 @@ fn a_folder_and_a_link_in_the_cache_folder_stay_and_are_not_read() {
     let disk = DiskCache::new(folder.clone(), "nws");
     let provider = nws(Scenario::new(&[]));
     let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
-    let now: Time = parse_iso("2026-11-24T02:00:00Z").unwrap().time;
+    let now = time_of("2026-11-24T02:00:00Z");
     assert!(disk.load(DENVER_TEXT, now, &reads_as).is_empty());
-    assert_eq!(names(&folder), ["nws-forecast.json", "nws-hourly.json"]);
+    assert_eq!(names_in(&folder), ["nws-forecast.json", "nws-hourly.json"]);
     assert!(folder.join("nws-hourly.json").is_symlink());
     assert!(folder.join("nws-forecast.json").is_dir());
 

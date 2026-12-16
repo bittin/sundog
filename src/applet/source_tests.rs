@@ -13,12 +13,13 @@ use super::*;
 use super::settings_tests::{result_of, show_results};
 use super::test_applet::{new_applet, settled_applet};
 use super::test_page::{TestPage, card_room, click};
-use super::tests::{CONTENT_WIDTH, layout_in, run_task, settings_files};
+use super::tests::{CONTENT_WIDTH, delete_key_files, layout_in, run_task, settings_files};
 use crate::config::{AlertMark, PlaceEntry};
 use crate::provider::Area;
 use crate::settings::{NO_ALERTS_SUFFIX, SourceList};
 use crate::test_places::{denver, entry, listed_place, settings_listing, start_of};
 use crate::test_values::Fields;
+use crate::testing::names_in;
 use cosmic::Application;
 use cosmic::iced::Point;
 use cosmic::iced::core::layout::Node;
@@ -229,11 +230,7 @@ fn each_step_of_each_source_sequence_shows_its_rows_and_writes_its_keys() {
         let folder = settings_files(&applet);
         for (index, step) in case.list("steps").iter().enumerate() {
             let label = format!("{name} step {index} {} {}", step["action"], step["arg"]);
-            if let Ok(entries) = std::fs::read_dir(&folder) {
-                for entry in entries {
-                    std::fs::remove_file(entry.unwrap().path()).unwrap();
-                }
-            }
+            delete_key_files(&folder);
             let before = applet.settings_in_force().clone();
             let task = step_task(&mut applet, step, &label);
             let _ = run_task(task);
@@ -420,11 +417,7 @@ fn the_source_of_new_places_is_written_alone() {
     assert_eq!(shown.new_place_source.shown, 0);
     let other = Some(crate::provider::SOURCES[1]);
     let _ = run_task(applet.update(Message::NewPlaceSource(other)));
-    let keys: Vec<_> = std::fs::read_dir(&folder)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
-    assert_eq!(keys, ["new_place_source"]);
+    assert_eq!(names_in(&folder), ["new_place_source"]);
     assert_eq!(applet.settings_view().new_place_source.shown, 2);
     assert_eq!(
         applet.settings_in_force().places,
@@ -604,11 +597,7 @@ fn a_toggle_of_the_switch_writes_its_key_alone_and_changes_the_lines_at_once() {
     let mut applet = applet_with(case_settings(&on, Some(0)));
     let folder = settings_files(&applet);
     for (state, want) in [(false, &off), (true, &on)] {
-        if let Ok(entries) = std::fs::read_dir(&folder) {
-            for entry in entries {
-                std::fs::remove_file(entry.unwrap().path()).unwrap();
-            }
-        }
+        delete_key_files(&folder);
         let task = applet.update(Message::AlertsWithOtherSources(state));
         let shown = applet.settings_view();
         assert_eq!(shown.alerts_switch.on, state);
@@ -618,11 +607,7 @@ fn a_toggle_of_the_switch_writes_its_key_alone_and_changes_the_lines_at_once() {
         assert_eq!(unsupported_rows(&shown), unsupported);
         assert_eq!(applet.settings_in_force().alerts_with_other_sources, state);
         let _ = run_task(task);
-        let keys: Vec<_> = std::fs::read_dir(&folder)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        assert_eq!(keys, ["alerts_with_other_sources"]);
+        assert_eq!(names_in(&folder), ["alerts_with_other_sources"]);
         assert_eq!(Settings::read(&folder).0.alerts_with_other_sources, state);
     }
 }

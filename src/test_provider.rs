@@ -387,7 +387,7 @@ mod tests {
     use crate::disk_cache::DiskCache;
     use crate::refresh::tests::at;
     use crate::refresh::{Job, Refresh};
-    use crate::testing::scratch;
+    use crate::testing::{names_in, scratch};
     use crate::view;
     use crate::viewed::Viewed;
     use serde_json::Value;
@@ -439,15 +439,6 @@ mod tests {
         )
     }
 
-    fn names(folder: &Path) -> Vec<String> {
-        let mut names: Vec<String> = fs::read_dir(folder)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        names
-    }
-
     fn fresh_until(folder: &Path, name: &str) -> String {
         let file: Value = serde_json::from_slice(&fs::read(folder.join(name)).unwrap()).unwrap();
         file["fresh_until"].as_str().unwrap().to_owned()
@@ -491,7 +482,7 @@ mod tests {
             Time::from_unix(START + OUTLOOK_LIFETIME)
         );
         assert_eq!(
-            names(&folder),
+            names_in(&folder),
             ["almanac-hourly.json", "almanac-outlook.json"]
         );
         let hourly_until = Time::from_unix(START + HOURLY_LIFETIME).to_string();
@@ -542,7 +533,7 @@ mod tests {
             restarted.asked()[1..],
             asked(&[(HOURLY_URL, HERE), (OUTLOOK_URL, HERE)])
         );
-        assert_eq!(names(&folder), ["almanac-outlook.json"]);
+        assert_eq!(names_in(&folder), ["almanac-outlook.json"]);
         // The dropped answer is gone from memory too, not from the file
         // alone, while the outlook that asked for the drop stays.
         assert!(second.kept(HOURLY_URL).is_none());
@@ -551,7 +542,7 @@ mod tests {
         run(&mut second, &restarted, round, 8200);
         assert_eq!(restarted.asked()[3..], asked(&[(HOURLY_URL, HERE)]));
         assert_eq!(
-            names(&folder),
+            names_in(&folder),
             ["almanac-hourly.json", "almanac-outlook.json"]
         );
     }
@@ -769,7 +760,7 @@ mod tests {
         let until = Time::from_unix(START + WARNINGS_LIFETIME);
         assert_eq!(kept.fresh_until, until);
         assert_eq!(
-            names(&folder),
+            names_in(&folder),
             [
                 "almanac-hourly.json",
                 "almanac-outlook.json",
@@ -830,7 +821,7 @@ mod tests {
         run(&mut refresh, &plain, round, 900);
         assert!(plain.asked().iter().all(|(url, _)| url != WARNINGS_URL));
         assert_eq!(
-            names(&plain_folder),
+            names_in(&plain_folder),
             ["almanac-hourly.json", "almanac-outlook.json"]
         );
         assert!(refresh.alerts().is_none());
@@ -863,7 +854,7 @@ mod tests {
             assert!(refresh.tick(at(second)).is_none());
         }
         assert!(transport.asked().is_empty());
-        assert_eq!(names(&folder), ["almanac-hourly.json"]);
+        assert_eq!(names_in(&folder), ["almanac-hourly.json"]);
         let panel = shown(&refresh, 0);
         assert_eq!(panel.tooltip, ["No place set"]);
         assert_eq!(panel.text, "--°F");

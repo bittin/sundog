@@ -4,7 +4,7 @@
 //! the tests pin them on every commit. The text of the metainfo file is
 //! checked with the other build files, under `tests/`.
 
-use crate::testing::overlay;
+use crate::testing::{names_in, overlay};
 use std::path::Path;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
@@ -37,11 +37,7 @@ fn app_icons_are_the_two_drawings_in_their_sizes() {
             path.display()
         );
     }
-    let mut folders: Vec<String> = std::fs::read_dir(Path::new(ROOT).join("data/icons/hicolor"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-    folders.sort_unstable();
+    let folders = names_in(Path::new(ROOT).join("data/icons/hicolor"));
     assert_eq!(folders, ["16x16", "24x24", "scalable"]);
 }
 

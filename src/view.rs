@@ -576,7 +576,6 @@ pub(crate) mod tests {
     use crate::test_inputs::alerts_of;
     use crate::test_values::{Fields, time_of};
     use crate::testing::{assert_matches_expected, to_json, v02};
-    use crate::time::parse_iso;
     use serde_json::{Value, json};
 
     /// The recorded Denver forecast: a clear night at -2 °C, 28 °F, near
@@ -1162,7 +1161,7 @@ pub(crate) mod tests {
     #[test]
     fn each_current_condition_gives_its_file_and_the_words_for_it() {
         crate::i18n::testing::english();
-        let at = parse_iso("2026-11-24T06:54:00Z").unwrap().time;
+        let at = time_of("2026-11-24T06:54:00Z");
         let rows = v02::read_tsv("expected/icons/current.tsv");
         assert_eq!(rows.len(), 3936);
         let current = denver().current.unwrap();

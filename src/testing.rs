@@ -10,7 +10,8 @@ use crate::provider::Answer;
 use crate::time::{Time, parse_http_date};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// The 41 conditions that may reach the view, written out here rather than
@@ -223,6 +224,28 @@ pub fn scratch(name: &str) -> PathBuf {
     }
     std::fs::create_dir_all(&folder).unwrap();
     folder
+}
+
+/// The names of the entries of `folder`, in name order.
+#[track_caller]
+pub fn names_in(folder: impl AsRef<Path>) -> Vec<String> {
+    let folder = folder.as_ref();
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) => panic!("{}: {error}", folder.display()),
+    };
+    let mut names: Vec<String> = entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// The permission bits of the file or folder at `path`: who may read it,
+/// write it and enter it.
+#[track_caller]
+pub fn mode(path: &Path) -> u32 {
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
 /// Makes a named pipe at `path`: an entry that is neither a plain file, a
@@ -802,21 +825,13 @@ mod tests {
             ["moon.tsv", "sun.tsv", "versions.tsv"]
         );
 
-        let folder = |path: &str| -> Vec<String> {
-            let mut names: Vec<String> = std::fs::read_dir(data(path))
-                .unwrap()
-                .map(|e| e.unwrap().file_name().into_string().unwrap())
-                .collect();
-            names.sort();
-            names
-        };
         let revised_icons = overlay_names("icons/weather");
-        assert_eq!(revised_icons, folder("0.2r1/icons/weather"));
+        assert_eq!(revised_icons, names_in(data("0.2r1/icons/weather")));
         assert_eq!(revised_icons.len(), 217);
         assert!(!revised_icons.contains(&"sleet.svg".to_owned()));
         assert_eq!(overlay_names("icons/weather/"), revised_icons);
         let first_icons = first::overlay_names("icons/weather");
-        assert_eq!(first_icons, folder("icons/weather"));
+        assert_eq!(first_icons, names_in(data("icons/weather")));
         assert_eq!(first_icons.len(), 43);
         assert!(first_icons.contains(&"sleet.svg".to_owned()));
         for name in &first_icons {
@@ -933,7 +948,6 @@ mod tests {
     // and takes all three.
     #[test]
     fn a_read_only_folder_refuses_every_write_until_its_guard_ends() {
-        use std::os::unix::fs::PermissionsExt;
         let folder = scratch("read-only-guard");
         let outside = scratch("read-only-guard-outside");
         std::fs::write(folder.join("kept"), b"kept").unwrap();
@@ -954,16 +968,10 @@ mod tests {
             }
         }
 
-        let mode = std::fs::metadata(&folder).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700);
+        assert_eq!(mode(&folder), 0o700);
         for (index, write) in writes().into_iter().enumerate() {
             write.unwrap_or_else(|error| panic!("write {index}: {error}"));
         }
-        let mut names: Vec<String> = std::fs::read_dir(&folder)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort_unstable();
-        assert_eq!(names, ["moved", "new"]);
+        assert_eq!(names_in(&folder), ["moved", "new"]);
     }
 }

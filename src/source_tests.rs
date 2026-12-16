@@ -24,7 +24,7 @@ use crate::provider::recorded::{
 };
 use crate::test_places::{list_value, settings_listing, start_of};
 use crate::test_values::Fields;
-use crate::testing::{Scenario, assert_matches_expected, dated, recorded, scratch};
+use crate::testing::{Scenario, assert_matches_expected, dated, names_in, recorded, scratch};
 use serde_json::{Value, json};
 
 /// The sequences of the expected source files.
@@ -684,7 +684,7 @@ fn the_answer_of_a_check_at_the_other_provider_is_kept_nowhere() {
         [("39.74,-104.99".to_owned(), Area::Inside)]
     );
     assert!(refresh.kept(POINTS).is_none());
-    let names = file_names(&folder);
+    let names = names_in(&folder);
     assert!(!names.is_empty(), "the round wrote no file");
     assert!(!names.iter().any(|n| n == POINT_FILE), "{names:?}");
 }
@@ -1242,15 +1242,6 @@ fn denver_files(name: &str) -> std::path::PathBuf {
     folder
 }
 
-fn file_names(folder: &std::path::Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(folder)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    names
-}
-
 // At start, Denver at the default with its area not known, as after the
 // update from 0.2: the point file that 0.2 kept says inside. The area is
 // written, the files of the US service stay and give the model, and the
@@ -1258,7 +1249,7 @@ fn file_names(folder: &std::path::Path) -> Vec<String> {
 #[test]
 fn a_usable_point_file_at_start_gives_inside_and_keeps_the_files() {
     let folder = denver_files("sources-start-usable");
-    let before = file_names(&folder);
+    let before = names_in(&folder);
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
@@ -1272,7 +1263,7 @@ fn a_usable_point_file_at_start_gives_inside_and_keeps_the_files() {
     let stays = |names: Vec<String>| -> Vec<String> {
         names.into_iter().filter(|n| n != ALERT_FILE).collect()
     };
-    assert_eq!(stays(file_names(&folder)), stays(before));
+    assert_eq!(stays(names_in(&folder)), stays(before));
     assert_eq!(
         areas_written(&mut refresh),
         [("39.74,-104.99".to_owned(), Area::Inside)]
@@ -1295,7 +1286,7 @@ fn no_usable_point_file_at_start_removes_every_cache_file() {
     let load = refresh.settings_changed(settings_listing(vec![denver(None, Area::Unknown)]), at(0));
     let round = refresh.finished(load.unwrap().run_at(Time::from_unix(wall)), at(0));
     assert!(refresh.model().is_none());
-    assert!(file_names(&folder).is_empty(), "{:?}", file_names(&folder));
+    assert!(names_in(&folder).is_empty(), "{:?}", names_in(&folder));
     assert!(refresh.take_writes().is_empty());
     assert!(round.as_ref().is_some_and(|job| job.ask_area));
     drive_at(&mut refresh, round, at(0), wall);
@@ -1465,7 +1456,7 @@ fn the_switch_turned_off_drops_the_alert_answer_in_flight() {
     let _ = refresh.finished(done, at(3));
     assert!(refresh.alerts().is_none());
     assert!(refresh.alert_error().is_none());
-    let names = file_names(&folder);
+    let names = names_in(&folder);
     assert!(!names.iter().any(|n| n == ALERT_FILE), "{names:?}");
 }
 

@@ -2256,6 +2256,7 @@ pub(super) mod tests {
     use crate::applet::alerts::tests::texts_in;
     use crate::applet::tests::{CONTENT_WIDTH, denver_page, page_with_alerts, popup_layout};
     use crate::applet::{muted, on_background};
+    use crate::testing::names_in;
     use crate::window::POPUP_MAX_HEIGHT;
 
     /// The forecast page with the note of the mark of a place that gets no
@@ -2663,15 +2664,11 @@ pub(super) mod tests {
         let names: BTreeSet<&str> = glyphs::ALL.iter().map(|(name, _)| *name).collect();
         assert_eq!(names.len(), 18);
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons/glyphs");
-        let files: BTreeSet<String> = std::fs::read_dir(folder)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
         let expected: BTreeSet<String> = names
             .iter()
             .map(|name| format!("{name}-symbolic.svg"))
             .collect();
-        assert_eq!(files, expected);
+        assert_eq!(BTreeSet::from_iter(names_in(folder)), expected);
         for (name, bytes) in glyphs::ALL {
             let path = crate::testing::overlay(&format!("icons/glyphs/{name}-symbolic.svg"));
             assert_eq!(std::fs::read(path).unwrap(), bytes, "{name}");

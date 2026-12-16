@@ -8,8 +8,8 @@ use super::*;
 
 use super::test_applet::{new_applet, settled_applet};
 use super::tests::{
-    CONTENT_WIDTH, button, close_surface, layout_in, leaves, popup_layout, run_task,
-    settings_files, start_watch,
+    CONTENT_WIDTH, button, close_surface, delete_key_files, layout_in, leaves, popup_layout,
+    run_task, settings_files, start_watch,
 };
 use crate::config::{CurrentWrite, PlaceEntry};
 use crate::refresh::tests::{Counting, denver_settings};
@@ -1877,11 +1877,7 @@ const PLACE_KEYS: [&str; 4] = ["places", "latitude", "longitude", "place_name"];
 /// wrote, even a key written with the value it already had.
 fn step(applet: &mut Sundog, step: &serde_json::Value) -> Stepped {
     let folder = settings_files(applet);
-    if let Ok(entries) = std::fs::read_dir(&folder) {
-        for entry in entries {
-            std::fs::remove_file(entry.unwrap().path()).unwrap();
-        }
-    }
+    delete_key_files(&folder);
     let before = place_text(applet);
     let task = step_task(applet, step);
     let place_changed = place_text(applet) != before;

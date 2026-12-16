@@ -937,7 +937,7 @@ impl CosmicConfigEntry for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::scratch;
+    use crate::testing::{names_in, scratch};
     use std::sync::Arc;
 
     /// The settings folder that cosmic-config gives for this applet under a
@@ -1438,10 +1438,7 @@ mod tests {
             assert_eq!(logged.len(), 1, "{text}: {logged:?}");
             assert!(logged[0].starts_with("setting alert_mark:"), "{logged:?}");
         }
-        let versions: Vec<_> = std::fs::read_dir(root.join("cosmic/io.github.elalonde.sundog"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
+        let versions = names_in(root.join("cosmic/io.github.elalonde.sundog"));
         assert_eq!(versions, ["v1"]);
 
         let mut settings = Settings::read(&folder).0;

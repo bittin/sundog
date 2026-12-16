@@ -7,7 +7,7 @@ use crate::popup::{
 use crate::provider::{AlertList, AlertSource, sample_alerts_v02};
 use crate::test_provider::silent_providers;
 use crate::test_values::{Fields, area};
-use crate::testing::data;
+use crate::testing::{data, names_in};
 use crate::time::Time;
 use crate::units::Unit;
 use jiff::tz::TimeZone;
@@ -29,12 +29,7 @@ pub fn alerts_of(input: &Value) -> Option<AlertList> {
 /// The file names of the expected cases of where the alerts of a place come
 /// from, in order.
 pub fn alert_source_cases() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/sources"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
+    names_in(data("expected/alerts/sources"))
 }
 
 /// Where the alerts of the place in the input of such a case come from, as

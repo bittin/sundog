@@ -585,6 +585,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::test_places::listed_place;
     use crate::test_values::{Fields, error_of};
+    use crate::testing::{data, names_in};
     use serde_json::Value;
 
     /// The cases of the expected About pages, every file of their folder.
@@ -592,13 +593,10 @@ pub(crate) mod tests {
     /// provider layer may name, so the tests read the names from the
     /// folder and pick a case by what its input holds.
     pub(crate) fn cases() -> Vec<String> {
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/expected/about");
-        let mut cases: Vec<String> = std::fs::read_dir(folder)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        let cases: Vec<String> = names_in(data("expected/about"))
+            .iter()
             .filter_map(|name| name.strip_suffix(".json").map(str::to_owned))
             .collect();
-        cases.sort();
         assert_eq!(cases.len(), 17, "{cases:?}");
         cases
     }

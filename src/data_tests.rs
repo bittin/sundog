@@ -6,7 +6,7 @@
 //! changed or lost by hand would otherwise only show as a test that
 //! compares less than it should, or that reads a page nobody made.
 
-use crate::testing::{self, Forms};
+use crate::testing::{self, Forms, data, names_in};
 use serde_json::Value;
 use std::path::Path;
 
@@ -67,16 +67,6 @@ fn files_of(cases: &[&str]) -> Vec<String> {
         .iter()
         .flat_map(|case| ["fahrenheit", "celsius"].map(|unit| format!("{case}-{unit}.json")))
         .collect()
-}
-
-/// The names in the folder `name` of the test data itself, in name order.
-fn names_at(name: &str) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(testing::data(name))
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    names
 }
 
 fn sorted(mut names: Vec<String>) -> Vec<String> {
@@ -206,7 +196,7 @@ fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
     let mut revised = pages.clone();
     revised.extend(files_of(&REVISED_CASES));
     assert_eq!(
-        names_at("0.2r1/expected/forecast"),
+        names_in(data("0.2r1/expected/forecast")),
         sorted(revised.clone()),
         "the revised forecast pages"
     );
@@ -215,7 +205,7 @@ fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
     // The written forecast of each hour, its title and its tooltip.
     pages.push("hour-text.tsv".to_owned());
     assert_eq!(
-        names_at("expected/forecast"),
+        names_in(data("expected/forecast")),
         sorted(pages),
         "the forecast pages"
     );
@@ -227,7 +217,10 @@ fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
     }
 
     let places: Vec<String> = SEQUENCES.iter().map(|s| format!("{s}.json")).collect();
-    assert_eq!(names_at("expected/settings/places"), sorted(places.clone()));
+    assert_eq!(
+        names_in(data("expected/settings/places")),
+        sorted(places.clone())
+    );
     for file in places {
         check_json(&testing::overlay(&format!(
             "expected/settings/places/{file}"
@@ -240,7 +233,7 @@ fn every_expected_page_of_0_2_is_at_its_path_in_the_written_form() {
         .iter()
         .map(|c| format!("{c}.json"))
         .collect();
-    assert_eq!(names_at("expected/about"), sorted(about.clone()));
+    assert_eq!(names_in(data("expected/about")), sorted(about.clone()));
     for file in about {
         check_json(&testing::overlay(&format!("expected/about/{file}")));
     }

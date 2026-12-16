@@ -3020,6 +3020,18 @@ mod tests {
         root.join("cosmic").join(APP_ID).join("v1")
     }
 
+    /// Deletes the key files in `folder`, which does not exist before the
+    /// first write, so that the files there afterwards are the keys written
+    /// since, even a key written with the value it already had.
+    #[track_caller]
+    pub(super) fn delete_key_files(folder: &std::path::Path) {
+        if let Ok(entries) = std::fs::read_dir(folder) {
+            for entry in entries {
+                std::fs::remove_file(entry.unwrap().path()).unwrap();
+            }
+        }
+    }
+
     /// Runs `task`, as the toolkit would after an update, to its end, and
     /// gives each message it sends with the time since the start at which
     /// it came. The clock is paused: it jumps to the end of a sleep once
@@ -3791,7 +3803,7 @@ mod tests {
     /// at the time of the answer: with the Denver forecast or with none,
     /// and after a failed round or not.
     fn alert_panels() -> Vec<view::Panel> {
-        let fetched = crate::time::parse_iso("2026-11-24T20:36:49Z").unwrap().time;
+        let fetched = at("2026-11-24T20:36:49Z");
         let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         let model = crate::provider::sample_model();
         let error = crate::provider::ProviderError::Network;

@@ -425,7 +425,7 @@ pub fn current(condition: Condition, now: SkyNow) -> (&'static str, Shows) {
 mod tests {
     use super::*;
     use crate::testing::v02::read_tsv;
-    use crate::testing::{overlay, overlay_names};
+    use crate::testing::{names_in, overlay, overlay_names};
     use std::collections::BTreeSet;
 
     fn condition(name: &str) -> Condition {
@@ -493,12 +493,7 @@ mod tests {
             assert!(expected.iter().any(|file| file == name), "{name}");
         }
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons/weather");
-        let mut shipped: Vec<String> = std::fs::read_dir(folder)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        shipped.sort();
-        assert_eq!(shipped, expected);
+        assert_eq!(names_in(folder), expected);
 
         let built: BTreeSet<&str> = WEATHER.iter().map(|(name, _)| *name).collect();
         assert_eq!(built.len(), WEATHER.len(), "a file is built in twice");
