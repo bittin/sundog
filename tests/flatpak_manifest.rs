@@ -3,16 +3,17 @@
 //! permission added or dropped by mistake is found on every commit, and not
 //! only when someone builds the bundle.
 
-use serde_json::Value;
-use std::path::Path;
+mod common;
+#[path = "common/read.rs"]
+mod read;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+use read::read;
+use serde_json::Value;
+
 const APP_ID: &str = "io.github.elalonde.sundog";
 
 fn manifest() -> Value {
-    let path = Path::new(ROOT).join(format!("flatpak/{APP_ID}.json"));
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    let text = read(&format!("flatpak/{APP_ID}.json"));
     serde_json::from_str(&text).expect("the manifest is not JSON")
 }
 

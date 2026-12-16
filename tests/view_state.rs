@@ -7,9 +7,11 @@
 //! the files that define the three states and the rows they hold, and fails
 //! on any use of libcosmic or iced in their code.
 
-use std::path::Path;
+mod common;
+#[path = "common/read.rs"]
+mod read;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+use read::read;
 
 /// Each file that defines a state, with the state it must define, so that
 /// the test cannot pass on a file the state has moved out of.
@@ -31,7 +33,7 @@ const TOOLKIT: [&str; 3] = ["cosmic::", "cosmic_config", "iced"];
 #[test]
 fn the_view_states_use_no_type_of_the_toolkit() {
     for (file, state) in STATE_FILES {
-        let text = std::fs::read_to_string(Path::new(ROOT).join(file)).unwrap();
+        let text = read(file);
         assert!(text.contains(state), "{file} no longer defines {state}");
         for (number, line) in text.lines().enumerate() {
             let code = line.split("//").next().unwrap();

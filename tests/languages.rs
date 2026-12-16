@@ -5,35 +5,39 @@
 //! folder. English is the
 //! reference that every other catalog translates a part of.
 
+#[path = "common/cargo_files.rs"]
+mod cargo_files;
+#[path = "common/command.rs"]
+mod command;
+mod common;
+#[path = "common/make.rs"]
+mod make;
+#[path = "common/read.rs"]
+mod read;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/walk.rs"]
+mod walk;
+
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
+use cargo_files::{dependency, lock_versions};
+use command::{Run, run};
+use common::{ROOT, product_path};
 use i18n_embed::fluent::FluentLanguageLoader;
 use i18n_embed::unic_langid::LanguageIdentifier;
 use i18n_embed::{I18nAssets, LanguageLoader};
-
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+use make::make;
+use read::read;
+use scratch::{scratch, write};
+use walk::files_under;
 
 /// The line that the applet logs for each start, before the tags chosen. It
 /// starts with the program's name, which tells the applet's lines from those
 /// of other programs in the same log.
 const LANGUAGE_LINE: &str = "cosmic-ext-applet-sundog: language: ";
-
-fn read(file: &str) -> String {
-    std::fs::read_to_string(Path::new(ROOT).join(file))
-        .unwrap_or_else(|error| panic!("cannot read {file}: {error}"))
-}
-
-/// A new, empty folder for one test under the build's `target/tmp/`.
-fn scratch(name: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if folder.exists() {
-        std::fs::remove_dir_all(&folder).unwrap();
-    }
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
-}
 
 /// Copies a folder and everything in it.
 fn copy_tree(from: &Path, to: &Path) {
@@ -53,22 +57,22 @@ fn copy_tree(from: &Path, to: &Path) {
 /// folder of its own, so that nothing of the account that runs the test
 /// reaches it. With no display the applet stops as soon as it tries to open
 /// its window, after it has chosen its language.
-fn start(binary: &Path, variables: &[(&str, &str)]) -> Output {
+#[track_caller]
+fn start(binary: &Path, variables: &[(&str, &str)]) -> Run {
     let home = scratch("language-start-home");
-    Command::new(binary)
+    run(Command::new(binary)
         .env_clear()
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env("XDG_RUNTIME_DIR", &home)
-        .envs(variables.iter().copied())
-        .output()
-        .unwrap_or_else(|error| panic!("cannot start {}: {error}", binary.display()))
+        .envs(variables.iter().copied()))
 }
 
 /// The tags of the language line that a start logged.
-fn logged_tags(output: &Output) -> String {
-    let log = String::from_utf8_lossy(&output.stderr);
+#[track_caller]
+fn logged_tags(applet: &Run) -> String {
+    let log = &applet.stderr;
     let lines: Vec<&str> = log
         .lines()
         .filter_map(|line| line.strip_prefix(LANGUAGE_LINE))
@@ -100,30 +104,6 @@ const CRATES: [(&str, &str); 3] = [
     ("rust-embed", "8.13.0"),
 ];
 
-/// The value of a dependency line of Cargo.toml, as `name = <value>`.
-fn dependency(manifest: &str, name: &str) -> String {
-    let lines: Vec<&str> = manifest
-        .lines()
-        .filter(|line| line.starts_with(&format!("{name} = ")))
-        .collect();
-    assert_eq!(lines.len(), 1, "Cargo.toml has not one line for {name}");
-    lines[0][name.len() + 3..].to_owned()
-}
-
-/// The versions that Cargo.lock holds for a package.
-fn locked_versions(lock: &str, name: &str) -> Vec<String> {
-    let mut versions = Vec::new();
-    let mut lines = lock.lines();
-    while let Some(line) = lines.next() {
-        if line == format!("name = \"{name}\"") {
-            let version = lines.next().unwrap();
-            let version = version.strip_prefix("version = \"").unwrap();
-            versions.push(version.trim_end_matches('"').to_owned());
-        }
-    }
-    versions
-}
-
 /// Whether a version meets a caret requirement as Cargo reads a plain
 /// version: at least the requirement, and the same first number that is not
 /// zero, or the same first two numbers when the first is zero.
@@ -146,7 +126,7 @@ fn the_crates_of_the_catalogs_are_pinned_at_the_locked_versions() {
     let lock = read("Cargo.lock");
     let notices = read("THIRD-PARTY.md");
     for (name, requirement) in CRATES {
-        let versions = locked_versions(&lock, name);
+        let versions = lock_versions(&lock, name);
         assert_eq!(versions.len(), 1, "Cargo.lock holds {name} as {versions:?}");
         let version = &versions[0];
         assert!(
@@ -259,25 +239,6 @@ fn the_english_catalog_holds_exactly_the_english_messages() {
     assert_eq!(messages, expected);
 }
 
-/// The source files under a folder of the product, in every folder below
-/// it, in a stable order.
-fn rust_files(folder: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(folder)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", folder.display()))
-        .map(|entry| entry.unwrap().path())
-        .collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            files.extend(rust_files(&path));
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
-            files.push(path);
-        }
-    }
-    files
-}
-
 /// The message IDs that the `fl!` calls of a source text name: the string
 /// that opens the call, after any spaces and line breaks. Comment lines are
 /// left out, so that an ID named only in an explanation counts as unused.
@@ -319,7 +280,8 @@ fn the_fl_calls_of_the_code_use_exactly_the_english_messages() {
         .collect();
     assert_eq!(english.len(), 388);
 
-    let files = rust_files(&Path::new(ROOT).join("src"));
+    let mut files = files_under(&product_path("src"));
+    files.retain(|file| file.extension().is_some_and(|end| end == "rs"));
     let mut used = std::collections::BTreeSet::new();
     for file in &files {
         used.extend(ids_of_calls(&std::fs::read_to_string(file).unwrap()));
@@ -365,28 +327,23 @@ fn the_start_logs_the_language_it_chose() {
 // later runs build only the applet's own crate again.
 #[test]
 fn a_build_without_debug_assertions_reads_no_catalog_file() {
-    let root = Path::new(ROOT);
-    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("embedded-catalogs");
-    let tree = base.join("tree");
-    if tree.exists() {
-        std::fs::remove_dir_all(&tree).unwrap();
-    }
-    std::fs::create_dir_all(&tree).unwrap();
+    let tree = scratch("embedded-catalogs/tree");
     for file in [
         "Cargo.toml",
         "Cargo.lock",
         "rust-toolchain.toml",
         "i18n.toml",
     ] {
-        std::fs::copy(root.join(file), tree.join(file)).unwrap();
+        std::fs::copy(product_path(file), tree.join(file)).unwrap();
     }
     for folder in ["src", "data", "i18n"] {
-        copy_tree(&root.join(folder), &tree.join(folder));
+        copy_tree(&product_path(folder), &tree.join(folder));
     }
-    copy_tree(&root.join("tests/data/loc/eo"), &tree.join("i18n/eo"));
+    copy_tree(&product_path("tests/data/loc/eo"), &tree.join("i18n/eo"));
 
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-    let build = Command::new(cargo)
+    let target = tree.parent().unwrap().join("target");
+    run(Command::new(cargo)
         .current_dir(&tree)
         .args([
             "build",
@@ -409,17 +366,11 @@ fn a_build_without_debug_assertions_reads_no_catalog_file() {
             "profile.dev.package.rust-embed-utils.debug-assertions=false",
         ])
         .arg("--target-dir")
-        .arg(base.join("target"))
-        .output()
-        .expect("cannot run cargo");
-    assert!(
-        build.status.success(),
-        "{}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+        .arg(&target))
+    .passed();
 
     std::fs::rename(tree.join("i18n"), tree.join("i18n-moved")).unwrap();
-    let binary = base.join("target/debug/cosmic-ext-applet-sundog");
+    let binary = target.join("debug/cosmic-ext-applet-sundog");
     let output = start(&binary, &[("LANG", "eo")]);
     assert_eq!(logged_tags(&output), "eo, en");
 }
@@ -455,13 +406,8 @@ fn the_catalog_report_prints_one_line_and_passes_for_each_faulty_catalog() {
         let (case, line) = (&row[0], &row[1]);
         let folders = &cases.iter().find(|(name, _)| name == case).unwrap().1;
         let folder = scratch(&format!("catalog-report-{case}"));
-        std::fs::create_dir(folder.join("en")).unwrap();
-        std::fs::copy(
-            Path::new(ROOT).join("i18n/en/sundog.ftl"),
-            folder.join("en/sundog.ftl"),
-        )
-        .unwrap();
-        let source = Path::new(ROOT).join("tests/data/loc/faulty").join(case);
+        write(&folder.join("en/sundog.ftl"), &read("i18n/en/sundog.ftl"));
+        let source = product_path("tests/data/loc/faulty").join(case);
         for name in folders.split(',') {
             std::fs::create_dir(folder.join(name)).unwrap();
             let file = source.join(name).join("sundog.ftl");
@@ -470,18 +416,8 @@ fn the_catalog_report_prints_one_line_and_passes_for_each_faulty_catalog() {
             }
         }
 
-        let output = Command::new("bash")
-            .arg(Path::new(ROOT).join("tools/catalog-report.sh"))
-            .arg(&folder)
-            .output()
-            .expect("cannot run the catalog report");
-        assert!(output.status.success(), "case {case}: {output:?}");
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
-            format!("{line}\n"),
-            "case {case}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let report = catalog_report(&folder);
+        assert_eq!(report, format!("{line}\n"), "case {case}");
     }
 }
 
@@ -496,8 +432,7 @@ const TRANSLATION_FIRST_LINE: &str = "# machine-assisted; corrections are welcom
 fn stand_in_translation(name: &str, left_out: Option<&str>) -> PathBuf {
     let folder = scratch(name);
     let english = read("i18n/en/sundog.ftl");
-    std::fs::create_dir(folder.join("en")).unwrap();
-    std::fs::write(folder.join("en/sundog.ftl"), &english).unwrap();
+    write(&folder.join("en/sundog.ftl"), &english);
     let mut text = format!("{TRANSLATION_FIRST_LINE}\n");
     for line in english.lines() {
         let Some((id, _)) = line.split_once(" = ") else {
@@ -508,20 +443,18 @@ fn stand_in_translation(name: &str, left_out: Option<&str>) -> PathBuf {
             text.push('\n');
         }
     }
-    std::fs::create_dir(folder.join("eo")).unwrap();
-    std::fs::write(folder.join("eo/sundog.ftl"), text).unwrap();
+    write(&folder.join("eo/sundog.ftl"), &text);
     folder
 }
 
 /// The output of the catalog report on the catalog folder `folder`.
+#[track_caller]
 fn catalog_report(folder: &Path) -> String {
-    let output = Command::new("bash")
-        .arg(Path::new(ROOT).join("tools/catalog-report.sh"))
-        .arg(folder)
-        .output()
-        .expect("cannot run the catalog report");
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    run(Command::new("bash")
+        .arg(product_path("tools/catalog-report.sh"))
+        .arg(folder))
+    .passed()
+    .stdout
 }
 
 // The count of entries in the catalog report is taken from the English
@@ -562,27 +495,14 @@ fn the_catalog_report_counts_a_translation_against_the_english_messages() {
 // longer than English cuts no text of any page. The target is run as the
 // maintainer runs it, so a change of the target that breaks it fails here
 // too, and it must run its one check: a target that names a test the
-// binary lacks would pass without measuring anything. The make variables
-// of an outer `make check` are removed, so that the inner make does not
-// try to share the outer one's job slots.
+// binary lacks would pass without measuring anything.
 #[test]
 fn make_lang_fit_passes_on_a_translation_with_the_english_texts() {
     let folder = stand_in_translation("lang-fit-english", None);
-    let output = Command::new("make")
-        .arg("-C")
-        .arg(ROOT)
+    let text = run(make(Path::new(ROOT))
         .arg("lang-fit")
-        .env("SUNDOG_FIT_CATALOGS", &folder)
-        .env_remove("MAKEFLAGS")
-        .env_remove("MFLAGS")
-        .env_remove("MAKELEVEL")
-        .output()
-        .expect("cannot run make");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.status.success(), "{text}");
+        .env("SUNDOG_FIT_CATALOGS", &folder))
+    .passed()
+    .text();
     assert!(text.contains("test result: ok. 1 passed;"), "{text}");
 }

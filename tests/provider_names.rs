@@ -8,21 +8,16 @@
 //! any mention of the service, in any letter case, in code, strings or
 //! comments.
 
-use std::path::{Path, PathBuf};
+mod common;
+#[path = "common/walk.rs"]
+mod walk;
+
+use common::product_path;
+use std::path::Path;
+use walk::files_under;
 
 /// The names of the service that no file outside the provider layer uses.
 const NAMES: [&str; 4] = ["nws", "weather.gov", "noaa", "national weather service"];
-
-fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            source_files(&path, out);
-        } else {
-            out.push(path);
-        }
-    }
-}
 
 /// Whether a file may name a provider: the common file of the layer, or a
 /// file inside a provider's own folder.
@@ -48,12 +43,10 @@ fn names_in(text: &str) -> Vec<&'static str> {
 // provider gives it.
 #[test]
 fn no_source_file_outside_the_provider_layer_names_a_provider() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    source_files(&src, &mut files);
+    let src = product_path("src");
     let mut checked = Vec::new();
     let mut found = Vec::new();
-    for path in files {
+    for path in files_under(&src) {
         let relative = path.strip_prefix(&src).unwrap();
         if may_name_a_provider(relative) {
             continue;
@@ -86,12 +79,10 @@ fn may_name_the_second_service(relative: &Path) -> bool {
 // finds each name, the address of the forecast among them.
 #[test]
 fn no_source_file_outside_the_provider_layer_names_the_second_service() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    source_files(&src, &mut files);
+    let src = product_path("src");
     let mut checked = 0;
     let mut found = Vec::new();
-    for path in files {
+    for path in files_under(&src) {
         let relative = path.strip_prefix(&src).unwrap();
         if may_name_the_second_service(relative) {
             continue;

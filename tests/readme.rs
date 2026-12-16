@@ -6,14 +6,12 @@
 //! write the applet's name as a person reads it, Sundog, outside code and
 //! paths.
 
-use std::path::Path;
+mod common;
+#[path = "common/read.rs"]
+mod read;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-
-fn read(path: &str) -> String {
-    std::fs::read_to_string(Path::new(ROOT).join(path))
-        .unwrap_or_else(|_| panic!("cannot read {path}"))
-}
+use common::product_path;
+use read::read;
 
 fn readme() -> String {
     read("README.md")
@@ -141,7 +139,7 @@ fn percent_decoded(text: &str) -> String {
 /// The searches of the recorded answers of the place search that found at
 /// least one place: the text that was typed and the first result.
 fn recorded_searches() -> Vec<(String, String)> {
-    let live = Path::new(ROOT).join("tests/data/geo/live");
+    let live = product_path("tests/data/geo/live");
     let mut found = Vec::new();
     for entry in std::fs::read_dir(&live).expect("cannot list the recorded searches") {
         let path = entry.expect("cannot read the recorded searches").path();
@@ -150,7 +148,7 @@ fn recorded_searches() -> Vec<(String, String)> {
         }
         let stem = path.file_stem().unwrap().to_string_lossy().to_string();
         let outcome = format!("tests/data/expected/geo/outcomes/{stem}.json");
-        if !Path::new(ROOT).join(&outcome).is_file() {
+        if !product_path(&outcome).is_file() {
             continue;
         }
         let meta = std::fs::read_to_string(&path).unwrap();
@@ -276,7 +274,7 @@ fn readme_shows_the_app_icon_and_its_three_pictures_with_alt_text() {
         "the README does not show the app icon with alt text"
     );
     assert!(
-        Path::new(ROOT).join(icon).is_file(),
+        product_path(icon).is_file(),
         "the app icon that the README shows is not in the tree"
     );
     let popup = "docs/screenshots/popup.png";
@@ -286,7 +284,7 @@ fn readme_shows_the_app_icon_and_its_three_pictures_with_alt_text() {
             .any(|(image, alt, target)| *image && target == popup && !alt.trim().is_empty()),
         "the opening of the README does not show {popup} with alt text"
     );
-    assert!(Path::new(ROOT).join(popup).is_file(), "{popup} is missing");
+    assert!(product_path(popup).is_file(), "{popup} is missing");
     for (title, picture) in [
         ("Settings", "docs/screenshots/settings.png"),
         ("Alerts", "docs/screenshots/alerts.png"),
@@ -298,10 +296,7 @@ fn readme_shows_the_app_icon_and_its_three_pictures_with_alt_text() {
             shown,
             "the part \"{title}\" does not show {picture} with alt text"
         );
-        assert!(
-            Path::new(ROOT).join(picture).is_file(),
-            "{picture} is missing"
-        );
+        assert!(product_path(picture).is_file(), "{picture} is missing");
     }
 }
 
