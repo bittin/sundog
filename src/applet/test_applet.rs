@@ -5,8 +5,9 @@ use super::tests::button;
 use super::{Clocks, Message, Page, PanelInputs, Sundog};
 use crate::config::Settings;
 use crate::provider::Forecast;
-use crate::refresh::Refresh;
 use crate::refresh::tests::{Counting, drive};
+use crate::refresh::{Job, Refresh};
+use crate::time::Time;
 use cosmic::iced::window;
 use cosmic::{Application, Core};
 
@@ -41,6 +42,19 @@ impl Sundog {
     /// back, so that nothing the task would do happens.
     pub(super) fn send(&mut self, message: Message) {
         let _ = self.update(message);
+    }
+
+    /// Applies `settings`, with a place that the applet did not have, to
+    /// the refresh at `clocks`, and ends the read of the disk cache that
+    /// this starts. Gives the first round of the place, which runs when the
+    /// test says so. `wall` is the time of day at which the read ends.
+    #[track_caller]
+    pub(super) fn first_round(&mut self, settings: Settings, clocks: Clocks, wall: Time) -> Job {
+        let load = self.refresh.settings_changed(settings, clocks);
+        let load = load.expect("a new place reads the disk first");
+        self.refresh
+            .finished(load.run_at(wall), clocks)
+            .expect("the first round follows the read of the disk")
     }
 
     /// The settings that the applet goes by now.

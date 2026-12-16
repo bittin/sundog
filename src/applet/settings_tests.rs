@@ -2199,14 +2199,7 @@ fn a_forecast_names_a_typed_place_after_the_place_nearby() {
         longitude: Some(-113.91),
         ..Settings::default()
     };
-    let load = applet
-        .refresh
-        .settings_changed(typed, Clocks::read())
-        .unwrap();
-    let round = applet
-        .refresh
-        .finished(load.run_at(model.now), Clocks::read())
-        .expect("the first round follows the read of the disk");
+    let round = applet.first_round(typed, Clocks::read(), model.now);
     let task = applet.update(Message::Done(Box::new(round.run_at(model.now))));
     let settings = applet.settings_in_force().clone();
     assert_eq!(settings.places, [entry("West Glacier, MT", 48.26, -113.91)]);

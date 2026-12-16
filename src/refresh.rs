@@ -1770,21 +1770,27 @@ pub mod tests {
     }
 
     /// A provider that counts its rounds and answers each with the next
-    /// result of its list, the last one again when the list runs out.
+    /// result of its list, the last one again when the list runs out. Each
+    /// forecast is given at the time of its round.
     pub struct Counting {
         pub rounds: std::sync::Mutex<u32>,
-        pub results: Vec<Result<(), ProviderError>>,
-        pub model: Forecast,
+        results: Vec<Result<Forecast, ProviderError>>,
     }
 
     impl Counting {
         /// A provider with no round yet, whose rounds answer with `results`
-        /// and give `model`.
+        /// and give `model` each time that they succeed.
         pub fn new(results: Vec<Result<(), ProviderError>>, model: Forecast) -> Arc<Counting> {
+            let with_model = |result: Result<(), ProviderError>| result.map(|()| model.clone());
+            Counting::in_turn(results.into_iter().map(with_model).collect())
+        }
+
+        /// A provider with no round yet, whose rounds answer with `results`
+        /// in turn, each good one with a forecast of its own.
+        pub fn in_turn(results: Vec<Result<Forecast, ProviderError>>) -> Arc<Counting> {
             Arc::new(Counting {
                 rounds: std::sync::Mutex::new(0),
                 results,
-                model,
             })
         }
     }
@@ -1811,10 +1817,7 @@ pub mod tests {
             let mut rounds = self.rounds.lock().unwrap();
             let result = self.results[(*rounds as usize).min(self.results.len() - 1)].clone();
             *rounds += 1;
-            result.map(|()| Forecast {
-                now,
-                ..self.model.clone()
-            })
+            result.map(|model| Forecast { now, ..model })
         }
 
         fn reads_as(&self, _kind: &str, _body: &[u8]) -> bool {

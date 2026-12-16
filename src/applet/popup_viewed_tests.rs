@@ -115,11 +115,7 @@ impl Replay {
                 ..Settings::default()
             };
             let clocks = self.next_clocks();
-            let load = self.applet.refresh.settings_changed(settings, clocks);
-            let load = load.expect("a new place reads the disk first");
-            let done = load.run_at(self.now);
-            let round = self.applet.refresh.finished(done, clocks);
-            round.expect("the first round follows the read of the disk")
+            self.applet.first_round(settings, clocks, self.now)
         };
         self.deliver(Message::Done(Box::new(round.run_at(self.now))));
         assert!(self.applet.refresh.alerts().is_some(), "{place}");

@@ -517,14 +517,7 @@ fn a_restore_keeps_a_held_answer_and_an_older_write_out_of_the_cache_folder() {
     set_wall(fetched);
 
     let now = Clocks::read();
-    let load = applet
-        .refresh
-        .settings_changed(crate::refresh::tests::denver_settings(), now)
-        .unwrap();
-    let round = applet
-        .refresh
-        .finished(load.run_at(denver_now()), now)
-        .expect("the round follows the read of the disk");
+    let round = applet.first_round(crate::refresh::tests::denver_settings(), now, denver_now());
     let held = std::thread::spawn(move || round.run_at(denver_now()));
     arrival
         .recv_timeout(Duration::from_secs(5))

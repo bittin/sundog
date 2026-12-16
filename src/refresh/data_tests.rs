@@ -13,7 +13,6 @@ use crate::time::Time;
 use crate::units::Unit;
 use crate::view::{self, Icon, Panel};
 use DataEffect as Fx;
-use std::sync::{Arc, Mutex};
 
 /// The recorded Denver forecast.
 fn model() -> Forecast {
@@ -371,12 +370,7 @@ fn the_same_state_is_marked_old_by_the_clock_alone() {
 /// A refresh over a provider whose every round succeeds, with no cache
 /// files.
 fn refresh() -> Refresh {
-    let provider = Arc::new(Counting {
-        rounds: Mutex::new(0),
-        results: vec![Ok(())],
-        model: model(),
-    });
-    Refresh::new(provider, None)
+    Refresh::new(Counting::new(vec![Ok(())], model()), None)
 }
 
 // A restore before the settings are first read counts as that reading,

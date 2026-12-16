@@ -3213,52 +3213,6 @@ mod tests {
             .expect("the open popup has a forecast page")
     }
 
-    /// A provider whose rounds give the models of `models` in turn, and the
-    /// last one again after that, each at the time of its round.
-    pub(super) struct Turns {
-        pub(super) round: std::sync::Mutex<usize>,
-        pub(super) models: Vec<crate::provider::Forecast>,
-    }
-
-    impl crate::provider::Provider for Turns {
-        fn identity(&self) -> &'static str {
-            "turns"
-        }
-
-        fn kinds(&self) -> &'static [&'static str] {
-            &[]
-        }
-
-        fn source(&self) -> crate::about::Source {
-            crate::about::TEST_SOURCE
-        }
-
-        fn fetch(
-            &self,
-            _place: &crate::provider::Place,
-            now: Time,
-            _cache: &mut crate::cache::MemoryCache,
-        ) -> Result<crate::provider::Forecast, crate::provider::ProviderError> {
-            let mut round = self.round.lock().unwrap();
-            let model = self.models[(*round).min(self.models.len() - 1)].clone();
-            *round += 1;
-            Ok(crate::provider::Forecast { now, ..model })
-        }
-
-        fn reads_as(&self, _kind: &str, _body: &[u8]) -> bool {
-            true
-        }
-
-        fn cached_model(
-            &self,
-            _: &crate::provider::Place,
-            _: Time,
-            _: &mut crate::cache::MemoryCache,
-        ) -> Option<crate::provider::Forecast> {
-            None
-        }
-    }
-
     // The popup opens while the first round of the Denver place runs, and
     // stays open throughout. The end of that round shows its forecast with
     // no day pressed, whose strip of the hours has the hour under way as
@@ -3280,14 +3234,8 @@ mod tests {
             time_zone: model.time_zone.clone(),
             ..crate::provider::second_sample_model()
         };
-        let provider = Arc::new(Turns {
-            round: std::sync::Mutex::new(0),
-            models: vec![model.clone(), other],
-        });
-        let mut core = Core::default();
-        core.set_main_window_id(Some(window::Id::unique()));
-        let refresh = Refresh::new(provider, None);
-        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        let provider = Counting::in_turn(vec![Ok(model.clone()), Ok(other)]);
+        let mut applet = new_applet(Refresh::new(provider, None));
         // The read alerts start as the read at start of an empty store
         // leaves them, so that a change is written.
         applet.refresh.start_viewed(Viewed::default());
@@ -3297,14 +3245,7 @@ mod tests {
         // The start-up read of the disk finds nothing, so the first round
         // starts; the test holds it while the popup opens.
         let place = crate::refresh::tests::denver_settings();
-        let load = applet
-            .refresh
-            .settings_changed(place.clone(), Clocks::read())
-            .unwrap();
-        let round = applet
-            .refresh
-            .finished(load.run_at(model.now), Clocks::read())
-            .expect("the first round follows the read of the disk");
+        let round = applet.first_round(place.clone(), Clocks::read(), model.now);
         applet.send(Message::Pressed(button()));
         let open = applet.popup.surface().expect("a press opens the popup");
         let waiting = page_of(&applet);
@@ -4597,14 +4538,8 @@ mod tests {
         applet.refresh.start_viewed(Viewed::default());
         applet.wall = test_wall;
         set_wall(now);
-        let load = applet
-            .refresh
-            .settings_changed(crate::refresh::tests::denver_settings(), Clocks::read())
-            .unwrap();
-        let round = applet
-            .refresh
-            .finished(load.run_at(now), Clocks::read())
-            .expect("the first round follows the read of the disk");
+        let place = crate::refresh::tests::denver_settings();
+        let round = applet.first_round(place, Clocks::read(), now);
         applet.send(Message::Done(Box::new(round.run_at(now))));
         (applet, provider)
     }

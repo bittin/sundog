@@ -349,14 +349,8 @@ fn unread_applet() -> Sundog {
     let mut applet = new_applet(Refresh::new(provider, None));
     applet.wall = test_wall;
     set_wall(model.now);
-    let load = applet
-        .refresh
-        .settings_changed(crate::refresh::tests::denver_settings(), Clocks::read())
-        .unwrap();
-    let round = applet
-        .refresh
-        .finished(load.run_at(model.now), Clocks::read())
-        .expect("the first round follows the read of the disk");
+    let place = crate::refresh::tests::denver_settings();
+    let round = applet.first_round(place, Clocks::read(), model.now);
     let _ = applet
         .refresh
         .finished(round.run_at(model.now), Clocks::read());

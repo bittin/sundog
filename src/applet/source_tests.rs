@@ -390,11 +390,7 @@ fn an_area_answer_from_a_round_closes_the_list_of_its_row() {
         ..denver()
     }]);
     let now = crate::refresh::tests::at(0);
-    let load = applet.refresh.settings_changed(settings, now).unwrap();
-    let round = applet
-        .refresh
-        .finished(load.run_at(denver_now()), now)
-        .expect("a round follows the read of the disk");
+    let round = applet.first_round(settings, now, denver_now());
     applet.send(Message::SourcePressed(0));
     assert_eq!(open_rows(&applet), vec![0]);
 
