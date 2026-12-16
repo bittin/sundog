@@ -3,6 +3,7 @@ use crate::provider::{AlertProvider, Provider, fetch_alerts};
 // The alert answers, their expected outcomes, lifetimes and texts have a
 // form of their own in version 0.2, so every file is read through the
 // overlay of the test data.
+use crate::test_values::Fields;
 use crate::testing::v02::{answer, read_tsv, recorded, response, scenario};
 use crate::testing::{assert_matches_expected, overlay, overlay_files, to_json};
 use crate::time::parse_http_date;
@@ -130,8 +131,8 @@ fn each_alert_answer_gives_its_expected_outcome() {
     let outcomes = outcome_files();
     assert_eq!(outcomes.len(), 20);
     for want in outcomes {
-        let file = want["file"].as_str().unwrap();
-        let url = want["url"].as_str().unwrap();
+        let file = want.text("file");
+        let url = want.text("url");
         let place = place_of(url);
         assert_eq!(alerts_url(&place), url, "{file}");
         let name = file.strip_suffix(".json").unwrap();
@@ -157,8 +158,8 @@ fn each_answer_that_reads_gives_its_alerts_field_by_field() {
             continue;
         }
         read += 1;
-        let file = want["file"].as_str().unwrap();
-        let url = want["url"].as_str().unwrap();
+        let file = want.text("file");
+        let url = want.text("url");
         let name = file.strip_suffix(".json").unwrap();
         let nws = super::super::Nws::new(Box::new(scenario(&[(url, name)])));
         let provider: &dyn Provider = &nws;
@@ -187,10 +188,10 @@ fn of_two_alerts_with_one_id_only_the_first_is_kept() {
     let list = read(&answer("alerts/derived/duplicate-id")).unwrap();
     let body: Value =
         serde_json::from_slice(&recorded("alerts/derived/duplicate-id").body).unwrap();
-    let items = body["features"].as_array().unwrap();
+    let items = body.list("features");
     let repeated = &items.last().unwrap()["properties"];
     assert_eq!(repeated["event"], "Wind Advisory Again");
-    let id = repeated["id"].as_str().unwrap();
+    let id = repeated.text("id");
     assert_eq!(
         items.iter().filter(|i| i["properties"]["id"] == id).count(),
         2
@@ -224,11 +225,11 @@ fn each_description_of_the_table_gives_its_what_line() {
 fn each_copy_of_the_what_line_answer_gives_its_line() {
     let list = read(&answer("alerts/derived/what-line")).unwrap();
     let want = crate::testing::v02::expected("expected/alerts/outcomes/derived/what-line.json");
-    let want = want["alerts"].as_array().unwrap();
+    let want = want.list("alerts");
     assert_eq!(list.alerts.len(), 9);
     assert_eq!(want.len(), 9);
     for (got, want) in list.alerts.iter().zip(want) {
-        assert_eq!(got.id, want["id"].as_str().unwrap());
+        assert_eq!(got.id, want.text("id"));
         assert_eq!(got.what.as_deref(), want["what"].as_str(), "{}", got.id);
     }
 }

@@ -14,11 +14,12 @@ use crate::provider::{Answer, Place, Provider, ProviderError};
 use crate::refresh::tests::{at, denver_settings};
 use crate::refresh::{Job, Refresh};
 use crate::schedule::Clocks;
+use crate::test_values::{Fields, time_of};
 // The alert answers and their expected files have a form of their own in
 // version 0.2, so they are read through the overlay of the test data.
 use crate::testing::v02::{expected, scenario};
 use crate::testing::{Scenario, overlay, overlay_names, scratch};
-use crate::time::{Time, parse_iso};
+use crate::time::Time;
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -125,19 +126,15 @@ fn run(refresh: &mut Refresh, job: Option<Job>, boot: u64, wall: Time) -> usize 
     jobs
 }
 
-fn time(text: &str) -> Time {
-    parse_iso(text).unwrap().time
-}
-
 /// The time of the alert answers recorded by hand, long after the Denver
 /// forecast answers, so that each round asks for the forecast again.
 fn late_wall() -> Time {
-    time("2026-11-24T20:40:00Z")
+    time_of("2026-11-24T20:40:00Z")
 }
 
 /// The time of the live Dallas and Ocean Shores alert answers.
 fn alerts_wall() -> Time {
-    time("2026-11-24T20:36:49Z")
+    time_of("2026-11-24T20:36:49Z")
 }
 
 fn denver_and(alerts: &str) -> Vec<(&'static str, &str)> {
@@ -161,12 +158,14 @@ fn denver_urls() -> Vec<String> {
 /// The IDs of the alerts of an expected outcome file, in order.
 fn outcome_ids(name: &str) -> Vec<String> {
     let outcome = expected(&format!("expected/alerts/outcomes/live/{name}.json"));
-    outcome["alerts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| a["id"].as_str().unwrap().to_owned())
-        .collect()
+    ids_in(&outcome, "alerts")
+}
+
+/// The IDs of the entries of the list `key` of an expected file, in order.
+#[track_caller]
+fn ids_in(value: &Value, key: &str) -> Vec<String> {
+    let entries = value.list(key).iter();
+    entries.map(|entry| entry.text("id").to_owned()).collect()
 }
 
 fn list_ids(refresh: &Refresh) -> Vec<String> {
@@ -497,15 +496,17 @@ fn active_in_case(input: &Value) -> Vec<String> {
     let Some(answer) = input["answer"].as_str() else {
         return Vec::new();
     };
-    let fetched_at = time(input["fetched_at"].as_str().unwrap());
+    let fetched_at = input.time("fetched_at");
     let answer = Answer {
         body: std::fs::read(overlay(answer)).unwrap(),
         fetched_at,
         fresh_until: fetched_at.plus(60),
     };
     let list = read(&answer).unwrap();
-    let now = time(input["now"].as_str().unwrap());
-    list.active(now).into_iter().map(|a| a.id.clone()).collect()
+    list.active(input.time("now"))
+        .into_iter()
+        .map(|a| a.id.clone())
+        .collect()
 }
 
 // For each of the 22 view cases, the alerts active at its now, in the order
@@ -518,12 +519,7 @@ fn each_view_case_has_its_active_alerts_in_order() {
     assert_eq!(names.len(), 22);
     for name in names {
         let case = expected(&format!("expected/alerts/view/{name}"));
-        let cards: Vec<String> = case["alerts"]["cards"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|card| card["id"].as_str().unwrap().to_owned())
-            .collect();
+        let cards = ids_in(&case["alerts"], "cards");
         assert_eq!(active_in_case(&case["input"]), cards, "{name}");
     }
 }
@@ -539,7 +535,7 @@ fn the_tick_past_the_end_of_an_alert_drops_it_with_no_new_answer() {
     let load = refresh.settings_changed(denver_settings(), at(0));
     run(&mut refresh, load, 0, alerts_wall());
     let asked = desk.asked().len();
-    let end = time("2026-11-24T23:00:00Z");
+    let end = time_of("2026-11-24T23:00:00Z");
 
     let before = active_ids(&refresh, end.plus(-20));
     assert!(refresh.tick(still(10)).is_none());
@@ -596,7 +592,7 @@ fn the_alert_file_is_written_read_at_start_and_replaced_only_by_an_answer_that_r
 
     let desk = Desk::new(&[]);
     let mut restarted = refresh_for(&desk, Some(&folder));
-    let later = time("2026-11-24T23:00:00Z");
+    let later = time_of("2026-11-24T23:00:00Z");
     let load = restarted
         .settings_changed(ocean_shores_settings(), at(0))
         .unwrap();

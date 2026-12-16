@@ -151,6 +151,7 @@ mod tests {
     };
     use super::*;
     use crate::provider::{Answer, Forecast, ProviderError, Source};
+    use crate::test_values::Fields;
     use crate::testing::v02::{answer, answered_at, expected, recorded};
     use crate::testing::{assert_matches_expected, to_json};
     use crate::time::Time;
@@ -274,16 +275,11 @@ mod tests {
         };
         let model = leadville();
         let hourly = body("nws/leadville/hourly");
-        let periods = hourly["properties"]["periods"].as_array().unwrap();
+        let periods = hourly["properties"].list("periods");
         for entry in &model.hourly.entries {
             let period = periods
                 .iter()
-                .find(|p| {
-                    crate::time::parse_iso(p["startTime"].as_str().unwrap())
-                        .unwrap()
-                        .time
-                        == entry.start
-                })
+                .find(|p| p.time("startTime") == entry.start)
                 .unwrap();
             assert_eq!(entry.dew_point_c, period["dewpoint"]["value"].as_f64());
             assert_eq!(
@@ -292,9 +288,7 @@ mod tests {
             );
         }
         let grid = body("nws/leadville/griddata");
-        let amounts = grid["properties"]["quantitativePrecipitation"]["values"]
-            .as_array()
-            .unwrap();
+        let amounts = grid["properties"]["quantitativePrecipitation"].list("values");
         let mut shared = 0;
         for value in amounts {
             let (Some(valid), Some(amount)) =
@@ -326,7 +320,7 @@ mod tests {
         for model in [&model, &denver] {
             let json = to_json(model);
             let mut others = vec![&json["current"]];
-            others.extend(json["daily"]["entries"].as_array().unwrap());
+            others.extend(json["daily"].list("entries"));
             for other in others {
                 for key in ["dew_point_c", "precip_mm", "short_text"] {
                     assert!(other.get(key).is_none(), "{key}: {other}");
@@ -357,7 +351,7 @@ mod tests {
     fn leadville_hourly_feels_like_and_snow_come_from_the_grid() {
         let model = leadville();
         let expected_model = expected("expected/leadville/model.json");
-        let entries = expected_model["hourly"]["entries"].as_array().unwrap();
+        let entries = expected_model["hourly"].list("entries");
         assert_eq!(model.hourly.entries.len(), entries.len());
         let mut snowy = 0;
         for (got, want) in model.hourly.entries.iter().zip(entries) {
@@ -372,9 +366,8 @@ mod tests {
         let grid_body: serde_json::Value =
             serde_json::from_slice(&recorded("nws/leadville/griddata").body).unwrap();
         let grid = grid::Grid::read(&grid_body);
-        let layer_end = grid_body["properties"]["snowfallAmount"]["values"]
-            .as_array()
-            .unwrap()
+        let layer_end = grid_body["properties"]["snowfallAmount"]
+            .list("values")
             .iter()
             .filter_map(|v| {
                 let (start, duration) = v["validTime"].as_str()?.split_once('/')?;
@@ -502,7 +495,7 @@ mod tests {
             ),
         ];
         for (model, want) in cases {
-            let entries = want["entries"].as_array().unwrap();
+            let entries = want.list("entries");
             assert_eq!(model.daily.entries.len(), entries.len());
             for (got, want) in model.daily.entries.iter().zip(entries) {
                 assert!(got.day_text.is_some(), "{}", got.date);

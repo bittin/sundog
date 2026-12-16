@@ -6,6 +6,7 @@ use super::request::{LIFETIME_SECONDS, url};
 use super::*;
 use crate::disk_cache::{self, DiskCache};
 use crate::http::USER_AGENT;
+use crate::test_values::Fields;
 use crate::testing::v02::{answered_at, expected, read_tsv, recorded, scenario};
 use crate::testing::{Scenario, assert_matches_expected, overlay, scratch, to_json};
 use std::sync::atomic::AtomicBool;
@@ -377,7 +378,7 @@ fn logged_by(file: &str) -> Vec<String> {
 
 fn reason_of(file: &str) -> String {
     let body: serde_json::Value = serde_json::from_slice(&recorded(file).body).unwrap();
-    body["reason"].as_str().unwrap().to_owned()
+    body.text("reason").to_owned()
 }
 
 // The one log line of a refusal with 400 holds the service's reason: the
@@ -426,7 +427,7 @@ fn the_log_line_of_an_error_holds_only_the_reason_of_a_refusal() {
             }
         }
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
-            let reason = json["reason"].as_str().unwrap().to_lowercase();
+            let reason = json.text("reason").to_lowercase();
             for word in reason.split(|c: char| !c.is_alphabetic()) {
                 if word.len() > 2 {
                     assert!(!line.contains(word), "{file}: {word}");
@@ -460,9 +461,8 @@ fn each_body_that_breaks_a_rule_is_a_data_error_and_keeps_the_answer_before() {
 /// The row of `hourly.time` that is `local` in a recorded body.
 fn hourly_row(file: &str, local: &str) -> usize {
     let body: serde_json::Value = serde_json::from_slice(&recorded(file).body).unwrap();
-    body["hourly"]["time"]
-        .as_array()
-        .unwrap()
+    body["hourly"]
+        .list("time")
         .iter()
         .position(|time| time == local)
         .unwrap()
@@ -707,12 +707,8 @@ fn a_model_of_the_provider_has_no_station_texts_nearby_or_daily_direction() {
 /// The names in the cache folder at the start of a restore case.
 fn start_names(case: &str) -> Vec<String> {
     let case = expected(&format!("expected/settings/restore/{case}.json"));
-    case["start"]["cache_folder"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|name| name.as_str().unwrap().to_owned())
-        .collect()
+    let names = case["start"].texts("cache_folder").into_iter();
+    names.map(str::to_owned).collect()
 }
 
 // The cache folder of the restore case with every file holds each name of

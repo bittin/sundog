@@ -152,6 +152,7 @@ fn present(fields: &Map<String, Value>, key: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::geocoder::message;
+    use crate::test_values::Fields;
     use crate::testing::{Scenario, assert_matches_expected, read_tsv, to_json};
     use serde_json::json;
     use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -284,7 +285,7 @@ mod tests {
         assert!(names.iter().any(|n| n == "bounds"), "{names:?}");
         for name in names {
             let want = crate::testing::v02::expected(&format!("expected/geo/outcomes/{name}.json"));
-            let text = want["text"].as_str().unwrap();
+            let text = want.text("text");
             let file = answer_file(&name);
             let geocoder = geocoder_over_v02(&[(url(text).as_str(), file.as_str())]);
             let outcome = geocoder.search(text);
@@ -302,7 +303,7 @@ mod tests {
     fn the_ends_of_both_ranges_are_kept_and_past_them_left_out() {
         crate::i18n::testing::english();
         let want = crate::testing::v02::expected("expected/geo/outcomes/bounds.json");
-        let text = want["text"].as_str().unwrap();
+        let text = want.text("text");
         let geocoder = geocoder_over_v02(&[(url(text).as_str(), "geo/derived/bounds")]);
         let outcome = geocoder.search(text);
         assert_matches_expected(&outcome_value(text, &outcome), &want);
@@ -326,7 +327,7 @@ mod tests {
     fn ten_results_are_kept_after_an_unusable_one_is_left_out() {
         crate::i18n::testing::english();
         let want = crate::testing::v02::expected("expected/geo/outcomes/more-than-ten.json");
-        let text = want["text"].as_str().unwrap();
+        let text = want.text("text");
         let geocoder = geocoder_over_v02(&[(url(text).as_str(), "geo/derived/more-than-ten")]);
         let outcome = geocoder.search(text);
         assert_matches_expected(&outcome_value(text, &outcome), &want);

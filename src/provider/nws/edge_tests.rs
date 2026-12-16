@@ -14,6 +14,7 @@ use crate::http::{Response, Transport, TransportError};
 use crate::provider::{Place, ProviderError};
 use crate::refresh::Refresh;
 use crate::refresh::tests::{at, denver_settings, drive};
+use crate::test_values::Fields;
 use crate::testing::{Scenario, assert_matches_expected, read_tsv, to_json, v02};
 use crate::time::parse_http_date;
 use serde_json::Value;
@@ -230,8 +231,8 @@ fn fields_taken_away(got: &Value, full: &Value) -> BTreeMap<String, usize> {
     for time in ["issued_at", "fetched_at", "fresh_until"] {
         assert_eq!(got[time], full[time], "{time}");
     }
-    let got = got["entries"].as_array().unwrap();
-    let full = full["entries"].as_array().unwrap();
+    let got = got.list("entries");
+    let full = full.list("entries");
     assert_eq!(got.len(), full.len(), "the number of hourly entries");
     let mut taken = BTreeMap::new();
     for (entry, before) in got.iter().zip(full) {
@@ -281,20 +282,14 @@ fn an_hour_without_dew_point_or_words_keeps_its_entry_and_its_other_fields() {
     // Find the two periods in the answer and the entries made from them;
     // the periods that have ended before now come first and make no entry.
     let answer: Value = serde_json::from_slice(&v02::recorded(HOURLY_GAPS).body).unwrap();
-    let periods = answer["properties"]["periods"].as_array().unwrap();
-    let entries = got["entries"].as_array().unwrap();
+    let periods = answer["properties"].list("periods");
+    let entries = got.list("entries");
     let ended = periods.len() - entries.len();
     let without_dew_point: Vec<usize> = (ended..periods.len())
         .filter(|&i| periods[i]["dewpoint"].is_null())
         .collect();
     let blank_words: Vec<usize> = (ended..periods.len())
-        .filter(|&i| {
-            periods[i]["shortForecast"]
-                .as_str()
-                .unwrap()
-                .trim()
-                .is_empty()
-        })
+        .filter(|&i| periods[i].text("shortForecast").trim().is_empty())
         .collect();
     assert_eq!(without_dew_point.len(), 1);
     assert_eq!(blank_words.len(), 1);
@@ -325,15 +320,13 @@ fn a_grid_without_the_dew_point_and_precipitation_layers_leaves_only_those_absen
         &got,
         &v02::expected("expected/leadville/hourly-no-layers.json"),
     );
-    let hours = got["entries"].as_array().unwrap().len();
+    let hours = got.list("entries").len();
     assert_eq!(
         fields_taken_away(&got, &gaps),
         counts(&[("dew_point_c", 1), ("precip_mm", hours)])
     );
     assert!(
-        got["entries"]
-            .as_array()
-            .unwrap()
+        got.list("entries")
             .iter()
             .any(|e| e["snow_mm"].as_f64() > Some(0.0))
     );
@@ -353,7 +346,7 @@ fn a_failed_grid_answer_leaves_only_the_fields_of_the_grid_absent() {
         let got = leadville_hourly(&[(LEADVILLE_GRIDDATA, failed)]);
         assert_matches_expected(&got, &want);
         let taken = fields_taken_away(&got, &full);
-        let hours = got["entries"].as_array().unwrap().len();
+        let hours = got.list("entries").len();
         for field in ["feels_like_c", "snow_mm", "precip_mm"] {
             assert_eq!(taken.get(field), Some(&hours), "{failed}: {field}");
         }
@@ -361,7 +354,7 @@ fn a_failed_grid_answer_leaves_only_the_fields_of_the_grid_absent() {
         for field in taken.keys() {
             assert!(of_the_grid.contains(&field.as_str()), "{failed}: {field}");
         }
-        let entries = got["entries"].as_array().unwrap();
+        let entries = got.list("entries");
         for field in ["dew_point_c", "humidity_pct", "short_text"] {
             assert!(
                 entries.iter().all(|e| !e[field].is_null()),
