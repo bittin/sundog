@@ -8,13 +8,13 @@
 use crate::config::AlertMark;
 use crate::popup::Clock;
 use crate::provider::{
-    AlertList, AlertSource, Area, Forecast, ProviderError, Providers, SOURCES, sample_alerts_v02,
-    sample_model,
+    AlertList, AlertSource, Area, Forecast, ProviderError, SOURCES, sample_alerts_v02, sample_model,
 };
 use crate::refresh::{Data, PlaceAlerts, Unsupported};
-use crate::test_provider::Silent;
-use crate::testing::{data, expected};
-use crate::time::Time;
+use crate::test_inputs::{alert_source_cases, alert_source_of, alerts_of};
+use crate::test_provider::silent_providers;
+use crate::test_values::{Fields, time_of};
+use crate::testing::expected;
 use crate::units::Unit;
 use crate::view::{self, Frames, State};
 use std::collections::BTreeMap;
@@ -26,19 +26,6 @@ const OTHER: &str = SOURCES[1];
 /// time of that answer, while the alert is active.
 const ONE_ALERT: &str = "alerts/live/dallas-one.json";
 const ONE_ALERT_AT: &str = "2026-11-24T20:36:49Z";
-
-fn time_of(text: &str) -> Time {
-    let instant: jiff::Timestamp = text.parse().unwrap();
-    Time::from_unix(instant.as_second())
-}
-
-fn area(text: &str) -> Area {
-    match text {
-        "Inside" => Area::Inside,
-        "Outside" => Area::Outside,
-        _ => Area::Unknown,
-    }
-}
 
 /// The state of the alerts as the panel reads it.
 type Alerts<'a> = PlaceAlerts<&'a AlertList, &'a ProviderError, &'a Unsupported>;
@@ -83,8 +70,7 @@ fn unsupported_of(source: &AlertSource) -> Option<Unsupported> {
 /// What a place outside the US area whose forecast comes from the
 /// provider without alerts shows instead, as the providers give it.
 fn outside() -> Unsupported {
-    let providers = Providers::over(Box::new(Silent), Box::new(Silent));
-    let source = providers.alert_source(Some(OTHER), Area::Outside, true);
+    let source = silent_providers().alert_source(Some(OTHER), Area::Outside, true);
     unsupported_of(&source).unwrap()
 }
 
@@ -100,33 +86,17 @@ fn outside() -> Unsupported {
 #[test]
 fn each_case_of_a_place_without_alerts_ends_its_tooltip_with_the_line() {
     crate::i18n::testing::english();
-    let providers = Providers::over(Box::new(Silent), Box::new(Silent));
-    let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/sources"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
+    let names = alert_source_cases();
     assert_eq!(names.len(), 17, "{names:?}");
     let mut lines = BTreeMap::new();
     for name in &names {
         let case = expected(&format!("expected/alerts/sources/{name}"));
         let input = &case["input"];
-        let place = input["place"].as_str();
-        let source = match place {
-            None => AlertSource::default(),
-            Some(_) => providers.alert_source(
-                input["forecast_provider"].as_str(),
-                area(input["area"].as_str().unwrap()),
-                input["alerts_with_other_sources"].as_bool().unwrap(),
-            ),
-        };
-        let now = time_of(input["now"].as_str().unwrap());
-        let alerts = input["answer"].as_str().map(|file| {
-            let fetched = time_of(input["fetched_at"].as_str().unwrap());
-            sample_alerts_v02(file, fetched)
-        });
+        let source = alert_source_of(input);
+        let now = input.time("now");
+        let alerts = alerts_of(input);
         let unsupported = unsupported_of(&source);
-        let held = match (place, &unsupported) {
+        let held = match (input["place"].as_str(), &unsupported) {
             (None, _) => PlaceAlerts::NoPlace,
             (Some(_), Some(unsupported)) => PlaceAlerts::NotSupported(unsupported),
             (Some(_), None) => view::listed(alerts.as_ref()),

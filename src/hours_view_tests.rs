@@ -8,11 +8,13 @@
 //! pressed in turn.
 
 use super::tests::{
-    FORECAST_CASES, date_of, each_forecast_case, each_press, model_of, page_of, page_with,
+    FORECAST_CASES, each_forecast_case, each_press, inputs_of, model_of, page_of, page_with,
     whole_page_differences, without_hour_fields,
 };
 use super::*;
 use crate::provider::sample_model;
+use crate::test_inputs::page_inputs;
+use crate::test_values::{Fields, date_of, time_of};
 use crate::testing::{to_json, v02};
 use serde_json::Value;
 
@@ -67,9 +69,11 @@ fn file_of(name: &str) -> Value {
 /// The place's date of tomorrow at the `now` of an expected forecast file,
 /// in the zone of its model.
 fn tomorrow_of(file: &Value) -> Date {
-    let model = model_of(file["input"]["model"].as_str().unwrap());
+    let model = model_of(file["input"].text("model"));
     let zone = place_zone(model.time_zone.as_deref(), None);
-    date_in(model_now(file), &zone).unwrap().next_day()
+    date_in(file["input"].time("now"), &zone)
+        .unwrap()
+        .next_day()
 }
 
 // For every case of the expected forecast pages in both units, with no day
@@ -175,7 +179,8 @@ fn todays_values_take_no_part_in_the_scale_of_the_bars() {
     let mut model = sample_model();
     let before = page_of(&file, None);
     let zone = place_zone(model.time_zone.as_deref(), None);
-    let today = date_in(model_now(&file), &zone).unwrap();
+    let now = file["input"].time("now");
+    let today = date_in(now, &zone).unwrap();
     let entry = model
         .daily
         .entries
@@ -184,35 +189,14 @@ fn todays_values_take_no_part_in_the_scale_of_the_bars() {
         .unwrap();
     entry.temp_high_c = Some(40.0);
     let inputs = Inputs {
-        model: Some(&model),
-        now: model_now(&file),
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        place_name: None,
-        place: Some("39.74,-104.99"),
-        error: None,
-        zone: &zone,
-        alerts: None,
-        alert_error: None,
-        cards: &AlertCards::START,
-        clock: Clock::Twelve,
-        decimal_mark: DecimalMark::Point,
         coordinates: Some((39.74, -104.99)),
-        expansions: Expansions::default(),
-        alert_source: &NO_ALERT_SOURCE,
-        forecast_provider: None,
+        ..inputs_of(&model, now, &zone)
     };
     let after = forecast_view(&inputs);
     let bars = |page: &ForecastView| page.daily.iter().map(|day| day.bar).collect::<Vec<_>>();
     assert_eq!(bars(&after), bars(&before));
     let high = after.current.unwrap().high.unwrap();
     assert_eq!(high, "High 104°");
-}
-
-/// The `now` of an expected forecast file.
-fn model_now(file: &Value) -> Time {
-    let now: jiff::Timestamp = file["input"]["now"].as_str().unwrap().parse().unwrap();
-    Time::from_unix(now.as_second())
 }
 
 // For each day of the row of every case of the expected forecast pages in
@@ -321,28 +305,13 @@ fn a_date_outside_the_row_is_no_pressed_day() {
     assert_eq!(page.pressed, None);
     assert_eq!(page.hours_title, HOURS_TITLE);
 
-    let zone = TimeZone::UTC;
     let without = forecast_view(&Inputs {
         model: None,
-        now: model_now(&file),
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        place_name: None,
-        place: Some("39.74,-104.99"),
-        error: None,
-        zone: &zone,
-        alerts: None,
-        alert_error: None,
-        cards: &AlertCards::START,
-        clock: Clock::Twelve,
-        decimal_mark: DecimalMark::Point,
-        coordinates: None,
         expansions: Expansions {
             pressed: Some(date_of("2026-11-24")),
             hour: None,
         },
-        alert_source: &NO_ALERT_SOURCE,
-        forecast_provider: None,
+        ..page_inputs(file["input"].time("now"))
     });
     assert_eq!(without.pressed, None);
     assert!(!without.hours_back);
@@ -379,26 +348,11 @@ fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
         })
         .collect();
     let page = forecast_view(&Inputs {
-        model: Some(&model),
-        now: time_of("2026-10-31T18:00:00Z"),
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        place_name: None,
-        place: Some("39.74,-104.99"),
-        error: None,
-        zone: &zone,
-        alerts: None,
-        alert_error: None,
-        cards: &AlertCards::START,
-        clock: Clock::Twelve,
-        decimal_mark: DecimalMark::Point,
-        coordinates: None,
         expansions: Expansions {
             pressed: Some(first),
             hour: None,
         },
-        alert_source: &NO_ALERT_SOURCE,
-        forecast_provider: None,
+        ..inputs_of(&model, time_of("2026-10-31T18:00:00Z"), &zone)
     });
     assert_eq!(page.pressed, Some(first));
     let times: Vec<&str> = page.hourly.iter().map(|c| c.time.as_str()).collect();
@@ -407,12 +361,6 @@ fn a_pressed_day_of_a_change_of_the_clock_has_its_own_number_of_hours() {
     assert_eq!(times[24], "11 PM");
     assert_eq!(page.hours_open_at, 7);
     assert_eq!(times[7], "6 AM");
-}
-
-/// The moment written in RFC 3339, such as `2026-11-01T06:00:00Z`.
-fn time_of(text: &str) -> Time {
-    let instant: jiff::Timestamp = text.parse().unwrap();
-    Time::from_unix(instant.as_second())
 }
 
 // The title of a pressed day is its date in English: the weekday and the

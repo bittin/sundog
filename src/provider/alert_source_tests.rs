@@ -3,38 +3,13 @@
 //! forecast, and the start from the disk of such a place, whose alert file
 //! belongs to the other provider.
 
-use super::{Area, Providers, alert_provider_of};
+use super::{Area, alert_provider_of};
 use crate::cache::{Cached, DiskChange, MemoryCache};
 use crate::disk_cache::{self, DiskCache};
+use crate::test_inputs::alert_source_cases;
+use crate::test_provider::silent_providers;
+use crate::test_values::{Fields, area};
 use crate::testing::{data, expected, scratch};
-
-/// The names of the expected cases of the alert provider of a place.
-fn cases() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/sources"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter_map(|n| n.strip_suffix(".json").map(str::to_owned))
-        .collect();
-    names.sort();
-    names
-}
-
-fn area(text: &str) -> Area {
-    match text {
-        "Inside" => Area::Inside,
-        "Outside" => Area::Outside,
-        _ => Area::Unknown,
-    }
-}
-
-/// The providers of the applet over transports that answer nothing, so
-/// that no test reaches the network.
-fn providers() -> Providers {
-    Providers::over(
-        Box::new(crate::test_provider::Silent),
-        Box::new(crate::test_provider::Silent),
-    )
-}
 
 // Each expected case sets the forecast provider of the current place (or
 // none), its area and the switch for the alerts of other sources, and
@@ -43,18 +18,18 @@ fn providers() -> Providers {
 // whose source is that forecast provider.
 #[test]
 fn each_case_gives_its_alert_provider() {
-    let names = cases();
+    let names = alert_source_cases();
     assert_eq!(names.len(), 17, "{names:?}");
     for name in names {
-        let case = expected(&format!("expected/alerts/sources/{name}.json"));
+        let case = expected(&format!("expected/alerts/sources/{name}"));
         let input = &case["input"];
         let forecast = input["forecast_provider"].as_str();
-        let area = area(input["area"].as_str().unwrap());
-        let switch = input["alerts_with_other_sources"].as_bool().unwrap();
+        let area = area(input.text("area"));
+        let switch = input.flag("alerts_with_other_sources");
         let want = case["provider"].as_str();
         assert_eq!(alert_provider_of(forecast, area, switch), want, "{name}");
 
-        let providers = providers();
+        let providers = silent_providers();
         let index = providers.alerts_of(forecast, area, switch);
         let got = index.map(|i| providers.all()[i].identity());
         match forecast {
@@ -120,7 +95,7 @@ fn the_start_reads_the_alert_file_of_another_alert_provider() {
     let folder = scratch("alert-file-of-another-provider");
     let at = crate::time::parse_iso("2026-11-24T20:40:00Z").unwrap().time;
     let place = super::Place::new(39.74, -104.99);
-    let providers = providers();
+    let providers = silent_providers();
     let all = providers.all();
     let (lending, forecast) = (all[0].as_ref(), all[1].as_ref());
     let lending_disk = DiskCache::new(folder.clone(), lending.identity());

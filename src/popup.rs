@@ -1998,6 +1998,8 @@ mod tests {
         Condition, sample_model, sample_model_with_own_words, second_sample_model,
     };
     use crate::refresh::Data;
+    use crate::test_inputs::{alerts_of, page_inputs};
+    use crate::test_values::{Fields, date_of, error_of, time_of};
     use crate::testing::{close, read_tsv, to_json, v02};
     use serde_json::Value;
     use std::collections::BTreeSet;
@@ -2053,25 +2055,6 @@ mod tests {
         model
     }
 
-    fn error_of(value: &Value) -> Option<ProviderError> {
-        let kind = value.get("kind")?.as_str()?;
-        Some(match kind {
-            "network" => ProviderError::Network,
-            "service" => ProviderError::Service {
-                status: value["status"].as_u64().unwrap() as u16,
-                wait_seconds: None,
-            },
-            "not_covered" => ProviderError::NotCovered { wait_seconds: 0 },
-            "data" => ProviderError::Data("unreadable".to_owned()),
-            other => panic!("unknown error kind {other}"),
-        })
-    }
-
-    fn time_of(text: &str) -> Time {
-        let instant: Timestamp = text.parse().unwrap();
-        Time::from_unix(instant.as_second())
-    }
-
     /// The cases of the expected forecast pages of version 0.2. The page of
     /// London, from the other provider, is only in the revised form, which
     /// is the one these tests read.
@@ -2121,34 +2104,27 @@ mod tests {
         let zone = place_zone(model.as_ref().and_then(|m| m.time_zone.as_deref()), None);
         let inputs = Inputs {
             model: model.as_ref(),
-            now: time_of(input["now"].as_str().unwrap()),
-            unit: match input["unit"].as_str().unwrap() {
+            unit: match input.text("unit") {
                 "celsius" => Unit::Celsius,
                 _ => Unit::Fahrenheit,
             },
-            refresh_minutes: input["refresh_minutes"].as_u64().unwrap() as u32,
+            refresh_minutes: input.whole("refresh_minutes") as u32,
             place_name: input["place_name"].as_str(),
             place: input["place"].as_str(),
             error: error.as_ref(),
             zone: &zone,
-            alerts: None,
-            alert_error: None,
-            cards: &AlertCards::START,
-            clock: match input["clock"].as_str().unwrap() {
+            clock: match input.text("clock") {
                 "24" => Clock::TwentyFour,
                 _ => Clock::Twelve,
             },
-            decimal_mark: match input["decimal_mark"].as_str().unwrap() {
+            decimal_mark: match input.text("decimal_mark") {
                 "comma" => DecimalMark::Comma,
                 _ => DecimalMark::Point,
             },
-            coordinates: Some((
-                input["latitude"].as_f64().unwrap(),
-                input["longitude"].as_f64().unwrap(),
-            )),
+            coordinates: Some((input.number("latitude"), input.number("longitude"))),
             expansions,
-            alert_source: &NO_ALERT_SOURCE,
             forecast_provider: input["model"].as_str().map(provider_of_model),
+            ..page_inputs(input.time("now"))
         };
         forecast_view(&inputs)
     }
@@ -2164,8 +2140,8 @@ mod tests {
             for unit in ["fahrenheit", "celsius"] {
                 let name = format!("{case}-{unit}");
                 let file = v02::expected(&format!("expected/forecast/{name}.json"));
-                for press in file["presses"].as_array().unwrap() {
-                    let date = date_of(press["pressed"].as_str().unwrap());
+                for press in file.list("presses") {
+                    let date = date_of(press.text("pressed"));
                     let label = format!("{name} {date}");
                     check(
                         &label,
@@ -2175,16 +2151,6 @@ mod tests {
                     );
                 }
             }
-        }
-    }
-
-    /// The date written `YYYY-MM-DD`.
-    pub(super) fn date_of(text: &str) -> Date {
-        let parts: Vec<&str> = text.split('-').collect();
-        Date {
-            year: parts[0].parse().unwrap(),
-            month: parts[1].parse().unwrap(),
-            day: parts[2].parse().unwrap(),
         }
     }
 
@@ -2411,31 +2377,13 @@ mod tests {
         out
     }
 
-    /// The alert cards of a new opening before any list, which the inputs
-    /// below borrow for as long as they live.
-    static NO_CARDS: AlertCards = AlertCards::START;
-
-    /// The inputs of the forecast page of `model` at `now` in Fahrenheit on
-    /// the 12-hour clock, with nothing else set.
-    fn inputs_of<'a>(model: &'a Forecast, now: Time, zone: &'a TimeZone) -> Inputs<'a> {
+    /// The plain inputs of the forecast page at `now`, with `model` as the
+    /// forecast and the times in `zone`.
+    pub(super) fn inputs_of<'a>(model: &'a Forecast, now: Time, zone: &'a TimeZone) -> Inputs<'a> {
         Inputs {
             model: Some(model),
-            now,
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: None,
-            place: Some("39.74,-104.99"),
-            error: None,
             zone,
-            alerts: None,
-            alert_error: None,
-            cards: &NO_CARDS,
-            clock: Clock::Twelve,
-            decimal_mark: DecimalMark::Point,
-            coordinates: None,
-            expansions: Expansions::default(),
-            alert_source: &NO_ALERT_SOURCE,
-            forecast_provider: None,
+            ..page_inputs(now)
         }
     }
 
@@ -2655,11 +2603,10 @@ mod tests {
         crate::i18n::testing::english();
         let mut tooltips = 0;
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
-            let want: Vec<&str> = expected["daily"]
-                .as_array()
-                .unwrap()
+            let want: Vec<&str> = expected
+                .list("daily")
                 .iter()
-                .map(|day| day["tooltip"].as_str().unwrap())
+                .map(|day| day.text("tooltip"))
                 .collect();
             let got: Vec<&str> = view.daily.iter().map(|day| day.tooltip.as_str()).collect();
             assert_eq!(got, want, "{name}");
@@ -2755,7 +2702,7 @@ mod tests {
             let name = format!("london-{unit}");
             let (view, _) = forecast_of(&name);
             let file = v02::expected(&format!("expected/forecast/{name}.json"));
-            let presses = file["presses"].as_array().unwrap();
+            let presses = file.list("presses");
             assert_eq!(presses.len(), 5, "{name}");
             let tooltips: std::collections::BTreeMap<&str, &str> = view
                 .daily
@@ -2774,8 +2721,8 @@ mod tests {
             for page in pages {
                 assert_eq!(hero, page["current"]["condition"], "{name}");
                 let mut matched = 0;
-                for day in page["daily"].as_array().unwrap() {
-                    if let Some(got) = tooltips.get(day["day"].as_str().unwrap()) {
+                for day in page.list("daily") {
+                    if let Some(got) = tooltips.get(day.text("day")) {
                         assert_eq!(*got, day["tooltip"], "{name} {}", day["day"]);
                         matched += 1;
                     }
@@ -3060,7 +3007,7 @@ mod tests {
             list.as_array()
                 .unwrap()
                 .iter()
-                .map(|item| item["icon"].as_str().unwrap().to_owned())
+                .map(|item| item.text("icon").to_owned())
                 .collect()
         };
         let mut pages = 0;
@@ -3103,25 +3050,10 @@ mod tests {
     /// The forecast page with no forecast, for a place (or none) and the
     /// error of the last round (or none).
     fn without_forecast(place: Option<&str>, error: Option<&ProviderError>) -> ForecastView {
-        let zone = TimeZone::UTC;
         forecast_view(&Inputs {
-            model: None,
-            now: Time::from_unix(1_800_000_000),
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: None,
             place,
             error,
-            zone: &zone,
-            alerts: None,
-            alert_error: None,
-            cards: &AlertCards::START,
-            clock: Clock::Twelve,
-            decimal_mark: DecimalMark::Point,
-            coordinates: None,
-            expansions: Expansions::default(),
-            alert_source: &NO_ALERT_SOURCE,
-            forecast_provider: None,
+            ..page_inputs(Time::from_unix(1_800_000_000))
         })
     }
 
@@ -3306,26 +3238,11 @@ mod tests {
         let current = model.current.as_mut().unwrap();
         current.fetched_at = fetched;
         current.fresh_until = fetched.plus(2 * 3600);
-        let zone = TimeZone::UTC;
         let at = |seconds: i64| {
             let inputs = Inputs {
                 model: Some(&model),
-                now: fetched.plus(seconds),
                 unit: Unit::Celsius,
-                refresh_minutes: 15,
-                place_name: None,
-                place: Some("39.74,-104.99"),
-                error: None,
-                zone: &zone,
-                alerts: None,
-                alert_error: None,
-                cards: &AlertCards::START,
-                clock: Clock::Twelve,
-                decimal_mark: DecimalMark::Point,
-                coordinates: None,
-                expansions: Expansions::default(),
-                alert_source: &NO_ALERT_SOURCE,
-                forecast_provider: None,
+                ..page_inputs(fetched.plus(seconds))
             };
             forecast_view(&inputs).header.warning
         };
@@ -3391,25 +3308,9 @@ mod tests {
         current.fresh_until = fetched.plus(-3 * 3600);
         old.hourly.fresh_until = current.fresh_until;
         old.daily.fresh_until = current.fresh_until;
-        let zone = TimeZone::UTC;
         let page = forecast_view(&Inputs {
             model: Some(&old),
-            now: fetched.plus(30),
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: None,
-            place: Some("39.74,-104.99"),
-            error: None,
-            zone: &zone,
-            alerts: None,
-            alert_error: None,
-            cards: &AlertCards::START,
-            clock: Clock::Twelve,
-            decimal_mark: DecimalMark::Point,
-            coordinates: None,
-            expansions: Expansions::default(),
-            alert_source: &NO_ALERT_SOURCE,
-            forecast_provider: None,
+            ..page_inputs(fetched.plus(30))
         });
         assert_eq!(
             page.header.warning.as_deref(),
@@ -3425,26 +3326,10 @@ mod tests {
     fn the_place_line_prefers_the_chosen_name() {
         crate::i18n::testing::english();
         let model = sample_model();
-        let zone = TimeZone::UTC;
-        let now = model.now;
         let inputs = Inputs {
             model: Some(&model),
-            now,
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
             place_name: Some("Home"),
-            place: Some("39.74,-104.99"),
-            error: None,
-            zone: &zone,
-            alerts: None,
-            alert_error: None,
-            cards: &AlertCards::START,
-            clock: Clock::Twelve,
-            decimal_mark: DecimalMark::Point,
-            coordinates: None,
-            expansions: Expansions::default(),
-            alert_source: &NO_ALERT_SOURCE,
-            forecast_provider: None,
+            ..page_inputs(model.now)
         };
         assert_eq!(forecast_view(&inputs).header.place, "Home");
         let unnamed = Inputs {
@@ -3666,23 +3551,9 @@ mod tests {
         };
         let zone = place_zone(model.time_zone.as_deref(), None);
         let inputs = Inputs {
-            model: Some(&model),
-            now: model.now,
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: None,
-            place: Some("39.74,-104.99"),
-            error: None,
-            zone: &zone,
-            alerts: None,
-            alert_error: None,
-            cards: &AlertCards::START,
-            clock: Clock::Twelve,
             decimal_mark: DecimalMark::Comma,
             coordinates: Some((39.74, -104.99)),
-            expansions: Expansions::default(),
-            alert_source: &NO_ALERT_SOURCE,
-            forecast_provider: None,
+            ..inputs_of(&model, model.now, &zone)
         };
         let page = forecast_view(&inputs);
         assert_eq!(page.header.place, "39.74,-104.99");
@@ -3724,23 +3595,8 @@ mod tests {
                 let mut model = base.clone();
                 model.current.as_mut().unwrap().condition = condition;
                 let page = forecast_view(&Inputs {
-                    model: Some(&model),
-                    now,
-                    unit: Unit::Fahrenheit,
-                    refresh_minutes: 15,
-                    place_name: None,
-                    place: Some("39.74,-104.99"),
-                    error: None,
-                    zone: &zone,
-                    alerts: None,
-                    alert_error: None,
-                    cards: &AlertCards::START,
-                    clock: Clock::Twelve,
-                    decimal_mark: DecimalMark::Point,
                     coordinates: Some((39.74, -104.99)),
-                    expansions: Expansions::default(),
-                    alert_source: &NO_ALERT_SOURCE,
-                    forecast_provider: None,
+                    ..inputs_of(&model, now, &zone)
                 });
                 let words = page.current.unwrap().condition;
                 assert_eq!(words, condition.text(), "{condition:?}");
@@ -3787,18 +3643,11 @@ mod tests {
 
     /// The clock of a view case, as its input names it.
     fn clock_of(input: &Value) -> Clock {
-        match input["clock"].as_str().unwrap() {
+        match input.text("clock") {
             "12" => Clock::Twelve,
             "24" => Clock::TwentyFour,
             other => panic!("unknown clock {other}"),
         }
-    }
-
-    /// The alert list of an alert case, if it has an answer.
-    fn case_alerts(input: &Value) -> Option<AlertList> {
-        input["answer"].as_str().map(|file| {
-            crate::provider::sample_alerts_v02(file, time_of(input["fetched_at"].as_str().unwrap()))
-        })
     }
 
     /// The forecast page of an alert case, with the forecast `model` or
@@ -3806,9 +3655,9 @@ mod tests {
     /// followed by the list that the applet computes after every message.
     fn alert_page(input: &Value, model: Option<&Forecast>, presses: &[CardsEvent]) -> ForecastView {
         let ids = listed_ids(
-            case_alerts(input).as_ref(),
+            alerts_of(input).as_ref(),
             input["place"].as_str(),
-            time_of(input["now"].as_str().unwrap()),
+            input.time("now"),
         );
         let listed = CardsEvent::ListComputed(ids);
         let mut cards = AlertCards::START.step(listed.clone()).0;
@@ -3825,27 +3674,18 @@ mod tests {
         model: Option<&Forecast>,
         cards: &AlertCards,
     ) -> ForecastView {
-        let alerts = case_alerts(input);
+        let alerts = alerts_of(input);
         let alert_error = error_of(&input["last_error"]);
         let zone = place_zone(input["time_zone"].as_str(), None);
         forecast_view(&Inputs {
             model,
-            now: time_of(input["now"].as_str().unwrap()),
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: None,
             place: input["place"].as_str(),
-            error: None,
             zone: &zone,
             alerts: alerts.as_ref(),
             alert_error: alert_error.as_ref(),
             cards,
             clock: clock_of(input),
-            decimal_mark: DecimalMark::Point,
-            coordinates: None,
-            expansions: Expansions::default(),
-            alert_source: &NO_ALERT_SOURCE,
-            forecast_provider: None,
+            ..page_inputs(input.time("now"))
         })
     }
 
@@ -3889,22 +3729,10 @@ mod tests {
 
                 let without = forecast_view(&Inputs {
                     model,
-                    now: time_of(input["now"].as_str().unwrap()),
-                    unit: Unit::Fahrenheit,
-                    refresh_minutes: 15,
-                    place_name: None,
                     place: input["place"].as_str(),
-                    error: None,
                     zone: &place_zone(input["time_zone"].as_str(), None),
-                    alerts: None,
-                    alert_error: None,
-                    cards: &AlertCards::START,
                     clock: clock_of(input),
-                    decimal_mark: DecimalMark::Point,
-                    coordinates: None,
-                    expansions: Expansions::default(),
-                    alert_source: &NO_ALERT_SOURCE,
-                    forecast_provider: None,
+                    ..page_inputs(input.time("now"))
                 });
                 assert_eq!(without.alerts, AlertsView::default(), "{name}");
                 assert_eq!(
@@ -3932,7 +3760,7 @@ mod tests {
         let mut seen = BTreeSet::new();
         for (name, case) in alert_cases() {
             let page = alert_page(&case["input"], None, &[]);
-            let expected = case["alerts"]["cards"].as_array().unwrap();
+            let expected = case["alerts"].list("cards");
             assert_eq!(page.alerts.cards.len(), expected.len(), "{name}");
             for (card, want) in page.alerts.cards.iter().zip(expected) {
                 assert_eq!(to_json(&card.tint), want["tint"], "{name} {}", card.id);
@@ -3960,11 +3788,10 @@ mod tests {
             let page = alert_page(&case["input"], None, &[]);
             assert_eq!(to_json(&page.alerts.more), case["alerts"]["more"], "{name}");
             let hidden: Vec<bool> = page.alerts.cards.iter().map(|card| card.hidden).collect();
-            let want: Vec<bool> = case["alerts"]["cards"]
-                .as_array()
-                .unwrap()
+            let want: Vec<bool> = case["alerts"]
+                .list("cards")
                 .iter()
-                .map(|card| card["hidden"].as_bool().unwrap())
+                .map(|card| card.flag("hidden"))
                 .collect();
             assert_eq!(hidden, want, "{name}");
             let shown = hidden.iter().filter(|hidden| !**hidden).count();
@@ -3981,11 +3808,10 @@ mod tests {
 
     /// The IDs of the cards of an expected view case, in order.
     fn card_ids(case: &Value) -> Vec<String> {
-        case["alerts"]["cards"]
-            .as_array()
-            .unwrap()
+        case["alerts"]
+            .list("cards")
             .iter()
-            .map(|card| card["id"].as_str().unwrap().to_owned())
+            .map(|card| card.text("id").to_owned())
             .collect()
     }
 
@@ -4023,7 +3849,7 @@ mod tests {
                 (id, card.expanded, card.hidden, card.button.as_str())
             })
             .collect();
-        let show = case["alerts"]["cards"][0]["button"].as_str().unwrap();
+        let show = case["alerts"]["cards"][0].text("button");
         assert_eq!(
             state,
             [
@@ -4102,40 +3928,25 @@ mod tests {
         crate::i18n::testing::english();
         let case = v02::expected("expected/alerts/view/one.json");
         let input = &case["input"];
-        let alerts = crate::provider::sample_alerts_v02(
-            input["answer"].as_str().unwrap(),
-            time_of(input["fetched_at"].as_str().unwrap()),
-        );
-        let now = time_of(input["now"].as_str().unwrap());
+        let alerts = alerts_of(input).unwrap();
+        let now = input.time("now");
         let ids = listed_ids(Some(&alerts), input["place"].as_str(), now);
         let cards = AlertCards::START.step(CardsEvent::ListComputed(ids)).0;
         let when = |system: Option<&str>| {
             let zone = place_zone(None, system);
             let page = forecast_view(&Inputs {
-                model: None,
-                now,
-                unit: Unit::Fahrenheit,
-                refresh_minutes: 15,
-                place_name: None,
                 place: input["place"].as_str(),
-                error: None,
                 zone: &zone,
                 alerts: Some(&alerts),
-                alert_error: None,
                 cards: &cards,
-                clock: Clock::Twelve,
-                decimal_mark: DecimalMark::Point,
-                coordinates: None,
-                expansions: Expansions::default(),
-                alert_source: &NO_ALERT_SOURCE,
-                forecast_provider: None,
+                ..page_inputs(now)
             });
             page.alerts.cards[0].when.clone()
         };
         assert_eq!(input["time_zone"], "America/Chicago");
         assert_eq!(
             when(Some("America/Chicago")),
-            case["alerts"]["cards"][0]["when"].as_str().unwrap()
+            case["alerts"]["cards"][0].text("when")
         );
         assert_eq!(
             when(None),

@@ -31,9 +31,13 @@ mod settings;
 mod sky;
 mod system;
 #[cfg(test)]
+mod test_inputs;
+#[cfg(test)]
 mod test_places;
 #[cfg(test)]
 mod test_provider;
+#[cfg(test)]
+mod test_values;
 #[cfg(test)]
 mod testing;
 mod time;

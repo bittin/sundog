@@ -4,17 +4,19 @@
 //! of one provider and the alerts of the other are asked, fail and are
 //! shown apart.
 
+use super::no_alerts_tests::case_page;
 use super::test_applet::new_applet;
 use super::*;
 use crate::config::PlaceEntry;
-use crate::popup::{DecimalMark, Expansions, Inputs};
+use crate::popup::Inputs;
 use crate::provider::recorded::{DENVER, DENVER_ALERTS, LEADVILLE};
-use crate::provider::{AlertSource, Area, ProviderError, Providers, SOURCES};
+use crate::provider::{Area, ProviderError, Providers, SOURCES};
 use crate::refresh::Data;
 use crate::refresh::tests::{at, drive};
+use crate::test_inputs::{alert_source_cases, alerts_of, page_inputs};
 use crate::test_places::{self, entry, settings_listing};
-use crate::testing::{Scenario, data, differences, expected, recorded, scratch, to_json};
-use crate::time::parse_http_date;
+use crate::test_values::{Fields, error_of, time_of};
+use crate::testing::{Scenario, dated, differences, recorded, scratch, to_json};
 use crate::units::Unit;
 
 /// The provider that has alerts and a forecast for US places alone.
@@ -27,37 +29,6 @@ pub(super) const OTHER: &str = SOURCES[1];
 pub(super) const ONE_ALERT: &str = "alerts/live/dallas-one";
 pub(super) const UNAVAILABLE: &str = "alerts/hand/unavailable-503";
 const TIMEOUT: &str = "alerts/hand/timeout";
-
-fn area(text: &str) -> Area {
-    match text {
-        "Inside" => Area::Inside,
-        "Outside" => Area::Outside,
-        _ => Area::Unknown,
-    }
-}
-
-fn time_of(text: &str) -> Time {
-    let instant: jiff::Timestamp = text.parse().unwrap();
-    Time::from_unix(instant.as_second())
-}
-
-fn error_of(value: &serde_json::Value) -> Option<ProviderError> {
-    Some(match value.get("kind")?.as_str()? {
-        "network" => ProviderError::Network,
-        "service" => ProviderError::Service {
-            status: value["status"].as_u64().unwrap() as u16,
-            wait_seconds: None,
-        },
-        other => panic!("unknown error kind {other}"),
-    })
-}
-
-/// The time of a recorded answer, from its `Date` header.
-pub(super) fn dated(file: &str) -> i64 {
-    parse_http_date(&recorded(file).meta["date"])
-        .unwrap()
-        .unix()
-}
 
 /// The wall clock of the applet in the rounds: the time of the answer
 /// with one alert, while that alert is active.
@@ -83,71 +54,26 @@ pub(super) fn other_forecast() -> (String, &'static str) {
 #[test]
 fn each_case_has_the_alert_view_of_its_alert_provider() {
     crate::i18n::testing::english();
-    let providers = Providers::over(
-        Box::new(crate::test_provider::Silent),
-        Box::new(crate::test_provider::Silent),
-    );
-    let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/sources"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
+    let names = alert_source_cases();
     assert_eq!(names.len(), 17, "{names:?}");
     let (mut unsupported, mut errors) = (0, 0);
     for name in names {
-        let case = expected(&format!("expected/alerts/sources/{name}"));
+        let (page, case) = case_page(&name);
         let input = &case["input"];
-        let place = input["place"].as_str();
-        let source = match place {
-            None => AlertSource::default(),
-            Some(_) => providers.alert_source(
-                input["forecast_provider"].as_str(),
-                area(input["area"].as_str().unwrap()),
-                input["alerts_with_other_sources"].as_bool().unwrap(),
-            ),
-        };
-        let now = time_of(input["now"].as_str().unwrap());
-        let alerts = input["answer"].as_str().map(|file| {
-            let fetched = time_of(input["fetched_at"].as_str().unwrap());
-            crate::provider::sample_alerts_v02(file, fetched)
-        });
-        let error = error_of(&input["last_error"]);
-        let zone = popup::place_zone(input["time_zone"].as_str(), None);
-        let listed = popup::listed_ids(alerts.as_ref(), place, now);
-        let cards = popup::AlertCards::START
-            .step(popup::CardsEvent::ListComputed(listed))
-            .0;
-        let page = popup::forecast_view(&Inputs {
-            model: None,
-            now,
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: None,
-            place,
-            error: None,
-            zone: &zone,
-            alerts: alerts.as_ref(),
-            alert_error: error.as_ref(),
-            cards: &cards,
-            clock: popup::Clock::Twelve,
-            decimal_mark: DecimalMark::Point,
-            coordinates: None,
-            expansions: Expansions::default(),
-            alert_source: &source,
-            forecast_provider: None,
-        });
+        let now = input.time("now");
+        let alerts = alerts_of(input);
         assert_eq!(page.alert_provider, case["provider"].as_str(), "{name}");
         let mut out = Vec::new();
         differences(&to_json(&page.alerts), &case["alerts"], "$", &mut out);
         assert!(out.is_empty(), "{name}: {out:?}");
-        if error.is_some() {
+        if error_of(&input["last_error"]).is_some() {
             assert!(page.alerts.error.is_some(), "{name}");
             assert!(page.alerts.unsupported.is_none(), "{name}");
             errors += 1;
         }
 
         let state = |alerts| view::State {
-            data: if place.is_none() {
+            data: if input["place"].is_null() {
                 Data::NoPlace
             } else {
                 Data::Waiting
@@ -187,23 +113,10 @@ fn the_card_with_no_forecast_after_a_network_failure_has_no_time() {
     crate::i18n::testing::english();
     let zone = popup::place_zone(Some("America/Denver"), None);
     let page = popup::forecast_view(&Inputs {
-        model: None,
-        now: time_of("2026-11-24T20:40:00Z"),
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        place_name: None,
-        place: Some("39.74,-104.99"),
         error: Some(&ProviderError::Network),
-        zone: &zone,
-        alerts: None,
         alert_error: Some(&ProviderError::Network),
-        cards: &popup::AlertCards::START,
-        clock: popup::Clock::Twelve,
-        decimal_mark: DecimalMark::Point,
-        coordinates: None,
-        expansions: Expansions::default(),
-        alert_source: &popup::NO_ALERT_SOURCE,
-        forecast_provider: None,
+        zone: &zone,
+        ..page_inputs(time_of("2026-11-24T20:40:00Z"))
     });
     assert_eq!(
         page.message.as_deref(),

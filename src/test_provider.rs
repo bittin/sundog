@@ -20,7 +20,7 @@ use crate::http::{Response, Transport, TransportError};
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{
     AlertList, AlertProvider, Answer, Condition, Current, Daily, Forecast, Place, Provider,
-    ProviderError, Series, Source,
+    ProviderError, Providers, Series, Source,
 };
 use crate::time::{Time, parse_iso};
 
@@ -373,6 +373,12 @@ impl Transport for Silent {
             std::thread::park();
         }
     }
+}
+
+/// The providers of the applet over transports that answer nothing, so
+/// that no test reaches the network.
+pub fn silent_providers() -> Providers {
+    Providers::over(Box::new(Silent), Box::new(Silent))
 }
 
 mod tests {

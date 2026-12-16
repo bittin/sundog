@@ -11,10 +11,13 @@ use super::test_applet::new_applet;
 use super::test_page::{TestPage, Walk, apply, card_room, click, key_event, renderer};
 use super::tests::CONTENT_WIDTH;
 use crate::config::PlaceEntry;
-use crate::popup::{DecimalMark, Expansions, Header, Inputs, Unsupported};
-use crate::provider::{AlertSource, Area, ProviderError, Providers, SOURCES};
+use crate::popup::{Header, Inputs, Unsupported};
+use crate::provider::{Area, SOURCES};
+use crate::test_inputs::{alert_source_cases, alert_source_of, alerts_of, new_cards, page_inputs};
 use crate::test_places::{entry, settings_listing};
-use crate::testing::{data, expected};
+use crate::test_provider::silent_providers;
+use crate::test_values::{Fields, error_of};
+use crate::testing::expected;
 
 /// The note as a press that brought no focus leaves it: open.
 const PRESSED_OPEN: MarkNote = MarkNote::ByPress { focused: false };
@@ -29,88 +32,24 @@ const OTHER: &str = SOURCES[1];
 /// The padding of the header at each side.
 const SIDE: f32 = forecast::HEADER_PADDING[1];
 
-fn area(text: &str) -> Area {
-    match text {
-        "Inside" => Area::Inside,
-        "Outside" => Area::Outside,
-        _ => Area::Unknown,
-    }
-}
-
-fn time_of(text: &str) -> Time {
-    let instant: jiff::Timestamp = text.parse().unwrap();
-    Time::from_unix(instant.as_second())
-}
-
-fn error_of(value: &serde_json::Value) -> Option<ProviderError> {
-    Some(match value.get("kind")?.as_str()? {
-        "network" => ProviderError::Network,
-        "service" => ProviderError::Service {
-            status: value["status"].as_u64().unwrap() as u16,
-            wait_seconds: None,
-        },
-        other => panic!("unknown error kind {other}"),
-    })
-}
-
-/// The names of the expected cases of where the alerts of a place come
-/// from, in order.
-fn case_names() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(data("expected/alerts/sources"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-/// The forecast page of the expected case `name`, from its inputs, and the
-/// case itself.
-fn case_page(name: &str) -> (ForecastView, serde_json::Value) {
-    let providers = Providers::over(
-        Box::new(crate::test_provider::Silent),
-        Box::new(crate::test_provider::Silent),
-    );
+/// The forecast page of the expected case `name` of where the alerts of a
+/// place come from, from its inputs, and the case itself.
+pub(super) fn case_page(name: &str) -> (ForecastView, serde_json::Value) {
     let case = expected(&format!("expected/alerts/sources/{name}"));
     let input = &case["input"];
     let place = input["place"].as_str();
-    let source = match place {
-        None => AlertSource::default(),
-        Some(_) => providers.alert_source(
-            input["forecast_provider"].as_str(),
-            area(input["area"].as_str().unwrap()),
-            input["alerts_with_other_sources"].as_bool().unwrap(),
-        ),
-    };
-    let alerts = input["answer"].as_str().map(|file| {
-        let fetched = time_of(input["fetched_at"].as_str().unwrap());
-        crate::provider::sample_alerts_v02(file, fetched)
-    });
+    let alerts = alerts_of(input);
     let error = error_of(&input["last_error"]);
     let zone = popup::place_zone(input["time_zone"].as_str(), None);
-    let now = time_of(input["now"].as_str().unwrap());
-    let listed = popup::listed_ids(alerts.as_ref(), place, now);
-    let cards = popup::AlertCards::START
-        .step(popup::CardsEvent::ListComputed(listed))
-        .0;
+    let now = input.time("now");
     let page = popup::forecast_view(&Inputs {
-        model: None,
-        now,
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        place_name: None,
         place,
-        error: None,
         zone: &zone,
         alerts: alerts.as_ref(),
         alert_error: error.as_ref(),
-        cards: &cards,
-        clock: popup::Clock::Twelve,
-        decimal_mark: DecimalMark::Point,
-        coordinates: None,
-        expansions: Expansions::default(),
-        alert_source: &source,
-        forecast_provider: None,
+        cards: &new_cards(alerts.as_ref(), place, now),
+        alert_source: &alert_source_of(input),
+        ..page_inputs(now)
     });
     (page, case)
 }
@@ -182,7 +121,7 @@ fn text_box(seen: &Walk, words: &str) -> Option<Rectangle> {
 #[test]
 fn only_a_place_without_alerts_has_the_mark_with_its_statement() {
     crate::i18n::testing::english();
-    let names = case_names();
+    let names = alert_source_cases();
     assert_eq!(names.len(), 17, "{names:?}");
     let mut marked = Vec::new();
     for name in &names {
@@ -679,7 +618,7 @@ fn open_note_in(
 fn in_each_case_without_alerts_the_note_shows_the_statement_of_the_case() {
     crate::i18n::testing::english();
     let mut marked = Vec::new();
-    for name in case_names() {
+    for name in alert_source_cases() {
         let (page, case) = case_page(&name);
         let Some(statement) = case["alerts"]["unsupported"]["tooltip"].as_str() else {
             continue;
@@ -724,7 +663,7 @@ fn in_each_case_without_alerts_the_mark_hands_the_screen_reader_its_statement() 
     use iced_accessibility::accesskit::Role;
     crate::i18n::testing::english();
     let mut marked = Vec::new();
-    for name in case_names() {
+    for name in alert_source_cases() {
         let (page, case) = case_page(&name);
         let Some(statement) = case["alerts"]["unsupported"]["tooltip"].as_str() else {
             continue;
@@ -771,11 +710,7 @@ fn in_each_case_without_alerts_the_mark_hands_the_screen_reader_its_statement() 
 /// An applet whose current place, London, has the forecast of the
 /// provider without alerts, with the popup open on the forecast page.
 fn london_applet() -> Sundog {
-    let providers = Providers::over(
-        Box::new(crate::test_provider::Silent),
-        Box::new(crate::test_provider::Silent),
-    );
-    let mut applet = new_applet(Refresh::with_providers(providers, None));
+    let mut applet = new_applet(Refresh::with_providers(silent_providers(), None));
     let settings = settings_listing(vec![PlaceEntry {
         source: Some(OTHER.to_owned()),
         area: Area::Outside,
