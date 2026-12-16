@@ -4,6 +4,7 @@
 //! of one provider and the alerts of the other are asked, fail and are
 //! shown apart.
 
+use super::test_applet::new_applet;
 use super::*;
 use crate::config::PlaceEntry;
 use crate::popup::{DecimalMark, Expansions, Inputs};
@@ -11,6 +12,7 @@ use crate::provider::recorded::{DENVER, DENVER_ALERTS, LEADVILLE};
 use crate::provider::{AlertSource, Area, ProviderError, Providers, SOURCES};
 use crate::refresh::Data;
 use crate::refresh::tests::{at, drive};
+use crate::test_places::{self, entry, settings_listing};
 use crate::testing::{Scenario, data, differences, expected, recorded, scratch, to_json};
 use crate::time::parse_http_date;
 use crate::units::Unit;
@@ -238,28 +240,9 @@ pub(super) fn applet_over(
         Box::new(Shared(scenario.clone())),
         Box::new(Shared(scenario.clone())),
     );
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let refresh = Refresh::with_providers(providers, folder);
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let mut applet = new_applet(Refresh::with_providers(providers, folder));
     applet.wall = alert_time;
     (applet, scenario)
-}
-
-fn entry(
-    name: &str,
-    latitude: f64,
-    longitude: f64,
-    source: Option<&str>,
-    area: Area,
-) -> PlaceEntry {
-    PlaceEntry {
-        name: Some(name.to_owned()),
-        latitude,
-        longitude,
-        source: source.map(str::to_owned),
-        area,
-    }
 }
 
 /// Settings with Denver current at `source` and `area`, any `others`
@@ -270,15 +253,15 @@ pub(super) fn denver(
     switch: bool,
     others: Vec<PlaceEntry>,
 ) -> Settings {
-    let mut places = vec![entry("Denver, CO", 39.74, -104.99, source, area)];
+    let mut places = vec![PlaceEntry {
+        source: source.map(str::to_owned),
+        area,
+        ..test_places::denver()
+    }];
     places.extend(others);
     Settings {
-        latitude: Some(39.74),
-        longitude: Some(-104.99),
-        place_name: places[0].name.clone(),
-        places,
         alerts_with_other_sources: switch,
-        ..Settings::default()
+        ..settings_listing(places)
     }
 }
 
@@ -775,8 +758,12 @@ fn the_checks_of_other_places_come_after_the_alerts_and_a_queued_round() {
     let (mut applet, scenario) = applet_over(&pairs, None);
     let wall = dated(ONE_ALERT);
     let refresh = &mut applet.refresh;
-    let others = vec![entry("Leadville", 39.25, -106.29, None, Area::Unknown)];
-    let off = denver(Some(OTHER), Area::Inside, false, others);
+    let off = denver(
+        Some(OTHER),
+        Area::Inside,
+        false,
+        vec![test_places::leadville()],
+    );
     let on = Settings {
         alerts_with_other_sources: true,
         ..off.clone()
@@ -817,10 +804,7 @@ fn a_round_of_the_alerts_alone_abandons_a_check_and_a_lost_check_goes_on() {
     let (mut applet, scenario) = applet_over(&pairs, None);
     let now = Time::from_unix(dated(UNAVAILABLE));
     let refresh = &mut applet.refresh;
-    let others = vec![
-        entry("Leadville", 39.25, -106.29, None, Area::Unknown),
-        entry("Boulder", 40.01, -105.27, None, Area::Unknown),
-    ];
+    let others = vec![test_places::leadville(), entry("Boulder", 40.01, -105.27)];
     let settings = Settings {
         refresh_minutes: 5,
         ..denver(Some(OTHER), Area::Inside, true, others)

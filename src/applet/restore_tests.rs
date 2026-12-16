@@ -5,6 +5,7 @@
 
 use super::*;
 
+use super::test_applet::new_applet;
 use super::tests::{at, button, close_surface, run_task, set_wall, settings_files, test_wall};
 use crate::disk_cache::DiskCache;
 use crate::http::{Response, Transport, TransportError};
@@ -79,10 +80,7 @@ fn applet_with_cache(
     };
     let provider = crate::provider::recorded::provider(Box::new(transport));
     let disk = DiskCache::new(cache.to_owned(), provider.identity());
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let refresh = Refresh::new(provider, Some(disk));
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let mut applet = new_applet(Refresh::new(provider, Some(disk)));
     applet.viewed_store = Some(viewed::Store::new(cache.to_owned()));
     (applet, scenario)
 }
@@ -122,19 +120,9 @@ fn applet_with_both(cache: &Path) -> (Sundog, Arc<Mutex<Vec<String>>>) {
         })
     };
     let providers = crate::provider::Providers::over(transport(), transport());
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let refresh = Refresh::with_providers(providers, Some(cache.to_owned()));
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let mut applet = new_applet(Refresh::with_providers(providers, Some(cache.to_owned())));
     applet.viewed_store = Some(viewed::Store::new(cache.to_owned()));
     (applet, asked)
-}
-
-/// Opens the popup and shows the settings page.
-fn open_settings(applet: &mut Sundog) {
-    let _ = applet.update(Message::Pressed(button()));
-    let _ = applet.update(Message::Show(Page::Settings));
-    assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
 }
 
 /// The value of the settings key `key`, as the expected results write it.
@@ -291,7 +279,7 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
     // The question is asked only from the page that draws the row.
     send(&mut applet, Message::RestoreAsked);
     assert_eq!(state(&applet), page::Restore::Row);
-    open_settings(&mut applet);
+    applet.open_page(Page::Settings);
     assert_eq!(state(&applet), page::Restore::Row);
     let at_rest = subscription_hashes(&applet);
 
@@ -310,7 +298,7 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
     let id = applet.popup.surface().unwrap().id;
     close_surface(&mut applet, id);
     assert_eq!(applet.popup.surface(), None);
-    open_settings(&mut applet);
+    applet.open_page(Page::Settings);
     assert_eq!(state(&applet), page::Restore::Row);
     // `Restore` counts only as the answer of a question that is shown.
     send(&mut applet, Message::Restore);
@@ -320,8 +308,8 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
     assert_eq!(subscription_hashes(&applet), at_rest);
 
     // Texts typed, a result list and the message of a full list.
-    let _ = applet.update(Message::SearchInput("Leadville".to_owned()));
-    let _ = applet.update(Message::CoordinatesInput("39.25, -106.29".to_owned()));
+    applet.send(Message::SearchInput("Leadville".to_owned()));
+    applet.send(Message::CoordinatesInput("39.25, -106.29".to_owned()));
     super::settings_tests::show_results(
         &mut applet,
         vec![crate::geocoder::GeoResult {
@@ -343,7 +331,7 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
     let before = applet.settings_view();
     assert_eq!(before.coordinates_message, Some(places::FULL));
 
-    let _ = applet.update(Message::RestoreAsked);
+    applet.send(Message::RestoreAsked);
     let task = applet.update(Message::Restore);
     assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
     let after = applet.settings_view();
@@ -361,19 +349,19 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
         Duration::from_millis(expected["done_ms"].as_u64().unwrap())
     );
     assert!(matches!(message, Message::RestoredShown));
-    let _ = applet.update(message);
+    applet.send(message);
     assert_eq!(state(&applet), page::Restore::Row);
     assert_eq!(subscription_hashes(&applet), at_rest);
     // A late tick, after the row is back, changes nothing.
-    let _ = applet.update(Message::RestoredShown);
+    applet.send(Message::RestoredShown);
     assert_eq!(state(&applet), page::Restore::Row);
 
-    let _ = applet.update(Message::RestoreAsked);
+    applet.send(Message::RestoreAsked);
     let task = applet.update(Message::Restore);
     run_task(task);
     assert_eq!(state(&applet), page::Restore::Done);
-    let _ = applet.update(Message::Show(Page::Forecast));
-    let _ = applet.update(Message::Show(Page::Settings));
+    applet.send(Message::Show(Page::Forecast));
+    applet.send(Message::Show(Page::Settings));
     assert_eq!(state(&applet), page::Restore::Row);
 }
 
@@ -438,9 +426,9 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
         }
         applet.refresh.start_viewed(viewed);
 
-        open_settings(&mut applet);
+        applet.open_page(Page::Settings);
         let asked_before = asked.lock().unwrap().len();
-        let _ = applet.update(Message::RestoreAsked);
+        applet.send(Message::RestoreAsked);
         let task = applet.update(Message::Restore);
         run_task(task);
 
@@ -503,7 +491,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
         );
 
         let after = &expected["after"];
-        let held = applet.refresh.settings().unwrap();
+        let held = applet.settings_in_force();
         for key in ["latitude", "longitude", "place_name", "places"] {
             assert_eq!(key_value(held, key), after[key], "{name}: {key}");
         }
@@ -561,7 +549,7 @@ fn a_restore_keeps_a_held_answer_and_an_older_write_out_of_the_cache_folder() {
     // back as its task, which the toolkit would run later; it is held here
     // until after the restore.
     let older_write = applet.update(Message::Pressed(button()));
-    let _ = applet.update(Message::Show(Page::Settings));
+    applet.send(Message::Show(Page::Settings));
     assert!(applet.refresh.viewed().contains(&id));
     assert!(matches!(
         applet.refresh.viewed_state(),
@@ -571,14 +559,14 @@ fn a_restore_keeps_a_held_answer_and_an_older_write_out_of_the_cache_folder() {
     std::fs::write(cache.join("viewed-alerts.json"), "{}").unwrap();
 
     let asked = scenario.urls();
-    let _ = applet.update(Message::RestoreAsked);
+    applet.send(Message::RestoreAsked);
     run_task(applet.update(Message::Restore));
     assert!(!cache.join("viewed-alerts.json").exists());
     assert_eq!(scenario.urls(), asked, "the restore sent a request");
 
     release.send(()).unwrap();
     let late = held.join().unwrap();
-    let _ = applet.update(Message::Done(Box::new(late)));
+    applet.send(Message::Done(Box::new(late)));
     run_task(older_write);
 
     assert_eq!(names_in(&cache), Some(BTreeSet::new()));

@@ -22,6 +22,7 @@ use crate::provider::recorded::{
     OTHER_LONDON, OTHER_TOO_MANY_WAIT, OUTSIDE, POINT_FILE, POINTS, TIMEOUT, TOO_MANY_WAIT,
     UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
 };
+use crate::test_places::{list_value, settings_listing, start_of};
 use crate::testing::{Scenario, assert_matches_expected, recorded, scratch};
 use crate::time::parse_http_date;
 use serde_json::{Value, json};
@@ -40,59 +41,10 @@ fn case(name: &str) -> Value {
     crate::testing::v02::expected(&format!("expected/settings/sources/{name}.json"))
 }
 
-/// A place as the expected files write it: its name and coordinates, and
-/// its source and area only when they are not at their default.
-fn entry_value(entry: &PlaceEntry) -> Value {
-    let mut value = json!({
-        "name": entry.name,
-        "latitude": entry.latitude,
-        "longitude": entry.longitude,
-    });
-    if let Some(source) = &entry.source {
-        value["source"] = json!(source);
-    }
-    if entry.area != Area::Unknown {
-        value["area"] = serde_json::to_value(entry.area).unwrap();
-    }
-    value
-}
-
-fn list_value(list: &[PlaceEntry]) -> Value {
-    Value::Array(list.iter().map(entry_value).collect())
-}
-
 /// The folder where a write under the config root `root` puts the keys of
 /// the applet.
 fn key_folder(root: &std::path::Path) -> std::path::PathBuf {
     root.join("cosmic").join(crate::applet::APP_ID).join("v1")
-}
-
-/// The settings of a sequence's start: its files written in a test config
-/// folder, each as the sequence gives its text, then read as the applet
-/// reads them. Gives the problems of the reading too.
-///
-/// `test` names the calling test and is part of the folder's name. Two
-/// tests that run at the same time each need their own folder: with a
-/// shared one, one test empties the folder while the other writes into
-/// it, and the emptying fails because the folder is not empty.
-fn start_of(test: &str, name: &str, start: &Value) -> (Settings, Vec<String>) {
-    let folder = scratch(&format!("sources-start-{test}-{name}"));
-    if let Some(text) = start["places_file"].as_str() {
-        std::fs::write(folder.join("places"), text).unwrap();
-    }
-    for key in ["latitude", "longitude"] {
-        if let Some(value) = start[key].as_f64() {
-            std::fs::write(folder.join(key), ron::to_string(&Some(value)).unwrap()).unwrap();
-        }
-    }
-    if let Some(text) = start["place_name"].as_str() {
-        let value = ron::to_string(&Some(text)).unwrap();
-        std::fs::write(folder.join("place_name"), value).unwrap();
-    }
-    if let Some(text) = start["new_place_source_file"].as_str() {
-        std::fs::write(folder.join("new_place_source"), text).unwrap();
-    }
-    Settings::read(&folder)
 }
 
 /// The state that the expected files give after a step: the list as
@@ -137,7 +89,7 @@ fn source_of(value: &Value) -> Option<&'static str> {
 fn each_source_sequence_reads_its_files() {
     for name in SEQUENCES {
         let case = case(name);
-        let (settings, problems) = start_of("read", name, &case["start"]);
+        let (settings, problems) = start_of("refresh-read", name, &case["start"]);
         let broken = problems.iter().any(|p| p.starts_with("setting places:"));
         if case["read"].is_null() {
             assert!(settings.places.is_empty(), "{name}");
@@ -322,7 +274,7 @@ fn action_of(settings: &Settings, step: &Value) -> places::Action {
 fn each_source_step_writes_its_keys_and_changes_the_provider() {
     for name in SEQUENCES {
         let case = case(name);
-        let (start, _) = start_of("steps", name, &case["start"]);
+        let (start, _) = start_of("refresh-steps", name, &case["start"]);
         let root = scratch(&format!("sources-steps-{name}"));
         let folder = Folder::Root(root.clone());
         let files = key_folder(&root);
@@ -516,17 +468,6 @@ fn london(source: Option<&str>, area: Area) -> PlaceEntry {
     )
 }
 
-/// Settings with `list` as the list and its first entry current.
-fn listing(list: Vec<PlaceEntry>) -> Settings {
-    Settings {
-        latitude: Some(list[0].latitude),
-        longitude: Some(list[0].longitude),
-        place_name: list[0].name.clone(),
-        places: list,
-        ..Settings::default()
-    }
-}
-
 /// The areas that the writes handed to the applet give, by place text.
 fn areas_written(refresh: &mut Refresh) -> Vec<(String, Area)> {
     refresh
@@ -575,7 +516,7 @@ fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     let (mut refresh, scenario) = refresh_over(&pairs, None);
-    let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
+    let load = refresh.settings_changed(settings_listing(vec![denver(None, Area::Unknown)]), at(0));
     let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert_eq!(ran, ["load", "round", "alerts"]);
     let urls = scenario.urls();
@@ -604,7 +545,7 @@ fn outside_goes_on_with_the_other_provider_and_shows_no_error() {
     let forecast = other_answer(OTHER_LONDON);
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
-    let load = refresh.settings_changed(listing(vec![london(None, Area::Unknown)]), at(0));
+    let load = refresh.settings_changed(settings_listing(vec![london(None, Area::Unknown)]), at(0));
     let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
     assert_eq!(ran, ["load", "round"]);
     assert_eq!(scenario.urls(), [LONDON_POINTS, forecast.0.as_str()]);
@@ -636,7 +577,7 @@ fn an_area_answer_changes_the_statement_of_a_place_without_alerts() {
     let (mut refresh, _) = refresh_over(&pairs, None);
     let settings = Settings {
         alerts_with_other_sources: false,
-        ..listing(vec![denver(Some(OTHER), Area::Unknown)])
+        ..settings_listing(vec![denver(Some(OTHER), Area::Unknown)])
     };
     let load = refresh.settings_changed(settings, at(0));
     drive_at(&mut refresh, load, at(0), dated(forecast.1));
@@ -662,7 +603,7 @@ fn an_area_answer_changes_the_statement_of_a_place_without_alerts() {
 fn a_timeout_of_the_first_point_request_fails_the_round_and_writes_nothing() {
     crate::i18n::testing::english();
     let (mut refresh, scenario) = refresh_over(&[(POINTS, TIMEOUT)], None);
-    let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
+    let load = refresh.settings_changed(settings_listing(vec![denver(None, Area::Unknown)]), at(0));
     let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert_eq!(ran, ["load", "round"]);
     assert_eq!(scenario.urls(), [POINTS]);
@@ -688,7 +629,7 @@ fn a_failed_check_of_a_place_at_the_other_provider_is_no_failed_round() {
     let forecast = other_answer(OTHER_DENVER);
     let pairs = [(POINTS, TIMEOUT), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
-    let settings = listing(vec![denver(Some(OTHER), Area::Unknown)]);
+    let settings = settings_listing(vec![denver(Some(OTHER), Area::Unknown)]);
     let load = refresh.settings_changed(settings, at(0));
     let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
     assert_eq!(ran, ["load", "round"]);
@@ -718,13 +659,13 @@ fn a_change_of_source_after_a_round_empties_the_memory_and_starts_over() {
     pairs.push(DENVER_ALERTS);
     pairs.push((forecast.0.as_str(), forecast.1));
     let (mut refresh, _) = refresh_over(&pairs, None);
-    let load = refresh.settings_changed(listing(vec![denver(None, Area::Inside)]), at(0));
+    let load = refresh.settings_changed(settings_listing(vec![denver(None, Area::Inside)]), at(0));
     drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert!(refresh.kept(POINTS).is_some());
     assert!(refresh.model().is_some());
     assert_eq!(refresh.current_provider(), Some(0));
 
-    let chosen = listing(vec![denver(Some(OTHER), Area::Inside)]);
+    let chosen = settings_listing(vec![denver(Some(OTHER), Area::Inside)]);
     let job = refresh
         .settings_changed(chosen, at(1))
         .expect("a new round");
@@ -752,7 +693,7 @@ fn the_answer_of_a_check_at_the_other_provider_is_kept_nowhere() {
     let pairs = [DENVER[0], (forecast.0.as_str(), forecast.1), DENVER_ALERTS];
     assert_eq!(pairs[0].0, POINTS);
     let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
-    let settings = listing(vec![denver(Some(OTHER), Area::Unknown)]);
+    let settings = settings_listing(vec![denver(Some(OTHER), Area::Unknown)]);
     let load = refresh.settings_changed(settings, at(0));
     drive_at(&mut refresh, load, at(0), dated(forecast.1));
     assert_eq!(scenario.urls()[..2], [POINTS, forecast.0.as_str()]);
@@ -778,8 +719,10 @@ fn outside_for_a_place_at_the_us_service_moves_it_to_the_other_provider() {
     let forecast = other_answer(OTHER_LONDON);
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
-    let load =
-        refresh.settings_changed(listing(vec![london(Some(SOURCES[0]), Area::Inside)]), at(0));
+    let load = refresh.settings_changed(
+        settings_listing(vec![london(Some(SOURCES[0]), Area::Inside)]),
+        at(0),
+    );
     let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
     assert_eq!(ran, ["load", "round", "round"]);
     assert_eq!(scenario.urls(), [LONDON_POINTS, forecast.0.as_str()]);
@@ -804,7 +747,7 @@ fn outside_for_a_place_at_the_us_service_with_no_known_area_asks_once() {
     let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load = refresh.settings_changed(
-        listing(vec![london(Some(SOURCES[0]), Area::Unknown)]),
+        settings_listing(vec![london(Some(SOURCES[0]), Area::Unknown)]),
         at(0),
     );
     let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
@@ -838,7 +781,7 @@ fn the_other_places_are_asked_after_the_round_in_order() {
         london(None, Area::Unknown),
     ];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
-    let load = refresh.settings_changed(listing(list), at(0));
+    let load = refresh.settings_changed(settings_listing(list), at(0));
     let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
     let urls = scenario.urls();
@@ -895,7 +838,7 @@ fn a_queued_round_comes_before_the_checks_of_the_other_places() {
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let wall = denver_now().unix();
     let load = refresh.settings_changed(
-        listing(vec![denver(None, Area::Inside), leadville()]),
+        settings_listing(vec![denver(None, Area::Inside), leadville()]),
         at(0),
     );
     assert!(refresh.tick(at(0)).is_none());
@@ -939,7 +882,7 @@ fn a_check_that_asks_for_a_wait_holds_back_every_check() {
     let wall = denver_now().unix();
     let asked =
         |scenario: &Scenario, url: &str| scenario.urls().iter().filter(|u| *u == url).count();
-    let load = refresh.settings_changed(listing(list), at(0));
+    let load = refresh.settings_changed(settings_listing(list), at(0));
     assert!(refresh.tick(at(0)).is_none());
     let ran = drive_at(&mut refresh, load, at(0), wall);
     assert_eq!(ran, ["load", "round", "alerts", "check"]);
@@ -987,7 +930,7 @@ fn a_change_of_the_interval_leaves_the_wait_of_the_checks() {
     let wall = denver_now().unix();
     let asked =
         |scenario: &Scenario, url: &str| scenario.urls().iter().filter(|u| *u == url).count();
-    let load = refresh.settings_changed(listing(list.clone()), at(0));
+    let load = refresh.settings_changed(settings_listing(list.clone()), at(0));
     assert!(refresh.tick(at(0)).is_none());
     let ran = drive_at(&mut refresh, load, at(0), wall);
     assert_eq!(ran, ["load", "round", "alerts", "check"]);
@@ -995,7 +938,7 @@ fn a_change_of_the_interval_leaves_the_wait_of_the_checks() {
 
     let other_interval = Settings {
         refresh_minutes: Settings::default().refresh_minutes + 5,
-        ..listing(list)
+        ..settings_listing(list)
     };
     let job = refresh.settings_changed(other_interval, at(10));
     let ran = drive_at(&mut refresh, job, at(10), wall + 10);
@@ -1032,7 +975,9 @@ fn a_check_waits_while_a_job_holds_the_slot() {
     ];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let wall = denver_now().unix();
-    let load = refresh.settings_changed(listing(list), at(0)).unwrap();
+    let load = refresh
+        .settings_changed(settings_listing(list), at(0))
+        .unwrap();
     let round = refresh.finished(load.run_at(Time::from_unix(wall)), at(0));
     assert!(
         round
@@ -1128,7 +1073,7 @@ fn current_at(list: Vec<PlaceEntry>, index: usize) -> Settings {
         latitude: Some(current.latitude),
         longitude: Some(current.longitude),
         place_name: current.name,
-        ..listing(list)
+        ..settings_listing(list)
     }
 }
 
@@ -1311,7 +1256,7 @@ fn denver_files(name: &str) -> std::path::PathBuf {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     let (mut refresh, _) = refresh_over(&pairs, Some(folder.clone()));
-    let load = refresh.settings_changed(listing(vec![denver(None, Area::Inside)]), at(0));
+    let load = refresh.settings_changed(settings_listing(vec![denver(None, Area::Inside)]), at(0));
     drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert!(folder.join(POINT_FILE).exists());
     folder
@@ -1338,7 +1283,7 @@ fn a_usable_point_file_at_start_gives_inside_and_keeps_the_files() {
     pairs.push(DENVER_ALERTS);
     let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
     let wall = denver_now().unix() + 60;
-    let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
+    let load = refresh.settings_changed(settings_listing(vec![denver(None, Area::Unknown)]), at(0));
     let round = refresh.finished(load.unwrap().run_at(Time::from_unix(wall)), at(0));
     assert!(refresh.model().is_some());
     // The recorded alert answer is older than its lifetime by then, and
@@ -1367,7 +1312,7 @@ fn no_usable_point_file_at_start_removes_every_cache_file() {
     pairs.push(DENVER_ALERTS);
     let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
     let wall = denver_now().unix() + 60;
-    let load = refresh.settings_changed(listing(vec![denver(None, Area::Unknown)]), at(0));
+    let load = refresh.settings_changed(settings_listing(vec![denver(None, Area::Unknown)]), at(0));
     let round = refresh.finished(load.unwrap().run_at(Time::from_unix(wall)), at(0));
     assert!(refresh.model().is_none());
     assert!(file_names(&folder).is_empty(), "{:?}", file_names(&folder));
@@ -1405,7 +1350,7 @@ fn the_loss_of_a_job_of_each_kind_empties_the_memory_and_keeps_the_rounds() {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     let wall = denver_now().unix();
-    let settings = listing(vec![denver(None, Area::Inside)]);
+    let settings = settings_listing(vec![denver(None, Area::Inside)]);
     let points = DENVER[0].0;
 
     let (mut refresh, _) = refresh_over(&pairs, None);
@@ -1445,7 +1390,7 @@ fn denver_with_us_alerts() -> Settings {
     Settings {
         alerts_with_other_sources: true,
         refresh_minutes: 5,
-        ..listing(vec![denver(Some(OTHER), Area::Inside)])
+        ..settings_listing(vec![denver(Some(OTHER), Area::Inside)])
     }
 }
 
@@ -1561,7 +1506,7 @@ fn an_alert_error_of_an_earlier_place_or_provider_writes_no_log_line() {
         ..denver_with_us_alerts()
     };
     let changes = [
-        ("a change of place", listing(vec![leadville()])),
+        ("a change of place", settings_listing(vec![leadville()])),
         ("the switch turned off", switched_off),
     ];
     for (label, change) in changes {
@@ -1669,7 +1614,7 @@ fn a_round_that_ended_with_no_forecast_and_no_area_error_changes_no_data() {
     let settings = Settings {
         alerts_with_other_sources: false,
         refresh_minutes: 5,
-        ..listing(vec![denver(Some(OTHER), Area::Inside)])
+        ..settings_listing(vec![denver(Some(OTHER), Area::Inside)])
     };
     let load = refresh.settings_changed(settings, at(0)).unwrap();
     let first = refresh.finished(load.run_at(now), at(0)).unwrap();
@@ -1747,7 +1692,7 @@ fn a_change_of_the_switch_during_the_read_of_the_files_drops_its_list() {
 #[test]
 fn each_start_over_of_the_alerts_drops_them_and_raises_their_number() {
     let (mut refresh, _) = refresh_over(&[], None);
-    let denver_us = listing(vec![denver(None, Area::Inside)]);
+    let denver_us = settings_listing(vec![denver(None, Area::Inside)]);
     let lent_off = Settings {
         alerts_with_other_sources: false,
         ..denver_with_us_alerts()
@@ -1755,7 +1700,7 @@ fn each_start_over_of_the_alerts_drops_them_and_raises_their_number() {
     let steps: [(&str, Option<Settings>); 5] = [
         ("restore", None),
         ("no place", Some(Settings::default())),
-        ("change of place", Some(listing(vec![leadville()]))),
+        ("change of place", Some(settings_listing(vec![leadville()]))),
         ("another provider", Some(denver_with_us_alerts())),
         ("switch off", Some(lent_off)),
     ];
@@ -1796,7 +1741,7 @@ fn denver_alert_files(name: &str) -> (std::path::PathBuf, String) {
     let mut pairs = DENVER.to_vec();
     pairs.push((DENVER_ALERTS.0, ONE_ALERT));
     let (mut refresh, _) = refresh_over(&pairs, Some(folder.clone()));
-    let load = refresh.settings_changed(listing(vec![denver(None, Area::Inside)]), at(0));
+    let load = refresh.settings_changed(settings_listing(vec![denver(None, Area::Inside)]), at(0));
     drive_at(&mut refresh, load, at(0), dated(ONE_ALERT));
     let id = refresh.alerts().expect("the alert list").alerts[0]
         .id
@@ -1827,7 +1772,7 @@ fn the_alert_file_at_start_shows_its_alerts_and_updates_the_read_ones() {
         viewed.open("gone", "39.74,-104.99");
         refresh.start_viewed(viewed);
         let now = Time::from_unix(dated(ONE_ALERT) + 60);
-        let load = refresh.settings_changed(listing(vec![denver(None, area)]), at(0));
+        let load = refresh.settings_changed(settings_listing(vec![denver(None, area)]), at(0));
         let _ = refresh.finished(load.unwrap().run_at(now), at(0));
         assert!(scenario.urls().is_empty(), "{name}");
         let active: Vec<String> = refresh
@@ -2171,7 +2116,7 @@ fn an_area_check_with_no_answer_that_says_leaves_the_entry_as_it_was() {
                 None,
             ),
         };
-        let start = listing(vec![denver(None, Area::Unknown)]);
+        let start = settings_listing(vec![denver(None, Area::Unknown)]);
         let load = refresh.settings_changed(start.clone(), at(0));
         let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
         assert_eq!(ran, ["load", "round"], "{answer:?}");
@@ -2194,7 +2139,7 @@ fn a_404_of_the_round_of_a_place_at_the_us_service_moves_it_in_one_write() {
     let forecast = other_answer(OTHER_DENVER);
     let pairs = [(POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
-    let start = listing(vec![denver(Some(SOURCES[0]), Area::Inside)]);
+    let start = settings_listing(vec![denver(Some(SOURCES[0]), Area::Inside)]);
     let load = refresh.settings_changed(start, at(0));
     let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
     assert_eq!(ran, ["load", "round", "round"]);

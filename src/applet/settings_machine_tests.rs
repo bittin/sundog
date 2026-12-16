@@ -9,11 +9,11 @@ use super::*;
 use super::restore_tests::{first_message_of_new_subscription, subscription_hashes};
 use super::settings_tests::watched;
 use super::source_tests::applet_with;
-use super::tests::{button, close_surface};
+use super::tests::close_surface;
 use crate::config::PlaceEntry;
 use crate::geocoder::{GeoResult, SearchError};
 use crate::provider::Area;
-use cosmic::Application;
+use crate::test_places::settings_listing;
 use page::{
     Adding, Field, FieldMessage, ListEffect, MessageEffect, OpenList, PageEffect, PageEvent as E,
     Restore, RestoreEffect, Search, SearchEffect,
@@ -266,13 +266,13 @@ fn a_result_used_with_a_full_list_keeps_the_results_and_the_text() {
 fn each_search_gets_a_new_number_for_the_whole_run() {
     let mut applet = applet_with(Settings::default());
     let send = |applet: &mut Sundog, text: &str| {
-        let _ = applet.update(Message::SearchInput(text.to_owned()));
+        applet.send(Message::SearchInput(text.to_owned()));
         applet.search().map(|job| (job.id, job.text))
     };
     let first = send(&mut applet, "Denver").unwrap();
     let second = send(&mut applet, "Paris").unwrap();
     assert_eq!((first.0, second.0), (1, 2));
-    let _ = applet.update(Message::Found(
+    applet.send(Message::Found(
         first.0,
         first.1.clone(),
         Ok(vec![found("Denver")]),
@@ -288,11 +288,10 @@ fn each_search_gets_a_new_number_for_the_whole_run() {
 
     let id = applet.popup.surface().unwrap().id;
     close_surface(&mut applet, id);
-    let _ = applet.update(Message::Pressed(button()));
-    let _ = applet.update(Message::Show(Page::Settings));
+    applet.open_page(Page::Settings);
     let fourth = send(&mut applet, "Leadville").unwrap();
     assert_eq!(fourth.0, 4);
-    let _ = applet.update(Message::Found(third.0, third.1, Ok(vec![found("Paris")])));
+    applet.send(Message::Found(third.0, third.1, Ok(vec![found("Paris")])));
     let shown = applet.settings_view();
     assert_eq!(shown.search_message.as_deref(), Some(geocoder::SEARCHING));
     assert_eq!(shown.results, []);
@@ -430,16 +429,10 @@ fn only_an_add_brings_a_message_and_it_keeps_the_text() {
 /// Ten places at the default source, the first one current, so that My
 /// places is full.
 fn ten_places() -> Settings {
-    let places: Vec<PlaceEntry> = (0..10)
+    let places = (0..10)
         .map(|i| entry(&format!("Place {i}"), 30.0 + f64::from(i), Area::Inside))
         .collect();
-    Settings {
-        latitude: Some(places[0].latitude),
-        longitude: Some(places[0].longitude),
-        place_name: places[0].name.clone(),
-        places,
-        ..Settings::default()
-    }
+    settings_listing(places)
 }
 
 // Through the applet, with the message of a refused text shown: a press
@@ -451,8 +444,8 @@ fn ten_places() -> Settings {
 fn the_message_stays_until_an_action_on_the_page() {
     let mut applet = applet_with(ten_places());
     let message = |applet: &Sundog| applet.settings_view().coordinates_message;
-    let _ = applet.update(Message::CoordinatesInput("north".to_owned()));
-    let _ = applet.update(Message::AddCoordinates);
+    applet.send(Message::CoordinatesInput("north".to_owned()));
+    applet.send(Message::AddCoordinates);
     assert_eq!(message(&applet), Some(page::COORDINATES_FORM));
     for kept in [
         Message::RestoreAsked,
@@ -462,14 +455,14 @@ fn the_message_stays_until_an_action_on_the_page() {
         Message::SourcePressed(1),
     ] {
         let label = format!("{kept:?}");
-        let _ = applet.update(kept);
+        applet.send(kept);
         assert_eq!(message(&applet), Some(page::COORDINATES_FORM), "{label}");
     }
-    let _ = applet.update(Message::ChoosePlace(3));
+    applet.send(Message::ChoosePlace(3));
     assert_eq!(message(&applet), None);
 
-    let _ = applet.update(Message::CoordinatesInput("45, 7".to_owned()));
-    let _ = applet.update(Message::AddCoordinates);
+    applet.send(Message::CoordinatesInput("45, 7".to_owned()));
+    applet.send(Message::AddCoordinates);
     assert_eq!(message(&applet), Some(places::FULL));
     let celsius = Settings {
         unit: UnitSetting::Celsius,
@@ -544,39 +537,32 @@ fn the_line_after_a_restore_keeps_its_timer_and_its_time() {
     let mut applet = applet_with(denver_settings());
     let state = |applet: &Sundog| applet.settings_view().restore.state;
     let at_rest = subscription_hashes(&applet);
-    let _ = applet.update(Message::RestoreAsked);
+    applet.send(Message::RestoreAsked);
     assert_eq!(state(&applet), Restore::Question);
     assert_eq!(subscription_hashes(&applet), at_rest);
-    let _ = applet.update(Message::Restore);
+    applet.send(Message::Restore);
     assert_eq!(state(&applet), Restore::Done);
     assert_eq!(subscription_hashes(&applet).len(), at_rest.len() + 1);
 
     for press in [Message::RestoreAsked, Message::RestoreCancelled] {
         let label = format!("{press:?}");
-        let _ = applet.update(press);
+        applet.send(press);
         assert_eq!(state(&applet), Restore::Done, "{label}");
     }
     let (shown_for, message) = first_message_of_new_subscription(&applet, &at_rest);
     assert_eq!(shown_for, page::RESTORED_FOR);
     assert_eq!(shown_for, Duration::from_secs(4));
-    let _ = applet.update(message);
+    applet.send(message);
     assert_eq!(state(&applet), Restore::Row);
     assert_eq!(subscription_hashes(&applet), at_rest);
 }
 
 /// Denver, current, and Leadville, whose area is not known yet.
 fn denver_settings() -> Settings {
-    let places = vec![
+    settings_listing(vec![
         entry("Denver", 39.74, Area::Inside),
         entry("Leadville", 39.25, Area::Unknown),
-    ];
-    Settings {
-        latitude: Some(places[0].latitude),
-        longitude: Some(places[0].longitude),
-        place_name: places[0].name.clone(),
-        places,
-        ..Settings::default()
-    }
+    ])
 }
 
 // Through the applet, with the row of `Defaults` at rest, the message of a
@@ -587,13 +573,13 @@ fn denver_settings() -> Settings {
 fn a_restore_with_no_question_shown_changes_nothing() {
     let settings = denver_settings();
     let mut applet = applet_with(settings.clone());
-    let _ = applet.update(Message::CoordinatesInput("north".to_owned()));
-    let _ = applet.update(Message::AddCoordinates);
-    let _ = applet.update(Message::SourcePressed(1));
+    applet.send(Message::CoordinatesInput("north".to_owned()));
+    applet.send(Message::AddCoordinates);
+    applet.send(Message::SourcePressed(1));
     let before = applet.settings_view();
     assert_eq!(before.coordinates_message, Some(page::COORDINATES_FORM));
 
-    let _ = applet.update(Message::Restore);
+    applet.send(Message::Restore);
     assert_eq!(applet.refresh.settings(), Some(&settings));
     let after = applet.settings_view();
     assert_eq!(after.restore.state, Restore::Row);
@@ -766,11 +752,11 @@ fn the_view_and_escape_read_the_same_open_list() {
     for open in [None, Some(0), Some(1)] {
         let mut applet = applet_with(denver_settings());
         if let Some(row) = open {
-            let _ = applet.update(Message::SourcePressed(row));
+            applet.send(Message::SourcePressed(row));
         }
         assert_eq!(drawn_open(&applet), Vec::from_iter(open), "{open:?}");
         let id = applet.popup.surface().unwrap().id;
-        let _ = applet.update(Message::Escape(id));
+        applet.send(Message::Escape(id));
         if open.is_some() {
             assert_eq!(drawn_open(&applet), [0; 0]);
             assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
@@ -791,8 +777,8 @@ fn every_change_of_my_places_reaches_the_open_list() {
     let open_row = |applet: &Sundog| applet.popup.opening().unwrap().settings.open_row();
 
     let mut applet = applet_with(denver_settings());
-    let _ = applet.update(Message::SourcePressed(1));
-    let _ = applet.update(Message::ChoosePlace(1));
+    applet.send(Message::SourcePressed(1));
+    applet.send(Message::ChoosePlace(1));
     assert_eq!(open_row(&applet), Some(1));
     let mut known = applet.changed(|_| {});
     known.places[1].area = Area::Inside;
@@ -801,22 +787,22 @@ fn every_change_of_my_places_reaches_the_open_list() {
     assert_eq!(drawn_open(&applet), [0; 0]);
 
     let mut applet = applet_with(denver_settings());
-    let _ = applet.update(Message::SourcePressed(1));
-    let _ = applet.update(Message::RemovePlace(0));
+    applet.send(Message::SourcePressed(1));
+    applet.send(Message::RemovePlace(0));
     assert_eq!(applet.changed(|_| {}).places.len(), 1);
     assert_eq!(open_row(&applet), None);
 
     let mut outside = denver_settings();
     outside.places[1].area = Area::Outside;
     let mut applet = applet_with(outside.clone());
-    let _ = applet.update(Message::SourcePressed(1));
+    applet.send(Message::SourcePressed(1));
     let greyed = applet.settings_view().sources[1]
         .entries
         .iter()
         .find(|entry| !entry.enabled)
         .expect("a place outside the US area has a greyed entry")
         .source;
-    let _ = applet.update(Message::SetSource(1, greyed));
+    applet.send(Message::SetSource(1, greyed));
     assert_eq!(open_row(&applet), Some(1));
     assert_eq!(applet.changed(|_| {}), outside);
 }
@@ -834,7 +820,7 @@ fn a_choice_pressed_before_a_change_of_my_places_sets_no_source() {
     let mut settings = denver_settings();
     settings.places.push(entry("Paris", 48.85, Area::Outside));
     let mut applet = applet_with(settings);
-    let _ = applet.update(Message::SourcePressed(1));
+    applet.send(Message::SourcePressed(1));
     assert_eq!(applet.popup.opening().unwrap().settings.open_row(), Some(1));
 
     let mut changed = applet.changed(|_| {});
@@ -847,7 +833,7 @@ fn a_choice_pressed_before_a_change_of_my_places_sets_no_source() {
     assert_eq!(applet.popup.opening().unwrap().settings.open_row(), None);
 
     let other = Some(crate::provider::SOURCES[1]);
-    let _ = applet.update(Message::SetSource(1, other));
+    applet.send(Message::SetSource(1, other));
     assert_eq!(applet.popup.opening().unwrap().settings.open_row(), None);
     assert_eq!(drawn_open(&applet), [0; 0]);
     assert_eq!(applet.changed(|_| {}), changed);
@@ -860,11 +846,11 @@ fn a_choice_pressed_before_a_change_of_my_places_sets_no_source() {
 #[test]
 fn escape_after_another_writer_changed_the_row_closes_the_popup() {
     let mut applet = applet_with(denver_settings());
-    let _ = applet.update(Message::SourcePressed(1));
+    applet.send(Message::SourcePressed(1));
     let mut known = applet.changed(|_| {});
     known.places[1].area = Area::Outside;
     watched(&mut applet, known);
     let id = applet.popup.surface().unwrap().id;
-    let _ = applet.update(Message::Escape(id));
+    applet.send(Message::Escape(id));
     assert_eq!(applet.popup, Popup::Closed);
 }

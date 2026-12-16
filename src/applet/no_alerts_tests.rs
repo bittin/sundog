@@ -7,16 +7,17 @@ use super::*;
 
 use super::alert_steps_tests::middle;
 use super::forecast::tests::{forecast_page, tooltip_after_rest};
+use super::test_applet::new_applet;
 use super::test_page::{TestPage, Walk, apply, card_room, click, key_event, renderer};
 use super::tests::CONTENT_WIDTH;
 use crate::config::PlaceEntry;
 use crate::popup::{DecimalMark, Expansions, Header, Inputs, Unsupported};
 use crate::provider::{AlertSource, Area, ProviderError, Providers, SOURCES};
+use crate::test_places::{entry, settings_listing};
 use crate::testing::{data, expected};
 
 /// The note as a press that brought no focus leaves it: open.
 const PRESSED_OPEN: MarkNote = MarkNote::ByPress { focused: false };
-use cosmic::Application;
 use cosmic::iced::core::widget::{Id as WidgetId, Operation, operation};
 use cosmic::iced::core::{Background, Font, Point, mouse};
 use cosmic::iced::runtime::user_interface::Cache;
@@ -774,32 +775,16 @@ fn london_applet() -> Sundog {
         Box::new(crate::test_provider::Silent),
         Box::new(crate::test_provider::Silent),
     );
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let refresh = Refresh::with_providers(providers, None);
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
-    let london = PlaceEntry {
-        name: Some("London".to_owned()),
-        latitude: 51.51,
-        longitude: -0.13,
+    let mut applet = new_applet(Refresh::with_providers(providers, None));
+    let settings = settings_listing(vec![PlaceEntry {
         source: Some(OTHER.to_owned()),
         area: Area::Outside,
-    };
-    let settings = Settings {
-        latitude: Some(51.51),
-        longitude: Some(-0.13),
-        place_name: london.name.clone(),
-        places: vec![london],
-        ..Settings::default()
-    };
+        ..entry("London", 51.51, -0.13)
+    }]);
     let _ = applet
         .refresh
         .settings_changed(settings, crate::refresh::tests::at(0));
-    let _ = applet.update(Message::Pressed(super::tests::button()));
-    assert_eq!(
-        applet.popup.surface().map(|open| open.page),
-        Some(Page::Forecast)
-    );
+    applet.open_page(Page::Forecast);
     applet
 }
 
@@ -826,7 +811,7 @@ fn press_mark(applet: &mut Sundog) {
     let sent = click(applet.popup_content(Page::Forecast), middle(&mark));
     assert!(pressed_mark(&sent), "{sent:?}");
     for message in sent {
-        let _ = applet.update(message);
+        applet.send(message);
     }
 }
 
@@ -848,13 +833,13 @@ fn a_press_opens_the_note_and_each_way_out_closes_it() {
 
     press_mark(&mut applet);
     let id = applet.popup.surface().unwrap().id;
-    let _ = applet.update(Message::Escape(id));
+    applet.send(Message::Escape(id));
     assert!(applet.popup.opening().is_some());
     assert!(!mark_and_note(&applet).1);
-    let _ = applet.update(Message::Escape(id));
+    applet.send(Message::Escape(id));
     assert!(applet.popup.opening().is_none());
 
-    let _ = applet.update(Message::Pressed(super::tests::button()));
+    applet.send(Message::Pressed(super::tests::button()));
     press_mark(&mut applet);
     let sent = click(
         applet.popup_content(Page::Forecast),
@@ -864,17 +849,17 @@ fn a_press_opens_the_note_and_each_way_out_closes_it() {
         matches!(sent[..], [Message::NoAlertsNoteClosed]),
         "{sent:?}"
     );
-    let _ = applet.update(Message::NoAlertsNoteClosed);
+    applet.send(Message::NoAlertsNoteClosed);
     assert!(!mark_and_note(&applet).1);
 
-    let _ = applet.update(Message::NoAlertsMarkFocused(true));
+    applet.send(Message::NoAlertsMarkFocused(true));
     assert!(mark_and_note(&applet).1);
-    let _ = applet.update(Message::NoAlertsMarkFocused(false));
+    applet.send(Message::NoAlertsMarkFocused(false));
     assert!(!mark_and_note(&applet).1);
 
     press_mark(&mut applet);
-    let _ = applet.update(Message::Show(Page::Settings));
-    let _ = applet.update(Message::Show(Page::Forecast));
+    applet.send(Message::Show(Page::Settings));
+    applet.send(Message::Show(Page::Forecast));
     assert!(!mark_and_note(&applet).1);
 }
 
@@ -917,7 +902,7 @@ fn key_once(page: &mut TestPage<'_>, pressed: cosmic::iced::keyboard::Key) -> Ve
 /// then.
 fn note_after(applet: &mut Sundog, messages: Vec<Message>) -> bool {
     for message in messages {
-        let _ = applet.update(message);
+        applet.send(message);
     }
     mark_and_note(applet).1
 }
@@ -1038,10 +1023,10 @@ fn escape_closes_the_note_of_the_focused_mark_before_the_popup() {
     assert_eq!(applet.popup.opening().unwrap().hour, None);
 
     let id = applet.popup.surface().unwrap().id;
-    let _ = applet.update(Message::Escape(id));
+    applet.send(Message::Escape(id));
     assert!(applet.popup.opening().is_some(), "Escape closed the popup");
     assert!(!mark_and_note(&applet).1, "Escape left the note open");
-    let _ = applet.update(Message::Escape(id));
+    applet.send(Message::Escape(id));
     assert!(applet.popup.opening().is_none());
 }
 
@@ -1063,7 +1048,7 @@ fn the_note_closes_when_the_mark_goes() {
     let _ = applet
         .refresh
         .settings_changed(us, crate::refresh::tests::at(10));
-    let _ = applet.update(Message::Tick);
+    applet.send(Message::Tick);
     assert!(
         applet
             .popup
@@ -1078,7 +1063,7 @@ fn the_note_closes_when_the_mark_goes() {
     let _ = applet
         .refresh
         .settings_changed(back, crate::refresh::tests::at(20));
-    let _ = applet.update(Message::Tick);
+    applet.send(Message::Tick);
     assert!(!mark_and_note(&applet).1);
 }
 
@@ -1108,11 +1093,11 @@ fn a_press_on_another_button_closes_the_note_and_works_at_once() {
     let (page, sent) = shown.expect("a button of the menu works through the note");
     assert_ne!(page, Page::Forecast);
     for message in sent {
-        let _ = applet.update(message);
+        applet.send(message);
     }
     assert_eq!(applet.popup.surface().map(|open| open.page), Some(page));
     assert!(!applet.popup.opening().unwrap().note.is_open());
-    let _ = applet.update(Message::Show(Page::Forecast));
+    applet.send(Message::Show(Page::Forecast));
     assert!(!mark_and_note(&applet).1);
 }
 
@@ -1120,17 +1105,13 @@ fn a_press_on_another_button_closes_the_note_and_works_at_once() {
 /// other providers on or off, and lets the applet see it.
 fn move_to(applet: &mut Sundog, place: PlaceEntry, us_alerts: bool, seconds: u64) {
     let settings = Settings {
-        latitude: Some(place.latitude),
-        longitude: Some(place.longitude),
-        place_name: place.name.clone(),
-        places: vec![place],
         alerts_with_other_sources: us_alerts,
-        ..Settings::default()
+        ..settings_listing(vec![place])
     };
     let _ = applet
         .refresh
         .settings_changed(settings, crate::refresh::tests::at(seconds));
-    let _ = applet.update(Message::Tick);
+    applet.send(Message::Tick);
 }
 
 /// Whether the forecast page of the open popup has the mark of a place
@@ -1156,21 +1137,19 @@ fn has_mark(applet: &Sundog) -> bool {
 fn the_note_closes_at_every_change_of_place() {
     crate::i18n::testing::english();
     let mut applet = london_applet();
-    let london = applet.refresh.settings().unwrap().places[0].clone();
+    let london = applet.settings_in_force().places[0].clone();
     let denver = PlaceEntry {
-        name: Some("Denver".to_owned()),
-        latitude: 39.74,
-        longitude: -104.99,
         source: Some(OTHER.to_owned()),
         area: Area::Inside,
+        ..entry("Denver", 39.74, -104.99)
     };
 
-    let _ = applet.update(Message::NoAlertsMarkFocused(true));
+    applet.send(Message::NoAlertsMarkFocused(true));
     assert!(mark_and_note(&applet).1);
     move_to(&mut applet, denver.clone(), false, 10);
     assert!(has_mark(&applet));
     assert!(!mark_and_note(&applet).1, "the note of London stays behind");
-    let _ = applet.update(Message::Tick);
+    applet.send(Message::Tick);
     assert!(!mark_and_note(&applet).1);
 
     press_mark(&mut applet);
@@ -1187,7 +1166,7 @@ fn the_note_closes_at_every_change_of_place() {
     move_to(&mut applet, us, true, 30);
     assert!(!has_mark(&applet));
     assert!(!applet.popup.opening().unwrap().note.is_open());
-    let _ = applet.update(Message::Tick);
+    applet.send(Message::Tick);
     assert!(!applet.popup.opening().unwrap().note.is_open());
 }
 
@@ -1247,7 +1226,7 @@ fn on_page(
 fn a_note_closed_while_the_mark_keeps_the_focus_stays_closed() {
     crate::i18n::testing::english();
     let mut applet = london_applet();
-    let london = applet.refresh.settings().unwrap().places[0].clone();
+    let london = applet.settings_in_force().places[0].clone();
     let (mark, _) = mark_and_note(&applet);
     let nudged = |focus: Option<Rectangle>| {
         move |page: &mut TestPage<'_>| {
@@ -1260,7 +1239,7 @@ fn a_note_closed_while_the_mark_keeps_the_focus_stays_closed() {
     assert_eq!(focus_messages(&sent), [true]);
     assert!(mark_and_note(&applet).1);
     let id = applet.popup.surface().unwrap().id;
-    let _ = applet.update(Message::Escape(id));
+    applet.send(Message::Escape(id));
     assert!(applet.popup.opening().is_some());
     assert!(!mark_and_note(&applet).1);
 
@@ -1275,7 +1254,7 @@ fn a_note_closed_while_the_mark_keeps_the_focus_stays_closed() {
     let (cache, sent) = on_page(&mut applet, cache, over);
     assert!(focus_messages(&sent).is_empty(), "{sent:?}");
     assert!(!mark_and_note(&applet).1);
-    let _ = applet.update(Message::Tick);
+    applet.send(Message::Tick);
     let (cache, sent) = on_page(&mut applet, cache, nudge);
     assert!(focus_messages(&sent).is_empty(), "{sent:?}");
     assert!(!mark_and_note(&applet).1);
@@ -1298,11 +1277,9 @@ fn a_note_closed_while_the_mark_keeps_the_focus_stays_closed() {
     assert!(mark_and_note(&applet).1);
 
     let us = PlaceEntry {
-        name: Some("Denver".to_owned()),
-        latitude: 39.74,
-        longitude: -104.99,
         source: None,
         area: Area::Inside,
+        ..entry("Denver", 39.74, -104.99)
     };
     move_to(&mut applet, us, true, 10);
     assert!(!has_mark(&applet));

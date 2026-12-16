@@ -22,6 +22,7 @@ use crate::about::{
 };
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::recorded::{DENVER, DENVER_ALERTS, OTHER_DENVER, denver_now};
+use crate::test_places::{entry, settings_listing};
 use crate::testing::{Scenario, assert_matches_expected, to_json};
 use serde_json::Value;
 use std::sync::Mutex;
@@ -122,15 +123,10 @@ fn age_in(name: &str) -> Option<i64> {
 /// The settings of the input of a page: its list, with its first place
 /// shown, its source for new places and its switch of the alerts.
 fn settings_of(input: &Case) -> Settings {
-    let first = &input.places[0];
     Settings {
-        latitude: Some(first.latitude),
-        longitude: Some(first.longitude),
-        place_name: first.name.clone(),
-        places: input.places.clone(),
         new_place_source: input.new_place_source.clone(),
         alerts_with_other_sources: input.alerts_with_other_sources,
-        ..Settings::default()
+        ..settings_listing(input.places.clone())
     }
 }
 
@@ -345,11 +341,8 @@ fn a_failed_area_check_of_a_place_not_shown_leaves_the_state() {
     let name = case_where(|_, us| us["alert_error"].is_object());
     let mut settings = settings_of(&case(&name));
     settings.places.push(PlaceEntry {
-        name: Some("Boulder, CO".to_owned()),
-        latitude: 40.01,
-        longitude: -105.27,
-        source: None,
         area: Area::Unknown,
+        ..entry("Boulder, CO", 40.01, -105.27)
     });
     let wall = denver_now().unix();
 
@@ -592,18 +585,13 @@ fn each_run_state_gives_the_line_of_each_row() {
 /// the other provider serves.
 fn outside_settings(input: &Case) -> Settings {
     let paris = PlaceEntry {
-        name: Some("Paris, France".to_owned()),
-        latitude: 48.86,
-        longitude: 2.35,
-        source: None,
         area: Area::Outside,
+        ..entry("Paris, France", 48.86, 2.35)
     };
     Settings {
-        latitude: Some(paris.latitude),
-        longitude: Some(paris.longitude),
-        place_name: paris.name.clone(),
-        places: vec![paris],
-        ..settings_of(input)
+        new_place_source: input.new_place_source.clone(),
+        alerts_with_other_sources: input.alerts_with_other_sources,
+        ..settings_listing(vec![paris])
     }
 }
 

@@ -10,12 +10,13 @@
 
 use super::*;
 
+use super::test_applet::{new_applet, settled_applet};
 use super::test_page::{TestPage, card_room, click};
 use super::tests::{CONTENT_WIDTH, layout_in, run_task, settings_files};
 use crate::config::{AlertMark, PlaceEntry};
 use crate::provider::Area;
-use crate::refresh::tests::Counting;
 use crate::settings::{NO_ALERTS_SUFFIX, SourceList};
+use crate::test_places::{denver, entry, settings_listing, start_of};
 use cosmic::Application;
 use cosmic::iced::Point;
 use cosmic::iced::core::layout::Node;
@@ -47,58 +48,9 @@ fn case(name: &str) -> Value {
 /// The applet with `settings` applied and no job running, whose rounds
 /// give the sample forecast, with its settings page open.
 pub(super) fn applet_with(settings: Settings) -> Sundog {
-    let model = crate::provider::sample_model();
-    let provider = Arc::new(Counting {
-        rounds: std::sync::Mutex::new(0),
-        results: vec![Ok(())],
-        model: model.clone(),
-    });
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), Refresh::new(provider, None));
-    let now = Clocks::read();
-    let load = applet.refresh.settings_changed(settings, now);
-    let second = now.boot.as_secs();
-    let wall = model.now.unix() - second as i64;
-    crate::refresh::tests::drive(&mut applet.refresh, load, second, wall);
-    assert!(applet.refresh.idle());
-    let _ = applet.update(Message::Pressed(Rectangle::new(
-        Point::new(0.0, 0.0),
-        Size::new(40.0, 30.0),
-    )));
-    let _ = applet.update(Message::Show(Page::Settings));
+    let mut applet = settled_applet(crate::provider::sample_model(), settings);
+    applet.open_page(Page::Settings);
     applet
-}
-
-/// The settings of a sequence's start: its files written in a test config
-/// folder, each as the sequence gives its text, then read as the applet
-/// reads them.
-fn start_of(name: &str, start: &Value) -> Settings {
-    let folder = crate::testing::scratch(&format!("source-page-start-{name}"));
-    let files = [
-        ("places", start["places_file"].as_str().map(str::to_owned)),
-        (
-            "new_place_source",
-            start["new_place_source_file"].as_str().map(str::to_owned),
-        ),
-        (
-            "place_name",
-            start["place_name"]
-                .as_str()
-                .map(|t| ron::to_string(&Some(t)).unwrap()),
-        ),
-    ];
-    for (key, text) in files {
-        if let Some(text) = text {
-            std::fs::write(folder.join(key), text).unwrap();
-        }
-    }
-    for key in ["latitude", "longitude"] {
-        if let Some(value) = start[key].as_f64() {
-            std::fs::write(folder.join(key), ron::to_string(&Some(value)).unwrap()).unwrap();
-        }
-    }
-    Settings::read(&folder).0
 }
 
 /// The identity text of a source as the expected files give it.
@@ -201,7 +153,7 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
             if !list.entries[entry].enabled {
                 assert!(pressed.is_empty(), "{label}: {pressed:?}");
                 assert_eq!(open_rows(applet), vec![index], "{label}");
-                let _ = applet.update(Message::SourceClosed);
+                applet.send(Message::SourceClosed);
                 return Task::none();
             }
             let task = send_one(
@@ -231,13 +183,13 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
             applet.update(Message::Choose(0))
         }
         "add_typed" => {
-            let _ = applet.update(Message::CoordinatesInput(arg.as_str().unwrap().to_owned()));
+            applet.send(Message::CoordinatesInput(arg.as_str().unwrap().to_owned()));
             applet.update(Message::AddCoordinates)
         }
         "choose" => applet.update(Message::ChoosePlace(arg.as_u64().unwrap() as usize)),
         "remove" => applet.update(Message::RemovePlace(arg.as_u64().unwrap() as usize)),
         "area" => {
-            let settings = applet.refresh.settings().unwrap().clone();
+            let settings = applet.settings_in_force().clone();
             let list = places::my_places(&settings);
             let text = list[arg[0].as_u64().unwrap() as usize]
                 .place()
@@ -277,7 +229,8 @@ fn each_step_of_each_source_sequence_shows_its_rows_and_writes_its_keys() {
     crate::i18n::testing::english();
     for name in SEQUENCES {
         let case = case(name);
-        let mut applet = applet_with(start_of(name, &case["start"]));
+        let (start, _) = start_of("source-rows", name, &case["start"]);
+        let mut applet = applet_with(start);
         let shown = applet.settings_view();
         assert_eq!(
             rows_value(&shown),
@@ -292,7 +245,7 @@ fn each_step_of_each_source_sequence_shows_its_rows_and_writes_its_keys() {
                     std::fs::remove_file(entry.unwrap().path()).unwrap();
                 }
             }
-            let before = applet.refresh.settings().unwrap().clone();
+            let before = applet.settings_in_force().clone();
             let task = step_task(&mut applet, step, &label);
             let _ = run_task(task);
             let keys: Vec<&str> = STEP_KEYS
@@ -301,7 +254,7 @@ fn each_step_of_each_source_sequence_shows_its_rows_and_writes_its_keys() {
                 .collect();
             assert_eq!(json!(keys), step["written"], "{label}");
 
-            let after = applet.refresh.settings().unwrap().clone();
+            let after = applet.settings_in_force().clone();
             let place_changed = after.place().map(|p| p.text) != before.place().map(|p| p.text);
             assert_eq!(json!(place_changed), step["place_changed"], "{label}");
             let (was, is) = (places::provider(&before), places::provider(&after));
@@ -320,42 +273,19 @@ fn each_step_of_each_source_sequence_shows_its_rows_and_writes_its_keys() {
     }
 }
 
-/// A place at the given coordinates with a name, a source and an area.
-fn place(
-    name: &str,
-    latitude: f64,
-    longitude: f64,
-    source: Option<&str>,
-    area: Area,
-) -> PlaceEntry {
-    PlaceEntry {
-        name: Some(name.to_owned()),
-        latitude,
-        longitude,
-        source: source.map(str::to_owned),
-        area,
-    }
-}
-
 /// Denver at the default and inside the US area, current, and London at
 /// the default and outside it.
 fn denver_and_london() -> Settings {
-    Settings {
-        latitude: Some(39.74),
-        longitude: Some(-104.99),
-        place_name: Some("Denver, CO".to_owned()),
-        places: vec![
-            place("Denver, CO", 39.74, -104.99, None, Area::Inside),
-            place(
-                "London, England, United Kingdom",
-                51.51,
-                -0.13,
-                None,
-                Area::Outside,
-            ),
-        ],
-        ..Settings::default()
-    }
+    settings_listing(vec![
+        PlaceEntry {
+            area: Area::Inside,
+            ..denver()
+        },
+        PlaceEntry {
+            area: Area::Outside,
+            ..entry("London, England, United Kingdom", 51.51, -0.13)
+        },
+    ])
 }
 
 // A press on the closed list of a row opens it and closes the list of any
@@ -368,7 +298,7 @@ fn denver_and_london() -> Settings {
 fn a_greyed_entry_takes_no_press_and_the_chosen_one_writes_nothing() {
     let mut applet = applet_with(denver_and_london());
     let folder = settings_files(&applet);
-    let _ = applet.update(Message::SourcePressed(0));
+    applet.send(Message::SourcePressed(0));
     assert_eq!(open_rows(&applet), vec![0]);
     let london = applet.settings_view().sources[1].clone();
     let pressed = press_closed(&london, 1);
@@ -396,10 +326,10 @@ fn a_greyed_entry_takes_no_press_and_the_chosen_one_writes_nothing() {
     let shown = applet.settings_view();
     assert!(shown.sources[1].entries[0].chosen);
     assert!(!shown.sources[1].entries[1].chosen);
-    let _ = applet.update(Message::SourceClosed);
+    applet.send(Message::SourceClosed);
     assert!(open_rows(&applet).is_empty());
 
-    let _ = applet.update(Message::SourcePressed(1));
+    applet.send(Message::SourcePressed(1));
     let london = applet.settings_view().sources[1].clone();
     let pressed = press_entry(&london, 1, 0);
     let task = send_one(&mut applet, pressed, |m| {
@@ -417,7 +347,7 @@ fn a_greyed_entry_takes_no_press_and_the_chosen_one_writes_nothing() {
 fn a_press_on_a_greyed_entry_that_arrives_anyway_writes_nothing() {
     let mut applet = applet_with(denver_and_london());
     let folder = settings_files(&applet);
-    let _ = applet.update(Message::SourcePressed(1));
+    applet.send(Message::SourcePressed(1));
     let task = applet.update(Message::SetSource(1, Some(crate::provider::SOURCES[0])));
     let _ = run_task(task);
     assert_eq!(open_rows(&applet), vec![1]);
@@ -434,7 +364,7 @@ fn a_press_on_a_greyed_entry_that_arrives_anyway_writes_nothing() {
 #[test]
 fn the_open_list_takes_a_press_on_a_greyed_entry_so_it_stays_open() {
     let mut applet = applet_with(denver_and_london());
-    let _ = applet.update(Message::SourcePressed(1));
+    applet.send(Message::SourcePressed(1));
     let london = applet.settings_view().sources[1].clone();
     assert!(!london.entries[1].enabled);
     let menu = || settings_ui::source_menu(1, &london.entries);
@@ -464,40 +394,26 @@ fn an_area_answer_from_a_round_closes_the_list_of_its_row() {
         Box::new(crate::testing::Scenario::new(&pairs)),
         Box::new(crate::testing::Scenario::new(&pairs)),
     );
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let refresh = Refresh::with_providers(providers, None);
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
-    let _ = applet.update(Message::Pressed(Rectangle::new(
-        Point::new(0.0, 0.0),
-        Size::new(40.0, 30.0),
-    )));
-    let _ = applet.update(Message::Show(Page::Settings));
-    let denver = place("Denver, CO", 39.74, -104.99, None, Area::Unknown);
-    let settings = Settings {
-        latitude: Some(denver.latitude),
-        longitude: Some(denver.longitude),
-        place_name: denver.name.clone(),
-        places: vec![denver],
-        ..Settings::default()
-    };
+    let mut applet = new_applet(Refresh::with_providers(providers, None));
+    applet.open_page(Page::Settings);
+    let settings = settings_listing(vec![PlaceEntry {
+        area: Area::Unknown,
+        ..denver()
+    }]);
     let now = crate::refresh::tests::at(0);
     let load = applet.refresh.settings_changed(settings, now).unwrap();
     let round = applet
         .refresh
         .finished(load.run_at(denver_now()), now)
         .expect("a round follows the read of the disk");
-    let _ = applet.update(Message::SourcePressed(0));
+    applet.send(Message::SourcePressed(0));
     assert_eq!(open_rows(&applet), vec![0]);
 
-    let _ = applet.update(Message::Done(Box::new(round.run_at(denver_now()))));
-    assert_eq!(
-        applet.refresh.settings().unwrap().places[0].area,
-        Area::Inside
-    );
+    applet.send(Message::Done(Box::new(round.run_at(denver_now()))));
+    assert_eq!(applet.settings_in_force().places[0].area, Area::Inside);
     assert!(open_rows(&applet).is_empty());
     assert_eq!(applet.popup.opening().unwrap().settings.open_row(), None);
-    let _ = applet.update(Message::SourcePressed(0));
+    applet.send(Message::SourcePressed(0));
     assert_eq!(open_rows(&applet), vec![0]);
 }
 
@@ -531,7 +447,7 @@ fn the_source_of_new_places_is_written_alone() {
     assert_eq!(keys, ["new_place_source"]);
     assert_eq!(applet.settings_view().new_place_source.shown, 2);
     assert_eq!(
-        applet.refresh.settings().unwrap().places,
+        applet.settings_in_force().places,
         denver_and_london().places
     );
 
@@ -687,10 +603,7 @@ fn each_alert_case_gives_its_switch_line_mark_line_and_unsupported_rows() {
             let sent = answer.messages;
             assert!(sent.is_empty(), "{label}: {sent:?}");
             assert_eq!(answer.taken, enabled, "{label}");
-            assert_eq!(
-                applet.refresh.settings().unwrap().alert_mark,
-                AlertMark::Steady
-            );
+            assert_eq!(applet.settings_in_force().alert_mark, AlertMark::Steady);
         }
     }
 }
@@ -740,10 +653,7 @@ fn a_toggle_of_the_switch_writes_its_key_alone_and_changes_the_lines_at_once() {
         assert_eq!(shown.alert_mark_item.line, want["mark_line"]);
         let unsupported: Vec<String> = serde_json::from_str(&want["unsupported_rows"]).unwrap();
         assert_eq!(unsupported_rows(&shown), unsupported);
-        assert_eq!(
-            applet.refresh.settings().unwrap().alerts_with_other_sources,
-            state
-        );
+        assert_eq!(applet.settings_in_force().alerts_with_other_sources, state);
         let _ = run_task(task);
         let keys: Vec<_> = std::fs::read_dir(&folder)
             .unwrap()
