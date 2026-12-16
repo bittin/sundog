@@ -387,16 +387,6 @@ fn each_source_step_writes_its_keys_and_changes_the_provider() {
     }
 }
 
-/// A transport over a scenario that the test keeps, to see which URLs
-/// both providers asked, in order.
-struct Shared(Arc<Scenario>);
-
-impl Transport for Shared {
-    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
-        self.0.get(url, headers)
-    }
-}
-
 /// A refresh over the recorded answers of `pairs`, with the cache files
 /// in `folder` when one is given.
 fn refresh_over(
@@ -404,10 +394,7 @@ fn refresh_over(
     folder: Option<std::path::PathBuf>,
 ) -> (Refresh, Arc<Scenario>) {
     let scenario = Arc::new(Scenario::new(pairs));
-    let providers = Providers::over(
-        Box::new(Shared(scenario.clone())),
-        Box::new(Shared(scenario.clone())),
-    );
+    let providers = Providers::over(Box::new(scenario.clone()), Box::new(scenario.clone()));
     (Refresh::with_providers(providers, folder), scenario)
 }
 

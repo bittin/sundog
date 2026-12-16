@@ -11,7 +11,7 @@ use crate::time::{Time, parse_http_date};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// The 41 conditions that may reach the view, written out here rather than
 /// taken from the code, so that a 42nd value in the code fails the tests
@@ -650,6 +650,14 @@ impl Transport for Scenario {
         }
         response_in(self.resolve, file)
             .ok_or_else(|| TransportError::Network(format!("{file}: timeout")))
+    }
+}
+
+/// A provider owns its transport. With a shared scenario as the transport,
+/// the test keeps the scenario too, and reads from it what was asked.
+impl Transport for Arc<Scenario> {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        self.as_ref().get(url, headers)
     }
 }
 

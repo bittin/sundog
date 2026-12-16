@@ -10,7 +10,7 @@ use super::request::{Kind, Requests};
 use super::round::round;
 use super::round::tests::{DENVER, DENVER_ALERTS, FORECAST, HOURLY, denver_now};
 use crate::cache::MemoryCache;
-use crate::http::{Response, Transport, TransportError};
+use crate::http::Response;
 use crate::provider::{Place, ProviderError};
 use crate::refresh::Refresh;
 use crate::refresh::tests::{at, denver_settings, drive};
@@ -20,16 +20,6 @@ use crate::time::parse_http_date;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-
-/// The transport that the provider owns, sharing the test's scenario so
-/// that the test can still see which URLs were asked.
-struct Shared(Arc<Scenario>);
-
-impl Transport for Shared {
-    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
-        self.0.get(url, headers)
-    }
-}
 
 // Each forecast answer whose `max-age` is a word, empty or negative reads,
 // is kept for the disk, and stays fresh for the 1800 s from its `Date` to
@@ -144,7 +134,7 @@ fn a_retry_after_too_large_for_an_integer_waits_one_day() {
         hourly.1 = file;
         pairs.push(DENVER_ALERTS);
         let scenario = Arc::new(Scenario::new(&pairs));
-        let provider = Arc::new(Nws::new(Box::new(Shared(scenario.clone()))));
+        let provider = Arc::new(Nws::new(Box::new(scenario.clone())));
         let mut refresh = Refresh::new(provider, None);
         let wall = denver_now().unix();
 

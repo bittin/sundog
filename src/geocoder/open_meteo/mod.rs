@@ -158,23 +158,9 @@ mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::Arc;
 
-    /// The transport that the geocoder owns, sharing the test's scenario so
-    /// that the test can read what was asked.
-    struct Shared(Arc<Scenario>);
-
-    impl Transport for Shared {
-        fn get(
-            &self,
-            url: &str,
-            headers: &[(&str, &str)],
-        ) -> Result<crate::http::Response, TransportError> {
-            self.0.get(url, headers)
-        }
-    }
-
     fn geocoder_over(pairs: &[(&str, &str)]) -> (OpenMeteo, Arc<Scenario>) {
         let scenario = Arc::new(Scenario::new(pairs));
-        (OpenMeteo::new(Box::new(Shared(scenario.clone()))), scenario)
+        (OpenMeteo::new(Box::new(scenario.clone())), scenario)
     }
 
     /// The geocoder over a scenario whose answers are read as the tests of
@@ -182,7 +168,7 @@ mod tests {
     /// one.
     fn geocoder_over_v02(pairs: &[(&str, &str)]) -> OpenMeteo {
         let scenario = Arc::new(crate::testing::v02::scenario(pairs));
-        OpenMeteo::new(Box::new(Shared(scenario)))
+        OpenMeteo::new(Box::new(scenario))
     }
 
     /// The folder under `tests/data/geo/` that holds the recorded answer of
