@@ -2749,6 +2749,8 @@ mod spacing_tests;
 #[cfg(test)]
 mod start_log_tests;
 #[cfg(test)]
+mod test_page;
+#[cfg(test)]
 mod tooltip_tests;
 #[cfg(test)]
 mod wake_tests;

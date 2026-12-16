@@ -6,12 +6,14 @@
 //! the hours, and that the popup's largest height lets the page with
 //! no alert fit while a page with an alert card stops there and scrolls.
 
-use super::expansion_tests::{card_room, click, drag, middle_of, send, texts_at, words};
 use super::font_tests::{FAMILIES, assert_close, in_family, measured_in};
 use super::forecast::SCROLLBAR_GAP;
 use super::forecast::{
     BodyPart, CHANCE_COLOUR, DAY_MARK_LINE, HOUR_COLUMN, HOUR_GAP, body_line, body_parts,
     conditions_card, hour_column, hour_column_width, hours_card,
+};
+use super::test_page::{
+    TestPage, card_room, drag_events, key_event, middle_of, press_events, send, texts_at, words,
 };
 use super::tests::{
     CONTENT_WIDTH, colours_in, denver_page, layout_in, layout_under, page_with_alerts,
@@ -203,7 +205,7 @@ fn the_hours_are_drawn_in_their_own_card_and_not_in_the_conditions() {
 
         let texts = texts_at(conditions_card(&current), card_room());
         for at in [middle_of(&texts, &current.condition), Point::new(3.0, 3.0)] {
-            let sent = send(conditions_card(&current), card_room(), &click(at));
+            let sent = send(conditions_card(&current), card_room(), &press_events(at));
             assert_eq!(sent, Vec::<String>::new());
         }
     }
@@ -241,10 +243,10 @@ fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
     let along = Point::new(column.x + 150.0, column.y);
     let below = Point::new(column.x, column.y + 400.0);
     assert_eq!(
-        send(hours_card(&shown), card_room(), &click(column)),
+        send(hours_card(&shown), card_room(), &press_events(column)),
         [format!("{:?}", Message::HourPressed(shown.hourly[1].start))]
     );
-    for events in [drag(along, column), drag(column, below)] {
+    for events in [drag_events(along, column), drag_events(column, below)] {
         assert_eq!(
             send(hours_card(&shown), card_room(), &events),
             Vec::<String>::new()
@@ -677,61 +679,19 @@ impl cosmic::iced::core::widget::Operation for FocusFirst {
     }
 }
 
-/// The messages that the key `key` pressed once sends from `ui`.
-fn key_on(
-    ui: &mut cosmic::iced::runtime::user_interface::UserInterface<
-        '_,
-        Message,
-        cosmic::Theme,
-        cosmic::Renderer,
-    >,
-    renderer: &mut cosmic::Renderer,
-    key: cosmic::iced::keyboard::Key,
-) -> Vec<Message> {
-    use cosmic::iced::keyboard::{self, key};
-    let event = Event::Keyboard(keyboard::Event::KeyPressed {
-        key: key.clone(),
-        modified_key: key,
-        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-        location: keyboard::Location::Standard,
-        modifiers: keyboard::Modifiers::default(),
-        text: None,
-        repeat: false,
-    });
-    let mut messages = Vec::new();
-    let _ = ui.update(
-        &[event],
-        cosmic::iced::mouse::Cursor::Unavailable,
-        renderer,
-        &mut cosmic::iced::core::clipboard::Null,
-        &mut messages,
-    );
-    messages
+/// The messages that the key `key` pressed once sends from `page`.
+fn key_on(page: &mut TestPage<'_>, key: cosmic::iced::keyboard::Key) -> Vec<Message> {
+    let cursor = cosmic::iced::mouse::Cursor::Unavailable;
+    page.update(&[key_event(key)], cursor).messages
 }
 
-/// The id and the box of each widget that takes the focus, in the order of
-/// the focus.
-#[derive(Default)]
-struct Focusables(Vec<(cosmic::iced::core::widget::Id, cosmic::iced::Rectangle)>);
-
-impl cosmic::iced::core::widget::Operation for Focusables {
-    fn traverse(
-        &mut self,
-        operate: &mut dyn FnMut(&mut dyn cosmic::iced::core::widget::Operation),
-    ) {
-        operate(self);
-    }
-
-    fn focusable(
-        &mut self,
-        id: Option<&cosmic::iced::core::widget::Id>,
-        bounds: cosmic::iced::Rectangle,
-        _state: &mut dyn cosmic::iced::core::widget::operation::Focusable,
-    ) {
-        if let Some(id) = id {
-            self.0.push((id.clone(), bounds));
-        }
-    }
+/// The ID and the box of each widget of `page` that takes the focus and
+/// has an ID, in the order of the focus.
+fn focusables(page: &mut TestPage<'_>) -> Vec<(cosmic::iced::core::widget::Id, Rectangle)> {
+    let found = page.walk().focusables.into_iter();
+    found
+        .filter_map(|widget| Some((widget.id?, widget.bounds)))
+        .collect()
 }
 
 // The hours card of the Denver page is laid out as the popup builds it,
@@ -744,32 +704,22 @@ impl cosmic::iced::core::widget::Operation for Focusables {
 // the words of a tooltip.
 #[test]
 fn each_column_of_the_strip_hands_the_screen_reader_its_hours_name() {
-    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
     use iced_accessibility::A11yId;
     use iced_accessibility::accesskit::Role;
     let shown = denver_page();
     assert!(!shown.hours_back);
     assert!(shown.hourly.len() > 1);
-    let mut renderer =
-        cosmic::Renderer::new(cosmic::iced::Font::default(), cosmic::iced::Pixels(14.0));
-    let mut ui = UserInterface::build(
-        hours_card(&shown),
-        card_room(),
-        Cache::default(),
-        &mut renderer,
-    );
-    let tree = ui.a11y_nodes(cosmic::iced::mouse::Cursor::Unavailable);
+    let mut card = TestPage::new(hours_card(&shown), card_room());
+    let tree = card.ui.a11y_nodes(cosmic::iced::mouse::Cursor::Unavailable);
     let nodes: Vec<_> = tree.root().iter().chain(tree.children()).collect();
     let buttons: Vec<(A11yId, Option<String>)> = nodes
         .iter()
         .filter(|node| node.node().role() == Role::Button)
         .map(|node| (node.id().clone(), node.node().label().map(str::to_owned)))
         .collect();
-    let mut focusables = Focusables::default();
-    ui.operate(&renderer, &mut focusables);
-    assert_eq!(focusables.0.len(), shown.hourly.len());
+    let focusables = focusables(&mut card);
+    assert_eq!(focusables.len(), shown.hourly.len());
     let expected: Vec<(A11yId, Option<String>)> = focusables
-        .0
         .into_iter()
         .zip(&shown.hourly)
         .map(|((id, _), hour)| (A11yId::from(id), Some(hour.name.clone())))
@@ -795,24 +745,13 @@ fn a_rest_on_a_column_shows_its_hours_tooltip_above_it() {
     use super::forecast::HOUR_TOOLTIP_GAP;
     use super::forecast::tests::{forecast_page, tooltip_after_rest};
     use super::tests::{layout_in, leaves};
-    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
     crate::i18n::testing::english();
     let shown = denver_page();
     let page = || forecast_page(shown.clone());
     let parts = leaves(&layout_in(page(), CONTENT_WIDTH));
-    let mut renderer =
-        cosmic::Renderer::new(cosmic::iced::Font::default(), cosmic::iced::Pixels(14.0));
-    let mut ui = UserInterface::build(
-        page(),
-        Size::new(CONTENT_WIDTH, f32::INFINITY),
-        Cache::default(),
-        &mut renderer,
-    );
-    let mut focusables = Focusables::default();
-    ui.operate(&renderer, &mut focusables);
+    let mut laid_out = TestPage::new(page(), Size::new(CONTENT_WIDTH, f32::INFINITY));
     let width = hour_column_width(&shown);
-    let columns: Vec<_> = focusables
-        .0
+    let columns: Vec<_> = focusables(&mut laid_out)
         .into_iter()
         .map(|(_, bounds)| bounds)
         .filter(|bounds| bounds.width == width)
@@ -853,23 +792,15 @@ fn a_rest_on_a_column_shows_its_hours_tooltip_above_it() {
 #[test]
 fn enter_and_space_on_the_focused_column_send_its_hour() {
     use cosmic::iced::keyboard::{Key, key::Named};
-    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
     let shown = denver_page();
     assert!(!shown.hours_back);
-    let mut renderer =
-        cosmic::Renderer::new(cosmic::iced::Font::default(), cosmic::iced::Pixels(14.0));
-    let mut ui = UserInterface::build(
-        hours_card(&shown),
-        card_room(),
-        Cache::default(),
-        &mut renderer,
-    );
+    let mut card = TestPage::new(hours_card(&shown), card_room());
     let space = Key::Character(" ".into());
-    assert!(key_on(&mut ui, &mut renderer, space.clone()).is_empty());
-    ui.operate(&renderer, &mut FocusFirst(false));
+    assert!(key_on(&mut card, space.clone()).is_empty());
+    card.operate(&mut FocusFirst(false));
     let first = Message::HourPressed(shown.hourly[0].start);
     for key in [Key::Named(Named::Enter), space] {
-        let sent = key_on(&mut ui, &mut renderer, key.clone());
+        let sent = key_on(&mut card, key.clone());
         assert_eq!(
             sent.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>(),
             [format!("{first:?}")],

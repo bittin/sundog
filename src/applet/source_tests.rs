@@ -10,6 +10,7 @@
 
 use super::*;
 
+use super::test_page::{TestPage, card_room, click};
 use super::tests::{CONTENT_WIDTH, layout_in, run_task, settings_files};
 use crate::config::{AlertMark, PlaceEntry};
 use crate::provider::Area;
@@ -133,44 +134,13 @@ fn split(node: &Node) -> &Node {
     node
 }
 
-/// What a left click at `point` on `element`, laid out at the width of the
-/// popup's content, sends, and whether any widget took the press.
-fn press(element: Element<'static, Message>, point: Point) -> (Vec<Message>, bool) {
-    use cosmic::iced::core::{Font, Pixels, clipboard, event, mouse};
-    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
-
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut ui = UserInterface::build(
-        element,
-        Size::new(CONTENT_WIDTH, 100_000.0),
-        Cache::default(),
-        &mut renderer,
-    );
-    let events = [
-        Event::Mouse(mouse::Event::CursorMoved { position: point }),
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-    ];
-    let mut messages = Vec::new();
-    let (_, statuses) = ui.update(
-        &events,
-        mouse::Cursor::Available(point),
-        &mut renderer,
-        &mut clipboard::Null,
-        &mut messages,
-    );
-    let taken = statuses.contains(&event::Status::Captured);
-    (messages, taken)
-}
-
 /// What a click on the closed source list of the row at `index` sends.
 fn press_closed(list: &SourceList, index: usize) -> Vec<Message> {
     let node = layout_in(settings_ui::source_list(index, list), CONTENT_WIDTH);
-    press(
+    click(
         settings_ui::source_list(index, list),
         node.bounds().center(),
     )
-    .0
 }
 
 /// What a click on the entry at `entry` of the open source list of the row
@@ -181,7 +151,7 @@ fn press_entry(list: &SourceList, index: usize, entry: usize) -> Vec<Message> {
     // The entries alternate with the dividers between them.
     let parts = split(&node).children();
     assert_eq!(parts.len(), 2 * list.entries.len() - 1);
-    press(menu(), parts[2 * entry].bounds().center()).0
+    click(menu(), parts[2 * entry].bounds().center())
 }
 
 /// Sends the only message of `messages`, which must be `want`.
@@ -470,9 +440,12 @@ fn the_open_list_takes_a_press_on_a_greyed_entry_so_it_stays_open() {
     let menu = || settings_ui::source_menu(1, &london.entries);
     let node = layout_in(menu(), CONTENT_WIDTH);
     let greyed = split(&node).children()[2].bounds().center();
-    let (sent, taken) = press(menu(), greyed);
-    assert!(sent.is_empty(), "{sent:?}");
-    assert!(taken, "the press on the greyed entry went through the list");
+    let answer = TestPage::new(menu(), card_room()).press(greyed);
+    assert!(answer.messages.is_empty(), "{:?}", answer.messages);
+    assert!(
+        answer.taken,
+        "the press on the greyed entry went through the list"
+    );
 }
 
 // Denver, current at the default with its area not known, has its source
@@ -702,7 +675,7 @@ fn each_alert_case_gives_its_switch_line_mark_line_and_unsupported_rows() {
             let value_drawn = texts.iter().any(|t| t == "Steady (no blink)");
             assert!(enabled || value_drawn, "{label}: {texts:?}");
             let (switch, node) = alerts_item(&shown, 0);
-            let (sent, _) = press(switch, control_of(&node));
+            let sent = click(switch, control_of(&node));
             assert!(
                 matches!(sent.as_slice(), [Message::AlertsWithOtherSources(o)] if *o != on),
                 "{label}: {sent:?}"
@@ -710,9 +683,10 @@ fn each_alert_case_gives_its_switch_line_mark_line_and_unsupported_rows() {
 
             // A greyed item takes no press; an enabled one opens its list.
             let (mark, node) = alerts_item(&shown, 1);
-            let (sent, taken) = press(mark, control_of(&node));
+            let answer = TestPage::new(mark, card_room()).press(control_of(&node));
+            let sent = answer.messages;
             assert!(sent.is_empty(), "{label}: {sent:?}");
-            assert_eq!(taken, enabled, "{label}");
+            assert_eq!(answer.taken, enabled, "{label}");
             assert_eq!(
                 applet.refresh.settings().unwrap().alert_mark,
                 AlertMark::Steady

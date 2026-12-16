@@ -8,15 +8,14 @@ use super::*;
 
 use crate::applet::expansion_tests::open_applet;
 use crate::applet::font_tests::{FAMILIES, in_family};
+use crate::applet::test_page::{TestPage, widget_operations};
 use crate::applet::tests::{applet_with_model, button, page_of, set_wall};
 use crate::applet::{Message, POPUP_PADDING, Sundog, forecast};
 use crate::popup::Page;
 use crate::time::Time;
 use cosmic::Application;
-use cosmic::iced::core::{Event, Font, Pixels, Size, clipboard, mouse, window};
-use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
-
-pub(super) type Ui<'a> = UserInterface<'a, Message, cosmic::Theme, cosmic::Renderer>;
+use cosmic::iced::core::{Event, Size, mouse, window};
+use cosmic::iced::runtime::user_interface::Cache;
 
 /// The most that a measured offset may differ from the computed one: the
 /// layout places boxes on fractions of a pixel.
@@ -38,7 +37,7 @@ pub(super) fn room_in_font(applet: &Sundog) -> Size {
 /// What a walk of the forecast page finds: the box of the body's view, the
 /// box of its content, its offset, the box of the text part when one is
 /// open, and the offset of the strip of the hours.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Found {
     view: Rectangle,
     content: Rectangle,
@@ -61,32 +60,19 @@ impl Found {
     }
 }
 
-impl Operation for Found {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(&*TEXT_PART) {
-            self.text_part = Some(bounds);
-        }
-    }
-
-    fn scrollable(
-        &mut self,
-        id: Option<&Id>,
-        bounds: Rectangle,
-        content_bounds: Rectangle,
-        translation: Vector,
-        _state: &mut dyn operation::Scrollable,
-    ) {
-        if id == Some(&*BODY) {
-            self.view = bounds;
-            self.content = content_bounds;
-            self.offset = translation.y;
-        } else if id == Some(&*forecast::HOURS_STRIP) {
-            self.strip = Some(translation.x);
-        }
+/// Walks `page`. A page without a body that scrolls, such as the settings
+/// page, gives empty boxes and the offset 0.
+fn found_in(page: &mut TestPage<'_>) -> Found {
+    let walk = page.walk();
+    let body = walk.scrollable(&BODY).unwrap_or_default();
+    Found {
+        view: body.view,
+        content: body.content,
+        offset: body.offset.y,
+        text_part: walk.container(&TEXT_PART),
+        strip: walk
+            .scrollable(&forecast::HOURS_STRIP)
+            .map(|strip| strip.offset.x),
     }
 }
 
@@ -121,29 +107,16 @@ impl Popup {
     /// draws a frame, and hands the messages of the frame to the applet. It
     /// gives the body's offset after each of those operations.
     pub(super) fn frame(&mut self, task: Task<Message>) -> Vec<f32> {
-        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-        let page = self.page();
         let cache = self.cache.take().unwrap_or_default();
-        let mut ui = UserInterface::build(
-            self.applet.popup_content(page),
-            self.room,
-            cache,
-            &mut renderer,
-        );
-        let offsets = run(task, &mut ui);
+        let content = self.applet.popup_content(self.page());
+        let mut page = TestPage::on_cache(content, self.room, cache);
+        let offsets = run(task, &mut page);
         let redraw = Event::Window(window::Event::RedrawRequested(
             cosmic::iced::core::time::Instant::now(),
         ));
-        let mut messages = Vec::new();
-        let _ = ui.update(
-            &[redraw],
-            mouse::Cursor::Unavailable,
-            &mut renderer,
-            &mut clipboard::Null,
-            &mut messages,
-        );
-        self.cache = Some(ui.into_cache());
-        for message in messages {
+        let answer = page.update(&[redraw], mouse::Cursor::Unavailable);
+        self.cache = Some(page.into_cache());
+        for message in answer.messages {
             if matches!(
                 message,
                 Message::BodyScrolled(_) | Message::HoursScrolled(_)
@@ -169,31 +142,20 @@ impl Popup {
 
     /// The forecast page as it stands now.
     fn look(&mut self) -> Found {
-        self.with_page(|ui, renderer| {
-            let mut found = Found::default();
-            ui.operate(renderer, &mut found);
-            found
-        })
+        self.with_page(found_in)
     }
 
     /// Lays out the forecast page as it stands now, with the widget states
     /// of the last frame, and hands it to `use_page`, which may walk it or
     /// draw it.
-    pub(super) fn with_page<R>(
-        &mut self,
-        use_page: impl FnOnce(&mut Ui<'_>, &mut cosmic::Renderer) -> R,
-    ) -> R {
+    #[track_caller]
+    pub(super) fn with_page<R>(&mut self, use_page: impl FnOnce(&mut TestPage<'_>) -> R) -> R {
         assert_eq!(self.page(), Page::Forecast);
-        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
         let cache = self.cache.take().unwrap_or_default();
-        let mut ui = UserInterface::build(
-            self.applet.popup_content(Page::Forecast),
-            self.room,
-            cache,
-            &mut renderer,
-        );
-        let result = use_page(&mut ui, &mut renderer);
-        self.cache = Some(ui.into_cache());
+        let content = self.applet.popup_content(Page::Forecast);
+        let mut page = TestPage::on_cache(content, self.room, cache);
+        let result = use_page(&mut page);
+        self.cache = Some(page.into_cache());
         result
     }
 
@@ -207,29 +169,13 @@ impl Popup {
     }
 }
 
-/// Runs the widget operations that `task` asks for on `ui`, in the order
+/// Runs the widget operations that `task` asks for on `page`, in the order
 /// the task hands them out, and gives the body's offset after each one.
-fn run(task: Task<Message>, ui: &mut Ui<'_>) -> Vec<f32> {
-    use cosmic::iced::futures::StreamExt;
-
-    let Some(stream) = cosmic::iced::runtime::task::into_stream(task) else {
-        return Vec::new();
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .start_paused(true)
-        .build()
-        .unwrap();
-    let actions: Vec<_> = runtime.block_on(stream.collect());
-    let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+fn run(task: Task<Message>, page: &mut TestPage<'_>) -> Vec<f32> {
     let mut offsets = Vec::new();
-    for action in actions {
-        if let Action::Widget(mut operation) = action {
-            ui.operate(&renderer, operation.as_mut());
-            let mut found = Found::default();
-            ui.operate(&renderer, &mut found);
-            offsets.push(found.offset);
-        }
+    for mut operation in widget_operations(task) {
+        page.operate(operation.as_mut());
+        offsets.push(found_in(page).offset);
     }
     offsets
 }

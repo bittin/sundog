@@ -217,7 +217,7 @@ pub(super) fn measuring_renderer() -> cosmic::Renderer {
 }
 
 /// A face of the font system: its ID and the weight it is drawn at.
-type Face = (cosmic_text::fontdb::ID, cosmic_text::fontdb::Weight);
+pub(super) type Face = (cosmic_text::fontdb::ID, cosmic_text::fontdb::Weight);
 
 /// Lays out `element` with no limit to its size, draws it, and gives the
 /// layout and each face that draws a glyph of it, once each.

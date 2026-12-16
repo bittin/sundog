@@ -6,142 +6,14 @@
 
 use super::*;
 
+use super::test_page::{
+    TestPage, apply, card_room, middle_of, page_room, press_events, send, texts_at,
+    widget_operations, words,
+};
 use super::tests::{button, denver_applet, page_of, set_wall};
 use cosmic::Application;
-use cosmic::iced::core::widget::{Id, Operation, operation};
-use cosmic::iced::core::{Font, Pixels, Point, Vector, clipboard, mouse};
-use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
-
-/// The room a card is laid out in: the width of the popup's content, with
-/// no limit on the height.
-pub(super) fn card_room() -> Size {
-    Size::new(tests::CONTENT_WIDTH, 100_000.0)
-}
-
-/// The room the whole forecast page is laid out in: the popup's content at
-/// half the largest height of the popup, so that the body of the Denver
-/// forecast is taller than its room and scrolls.
-fn page_room() -> Size {
-    Size::new(
-        tests::CONTENT_WIDTH,
-        (POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING) / 2.0,
-    )
-}
-
-/// What a walk of the widget tree finds: each text with the rectangle it is
-/// drawn in, the offset of each scrollable, and the offset of the strip of
-/// the hours on its own. A scrollable is given after the widgets inside
-/// it, so the body of a page comes after the strip of the hours that it
-/// holds.
-#[derive(Default)]
-struct Found {
-    texts: Vec<(String, Rectangle)>,
-    offsets: Vec<Vector>,
-    strip: Option<Vector>,
-}
-
-impl Operation for Found {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
-        self.texts.push((text.to_owned(), bounds));
-    }
-
-    fn scrollable(
-        &mut self,
-        id: Option<&Id>,
-        _bounds: Rectangle,
-        _content_bounds: Rectangle,
-        translation: Vector,
-        _state: &mut dyn operation::Scrollable,
-    ) {
-        if id == Some(&*forecast::HOURS_STRIP) {
-            self.strip = Some(translation);
-        }
-        self.offsets.push(translation);
-    }
-}
-
-/// Walks the widget tree that `ui` holds.
-fn walk(ui: &mut UserInterface<'_, Message, cosmic::Theme, cosmic::Renderer>) -> Found {
-    let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut found = Found::default();
-    ui.operate(&renderer, &mut found);
-    found
-}
-
-/// Each text of `element` laid out in `room`, with the rectangle that it is
-/// drawn in, in the order of the widget tree.
-pub(super) fn texts_at(element: Element<'_, Message>, room: Size) -> Vec<(String, Rectangle)> {
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
-    walk(&mut ui).texts
-}
-
-/// The texts alone, in the order of `texts_at`.
-pub(super) fn words(texts: &[(String, Rectangle)]) -> Vec<&str> {
-    texts.iter().map(|(text, _)| text.as_str()).collect()
-}
-
-/// The middle of the first place where `text` is drawn.
-pub(super) fn middle_of(texts: &[(String, Rectangle)], text: &str) -> Point {
-    texts
-        .iter()
-        .find(|(drawn, _)| drawn == text)
-        .unwrap_or_else(|| panic!("{text:?} is not drawn: {:?}", words(texts)))
-        .1
-        .center()
-}
-
-/// The mouse events of a left click at `point`.
-pub(super) fn click(point: Point) -> Vec<Event> {
-    vec![
-        Event::Mouse(mouse::Event::CursorMoved { position: point }),
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-    ]
-}
-
-/// The mouse events of a drag with the left button from `from` to `to`.
-pub(super) fn drag(from: Point, to: Point) -> Vec<Event> {
-    vec![
-        Event::Mouse(mouse::Event::CursorMoved { position: from }),
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-        Event::Mouse(mouse::Event::CursorMoved {
-            position: Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0),
-        }),
-        Event::Mouse(mouse::Event::CursorMoved { position: to }),
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-    ]
-}
-
-/// The messages that `events` send from `element` laid out in `room`, one
-/// event at a time with the cursor where the last move left it, as the
-/// event loop would hand them to `update`.
-pub(super) fn send(element: Element<'_, Message>, room: Size, events: &[Event]) -> Vec<String> {
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
-    let mut cursor = mouse::Cursor::Unavailable;
-    let mut messages = Vec::new();
-    for event in events {
-        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event {
-            cursor = mouse::Cursor::Available(*position);
-        }
-        let _ = ui.update(
-            std::slice::from_ref(event),
-            cursor,
-            &mut renderer,
-            &mut clipboard::Null,
-            &mut messages,
-        );
-    }
-    messages
-        .into_iter()
-        .map(|message| format!("{message:?}"))
-        .collect()
-}
+use cosmic::iced::core::widget::operation;
+use cosmic::iced::core::{Point, Vector};
 
 /// `message` as `send` writes it, alone.
 fn sent(message: Message) -> Vec<String> {
@@ -161,19 +33,12 @@ pub(super) fn open_applet() -> Sundog {
     applet
 }
 
-/// Sends each of `messages` to `applet`.
-pub(super) fn apply(applet: &mut Sundog, messages: &[Message]) {
-    for message in messages {
-        let _ = applet.update(message.clone());
-    }
-}
-
 /// The messages that a click in the middle of the name of the day at
 /// `index` sends from the card of the days of `shown`.
 fn press_on_day(shown: &ForecastView, index: usize) -> Vec<String> {
     let days = texts_at(forecast::days_card(shown), card_room());
     let at = middle_of(&days, &shown.daily[index].day);
-    send(forecast::days_card(shown), card_room(), &click(at))
+    send(forecast::days_card(shown), card_room(), &press_events(at))
 }
 
 // Neither forecast card expands or has a heading button. A press on the
@@ -191,7 +56,7 @@ fn no_card_expands_and_only_a_column_of_the_days_takes_a_press() {
     let texts = texts_at(conditions(&shown), card_room());
     for at in [middle_of(&texts, condition), Point::new(3.0, 3.0)] {
         assert_eq!(
-            send(conditions(&shown), card_room(), &click(at)),
+            send(conditions(&shown), card_room(), &press_events(at)),
             Vec::<String>::new()
         );
     }
@@ -212,7 +77,7 @@ fn no_card_expands_and_only_a_column_of_the_days_takes_a_press() {
         let gap = Point::new((left.x + right.x) / 2.0, left.y);
         for at in [middle_of(&days, "5 DAYS"), Point::new(3.0, 3.0), gap] {
             assert_eq!(
-                send(forecast::days_card(page), card_room(), &click(at)),
+                send(forecast::days_card(page), card_room(), &press_events(at)),
                 Vec::<String>::new(),
                 "{at:?}"
             );
@@ -272,7 +137,7 @@ fn a_press_on_a_day_presses_it_and_a_second_press_or_back_to_now_lets_it_go() {
     apply(&mut applet, &[Message::DayPressed(third)]);
     let pressed = page_of(&applet);
     let texts = texts_at(forecast::hours_card(&pressed), card_room());
-    let on_back = click(middle_of(&texts, popup::BACK_TO_NOW));
+    let on_back = press_events(middle_of(&texts, popup::BACK_TO_NOW));
     assert_eq!(
         send(forecast::hours_card(&pressed), card_room(), &on_back),
         sent(Message::BackToNow)
@@ -290,34 +155,6 @@ fn a_press_on_a_day_presses_it_and_a_second_press_or_back_to_now_lets_it_go() {
     assert_eq!(marks(&moved), [false, true, false, false, false]);
 }
 
-/// Each quad that `element`, laid out in `room` and drawn in `theme`,
-/// fills with a plain colour: its rectangle, its colour and its border.
-fn quads_at(
-    element: Element<'_, Message>,
-    room: Size,
-    theme: &cosmic::Theme,
-) -> Vec<(Rectangle, Color, cosmic::iced::Border)> {
-    use cosmic::iced::core::{Background, renderer};
-
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
-    let style = renderer::Style {
-        icon_color: Color::BLACK,
-        text_color: Color::BLACK,
-        scale_factor: 1.0,
-    };
-    ui.draw(&mut renderer, theme, &style, mouse::Cursor::Unavailable);
-    renderer
-        .layers()
-        .iter()
-        .flat_map(|layer| layer.quads.iter())
-        .filter_map(|(quad, background)| match background {
-            Background::Color(colour) => Some((quad.bounds, *colour, quad.border)),
-            Background::Gradient(_) => None,
-        })
-        .collect()
-}
-
 // The card of the days, drawn with libcosmic's dark and light themes:
 // with no day pressed, nothing in it has the accent border of a pressed
 // day. With the third day pressed, exactly one quad has it, with the
@@ -332,7 +169,9 @@ fn only_the_column_of_the_pressed_day_is_drawn_marked() {
     for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
         let accent = forecast::accent(&theme);
         let marked = |page: &ForecastView| {
-            quads_at(forecast::days_card(page), card_room(), &theme)
+            let mut card = TestPage::new(forecast::days_card(page), card_room());
+            card.draw(&theme)
+                .quads
                 .into_iter()
                 .filter(|(_, _, border)| border.color == accent)
                 .collect::<Vec<_>>()
@@ -468,49 +307,19 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     );
 }
 
-/// Runs the widget operations that `task` asks for, such as a scroll, on
-/// the widget tree that `ui` holds, and gives how many there were.
-fn operate(
-    task: Task<Message>,
-    ui: &mut UserInterface<'_, Message, cosmic::Theme, cosmic::Renderer>,
-) -> usize {
-    use cosmic::iced::futures::StreamExt;
-
-    let Some(stream) = cosmic::iced::runtime::task::into_stream(task) else {
-        return 0;
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .start_paused(true)
-        .build()
-        .unwrap();
-    let actions: Vec<_> = runtime.block_on(stream.collect());
-    let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut count = 0;
-    for action in actions {
-        if let cosmic::iced::runtime::Action::Widget(mut operation) = action {
-            ui.operate(&renderer, operation.as_mut());
-            count += 1;
-        }
-    }
-    count
-}
-
-/// The offsets of the strip of the hours and of the body of the page that
-/// `ui` holds; the body is the outermost scrollable, which the walk gives
-/// last.
-fn offsets(
-    ui: &mut UserInterface<'_, Message, cosmic::Theme, cosmic::Renderer>,
-) -> (Vector, Vector) {
-    let found = walk(ui);
-    let body = *found
-        .offsets
+/// The offsets of the strip of the hours and of the body of `page`; the
+/// body is the outermost area that scrolls, which the walk gives last.
+#[track_caller]
+fn offsets(page: &mut TestPage<'_>) -> (Vector, Vector) {
+    let found = page.walk();
+    let strip = found
+        .scrollable(&forecast::HOURS_STRIP)
+        .expect("the page has the strip of the hours");
+    let body = found
+        .scrollables
         .last()
         .expect("the page has a body that scrolls");
-    (
-        found.strip.expect("the page has the strip of the hours"),
-        body,
-    )
+    (strip.offset, body.offset)
 }
 
 // The body of the page scrolled down part of the way. A press on the
@@ -524,49 +333,35 @@ fn offsets(
 #[test]
 fn a_press_on_a_day_scrolls_the_strip_of_the_hours() {
     let mut applet = open_applet();
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let page = forecast::tests::forecast_page(page_of(&applet));
-    let mut ui = UserInterface::build(page, page_room(), Cache::default(), &mut renderer);
-    let inside = Point::new(tests::CONTENT_WIDTH / 2.0, 120.0);
-    let wheel = [
-        Event::Mouse(mouse::Event::CursorMoved { position: inside }),
-        Event::Mouse(mouse::Event::WheelScrolled {
-            delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -120.0 },
-        }),
-    ];
-    let mut messages = Vec::new();
-    let _ = ui.update(
-        &wheel,
-        mouse::Cursor::Available(inside),
-        &mut renderer,
-        &mut clipboard::Null,
-        &mut messages,
-    );
-    let (strip, body) = offsets(&mut ui);
+    let drawn = forecast::tests::forecast_page(page_of(&applet));
+    let mut page = TestPage::new(drawn, page_room());
+    page.turn_wheel(Point::new(tests::CONTENT_WIDTH / 2.0, 120.0), -120.0);
+    let (strip, body) = offsets(&mut page);
     assert!(body.y > 0.0, "the body did not scroll: {body:?}");
     assert_eq!(strip, Vector::ZERO);
 
     let column = forecast::hour_column_width(&page_of(&applet)) + forecast::HOUR_GAP;
-    let mut step = |applet: &mut Sundog, message: Message, ui| {
+    let step = |applet: &mut Sundog, message: Message, page: TestPage<'_>| {
         let task = applet.update(message);
-        let cache = UserInterface::into_cache(ui);
-        let page = forecast::tests::forecast_page(page_of(applet));
-        let mut ui = UserInterface::build(page, page_room(), cache, &mut renderer);
-        let scrolls = operate(task, &mut ui);
-        let (strip, _) = offsets(&mut ui);
-        (ui, strip, scrolls)
+        let drawn = forecast::tests::forecast_page(page_of(applet));
+        let mut page = TestPage::on_cache(drawn, page_room(), page.into_cache());
+        let mut scrolls = widget_operations(task);
+        for scroll in &mut scrolls {
+            page.operate(scroll.as_mut());
+        }
+        let (strip, _) = offsets(&mut page);
+        (page, strip, scrolls.len())
     };
 
     let shown = page_of(&applet);
     let (third, fourth) = (shown.daily[2].date, shown.daily[3].date);
-    let (mut ui, strip, _) = step(&mut applet, Message::DayPressed(third), ui);
+    let (mut page, strip, _) = step(&mut applet, Message::DayPressed(third), page);
     let open_at = page_of(&applet).hours_open_at;
     assert!(open_at > 0);
     // The strip stands at a whole pixel, and a measured column need not.
     let expected = open_at as f32 * column;
     assert!((strip.x - expected).abs() <= 0.5, "{strip:?} {expected}");
 
-    let renderer_of_hand = cosmic::Renderer::new(Font::default(), Pixels(14.0));
     let mut by_hand = operation::scrollable::scroll_to(
         forecast::HOURS_STRIP.clone(),
         operation::scrollable::AbsoluteOffset {
@@ -574,21 +369,21 @@ fn a_press_on_a_day_scrolls_the_strip_of_the_hours() {
             y: None,
         },
     );
-    ui.operate(&renderer_of_hand, &mut by_hand);
+    page.operate(&mut by_hand);
     set_wall(crate::provider::sample_model().now.plus(30));
-    let (ui, strip, scrolls) = step(&mut applet, Message::Tick, ui);
+    let (page, strip, scrolls) = step(&mut applet, Message::Tick, page);
     assert_eq!(scrolls, 0);
     assert_eq!(strip.x, 100.0);
     assert_eq!(page_of(&applet).pressed, Some(third));
 
-    let (ui, strip, _) = step(&mut applet, Message::DayPressed(fourth), ui);
+    let (page, strip, _) = step(&mut applet, Message::DayPressed(fourth), page);
     let expected = page_of(&applet).hours_open_at as f32 * column;
     assert!((strip.x - expected).abs() <= 0.5, "{strip:?} {expected}");
     assert_ne!(strip.x, 100.0);
-    let (ui, strip, _) = step(&mut applet, Message::BackToNow, ui);
+    let (page, strip, _) = step(&mut applet, Message::BackToNow, page);
     assert_eq!(strip, Vector::ZERO);
-    let (ui, _, _) = step(&mut applet, Message::DayPressed(fourth), ui);
-    let (_, strip, _) = step(&mut applet, Message::DayPressed(fourth), ui);
+    let (page, _, _) = step(&mut applet, Message::DayPressed(fourth), page);
+    let (_, strip, _) = step(&mut applet, Message::DayPressed(fourth), page);
     assert_eq!(strip, Vector::ZERO);
     assert_eq!(page_of(&applet).pressed, None);
 }

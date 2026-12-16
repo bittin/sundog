@@ -6,22 +6,23 @@
 //! the layout, so that the tests hold in any font that draws the texts.
 
 use super::BODY;
-use super::tests::{MEASURED, Popup, Task, Ui, room_in_font};
+use super::tests::{MEASURED, Popup, Task, room_in_font};
 use crate::applet::Message;
 use crate::applet::expansion_tests::open_applet;
 use crate::applet::font_tests::{FAMILIES, in_family, own_line};
 use crate::applet::forecast::{
     self, BODY_LINE, CARD_PADDING, CARD_SPACING, HOUR_TEXT_SIZE, HOUR_TITLE_BELOW, HOUR_TITLE_SIZE,
 };
+use crate::applet::test_page::{Drawn, Focusable, key_event};
 use crate::applet::tests::page_of;
 use crate::popup::ForecastView;
-use cosmic::iced::core::widget::{Id, Operation, operation};
-use cosmic::iced::core::{Color, Rectangle, Vector, mouse, renderer};
+use cosmic::iced::core::widget::Operation;
+use cosmic::iced::core::{Color, Rectangle, Vector, mouse};
 use cosmic::iced::widget::scrollable::{self, AbsoluteOffset};
 
 /// What a walk of the forecast page finds, every box as laid out, before
 /// any scroll moves it on the screen.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Boxes {
     /// The body's view, its content and its offset.
     view: Rectangle,
@@ -35,9 +36,7 @@ struct Boxes {
     hour_card: Option<Rectangle>,
     /// The band that the point is drawn in.
     band: Option<Rectangle>,
-    /// Each widget that takes the focus, in the order of the focus, and
-    /// whether it has the focus.
-    focusables: Vec<(Rectangle, bool)>,
+    focusables: Vec<Focusable>,
     texts: Vec<(String, Rectangle)>,
 }
 
@@ -47,7 +46,7 @@ impl Boxes {
         let strip = self.strip_content;
         self.focusables
             .iter()
-            .map(|(bounds, _)| *bounds)
+            .map(|widget| widget.bounds)
             .filter(|bounds| {
                 bounds.y >= strip.y && bounds.y + bounds.height <= strip.y + strip.height + MEASURED
             })
@@ -77,73 +76,6 @@ impl Boxes {
     }
 }
 
-impl Operation for Boxes {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(&*forecast::HOURS_CARD) {
-            self.hours_card = Some(bounds);
-        } else if id == Some(&*forecast::HOUR_CARD) {
-            self.hour_card = Some(bounds);
-        } else if id == Some(&*forecast::HOUR_POINT) {
-            self.band = Some(bounds);
-        }
-    }
-
-    fn focusable(
-        &mut self,
-        _id: Option<&Id>,
-        bounds: Rectangle,
-        state: &mut dyn operation::Focusable,
-    ) {
-        self.focusables.push((bounds, state.is_focused()));
-    }
-
-    fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
-        self.texts.push((text.to_owned(), bounds));
-    }
-
-    fn scrollable(
-        &mut self,
-        id: Option<&Id>,
-        bounds: Rectangle,
-        content_bounds: Rectangle,
-        translation: Vector,
-        _state: &mut dyn operation::Scrollable,
-    ) {
-        if id == Some(&*BODY) {
-            self.view = bounds;
-            self.content = content_bounds;
-            self.offset = translation.y;
-        } else if id == Some(&*forecast::HOURS_STRIP) {
-            self.strip_view = bounds;
-            self.strip_content = content_bounds;
-            self.strip_offset = translation.x;
-        }
-    }
-}
-
-/// What a frame of the page draws: each quad with a plain colour, each
-/// path of a canvas with its box on the screen and its debug form, and
-/// each text with its words, its place and its colour.
-#[derive(Debug, Default)]
-struct Drawn {
-    quads: Vec<(Rectangle, Color, cosmic::iced::Border)>,
-    paths: Vec<(Rectangle, String)>,
-    texts: Vec<(String, cosmic::iced::Point, Color)>,
-    /// Each text with the number of lines that the font lays it out on and
-    /// the faces that draw its glyphs, each with its ID and weight.
-    lines: Vec<(String, usize, Vec<Face>)>,
-}
-
-/// A face of the font system: its ID and the weight it is drawn at.
-type Face = (
-    cosmic::iced::advanced::graphics::text::cosmic_text::fontdb::ID,
-    cosmic::iced::advanced::graphics::text::cosmic_text::fontdb::Weight,
-);
-
 impl Drawn {
     /// The paths drawn in `band`, a box on the screen.
     fn paths_in(&self, band: Rectangle) -> Vec<&(Rectangle, String)> {
@@ -157,74 +89,33 @@ impl Drawn {
     fn colours_in(&self, bounds: Rectangle) -> Vec<Color> {
         self.texts
             .iter()
-            .filter(|(words, position, _)| !words.is_empty() && bounds.contains(*position))
-            .map(|(_, _, colour)| *colour)
+            .filter(|text| !text.words.is_empty() && bounds.contains(text.position))
+            .map(|text| text.colour)
             .collect()
     }
 }
 
 fn walk(popup: &mut Popup) -> Boxes {
-    popup.with_page(|ui, renderer| {
-        let mut boxes = Boxes::default();
-        ui.operate(renderer, &mut boxes);
-        boxes
-    })
+    let walk = popup.with_page(|page| page.walk());
+    let body = walk.scrollable(&BODY).unwrap_or_default();
+    let strip = walk.scrollable(&forecast::HOURS_STRIP).unwrap_or_default();
+    Boxes {
+        view: body.view,
+        content: body.content,
+        offset: body.offset.y,
+        strip_view: strip.view,
+        strip_content: strip.content,
+        strip_offset: strip.offset.x,
+        hours_card: walk.container(&forecast::HOURS_CARD),
+        hour_card: walk.container(&forecast::HOUR_CARD),
+        band: walk.container(&forecast::HOUR_POINT),
+        focusables: walk.focusables,
+        texts: walk.texts,
+    }
 }
 
 fn draw(popup: &mut Popup, theme: &cosmic::Theme) -> Drawn {
-    use cosmic::iced::advanced::graphics::text::Text;
-
-    popup.with_page(|ui: &mut Ui<'_>, renderer| {
-        let style = renderer::Style {
-            icon_color: Color::BLACK,
-            text_color: Color::BLACK,
-            scale_factor: 1.0,
-        };
-        ui.draw(renderer, theme, &style, mouse::Cursor::Unavailable);
-        let mut drawn = Drawn::default();
-        for layer in renderer.layers() {
-            for (quad, background) in &layer.quads {
-                if let cosmic::iced::Background::Color(colour) = background {
-                    drawn.quads.push((quad.bounds, *colour, quad.border));
-                }
-            }
-            for item in &layer.primitives {
-                let moved = item.transformation();
-                for primitive in item.as_slice() {
-                    let bounds = primitive.visible_bounds() * moved;
-                    drawn.paths.push((bounds, format!("{primitive:?}")));
-                }
-            }
-            for item in &layer.text {
-                for text in item.as_slice() {
-                    if let Text::Paragraph {
-                        paragraph,
-                        position,
-                        color,
-                        ..
-                    } = text
-                        && let Some(paragraph) = paragraph.upgrade()
-                    {
-                        let lines = paragraph.buffer().lines.iter().map(|line| line.text());
-                        let words = lines.collect::<Vec<_>>().join("\n");
-                        let (mut count, mut faces) = (0, Vec::new());
-                        for run in paragraph.buffer().layout_runs() {
-                            count += 1;
-                            for glyph in run.glyphs {
-                                let face = (glyph.font_id, glyph.font_weight);
-                                if !faces.contains(&face) {
-                                    faces.push(face);
-                                }
-                            }
-                        }
-                        drawn.lines.push((words.clone(), count, faces));
-                        drawn.texts.push((words, *position, *color));
-                    }
-                }
-            }
-        }
-        drawn
-    })
+    popup.with_page(|page| page.draw(theme))
 }
 
 /// The popup of the recorded Denver forecast at its width and largest
@@ -360,9 +251,9 @@ fn card_under_the_hours_card(mut popup: Popup) -> f32 {
     );
     let drawn = draw(&mut popup, &cosmic::Theme::dark());
     let lines_of = |words: &str, size: u16| {
-        let found = drawn.lines.iter().find(|(drawn, _, _)| drawn == words);
-        let (_, count, faces) = found.expect("the text is drawn");
-        *count as f32 * own_line(faces, size).max(BODY_LINE)
+        let found = drawn.texts.iter().find(|text| text.words == words);
+        let text = found.expect("the text is drawn");
+        text.lines as f32 * own_line(&text.faces, size).max(BODY_LINE)
     };
     let title_lines = lines_of(&hour_text.title, HOUR_TITLE_SIZE);
     let text_lines = lines_of(&hour_text.text, HOUR_TEXT_SIZE);
@@ -506,11 +397,10 @@ fn close_of_the_hours_card_keeps_the_offset() {
     assert_eq!(shown(&popup).hour_text, None);
     let boxes = walk(&mut popup);
     let held = before.min(largest(&boxes));
-    let days_text = popup.with_page(|ui, renderer| {
-        let mut found = TextPart::default();
-        ui.operate(renderer, &mut found);
-        found.0.expect("the day's text is open")
-    });
+    let days_text = popup
+        .with_page(|page| page.walk())
+        .container(&super::TEXT_PART)
+        .expect("the day's text is open");
     let (top, bottom) = (
         days_text.y - boxes.content.y,
         days_text.y + days_text.height - boxes.content.y,
@@ -524,10 +414,10 @@ fn close_of_the_hours_card_keeps_the_offset() {
 /// the widgets and then focuses one, so its steps run until it ends.
 fn focus_next(popup: &mut Popup) {
     use cosmic::iced::core::widget::operation::{Outcome, focusable};
-    popup.with_page(|ui, renderer| {
+    popup.with_page(|page| {
         let mut step: Box<dyn Operation> = Box::new(focusable::focus_next());
         loop {
-            ui.operate(renderer, step.as_mut());
+            page.operate(step.as_mut());
             match step.finish() {
                 Outcome::Chain(next) => step = next,
                 _ => break,
@@ -535,22 +425,6 @@ fn focus_next(popup: &mut Popup) {
         }
     });
     popup.frame(Task::none());
-}
-
-/// Finds the box of the day's text part.
-#[derive(Default)]
-struct TextPart(Option<Rectangle>);
-
-impl Operation for TextPart {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(&*super::TEXT_PART) {
-            self.0 = Some(bounds);
-        }
-    }
 }
 
 // In each font family, the recorded Denver page is shorter than the
@@ -591,7 +465,7 @@ fn popup_grows_to_its_cap() {
 // point of the card stands under the column's middle where it now is.
 #[test]
 fn the_strip_follows_the_focus_to_a_column_out_of_its_view() {
-    use cosmic::iced::keyboard::{self, Key, key};
+    use cosmic::iced::keyboard::{Key, key::Named};
     let mut popup = denver_at_cap();
     let boxes = walk(&mut popup);
     assert_eq!(boxes.strip_offset, 0.0);
@@ -604,7 +478,7 @@ fn the_strip_follows_the_focus_to_a_column_out_of_its_view() {
     while !walk(&mut popup)
         .focusables
         .iter()
-        .any(|(bounds, focused)| *focused && *bounds == twentieth)
+        .any(|widget| widget.focused && widget.bounds == twentieth)
     {
         moves += 1;
         assert!(moves < 100, "the focus never reached the 20th column");
@@ -618,27 +492,10 @@ fn the_strip_follows_the_focus_to_a_column_out_of_its_view() {
         "{column:?} in {view:?}"
     );
 
-    let enter = Key::Named(key::Named::Enter);
-    let messages = popup.with_page(|ui, renderer| {
-        let event = cosmic::iced::Event::Keyboard(keyboard::Event::KeyPressed {
-            key: enter.clone(),
-            modified_key: enter.clone(),
-            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-            location: keyboard::Location::Standard,
-            modifiers: keyboard::Modifiers::default(),
-            text: None,
-            repeat: false,
-        });
-        let mut messages = Vec::new();
-        let _ = ui.update(
-            &[event],
-            mouse::Cursor::Unavailable,
-            renderer,
-            &mut cosmic::iced::core::clipboard::Null,
-            &mut messages,
-        );
-        messages
-    });
+    let enter = key_event(Key::Named(Named::Enter));
+    let messages = popup
+        .with_page(|page| page.update(&[enter], mouse::Cursor::Unavailable))
+        .messages;
     let start = shown(&popup).hourly[19].start;
     assert!(
         matches!(messages.as_slice(), [Message::HourPressed(sent)] if *sent == start),

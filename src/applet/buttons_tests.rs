@@ -11,7 +11,7 @@ use cosmic::iced::{Point, Size};
 use cosmic::widget::button::Catalog;
 
 use super::buttons::{self, Class};
-use super::expansion_tests::{click, send};
+use super::test_page::{press_events, send};
 use super::tests::{CONTENT_WIDTH, colours_in, denver_page, layout_in, popup_layout};
 use super::{Message, forecast};
 use crate::popup;
@@ -143,7 +143,7 @@ fn each_menu_button_shows_its_page() {
             corner.y + button.size().height / 2.0,
         );
         let room = Size::new(CONTENT_WIDTH, 200.0);
-        let sent = send(forecast::menu(&spacing), room, &click(middle));
+        let sent = send(forecast::menu(&spacing), room, &press_events(middle));
         assert_eq!(sent, [format!("{:?}", Message::Show(*page))]);
     }
 }

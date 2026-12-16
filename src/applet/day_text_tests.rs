@@ -5,55 +5,23 @@
 //! part leaves the row and the cards above it where they were on the
 //! screen, as does a press on a day whose hours have no chance.
 
-use super::expansion_tests::{apply, card_room, open_applet, texts_at, words};
+use super::expansion_tests::open_applet;
 use super::forecast::{
     self, CARD_PADDING, DIVIDER, PERIOD_GAP, PERIOD_SIZE, POINT_SIDE, TEXT_PART_ABOVE,
     TEXT_PART_BELOW,
 };
+use super::test_page::{Drawn, DrawnText, TestPage, apply, card_room, page_room, texts_at, words};
 use super::tests::{CONTENT_WIDTH, assert_no_text_over_another, layout_in, page_of};
 use super::*;
 use crate::applet::alerts::tests::texts_in;
 use crate::popup::{DailyText, ForecastView, HourView, TextPeriod};
-use cosmic::iced::core::widget::{Id, Operation, operation};
-use cosmic::iced::core::{Font, Pixels, Point, Vector, clipboard, mouse, renderer};
+use cosmic::iced::core::{Point, mouse};
 use cosmic::iced::font::Weight;
-use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+use cosmic::iced::runtime::user_interface::Cache;
 
-/// The plain-colour quads that a page draws, each with its rectangle and
-/// colour, and the paths that its canvases draw, each with the rectangle
-/// around it on the screen and its debug form.
-type Drawn = (Vec<(Rectangle, Color)>, Vec<(Rectangle, String)>);
-
-/// What `element`, laid out in `room` and drawn in `theme`, puts on the
-/// screen besides its texts: each quad filled with a plain colour, with its
-/// rectangle and colour, and each path that a canvas fills or strokes, with
-/// the rectangle around the path on the screen and its debug form, which
-/// tells a fill from a stroke and holds its paint.
-fn drawn_in(element: Element<'_, Message>, room: Size, theme: &cosmic::Theme) -> Drawn {
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
-    let style = renderer::Style {
-        icon_color: Color::BLACK,
-        text_color: Color::BLACK,
-        scale_factor: 1.0,
-    };
-    ui.draw(&mut renderer, theme, &style, mouse::Cursor::Unavailable);
-    let mut quads = Vec::new();
-    let mut paths = Vec::new();
-    for layer in renderer.layers() {
-        for (quad, background) in &layer.quads {
-            if let cosmic::iced::Background::Color(colour) = background {
-                quads.push((quad.bounds, *colour));
-            }
-        }
-        for item in &layer.primitives {
-            let moved = item.transformation();
-            for primitive in item.as_slice() {
-                paths.push((primitive.visible_bounds() * moved, format!("{primitive:?}")));
-            }
-        }
-    }
-    (quads, paths)
+/// What the card of the days of `page` draws in `theme`.
+fn drawn_card(page: &ForecastView, theme: &cosmic::Theme) -> Drawn {
+    TestPage::new(forecast::days_card(page), card_room()).draw(theme)
 }
 
 /// The paint part of the debug form of a drawn path.
@@ -96,7 +64,9 @@ fn paints_of(fill: Color, line: Color, theme: &cosmic::Theme) -> (String, String
     let swatch = cosmic::iced::widget::canvas(Swatch(fill, line))
         .width(Length::Fixed(10.0))
         .height(Length::Fixed(10.0));
-    let (_, paths) = drawn_in(swatch.into(), Size::new(10.0, 10.0), theme);
+    let paths = TestPage::new(swatch.into(), Size::new(10.0, 10.0))
+        .draw(theme)
+        .paths;
     assert_eq!(paths.len(), 2, "{paths:?}");
     (
         paint_of(&paths[0].1).to_owned(),
@@ -154,18 +124,18 @@ fn the_text_part_is_drawn_under_the_row_with_the_point_under_the_pressed_day() {
     assert_eq!(text.periods.len(), 2);
 
     for theme in [cosmic::Theme::dark(), cosmic::Theme::light()] {
-        let (quads, paths) = drawn_in(forecast::days_card(&pressed), card_room(), &theme);
+        let Drawn { quads, paths, .. } = drawn_card(&pressed, &theme);
         let marked: Vec<Rectangle> = quads
             .iter()
-            .filter(|(_, colour)| is_marked(*colour, &theme))
-            .map(|(bounds, _)| *bounds)
+            .filter(|(_, colour, _)| is_marked(*colour, &theme))
+            .map(|(bounds, _, _)| *bounds)
             .collect();
         assert_eq!(marked.len(), 1, "{marked:?}");
         let column = marked[0];
         let dividers: Vec<Rectangle> = quads
             .iter()
-            .filter(|(_, colour)| *colour == divider_colour(&theme))
-            .map(|(bounds, _)| *bounds)
+            .filter(|(_, colour, _)| *colour == divider_colour(&theme))
+            .map(|(bounds, _, _)| *bounds)
             .collect();
         assert_eq!(dividers.len(), 1, "{dividers:?}");
         let divider = dividers[0];
@@ -245,10 +215,11 @@ fn the_point_follows_the_pressed_column() {
                 ..pressed.daily_text.clone().unwrap()
             });
             let room = Size::new(width, 100_000.0);
-            let (quads, paths) = drawn_in(forecast::days_card(&page), room, &theme);
+            let mut card = TestPage::new(forecast::days_card(&page), room);
+            let Drawn { quads, paths, .. } = card.draw(&theme);
             let column = quads
                 .iter()
-                .find(|(_, colour)| is_marked(*colour, &theme))
+                .find(|(_, colour, _)| is_marked(*colour, &theme))
                 .expect("the pressed column is marked")
                 .0;
             for (bounds, _) in &paths {
@@ -278,8 +249,11 @@ fn a_day_without_text_draws_nothing_under_the_row() {
     }
     let theme = cosmic::Theme::light();
     let line = divider_colour(&theme);
-    let (quads, paths) = drawn_in(forecast::days_card(&silent), card_room(), &theme);
-    assert!(quads.iter().all(|(_, colour)| *colour != line), "{quads:?}");
+    let Drawn { quads, paths, .. } = drawn_card(&silent, &theme);
+    assert!(
+        quads.iter().all(|(_, colour, _)| *colour != line),
+        "{quads:?}"
+    );
     assert_eq!(paths.len(), 0, "{paths:?}");
     let texts = texts_at(forecast::days_card(&silent), card_room());
     let before = texts_at(forecast::days_card(&unpressed), card_room());
@@ -306,10 +280,10 @@ fn a_day_without_text_draws_nothing_under_the_row() {
         &all[before.len()..],
         ["Thursday Night", "Partly cloudy, with a low around 34."]
     );
-    let (quads, _) = drawn_in(forecast::days_card(&night_alone), card_room(), &theme);
+    let quads = drawn_card(&night_alone, &theme).quads;
     let divider = quads
         .iter()
-        .find(|(_, colour)| *colour == divider_colour(&theme))
+        .find(|(_, colour, _)| *colour == divider_colour(&theme))
         .expect("the text part has its divider")
         .0;
     assert_eq!(texts[before.len()].1.y, bottom(&divider) + TEXT_PART_BELOW);
@@ -346,53 +320,6 @@ fn the_text_part_is_in_the_card_of_the_days_and_not_in_the_hours() {
             assert!(bounds.y > row_bottom, "{wanted}: {bounds:?}");
         }
     }
-}
-
-/// What a walk of the widget tree finds: each text with the rectangle it is
-/// drawn in, and the offset of each scrollable, the body last.
-#[derive(Default)]
-struct Found {
-    texts: Vec<(String, Rectangle)>,
-    offsets: Vec<Vector>,
-}
-
-impl Operation for Found {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
-        self.texts.push((text.to_owned(), bounds));
-    }
-
-    fn scrollable(
-        &mut self,
-        _id: Option<&Id>,
-        _bounds: Rectangle,
-        _content_bounds: Rectangle,
-        translation: Vector,
-        _state: &mut dyn operation::Scrollable,
-    ) {
-        self.offsets.push(translation);
-    }
-}
-
-/// The texts and the body's offset of the page that `ui` holds.
-fn found_in(ui: &mut UserInterface<'_, Message, cosmic::Theme, cosmic::Renderer>) -> Found {
-    let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut found = Found::default();
-    ui.operate(&renderer, &mut found);
-    found
-}
-
-/// The room of the whole forecast page: the popup's content at half the
-/// largest height of the popup, so that the body of the Denver forecast
-/// is taller than its room and scrolls.
-fn page_room() -> Size {
-    Size::new(
-        CONTENT_WIDTH,
-        (crate::window::POPUP_MAX_HEIGHT - 2.0 * POPUP_PADDING) / 2.0,
-    )
 }
 
 /// The y of the last place where `wanted` is drawn among `texts`. The
@@ -464,27 +391,13 @@ fn a_press_opens_the_text_part_with_the_row_and_the_cards_above_in_place() {
     crate::i18n::testing::english();
     let mut applet = open_applet();
     let shown = page_of(&applet);
-    let room = page_room();
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let page = forecast::tests::forecast_page(shown.clone());
-    let mut ui = UserInterface::build(page, room, Cache::default(), &mut renderer);
-    let inside = Point::new(CONTENT_WIDTH / 2.0, 120.0);
-    let wheel = [
-        Event::Mouse(mouse::Event::CursorMoved { position: inside }),
-        Event::Mouse(mouse::Event::WheelScrolled {
-            delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -40.0 },
-        }),
-    ];
-    let mut messages = Vec::new();
-    let _ = ui.update(
-        &wheel,
-        mouse::Cursor::Available(inside),
-        &mut renderer,
-        &mut clipboard::Null,
-        &mut messages,
-    );
-    let before = found_in(&mut ui);
-    let body = *before.offsets.last().unwrap();
+    let drawn = forecast::tests::forecast_page(shown.clone());
+    let mut page = TestPage::new(drawn, page_room());
+    page.turn_wheel(Point::new(CONTENT_WIDTH / 2.0, 120.0), -40.0);
+    let before = page.walk();
+    // The body holds every other area that scrolls, so the walk gives it
+    // last.
+    let body = before.scrollables.last().unwrap().offset;
     assert!(body.y > 0.0, "the body did not scroll: {body:?}");
 
     let fourth = shown.daily[3].date;
@@ -495,11 +408,10 @@ fn a_press_opens_the_text_part_with_the_row_and_the_cards_above_in_place() {
         .iter()
         .any(|hour| hour.precipitation.is_some());
     assert!(rainy, "the fourth day's hours have no chance");
-    let cache = UserInterface::into_cache(ui);
-    let page = forecast::tests::forecast_page(pressed.clone());
-    let mut ui = UserInterface::build(page, room, cache, &mut renderer);
-    let after = found_in(&mut ui);
-    assert_eq!(*after.offsets.last().unwrap(), body, "the body moved");
+    let drawn = forecast::tests::forecast_page(pressed.clone());
+    let after = TestPage::on_cache(drawn, page_room(), page.into_cache()).walk();
+    let body_after = after.scrollables.last().unwrap().offset;
+    assert_eq!(body_after, body, "the body moved");
 
     let current = shown.current.as_ref().unwrap();
     let mut kept: Vec<String> = vec![
@@ -590,82 +502,15 @@ fn a_day_with_no_chance_in_its_hours_keeps_the_hours_card_and_the_row_in_place()
     }
 }
 
-/// Finds the box of the text part of the pressed day.
-#[derive(Default)]
-struct PartBox(Option<Rectangle>);
-
-impl Operation for PartBox {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(&*body_scroll::TEXT_PART) {
-            self.0 = Some(bounds);
-        }
-    }
-}
-
-/// A text as the font system laid it out: its words, its number of lines
-/// and the faces that draw its glyphs, each with its ID and weight.
-struct LaidText {
-    words: String,
-    lines: usize,
-    faces: Vec<(
-        cosmic::iced::advanced::graphics::text::cosmic_text::fontdb::ID,
-        cosmic::iced::advanced::graphics::text::cosmic_text::fontdb::Weight,
-    )>,
-}
-
-/// Lays out `element` in `room`, draws it, and gives the box of the text
-/// part and each text drawn, as the font system laid it out.
-fn part_and_texts(element: Element<'_, Message>, room: Size) -> (Rectangle, Vec<LaidText>) {
-    use cosmic::iced::advanced::graphics::text::Text;
-
-    let mut renderer = super::font_tests::measuring_renderer();
-    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
-    let mut part = PartBox::default();
-    ui.operate(&renderer, &mut part);
-    let style = renderer::Style {
-        icon_color: Color::BLACK,
-        text_color: Color::BLACK,
-        scale_factor: 1.0,
-    };
-    ui.draw(
-        &mut renderer,
-        &cosmic::Theme::dark(),
-        &style,
-        mouse::Cursor::Unavailable,
-    );
-    let mut texts = Vec::new();
-    for layer in renderer.layers() {
-        for item in layer.text.iter().flat_map(|item| item.as_slice()) {
-            let Text::Paragraph { paragraph, .. } = item else {
-                continue;
-            };
-            let Some(paragraph) = paragraph.upgrade() else {
-                continue;
-            };
-            let buffer = paragraph.buffer();
-            let words = buffer.lines.iter().map(|line| line.text());
-            let mut laid = LaidText {
-                words: words.collect::<Vec<_>>().join("\n"),
-                lines: 0,
-                faces: Vec::new(),
-            };
-            for run in buffer.layout_runs() {
-                laid.lines += 1;
-                for glyph in run.glyphs {
-                    let face = (glyph.font_id, glyph.font_weight);
-                    if !laid.faces.contains(&face) {
-                        laid.faces.push(face);
-                    }
-                }
-            }
-            texts.push(laid);
-        }
-    }
-    (part.0.expect("the text part is laid out"), texts)
+/// Lays out `element` in `room` in the theme's font, draws it, and gives
+/// the box of the text part of the pressed day and each text drawn.
+#[track_caller]
+fn part_and_texts(element: Element<'_, Message>, room: Size) -> (Rectangle, Vec<DrawnText>) {
+    let renderer = super::font_tests::measuring_renderer();
+    let mut page = TestPage::with_renderer(element, room, Cache::default(), renderer);
+    let part = page.walk().container(&body_scroll::TEXT_PART);
+    let texts = page.draw(&cosmic::Theme::dark()).texts;
+    (part.expect("the text part is laid out"), texts)
 }
 
 // The Denver forecast with each day of the row pressed in turn, in each

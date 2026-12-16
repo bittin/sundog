@@ -91,7 +91,7 @@ fn the_page_titles_and_the_about_entry_come_from_their_messages() {
     crate::i18n::testing::esperanto();
     open_settings(&mut applet);
     let drawn = |page| -> Vec<String> {
-        super::expansion_tests::texts_at(applet.popup_content(page), Size::new(360.0, 4000.0))
+        super::test_page::texts_at(applet.popup_content(page), Size::new(360.0, 4000.0))
             .into_iter()
             .map(|(text, _)| text)
             .collect()

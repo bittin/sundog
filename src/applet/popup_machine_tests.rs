@@ -2,7 +2,8 @@
 //! opening holds, and its pressed day: each transition function through
 //! its events, and the applet that keeps them.
 
-use super::expansion_tests::{apply, open_applet};
+use super::expansion_tests::open_applet;
+use super::test_page::apply;
 use super::tests::{button, page_of, set_wall};
 use super::*;
 use crate::config::PlaceEntry;
