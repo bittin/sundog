@@ -583,6 +583,7 @@ fn copied_details(inputs: &Inputs, rows: &[(Source, State)]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::test_values::{Fields, error_of};
     use serde_json::Value;
 
     /// The cases of the expected About pages, every file of their folder.
@@ -604,26 +605,13 @@ pub(crate) mod tests {
     /// The moment at which every case is computed.
     pub(crate) const NOW: Time = Time::from_unix(1_764_590_400);
 
-    /// The error that an expected file writes as its kind and status.
-    fn provider_error(value: &Value) -> Option<ProviderError> {
-        let kind = value.get("kind")?.as_str()?;
-        Some(match kind {
-            "network" => ProviderError::Network,
-            "service" => ProviderError::Service {
-                status: value["status"].as_u64().unwrap() as u16,
-                wait_seconds: None,
-            },
-            "not_covered" => ProviderError::NotCovered { wait_seconds: 0 },
-            "data" => ProviderError::Data(String::new()),
-            other => panic!("no error kind {other}"),
-        })
-    }
-
+    /// The error of the last search, written as its kind and status, or none
+    /// where the file has `null`.
     fn search_error(value: &Value) -> Option<SearchError> {
         let kind = value.get("kind")?.as_str()?;
         Some(match kind {
             "network" => SearchError::Network,
-            "service" => SearchError::Service(value["status"].as_u64().unwrap() as u16),
+            "service" => SearchError::Service(value.whole("status") as u16),
             "data" => SearchError::Data,
             other => panic!("no error kind {other}"),
         })
@@ -704,10 +692,10 @@ pub(crate) mod tests {
                 if let Some(age) = state["age_s"].as_i64() {
                     events.push(RunEvent::RoundAnswered(Some(NOW.plus(-age))));
                 }
-                if let Some(error) = provider_error(&state["error"]) {
+                if let Some(error) = error_of(&state["error"]) {
                     events.push(RunEvent::RoundFailed(error));
                 }
-                if let Some(alert) = provider_error(&state["alert_error"]) {
+                if let Some(alert) = error_of(&state["alert_error"]) {
                     events.push(RunEvent::AlertsFailed(alert));
                 }
                 events
@@ -716,16 +704,11 @@ pub(crate) mod tests {
             })
             .collect();
         Case {
-            version: input["version"].as_str().unwrap().to_owned(),
+            version: input.text("version").to_owned(),
             package: input["package"].as_str().map(str::to_owned),
-            places: input["places"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(place)
-                .collect(),
+            places: input.list("places").iter().map(place).collect(),
             new_place_source: input["new_place_source"].as_str().map(str::to_owned),
-            alerts_with_other_sources: input["alerts_with_other_sources"].as_bool().unwrap(),
+            alerts_with_other_sources: input.flag("alerts_with_other_sources"),
             states,
             search: SearchState {
                 age_seconds: search["age_s"].as_i64(),
@@ -802,7 +785,7 @@ pub(crate) mod tests {
             compare(&case, &["sources"]);
             let wanted = expected(&case)["view"]["sources"].clone();
             for (n, row) in view_of(&case).sources.iter().enumerate() {
-                let state = wanted[n]["state"].as_str().unwrap();
+                let state = wanted[n].text("state");
                 let error = errors.iter().any(|e| state.starts_with(e));
                 assert_eq!(row.ok, !error, "{case}: row {n}");
                 undotted += usize::from(error);
@@ -843,10 +826,9 @@ pub(crate) mod tests {
         assert_eq!(holder, Some("Copyright (c) 2026 the Sundog authors"));
         assert_eq!(holder, Some(COPYRIGHT));
         for case in cases().iter().map(String::as_str) {
-            let facts = expected(case)["view"]["facts"].clone();
-            let copyright = facts
-                .as_array()
-                .unwrap()
+            let expected = expected(case);
+            let copyright = expected["view"]
+                .list("facts")
                 .iter()
                 .find(|fact| fact[0] == "Copyright")
                 .and_then(|fact| fact[1].as_str().map(str::to_owned));
@@ -860,11 +842,7 @@ pub(crate) mod tests {
     fn the_copied_details_of_each_case() {
         for case in cases().iter().map(String::as_str) {
             let got = view_of(case).copy;
-            assert_eq!(
-                got,
-                expected(case)["view"]["copy"].as_str().unwrap(),
-                "{case}"
-            );
+            assert_eq!(got, expected(case)["view"].text("copy"), "{case}");
             assert!(got.ends_with('\n'));
             assert!(!got.contains("api."), "{case}");
             assert!(!got.contains(" · "), "{case}");
@@ -896,7 +874,7 @@ pub(crate) mod tests {
             "{copy}"
         );
         assert!(!copy.contains(&translated), "{copy}");
-        assert_eq!(copy, expected(&case)["view"]["copy"].as_str().unwrap());
+        assert_eq!(copy, expected(&case)["view"].text("copy"));
     }
 
     // The metainfo and the desktop file stay English only: the metainfo has

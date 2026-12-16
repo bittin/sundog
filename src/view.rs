@@ -573,6 +573,8 @@ mod tests {
     use super::*;
     use crate::provider::Condition;
     use crate::provider::{Source, sample_model, sample_model_with_own_words, second_sample_model};
+    use crate::test_inputs::alerts_of;
+    use crate::test_values::{Fields, time_of};
     use crate::testing::{assert_matches_expected, to_json, v02};
     use crate::time::parse_iso;
     use serde_json::{Value, json};
@@ -922,10 +924,6 @@ mod tests {
         }
     }
 
-    fn time(text: &str) -> Time {
-        parse_iso(text).unwrap().time
-    }
-
     /// The 22 view cases of the alerts in their 0.2 form, each with its file
     /// name, read through the overlay.
     pub(crate) fn alert_cases_v02() -> Vec<(String, Value)> {
@@ -938,17 +936,6 @@ mod tests {
                 (name, case)
             })
             .collect()
-    }
-
-    /// The alert list of a case in its 0.2 form, read through the overlay
-    /// from its answer as it arrived at its `fetched_at`; none when the
-    /// case has no answer.
-    pub(crate) fn case_alerts_v02(input: &Value) -> Option<AlertList> {
-        let file = input["answer"].as_str()?;
-        Some(crate::provider::sample_alerts_v02(
-            file,
-            time(input["fetched_at"].as_str()?),
-        ))
     }
 
     /// The mark as the expected table writes it, or null for no mark.
@@ -970,13 +957,12 @@ mod tests {
     /// (which is too old at the case's now, so its age shows), and with
     /// that forecast after a failed round.
     fn each_case_and_state(check: impl FnMut(&str, &Value, &Panel, &Panel)) {
-        each_case_and_state_of(alert_cases_v02(), case_alerts_v02, check);
+        each_case_and_state_of(alert_cases_v02(), check);
     }
 
-    /// The same for the given cases, whose alert lists `read` gives.
+    /// The same for the given cases.
     fn each_case_and_state_of(
         cases: Vec<(String, Value)>,
-        read: fn(&Value) -> Option<AlertList>,
         mut check: impl FnMut(&str, &Value, &Panel, &Panel),
     ) {
         let model = denver();
@@ -986,9 +972,9 @@ mod tests {
         ];
         for (name, case) in cases {
             let input = &case["input"];
-            let now = time(input["now"].as_str().unwrap());
+            let now = input.time("now");
             assert!(too_old(&model, now, 15), "{name}");
-            let list = read(input);
+            let list = alerts_of(input);
             let states = if input["place"].is_null() {
                 vec![State {
                     data: Data::NoPlace,
@@ -1040,7 +1026,7 @@ mod tests {
             );
             expected_marked += usize::from(level.is_some());
         }
-        each_case_and_state_of(cases, case_alerts_v02, |name, expected, shown, without| {
+        each_case_and_state_of(cases, |name, expected, shown, without| {
             let level = shown.mark.as_ref().map(|mark| mark.level.name());
             assert_eq!(level, expected["mark_level"].as_str(), "{name}");
             assert_eq!(shown.icon, without.icon, "{name}");
@@ -1082,7 +1068,7 @@ mod tests {
     fn each_case_of_the_mark_table_gives_its_mark() {
         let rows = v02::read_tsv("expected/panel/mark.tsv");
         assert_eq!(rows.len(), 17);
-        let now = time("2026-11-24T20:36:49Z");
+        let now = time_of("2026-11-24T20:36:49Z");
         let model = denver();
         for row in &rows {
             let case = &row["case"];
@@ -1308,12 +1294,12 @@ mod tests {
 
     /// The error of the last round that a case's state names.
     fn case_error(state: &Value) -> Option<ProviderError> {
-        match state["kind"].as_str().unwrap() {
+        match state.text("kind") {
             "ok" | "waiting" | "no_place" => None,
-            "error" => Some(match state["error"].as_str().unwrap() {
+            "error" => Some(match state.text("error") {
                 "network" => ProviderError::Network,
                 "service" => ProviderError::Service {
-                    status: state["status"].as_u64().unwrap() as u16,
+                    status: state.whole("status") as u16,
                     wait_seconds: None,
                 },
                 "not_covered" => ProviderError::NotCovered {
@@ -1357,7 +1343,7 @@ mod tests {
             .iter()
             .map(|case| {
                 let input = &case["input"];
-                let now = time(input["now"].as_str().unwrap());
+                let now = input.time("now");
                 let model = input["model"]
                     .as_str()
                     .map(|file| with_overrides(case_model(file), &input["overrides"], now));
@@ -1371,20 +1357,17 @@ mod tests {
                     } else {
                         Data::of(model.as_ref(), error.as_ref())
                     },
-                    unit: match input["unit"].as_str().unwrap() {
+                    unit: match input.text("unit") {
                         "fahrenheit" => Unit::Fahrenheit,
                         "celsius" => Unit::Celsius,
                         other => panic!("{other}"),
                     },
                     refresh_minutes: 15,
-                    place: Some((
-                        input["latitude"].as_f64().unwrap(),
-                        input["longitude"].as_f64().unwrap(),
-                    )),
+                    place: Some((input.number("latitude"), input.number("longitude"))),
                     alerts: listed(alerts.as_ref()),
                     viewed: None,
                     alert_mark: AlertMark::Blink(2),
-                    clock: match input["clock"].as_str().unwrap() {
+                    clock: match input.text("clock") {
                         "12" => Clock::Twelve,
                         "24" => Clock::TwentyFour,
                         other => panic!("{other}"),
@@ -1392,11 +1375,7 @@ mod tests {
                     system_zone: input["system_zone"].as_str(),
                 };
                 let shown = panel(&state, now);
-                (
-                    case["case"].as_str().unwrap().to_owned(),
-                    case.clone(),
-                    shown,
-                )
+                (case.text("case").to_owned(), case.clone(), shown)
             })
             .collect()
     }
@@ -1418,12 +1397,7 @@ mod tests {
     fn each_tooltip_case_gives_its_lines_and_icon() {
         crate::i18n::testing::english();
         for (name, case, shown) in tooltip_cases() {
-            let lines: Vec<String> = case["lines"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|line| line.as_str().unwrap().to_owned())
-                .collect();
+            let lines = case.texts("lines");
             assert_eq!(shown.tooltip, lines, "{name}");
             assert!(
                 lines.iter().all(|line| !line.contains('\n')),

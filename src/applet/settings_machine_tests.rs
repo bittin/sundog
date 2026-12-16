@@ -100,18 +100,23 @@ fn every_event() -> Vec<E> {
     ]
 }
 
-/// The two typed texts of `page`, search field first, as the page shows
-/// them.
-fn fields(page: &SettingsPage) -> (String, String) {
-    let shown = page::settings_view(
+/// What `page` shows with the default settings.
+fn shown(page: &SettingsPage) -> SettingsView {
+    page::settings_view(
         page,
         page::Inputs {
             attribution: "",
             settings: &Settings::default(),
             system: &System::default(),
         },
-    );
-    (shown.search_field, shown.coordinates_field)
+    )
+}
+
+/// The two typed texts of `page`, search field first, as the page shows
+/// them.
+fn fields(page: &SettingsPage) -> (String, String) {
+    let view = shown(page);
+    (view.search_field, view.coordinates_field)
 }
 
 /// The search in each of its states, with search 5 running and a list of
@@ -415,15 +420,7 @@ fn only_an_add_brings_a_message_and_it_keeps_the_text() {
     }
     page.step(E::RestoreAsked);
     page.step(E::RestoreConfirmed);
-    let shown = page::settings_view(
-        &page,
-        page::Inputs {
-            attribution: "",
-            settings: &Settings::default(),
-            system: &System::default(),
-        },
-    );
-    assert_eq!(shown.coordinates_message, None);
+    assert_eq!(shown(&page).coordinates_message, None);
 }
 
 /// Ten places at the default source, the first one current, so that My

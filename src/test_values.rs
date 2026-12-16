@@ -15,6 +15,8 @@ pub trait Fields {
     fn whole(&self, key: &str) -> u64;
     fn flag(&self, key: &str) -> bool;
     fn list(&self, key: &str) -> &Vec<Value>;
+    /// The entries of a list that holds only texts.
+    fn texts(&self, key: &str) -> Vec<&str>;
     /// A moment written as `time_of` reads it.
     fn time(&self, key: &str) -> Time;
 }
@@ -62,6 +64,15 @@ impl Fields for Value {
         match found.as_array() {
             Some(list) => list,
             None => panic!("{key:?} is {found}, not a list"),
+        }
+    }
+
+    #[track_caller]
+    fn texts(&self, key: &str) -> Vec<&str> {
+        let found = self.list(key);
+        match found.iter().map(Value::as_str).collect() {
+            Some(texts) => texts,
+            None => panic!("{key:?} is {}, not a list of texts", self[key]),
         }
     }
 

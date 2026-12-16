@@ -13,6 +13,7 @@ use super::tests::{
     refusing_opener, run_task, set_wall, test_wall,
 };
 use crate::about::tests::{NOW, case as about_case, cases, expected};
+use crate::test_values::Fields;
 use cosmic::Application;
 use serde_json::Value;
 
@@ -256,9 +257,9 @@ fn the_page_sends_the_four_links_and_copy_details() {
     let mut applet = applet_in_case("source-dev-waiting");
     applet.send(Message::Pressed(button()));
     applet.send(Message::Show(Page::About));
-    let links = &expected("source-dev-waiting")["view"]["links"];
+    let view = expected_view("source-dev-waiting");
     let mut wanted = Vec::new();
-    for link in links.as_array().unwrap() {
+    for link in view.list("links") {
         wanted.push(format!(
             "{:?}",
             Message::OpenLink(link[1].as_str().unwrap().to_owned())
@@ -304,12 +305,12 @@ fn expected_presses(case: &str) -> Vec<String> {
         )
     };
     let mut wanted = Vec::new();
-    for source in view["sources"].as_array().unwrap() {
-        for link in source["links"].as_array().unwrap() {
+    for source in view.list("sources") {
+        for link in source.list("links") {
             wanted.push(open(&link[1]));
         }
     }
-    for link in view["links"].as_array().unwrap() {
+    for link in view.list("links") {
         wanted.push(open(&link[1]));
     }
     wanted.push(format!("{:?}", Message::CopyDetails));
@@ -446,14 +447,13 @@ fn press_credit_link(
 #[test]
 fn a_press_on_a_credit_link_closes_the_popup_and_opens_it_in_the_background() {
     let view = expected_view("sources-mock");
-    let row = view["sources"]
-        .as_array()
-        .unwrap()
+    let row = view
+        .list("sources")
         .iter()
-        .find(|source| !source["links"].as_array().unwrap().is_empty())
+        .find(|source| !source.list("links").is_empty())
         .unwrap();
     let mut pressed = Vec::new();
-    for link in row["links"].as_array().unwrap() {
+    for link in row.list("links") {
         let (text, address) = (link[0].as_str().unwrap(), link[1].as_str().unwrap());
         let (applet, before, after, logged) =
             press_credit_link("sources-mock", address, accepting_opener);
@@ -579,7 +579,7 @@ fn copy_details_writes_the_text_of_each_case_to_the_clipboard() {
             "{sent:?}"
         );
         let task = applet.update(Message::CopyDetails);
-        let wanted = expected_view(case)["copy"].as_str().unwrap().to_owned();
+        let wanted = expected_view(case).text("copy").to_owned();
         assert_eq!(clipboard_writes(task), [wanted], "{case}");
         assert!(applet.popup.opening().is_some(), "{case}");
     }

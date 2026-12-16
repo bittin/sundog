@@ -23,6 +23,7 @@ use crate::about::{
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::recorded::{DENVER, DENVER_ALERTS, OTHER_DENVER, denver_now};
 use crate::test_places::{entry, settings_listing};
+use crate::test_values::Fields;
 use crate::testing::{Scenario, assert_matches_expected, to_json};
 use serde_json::Value;
 use std::sync::Mutex;
@@ -146,7 +147,7 @@ fn assert_page(name: &str, states: &[SourceState], now: Time) {
     let view = view_with(name, states, now);
     let page = &expected(name)["view"];
     assert_matches_expected(&to_json(&view.sources), &page["sources"]);
-    assert_eq!(view.copy, page["copy"].as_str().unwrap(), "{name}");
+    assert_eq!(view.copy, page.text("copy"), "{name}");
 }
 
 /// Hands the next job to the refresh as it ended at boot second
@@ -248,9 +249,8 @@ fn a_failed_area_check_of_the_shown_place_is_a_failed_round() {
     crate::i18n::testing::english();
     let name = case_where(|input, us| {
         !us["error"].is_null()
-            && input["places"]
-                .as_array()
-                .unwrap()
+            && input
+                .list("places")
                 .iter()
                 .all(|place| place[4] == "Unknown")
     });
