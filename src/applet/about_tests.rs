@@ -4,8 +4,9 @@
 
 use super::*;
 
-use super::alert_steps_tests::{click, middle};
+use super::alert_steps_tests::middle;
 use super::settings_tests::{gap_after, padding_of};
+use super::test_page::{TestPage, card_room, click};
 use super::tests::{
     CONTENT_WIDTH, OPENED, accepting_opener, button, denver_applet, layout_in, leaves,
     refusing_opener, run_task, set_wall, test_wall,
@@ -268,11 +269,6 @@ fn the_page_sends_the_four_links_and_copy_details() {
     assert_eq!(presses_of_the_body(&applet), wanted);
 }
 
-/// The step of the grid of presses that `swept_presses` makes, in pixels:
-/// finer than the height of a line of the smallest text of the page, so
-/// that a link of a few letters is hit at least once.
-const SWEEP_STEP: f32 = 3.0;
-
 /// The messages of a press at each point of a fine grid over each
 /// innermost part of the body of the About page that the applet draws
 /// now, laid out whole as if scrolled through: each message once for each
@@ -280,48 +276,17 @@ const SWEEP_STEP: f32 = 3.0;
 /// rows with the same address both count. Unlike `presses_of_the_body`, it
 /// finds a link that is only a part of a line of text.
 fn swept_presses(applet: &Sundog) -> Vec<String> {
-    use cosmic::iced::core::{Font, Pixels, Point, clipboard, mouse};
-    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
-
     let body = || -> Element<'static, Message> { about_ui::about_body(applet.about_view()).into() };
     let parts = leaves(&layout_in(body(), CONTENT_WIDTH));
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut ui = UserInterface::build(
-        body(),
-        Size::new(CONTENT_WIDTH, 100_000.0),
-        Cache::default(),
-        &mut renderer,
-    );
+    let mut page = TestPage::new(body(), card_room());
     let mut sent: Vec<(String, i32)> = Vec::new();
     for part in parts {
         let row = part.center_y().round() as i32;
-        let mut y = part.y + SWEEP_STEP / 2.0;
-        while y < part.y + part.height {
-            let mut x = part.x + SWEEP_STEP / 2.0;
-            while x < part.x + part.width {
-                let point = Point::new(x, y);
-                let events = [
-                    Event::Mouse(mouse::Event::CursorMoved { position: point }),
-                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-                ];
-                let mut messages = Vec::new();
-                let _ = ui.update(
-                    &events,
-                    mouse::Cursor::Available(point),
-                    &mut renderer,
-                    &mut clipboard::Null,
-                    &mut messages,
-                );
-                for message in messages {
-                    let message = (format!("{message:?}"), row);
-                    if !sent.contains(&message) {
-                        sent.push(message);
-                    }
-                }
-                x += SWEEP_STEP;
+        for message in page.sweep(part) {
+            let message = (format!("{message:?}"), row);
+            if !sent.contains(&message) {
+                sent.push(message);
             }
-            y += SWEEP_STEP;
         }
     }
     sent.into_iter().map(|(message, _)| message).collect()

@@ -17,6 +17,11 @@ use cosmic::iced::keyboard::{self, key};
 use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
 use cosmic::{Application, Element};
 
+/// The distance between two presses of [`TestPage::sweep`], in pixels:
+/// finer than the height of a line of the smallest text of the popup, so
+/// that a link of a few letters is hit at least once.
+const SWEEP_STEP: f32 = 3.0;
+
 /// The room that a part of a page, such as a card, is laid out in: the
 /// width of the popup's content, with no limit on the height.
 pub(super) fn card_room() -> Size {
@@ -101,6 +106,23 @@ impl<'a> TestPage<'a> {
     /// A press of the left button at `point` and its release.
     pub(super) fn press(&mut self, point: Point) -> Answer {
         self.update(&press_events(point), mouse::Cursor::Available(point))
+    }
+
+    /// The messages of a press at each point of a fine grid over `part`,
+    /// row by row. It finds a link that is only a part of a line of text,
+    /// which a press at the middle of the line may miss.
+    pub(super) fn sweep(&mut self, part: Rectangle) -> Vec<Message> {
+        let mut messages = Vec::new();
+        let mut y = part.y + SWEEP_STEP / 2.0;
+        while y < part.y + part.height {
+            let mut x = part.x + SWEEP_STEP / 2.0;
+            while x < part.x + part.width {
+                messages.extend(self.press(Point::new(x, y)).messages);
+                x += SWEEP_STEP;
+            }
+            y += SWEEP_STEP;
+        }
+        messages
     }
 
     /// Turns the wheel by `delta` pixels with the pointer at `point`; a

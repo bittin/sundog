@@ -5,6 +5,7 @@
 
 use super::*;
 
+use super::test_page::{TestPage, card_room};
 use super::tests::{
     CONTENT_WIDTH, OPENED, SCROLLING_WIDTH, accepting_opener, button, layout_in, leaves,
     refusing_opener, run_task, set_wall, test_wall,
@@ -18,10 +19,6 @@ use crate::testing::{Scenario, recorded, to_json, v02};
 use cosmic::Application;
 use cosmic::iced::Vector;
 use serde_json::Value;
-
-/// The distance between two points of the sweep of the card, small enough
-/// to land on every word of the source line.
-const SWEEP_STEP: f32 = 3.0;
 
 /// The applet over the recorded answers of `pairs`, through both
 /// providers, with the test wall clock.
@@ -126,49 +123,18 @@ fn current_of(applet: &Sundog) -> CurrentView {
 /// link inside a line of text is found too, since every part is pressed
 /// all over.
 fn card_presses(current: &CurrentView) -> Vec<String> {
-    use cosmic::iced::core::{Font, Pixels, Point, clipboard, mouse};
-    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
-
     let parts = leaves(&layout_in(
         forecast::conditions_card(current),
         CONTENT_WIDTH,
     ));
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut ui = UserInterface::build(
-        forecast::conditions_card(current),
-        Size::new(CONTENT_WIDTH, 100_000.0),
-        Cache::default(),
-        &mut renderer,
-    );
+    let mut card = TestPage::new(forecast::conditions_card(current), card_room());
     let mut sent: Vec<String> = Vec::new();
     for part in parts {
-        let mut y = part.y + SWEEP_STEP / 2.0;
-        while y < part.y + part.height {
-            let mut x = part.x + SWEEP_STEP / 2.0;
-            while x < part.x + part.width {
-                let point = Point::new(x, y);
-                let events = [
-                    Event::Mouse(mouse::Event::CursorMoved { position: point }),
-                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-                ];
-                let mut messages = Vec::new();
-                let _ = ui.update(
-                    &events,
-                    mouse::Cursor::Available(point),
-                    &mut renderer,
-                    &mut clipboard::Null,
-                    &mut messages,
-                );
-                for message in messages {
-                    let message = format!("{message:?}");
-                    if !sent.contains(&message) {
-                        sent.push(message);
-                    }
-                }
-                x += SWEEP_STEP;
+        for message in card.sweep(part) {
+            let message = format!("{message:?}");
+            if !sent.contains(&message) {
+                sent.push(message);
             }
-            y += SWEEP_STEP;
         }
     }
     sent

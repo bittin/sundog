@@ -21,6 +21,7 @@ use super::forecast::{
     LARGE_LINE, LARGE_LINE_ROOM, SOURCE_SIZE, line_for, menu_line, source_text, text_at, text_in,
 };
 use super::settings_ui::top_row_height;
+use super::test_page::TestPage;
 use super::tests::CONTENT_WIDTH;
 use super::*;
 use crate::popup::HourView;
@@ -533,39 +534,11 @@ fn texts_laid_out(
     width: f32,
     strip_x: f32,
 ) -> (Vec<(String, Rectangle)>, f32) {
-    use cosmic::iced::core::Vector;
-    use cosmic::iced::core::widget::{Id, Operation, operation};
-    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
+    use cosmic::iced::core::widget::operation;
+    use cosmic::iced::runtime::user_interface::Cache;
 
-    #[derive(Default)]
-    struct Texts {
-        texts: Vec<(String, Rectangle)>,
-        strip: f32,
-    }
-    impl Operation for Texts {
-        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-            operate(self);
-        }
-        fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
-            self.texts.push((text.to_owned(), bounds));
-        }
-        fn scrollable(
-            &mut self,
-            id: Option<&Id>,
-            _bounds: Rectangle,
-            _content_bounds: Rectangle,
-            translation: Vector,
-            _state: &mut dyn operation::Scrollable,
-        ) {
-            if id == Some(&*forecast::HOURS_STRIP) {
-                self.strip = translation.x;
-            }
-        }
-    }
-
-    let mut renderer = measuring_renderer();
     let room = Size::new(width, 100_000.0);
-    let mut ui = UserInterface::build(element, room, Cache::default(), &mut renderer);
+    let mut page = TestPage::with_renderer(element, room, Cache::default(), measuring_renderer());
     let mut scroll = operation::scrollable::scroll_to(
         forecast::HOURS_STRIP.clone(),
         operation::scrollable::AbsoluteOffset {
@@ -573,10 +546,11 @@ fn texts_laid_out(
             y: None,
         },
     );
-    ui.operate(&renderer, &mut scroll);
-    let mut found = Texts::default();
-    ui.operate(&renderer, &mut found);
-    (found.texts, found.strip)
+    page.operate(&mut scroll);
+    let found = page.walk();
+    let strip = found.scrollable(&forecast::HOURS_STRIP);
+    let offset = strip.map_or(0.0, |strip| strip.offset.x);
+    (found.texts, offset)
 }
 
 /// The rectangle of the first text of `texts` that is `text` and takes

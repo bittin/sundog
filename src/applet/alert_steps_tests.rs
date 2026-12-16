@@ -6,6 +6,7 @@
 
 use super::*;
 
+use super::test_page::click;
 use super::tests::{
     CONTENT_WIDTH, at, button, denver_applet, layout_in, leaves, page_of, run_task, set_wall,
     show_tooltip, sizes_in, test_wall,
@@ -13,36 +14,6 @@ use super::tests::{
 use crate::provider::ProviderError;
 use cosmic::Application;
 use cosmic::iced::Point;
-
-/// The messages that a left click at `point` sends from `element`, laid
-/// out at the width of the popup's content, as the event loop would hand
-/// them to `update`.
-pub(super) fn click(element: Element<'_, Message>, point: Point) -> Vec<Message> {
-    use cosmic::iced::core::{Font, Pixels, clipboard, mouse};
-    use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
-
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let mut ui = UserInterface::build(
-        element,
-        Size::new(CONTENT_WIDTH, 100_000.0),
-        Cache::default(),
-        &mut renderer,
-    );
-    let events = [
-        Event::Mouse(mouse::Event::CursorMoved { position: point }),
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-    ];
-    let mut messages = Vec::new();
-    let _ = ui.update(
-        &events,
-        mouse::Cursor::Available(point),
-        &mut renderer,
-        &mut clipboard::Null,
-        &mut messages,
-    );
-    messages
-}
 
 /// The middle of a part of a layout.
 pub(super) fn middle(part: &Rectangle) -> Point {

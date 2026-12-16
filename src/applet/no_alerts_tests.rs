@@ -5,8 +5,9 @@
 
 use super::*;
 
-use super::alert_steps_tests::{click, middle};
+use super::alert_steps_tests::middle;
 use super::forecast::tests::{forecast_page, tooltip_after_rest};
+use super::test_page::click;
 use super::tests::CONTENT_WIDTH;
 use crate::config::PlaceEntry;
 use crate::popup::{DecimalMark, Expansions, Header, Inputs, Unsupported};
