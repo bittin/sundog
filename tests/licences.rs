@@ -4,11 +4,19 @@
 //! under `target/`, with a folder for each package that holds its licence
 //! files, and runs the tool on it.
 
+#[path = "common/command.rs"]
+mod command;
+mod common;
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use command::{Run, run};
+use common::product_path;
+use scratch::{scratch, write};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
-const TOOL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/licences.py");
 /// The legal code of CC BY 4.0, the licence of the weather data that the
 /// notices credit, as the product keeps it for the tool to copy.
 const LEGAL_CODE: &str = concat!(
@@ -55,11 +63,7 @@ impl Graph {
     /// Write the graph of `packages`, all direct dependencies of the root,
     /// and the rows of the licence-files table, into a new folder.
     fn new(test: &str, packages: &[Package], rows: &str) -> Self {
-        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("licences")
-            .join(test);
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
+        let folder = scratch(&format!("licences/{test}"));
         let mut entries = vec![format!(
             r#"{{"id":"root","name":"root","version":"1.0.0","license":"MIT","license_file":null,"source":null,"manifest_path":{}}}"#,
             json_string(&folder.join("root/Cargo.toml"))
@@ -70,7 +74,7 @@ impl Graph {
             let root = folder.join(package.folder.unwrap_or(package.name));
             fs::create_dir_all(&root).unwrap();
             for (file, text) in package.files {
-                fs::write(root.join(file), text).unwrap();
+                write(&root.join(file), text);
             }
             let licence = package
                 .licence
@@ -105,25 +109,26 @@ impl Graph {
             entries.join(","),
             nodes.join(",")
         );
-        fs::write(folder.join("metadata.json"), metadata).unwrap();
-        fs::write(folder.join("tree.txt"), tree.join("\n") + "\n").unwrap();
-        fs::write(
-            folder.join("licence-files.tsv"),
-            format!("package\tlicence\tlicence file\n{rows}"),
-        )
-        .unwrap();
+        write(&folder.join("metadata.json"), &metadata);
+        write(&folder.join("tree.txt"), &(tree.join("\n") + "\n"));
+        write(
+            &folder.join("licence-files.tsv"),
+            &format!("package\tlicence\tlicence file\n{rows}"),
+        );
         Graph { folder }
     }
 
-    fn run(&self, write: bool) -> Output {
+    #[track_caller]
+    fn run(&self, write: bool) -> Run {
         self.run_with_legal_code(write, Path::new(LEGAL_CODE))
     }
 
     /// Run the tool with `legal_code` in place of the legal code of CC BY 4.0
     /// that the product keeps.
-    fn run_with_legal_code(&self, write: bool, legal_code: &Path) -> Output {
+    #[track_caller]
+    fn run_with_legal_code(&self, write: bool, legal_code: &Path) -> Run {
         let mut command = Command::new("python3");
-        command.arg(TOOL);
+        command.arg(product_path("tools/licences.py"));
         if write {
             command.arg("--write");
         }
@@ -137,7 +142,7 @@ impl Graph {
             .arg(self.folder.join("licence-files.tsv"))
             .arg("--output")
             .arg(self.output());
-        command.output().expect("cannot run the licence tool")
+        run(&mut command)
     }
 
     fn output(&self) -> PathBuf {
@@ -147,10 +152,6 @@ impl Graph {
 
 fn json_string(path: &Path) -> String {
     format!("{:?}", path.to_str().unwrap())
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 // A package under the GPL fails the check, and the failure line names the
@@ -164,7 +165,7 @@ fn refused_licence_fails_and_names_the_package() {
     );
     let output = graph.run(true);
     assert!(!output.status.success());
-    let errors = stderr(&output);
+    let errors = output.stderr;
     assert!(errors.contains("copyleft 1.0.0"), "{errors}");
     assert!(errors.contains("GPL-3.0-only"), "{errors}");
     assert!(!errors.contains("fine 1.0.0"), "{errors}");
@@ -185,7 +186,7 @@ fn every_gpl_family_form_is_refused() {
         let graph = Graph::new("families", &[package("copyleft", licence)], "");
         let output = graph.run(true);
         assert!(!output.status.success(), "{licence} passes");
-        assert!(stderr(&output).contains("refused"), "{licence}");
+        assert!(output.stderr.contains("refused"), "{licence}");
     }
 }
 
@@ -196,7 +197,7 @@ fn licence_on_neither_list_fails_and_is_named() {
     let graph = Graph::new("unknown", &[package("odd", "Odd-License-1.0")], "");
     let output = graph.run(true);
     assert!(!output.status.success());
-    let errors = stderr(&output);
+    let errors = output.stderr;
     assert!(errors.contains("odd 1.0.0"), "{errors}");
     assert!(
         errors.contains("on neither list: Odd-License-1.0"),
@@ -221,11 +222,9 @@ fn allowed_licences_and_expressions_pass() {
         ],
         "",
     );
-    let output = graph.run(true);
-    assert!(output.status.success(), "{}", stderr(&output));
+    graph.run(true).passed();
     // The check of the file it just wrote passes too.
-    let output = graph.run(false);
-    assert!(output.status.success(), "{}", stderr(&output));
+    graph.run(false).passed();
 }
 
 // An alternative passes only when every one of its IDs is allowed, so an
@@ -241,14 +240,14 @@ fn and_with_a_refused_licence_fails() {
 #[test]
 fn stale_third_party_file_fails_the_check() {
     let graph = Graph::new("stale", &[package("fine", "MIT")], "");
-    assert!(graph.run(true).status.success());
+    graph.run(true).passed();
     let text = fs::read_to_string(graph.output()).unwrap();
     fs::write(graph.output(), text.replace("fine", "other")).unwrap();
     let output = graph.run(false);
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("THIRD-PARTY.md"));
-    assert!(graph.run(true).status.success());
-    assert!(graph.run(false).status.success());
+    assert!(output.stderr.contains("THIRD-PARTY.md"));
+    graph.run(true).passed();
+    graph.run(false).passed();
 }
 
 // A missing file fails the check as a stale one does.
@@ -257,7 +256,7 @@ fn missing_third_party_file_fails_the_check() {
     let graph = Graph::new("missing", &[package("fine", "MIT")], "");
     let output = graph.run(false);
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("THIRD-PARTY.md"));
+    assert!(output.stderr.contains("THIRD-PARTY.md"));
 }
 
 // The tool writes the same text as THIRD-PARTY-NOTICES beside the first
@@ -266,7 +265,7 @@ fn missing_third_party_file_fails_the_check() {
 #[test]
 fn notices_copy_has_the_same_text_and_is_checked() {
     let graph = Graph::new("notices", &[package("fine", "MIT")], "");
-    assert!(graph.run(true).status.success());
+    graph.run(true).passed();
     let copy = graph.folder.join("THIRD-PARTY-NOTICES");
     assert_eq!(
         fs::read_to_string(&copy).unwrap(),
@@ -277,19 +276,19 @@ fn notices_copy_has_the_same_text_and_is_checked() {
     let output = graph.run(false);
     assert!(!output.status.success());
     assert!(
-        stderr(&output).contains("THIRD-PARTY-NOTICES"),
+        output.stderr.contains("THIRD-PARTY-NOTICES"),
         "{}",
-        stderr(&output)
+        output.stderr
     );
     assert!(
-        !stderr(&output).contains("THIRD-PARTY.md"),
+        !output.stderr.contains("THIRD-PARTY.md"),
         "{}",
-        stderr(&output)
+        output.stderr
     );
     fs::remove_file(&copy).unwrap();
     assert!(!graph.run(false).status.success());
-    assert!(graph.run(true).status.success());
-    assert!(graph.run(false).status.success());
+    graph.run(true).passed();
+    graph.run(false).passed();
 }
 
 /// The data section that both notices files end with, before the legal
@@ -315,14 +314,13 @@ The text of the licence CC BY 4.0 follows.
 ";
 
 fn sha256(path: &Path) -> String {
-    let output = Command::new("python3")
+    let printed = run(Command::new("python3")
         .arg("-c")
         .arg("import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest())")
-        .arg(path)
-        .output()
-        .expect("cannot run python3");
-    assert!(output.status.success(), "{}", stderr(&output));
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
+        .arg(path))
+    .passed()
+    .stdout;
+    printed.trim().to_string()
 }
 
 // The legal code that the product keeps is the plain text that Creative
@@ -354,8 +352,7 @@ fn kept_legal_code_is_the_published_text() {
 #[test]
 fn notices_end_with_the_data_credit_and_the_legal_code() {
     let graph = Graph::new("data", &[package("fine", "MIT")], "");
-    let output = graph.run(true);
-    assert!(output.status.success(), "{}", stderr(&output));
+    graph.run(true).passed();
     let mut ending = DATA_SECTION.as_bytes().to_vec();
     ending.extend(fs::read(LEGAL_CODE).unwrap());
     for name in ["THIRD-PARTY.md", "THIRD-PARTY-NOTICES"] {
@@ -377,7 +374,7 @@ fn notices_end_with_the_data_credit_and_the_legal_code() {
 #[test]
 fn notices_without_the_data_section_fail_the_check() {
     let graph = Graph::new("no-data", &[package("fine", "MIT")], "");
-    assert!(graph.run(true).status.success());
+    graph.run(true).passed();
     let written = fs::read_to_string(graph.output()).unwrap();
     let cut = &written[..written.find("\n## Data\n").unwrap() + 1];
     for (name, changed) in [
@@ -388,9 +385,9 @@ fn notices_without_the_data_section_fail_the_check() {
         fs::write(graph.folder.join(name), changed).unwrap();
         let output = graph.run(false);
         assert!(!output.status.success(), "{name} passes changed");
-        assert!(stderr(&output).contains(name), "{}", stderr(&output));
-        assert!(graph.run(true).status.success());
-        assert!(graph.run(false).status.success());
+        assert!(output.stderr.contains(name), "{}", output.stderr);
+        graph.run(true).passed();
+        graph.run(false).passed();
     }
 }
 
@@ -401,7 +398,7 @@ fn notices_without_the_data_section_fail_the_check() {
 #[test]
 fn a_changed_legal_code_fails_the_check() {
     let graph = Graph::new("legal-code", &[package("fine", "MIT")], "");
-    assert!(graph.run(true).status.success());
+    graph.run(true).passed();
     let original = fs::read_to_string(LEGAL_CODE).unwrap();
     let one_byte = original.replacen("Attribution 4.0", "Attribution 4.1", 1);
     assert_eq!(one_byte.len(), original.len());
@@ -415,7 +412,7 @@ fn a_changed_legal_code_fails_the_check() {
         fs::write(&copy, text).unwrap();
         let checked = graph.run_with_legal_code(false, &copy);
         assert!(!checked.status.success(), "a legal code {case} passes");
-        let problems = stderr(&checked);
+        let problems = checked.stderr;
         assert!(
             problems.contains("CC-BY-4.0.txt is ") && problems.contains("SHA-256"),
             "{case}: {problems}"
@@ -423,9 +420,9 @@ fn a_changed_legal_code_fails_the_check() {
         assert!(problems.contains("THIRD-PARTY.md"), "{case}: {problems}");
         let written = graph.run_with_legal_code(true, &copy);
         assert!(!written.status.success(), "a legal code {case} is written");
-        assert!(graph.run(true).status.success());
+        graph.run(true).passed();
     }
-    assert!(graph.run(false).status.success());
+    graph.run(false).passed();
 }
 
 // The file lists each package with its version, licence and source, and
@@ -448,7 +445,7 @@ fn third_party_file_lists_packages_and_shares_texts() {
         ],
         "",
     );
-    assert!(graph.run(true).status.success());
+    graph.run(true).passed();
     let text = fs::read_to_string(graph.output()).unwrap();
     assert!(text.contains("| one | 1.0.0 | MIT | crates.io |"), "{text}");
     assert!(text.contains("| two | 1.0.0 | MIT | crates.io |"), "{text}");
@@ -470,12 +467,11 @@ fn package_without_licence_needs_a_row() {
     let graph = Graph::new("no-row", &[bare()], "");
     let output = graph.run(true);
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("bare 1.0.0"));
+    assert!(output.stderr.contains("bare 1.0.0"));
 
     let graph = Graph::new("row", &[bare()], "bare\tMPL-2.0\t../repo-licence.txt\n");
     fs::write(graph.folder.join("repo-licence.txt"), "Repository licence.").unwrap();
-    let output = graph.run(true);
-    assert!(output.status.success(), "{}", stderr(&output));
+    graph.run(true).passed();
     let text = fs::read_to_string(graph.output()).unwrap();
     assert!(text.contains("| bare | 1.0.0 | MPL-2.0 |"), "{text}");
     assert!(text.contains("Repository licence."), "{text}");
@@ -490,7 +486,7 @@ fn a_row_that_no_package_needs_fails() {
     let graph = Graph::new("unneeded-row", &[package("fine", "MIT")], rows);
     let output = graph.run(true);
     assert!(!output.status.success());
-    let errors = stderr(&output);
+    let errors = output.stderr;
     assert!(
         errors.contains("the row gone names no shipped package"),
         "{errors}"
@@ -517,8 +513,7 @@ fn packages_outside_cargo_tree_are_not_checked() {
         ],
         "",
     );
-    let output = graph.run(true);
-    assert!(output.status.success(), "{}", stderr(&output));
+    graph.run(true).passed();
     let text = fs::read_to_string(graph.output()).unwrap();
     assert!(!text.contains("testonly"));
 }
@@ -553,8 +548,7 @@ fn git_package_gets_the_licence_of_its_checkout() {
             + &format!("inner v1.0.0 ({LIBCOSMIC_TREE}) (*)\n"),
     )
     .unwrap();
-    let output = graph.run(true);
-    assert!(output.status.success(), "{}", stderr(&output));
+    graph.run(true).passed();
     let text = fs::read_to_string(graph.output()).unwrap();
     assert!(text.contains("Checkout licence."), "{text}");
     assert!(!text.contains("Packages with no licence file"), "{text}");
@@ -587,15 +581,13 @@ fn vendored_package_takes_its_outside_licence_from_the_committed_notices() {
     );
     let repository = graph.folder.join("repo");
     fs::write(repository.join("LICENSE"), "Repository licence.").unwrap();
-    let output = graph.run(true);
-    assert!(output.status.success(), "{}", stderr(&output));
+    graph.run(true).passed();
     let written = fs::read_to_string(graph.output()).unwrap();
     assert!(written.contains("Repository licence."), "{written}");
 
     fs::remove_file(repository.join("LICENSE")).unwrap();
     fs::write(repository.join("inner/.cargo-checksum.json"), "{}").unwrap();
-    let output = graph.run(false);
-    assert!(output.status.success(), "{}", stderr(&output));
+    graph.run(false).passed();
     assert_eq!(fs::read_to_string(graph.output()).unwrap(), written);
 
     for name in ["THIRD-PARTY.md", "THIRD-PARTY-NOTICES"] {
@@ -609,9 +601,11 @@ fn vendored_package_takes_its_outside_licence_from_the_committed_notices() {
     let output = graph.run(false);
     assert!(!output.status.success());
     assert!(
-        stderr(&output).contains("inner 1.0.0: its licence file is outside"),
+        output
+            .stderr
+            .contains("inner 1.0.0: its licence file is outside"),
         "{}",
-        stderr(&output)
+        output.stderr
     );
 }
 
@@ -653,7 +647,7 @@ fn panel_crates_of_the_applet_feature_fail_and_are_named() {
     .unwrap();
     let output = graph.run(true);
     assert!(!output.status.success());
-    let errors = stderr(&output);
+    let errors = output.stderr;
     assert!(errors.contains("cosmic-panel-config 1.0.0"), "{errors}");
     assert!(!errors.contains("libcosmic"), "{errors}");
 }

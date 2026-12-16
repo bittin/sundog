@@ -3,11 +3,25 @@
 //! VERSION and the metainfo file of this tree into a folder under `target/`
 //! and runs the tool on the copy, so the tree itself is never changed.
 
+#[path = "common/command.rs"]
+mod command;
+mod common;
+#[path = "common/make.rs"]
+mod make;
+#[path = "common/read.rs"]
+mod read;
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use command::{Run, run};
+use common::{ROOT, product_path};
+use make::make;
+use read::read;
+use scratch::{scratch, write};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const METAINFO: &str = "data/io.github.elalonde.sundog.metainfo.xml";
 const FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "VERSION", METAINFO];
 
@@ -21,26 +35,20 @@ struct Copy {
 
 impl Copy {
     fn new(test: &str) -> Self {
-        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("version-bump")
-            .join(test);
-        let _ = fs::remove_dir_all(&folder);
+        let folder = scratch(&format!("version-bump/{test}"));
         for name in FILES {
-            let target = folder.join(name);
-            fs::create_dir_all(target.parent().unwrap()).unwrap();
-            fs::copy(Path::new(ROOT).join(name), target).unwrap();
+            write(&folder.join(name), &read(name));
         }
         Copy { folder }
     }
 
-    fn bump(&self, version: &str) -> Output {
-        Command::new("python3")
-            .arg(Path::new(ROOT).join("tools/version-bump.py"))
+    #[track_caller]
+    fn bump(&self, version: &str) -> Run {
+        run(Command::new("python3")
+            .arg(product_path("tools/version-bump.py"))
             .arg(version)
             .arg("--root")
-            .arg(&self.folder)
-            .output()
-            .expect("cannot run the version tool")
+            .arg(&self.folder))
     }
 
     fn read(&self, name: &str) -> String {
@@ -48,26 +56,21 @@ impl Copy {
     }
 }
 
-fn original(name: &str) -> String {
-    fs::read_to_string(Path::new(ROOT).join(name)).unwrap()
-}
-
 /// The UTC date of now as `YYYY-MM-DD`, read the same way the tool reads it.
 fn utc_date() -> String {
-    let output = Command::new("python3")
-        .args([
-            "-c",
-            "import datetime; print(datetime.datetime.now(datetime.timezone.utc).date())",
-        ])
-        .output()
-        .expect("cannot run python3");
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
+    let printed = run(Command::new("python3").args([
+        "-c",
+        "import datetime; print(datetime.datetime.now(datetime.timezone.utc).date())",
+    ]))
+    .passed()
+    .stdout;
+    printed.trim().to_string()
 }
 
 /// The metainfo file of this tree without a releases element, as a version
 /// with a label leaves it.
 fn metainfo_without_releases() -> String {
-    let text = original(METAINFO);
+    let text = read(METAINFO);
     let Some(start) = text.find("  <releases>\n") else {
         return text;
     };
@@ -94,15 +97,11 @@ fn metainfo_of_release(version: &str, date: &str) -> String {
 /// Bumps the copy to `version` and returns the metainfo file it expects,
 /// with the date of the run; a run that crosses midnight in UTC may write
 /// either date, and the one that the file holds is chosen.
+#[track_caller]
 fn bump_release(copy: &Copy, version: &str) -> String {
     let before = utc_date();
-    let output = copy.bump(version);
+    copy.bump(version).passed();
     let after = utc_date();
-    assert!(
-        output.status.success(),
-        "{version}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let written = copy.read(METAINFO);
     let date = if written.contains(&format!("date=\"{after}\"")) {
         after
@@ -154,25 +153,20 @@ fn changed_lines(old: &str, new: &str) -> Vec<(String, String)> {
 #[test]
 fn bump_sets_the_version_in_all_three_files_and_nothing_else() {
     let copy = Copy::new("sets");
-    let output = copy.bump("0.1.0");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    copy.bump("0.1.0").passed();
     assert_eq!(copy.read("VERSION"), "0.1.0\n");
-    let old_version = original("VERSION").trim_end().to_string();
+    let old_version = read("VERSION").trim_end().to_string();
     let expected = vec![(
         format!("version = \"{old_version}\""),
         "version = \"0.1.0\"".to_string(),
     )];
     if old_version != "0.1.0" {
         assert_eq!(
-            changed_lines(&original("Cargo.toml"), &copy.read("Cargo.toml")),
+            changed_lines(&read("Cargo.toml"), &copy.read("Cargo.toml")),
             expected
         );
         assert_eq!(
-            changed_lines(&original("Cargo.lock"), &copy.read("Cargo.lock")),
+            changed_lines(&read("Cargo.lock"), &copy.read("Cargo.lock")),
             expected
         );
     }
@@ -189,9 +183,9 @@ fn bump_sets_the_version_in_all_three_files_and_nothing_else() {
 #[test]
 fn bump_to_the_same_version_changes_nothing() {
     let copy = Copy::new("again");
-    assert!(copy.bump("0.2.0-dev").status.success());
+    copy.bump("0.2.0-dev").passed();
     let before: Vec<String> = FILES.iter().map(|name| copy.read(name)).collect();
-    assert!(copy.bump("0.2.0-dev").status.success());
+    copy.bump("0.2.0-dev").passed();
     let after: Vec<String> = FILES.iter().map(|name| copy.read(name)).collect();
     assert_eq!(before, after);
 }
@@ -230,14 +224,9 @@ fn second_bump_of_a_release_replaces_the_releases_element_and_adds_none() {
 #[test]
 fn bump_with_a_label_leaves_the_metainfo_file_as_it_is() {
     let copy = Copy::new("label");
-    let output = copy.bump("0.2.0-dev");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    copy.bump("0.2.0-dev").passed();
     assert_eq!(copy.read("VERSION"), "0.2.0-dev\n");
-    assert_eq!(copy.read(METAINFO), original(METAINFO));
+    assert_eq!(copy.read(METAINFO), read(METAINFO));
     bump_release(&copy, "0.2.0");
     let released = copy.read(METAINFO);
     assert!(copy.bump("0.3.0-dev").status.success());
@@ -255,19 +244,19 @@ fn bump_changes_no_file_when_the_metainfo_file_cannot_be_changed() {
         "\n  <releases>\n  </releases>\n</component>\n",
         1,
     );
-    let broken = original(METAINFO).replace("</component>", "");
+    let broken = read(METAINFO).replace("</component>", "");
     for (case, metainfo) in [("no-end", broken), ("doubled", doubled)] {
         let copy = Copy::new(&format!("metainfo-{case}"));
-        fs::write(copy.folder.join(METAINFO), &metainfo).unwrap();
+        write(&copy.folder.join(METAINFO), &metainfo);
         let output = copy.bump("0.3.0");
         assert!(!output.status.success(), "{case} passed");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("metainfo"),
+            output.stderr.contains("metainfo"),
             "{case}: {}",
-            String::from_utf8_lossy(&output.stderr)
+            output.stderr
         );
         for name in ["Cargo.toml", "Cargo.lock", "VERSION"] {
-            assert_eq!(copy.read(name), original(name), "{case} changed {name}");
+            assert_eq!(copy.read(name), read(name), "{case} changed {name}");
         }
         assert_eq!(
             copy.read(METAINFO),
@@ -282,12 +271,12 @@ fn bump_changes_no_file_when_the_metainfo_file_cannot_be_changed() {
 // with no label.
 #[test]
 fn the_tree_holds_the_development_version_until_the_release() {
-    let version = original("VERSION").trim_end().to_string();
+    let version = read("VERSION").trim_end().to_string();
     if version.contains('-') {
         assert_eq!(version, DEVELOPMENT_VERSION);
     }
-    assert_eq!(manifest_version(&original("Cargo.toml")), version);
-    assert_eq!(lock_version(&original("Cargo.lock")), version);
+    assert_eq!(manifest_version(&read("Cargo.toml")), version);
+    assert_eq!(lock_version(&read("Cargo.lock")), version);
 }
 
 // A version that is not three numbers with an optional label, or no
@@ -300,16 +289,12 @@ fn bump_refuses_a_version_of_another_form_and_changes_no_file() {
         let output = copy.bump(version);
         assert!(!output.status.success(), "{version:?} passed");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("is not a version"),
+            output.stderr.contains("is not a version"),
             "{version:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
+            output.stderr
         );
         for name in FILES {
-            assert_eq!(
-                copy.read(name),
-                original(name),
-                "{version:?} changed {name}"
-            );
+            assert_eq!(copy.read(name), read(name), "{version:?} changed {name}");
         }
     }
 }
@@ -323,13 +308,13 @@ fn bump_changes_no_file_when_the_lock_has_no_own_entry() {
         "name = \"cosmic-ext-applet-sundog\"",
         "name = \"another-name\"",
     );
-    fs::write(copy.folder.join("Cargo.lock"), &lock).unwrap();
+    write(&copy.folder.join("Cargo.lock"), &lock);
     let output = copy.bump("0.3.0");
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Cargo.lock"));
-    assert_eq!(copy.read("Cargo.toml"), original("Cargo.toml"));
-    assert_eq!(copy.read("VERSION"), original("VERSION"));
-    assert_eq!(copy.read(METAINFO), original(METAINFO));
+    assert!(output.stderr.contains("Cargo.lock"));
+    assert_eq!(copy.read("Cargo.toml"), read("Cargo.toml"));
+    assert_eq!(copy.read("VERSION"), read("VERSION"));
+    assert_eq!(copy.read(METAINFO), read(METAINFO));
     assert_eq!(copy.read("Cargo.lock"), lock);
 }
 
@@ -337,21 +322,9 @@ fn bump_changes_no_file_when_the_lock_has_no_own_entry() {
 // variable the tool is called with an empty version, which it refuses.
 #[test]
 fn make_version_bump_runs_the_tool_with_the_variable() {
-    let output = Command::new("make")
-        .args([
-            "--dry-run",
-            "--no-print-directory",
-            "version-bump",
-            "VERSION=0.4.0",
-        ])
-        .current_dir(ROOT)
-        .env_remove("MAKEFLAGS")
-        .env_remove("MFLAGS")
-        .env_remove("MAKELEVEL")
-        .output()
-        .expect("cannot run make");
-    assert!(output.status.success(), "make has no target version-bump");
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = run(make(Path::new(ROOT)).args(["--dry-run", "version-bump", "VERSION=0.4.0"]))
+        .passed()
+        .stdout;
     assert!(
         text.lines()
             .any(|line| line.trim() == "python3 tools/version-bump.py \"0.4.0\""),
