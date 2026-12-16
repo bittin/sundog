@@ -8,7 +8,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lib"))
 
-import lint_a  # noqa: E402
+import comment_lint  # noqa: E402
 
 # The longest subject or body line, so that `git log` reads in a terminal of
 # 80 columns with the indent it adds.
@@ -25,7 +25,7 @@ def long_lines(text):
     """
     lines = []
     for line in text.splitlines():
-        if lint_a.SCISSORS.match(line):
+        if comment_lint.SCISSORS.match(line):
             break
         lines.append(line.rstrip())
     kept = [(index, line) for index, line in enumerate(lines) if not line.startswith("#")]
@@ -34,13 +34,13 @@ def long_lines(text):
     start = len(kept)
     while start > 1 and kept[start - 1][1]:
         start -= 1
-    trailers = {index for index, line in kept[start:] if lint_a.TRAILER.match(line)}
+    trailers = {index for index, line in kept[start:] if comment_lint.TRAILER.match(line)}
     return [(index + 1, len(line)) for index, line in kept
             if index not in trailers and len(line) > MAX_LINE]
 
 
 def main(argv):
-    status = lint_a.commit_msg_main(argv, ROOT)
+    status = comment_lint.commit_msg_main(argv, ROOT)
     if len(argv) != 1:
         return status
     with open(argv[0], encoding="utf-8", errors="replace") as handle:

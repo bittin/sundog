@@ -14,10 +14,10 @@ NO_NETWORK := HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
 
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
-.PHONY: check deps hook fmt clippy test licences lint-a catalog-report build sway-check flatpak \
+.PHONY: check deps hook fmt clippy test licences comment-lint catalog-report build sway-check flatpak \
 	version-bump package package-check source-archive check-de lang-fit screenshots
 
-check: deps hook fmt clippy test licences lint-a catalog-report
+check: deps hook fmt clippy test licences comment-lint catalog-report
 
 # The whole check under a German locale, once named by LANG alone and once by
 # LC_ALL, so that a test that compares a text with English but forgets to
@@ -69,8 +69,8 @@ test:
 licences:
 	python3 tools/licences.py
 
-lint-a:
-	tools/lint-a.sh
+comment-lint:
+	tools/comment-lint.sh
 
 # One line on how complete each translated catalog is. It never fails: the
 # applet shows English for whatever a translation lacks, so a contributor's

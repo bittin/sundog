@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
 """Keep private facts out of a public repository.
 
-The generic patterns read comments, docs and commit messages. Private terms are
-read everywhere, code and file names included, because a host name in a string
-leaks as surely as one in a comment. Comments and docs are also kept readable
-without the specs: wording that sends the reader to another document is refused
-there, though not in commit messages.
+The generic patterns read comments, docs and commit messages. They find what is
+private by its form, such as an address, a home path or the ID of a private record.
+
+The private terms, such as host names, cannot be found by their form, so they come
+from a list, one term per line. The list lives outside the product, because the
+list itself is private: it is terms.txt in the records clone, a second clone beside
+the product that holds the private records of the project, or the file that the
+environment variable LINT_TERMS names. CI has no such list, so CI checks only the
+generic patterns. Private terms are searched everywhere, code and file names
+included, because a host name in a string leaks as surely as one in a comment.
+
+Comments and docs are also kept readable without the specs: wording that sends the
+reader to another document is refused there, though not in commit messages.
 
 Tests are held to two more rules, by the patterns of the product's pattern file,
-tools/lint-a-patterns.txt: a test name carries no control ID, the ID that ties a
-test to the rule it proves, and a test string carries no process ID, the ID of a
-record or an approval tag. read_patterns describes the file. A product without
-the file gets neither check.
+tools/comment-lint-patterns.txt. A test name carries no control ID, the ID that ties
+a test to the rule it proves. A test string carries no process ID: the ID of a
+record of the project, such as a decision, a question, a requirement or a finding,
+or a tag that marks a version of the project's specs. These records live outside the
+product, so their IDs mean nothing to its reader. read_patterns describes the file.
+A product without the file gets neither check.
 """
 
 import ast
@@ -26,8 +36,8 @@ import tokenize
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import jig_clones  # noqa: E402
-import jig_ids  # noqa: E402
+import sibling_clones  # noqa: E402
+import record_ids  # noqa: E402
 
 DEFAULT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -38,7 +48,9 @@ IPV4 = re.compile(
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 HOME_PATH = re.compile(r"(?<![A-Za-z0-9_.-])/(?:home|Users|root)(?:/[A-Za-z0-9._-]+)?(?![A-Za-z0-9_-])")
 
-# Technical words that happen to have the shape of a unit ID.
+# Technical words that happen to have the shape of an internal name, the short word
+# that names a piece of work in the private records. UNIT_ID_MENTION in
+# record_ids.py holds that shape.
 COMMON_WORDS = {
     "amd64", "arm64", "base32", "base64", "i18n", "i386", "ipv4", "ipv6", "md5",
     "py3", "sha1", "sha224", "sha256", "sha384", "sha512", "utf16", "utf32",
@@ -97,15 +109,15 @@ def read_terms(path):
 
 
 def terms_place(root):
-    """Return the path of terms.txt in the -dev clone of the product at root.
+    """Return the path of terms.txt in the records clone of the product at root.
 
-    With no -dev clone, the path is the one beside root where that clone would be,
+    With no records clone, the path is the one beside root where that clone would be,
     so that the message about the missing file names a real place to put it.
     """
     product = pathlib.Path(root).resolve()
-    dev = jig_clones.other_clone(product)
+    dev = sibling_clones.other_clone(product)
     if dev is None:
-        dev = product.parent / (product.name + jig_clones.SUFFIX)
+        dev = product.parent / (product.name + sibling_clones.SUFFIX)
     return dev / "terms.txt"
 
 
@@ -114,21 +126,21 @@ def load_terms(root, tree=False):
 
     tree is true when a whole tree is linted, which may be an unpacked source
     archive rather than a clone; a commit message is always checked in a clone.
-    The terms file is terms.txt of the project's -dev clone, which jig_clones finds
-    for the product at root, unless LINT_TERMS names another file.
+    The terms file is terms.txt of the project's records clone, which sibling_clones
+    finds for the product at root, unless LINT_TERMS names another file.
     """
     path = os.environ.get("LINT_TERMS") or str(terms_place(root))
     try:
         terms = read_terms(path)
     except FileNotFoundError:
         if os.environ.get("CI") == "true":
-            print(f"lint-a: CI=true and no terms file at {path}: "
+            print(f"comment-lint: CI=true and no terms file at {path}: "
                   "generic patterns only, private terms not checked")
             return None
         # An unpacked source archive carries no private file, and its text was
         # checked against the terms before the archive was published.
         if tree and not is_clone(root):
-            print(f"lint-a: {root} is not a git clone and has no terms file at {path}: "
+            print(f"comment-lint: {root} is not a git clone and has no terms file at {path}: "
                   "generic patterns only, private terms not checked")
             return None
         raise TermsError(f"terms file {path} is missing") from None
@@ -143,11 +155,11 @@ def load_terms(root, tree=False):
 def generic_problems(text, extra_emails=frozenset(), skip_unit_ids=False):
     """Yield (kind, match) for each generic pattern found in text."""
     if not skip_unit_ids:
-        for match in jig_ids.UNIT_ID_MENTION.finditer(text):
+        for match in record_ids.UNIT_ID_MENTION.finditer(text):
             word = match.group()
             if word not in COMMON_WORDS and not VERSION_TAG.fullmatch(word):
-                yield "unit ID", word
-    for match in jig_ids.RECORD_ID.finditer(text):
+                yield "internal name", word
+    for match in record_ids.RECORD_ID.finditer(text):
         yield "record ID", match.group()
     for match in IPV4.finditer(text):
         yield "IPv4 address", match.group()
@@ -387,8 +399,8 @@ def slash_comments(text, language):
 
     The text is read once, from the start, so that a comment sign inside a
     literal and a quote inside a comment are both taken for text. Lines are
-    counted at "\\n" only, as gen counts them, so that lint A and gen agree on
-    every line number. /* and */ are read as pairs of characters, left to
+    counted at "\\n" only, so that every tool that uses this reader gives a line
+    the same number. /* and */ are read as pairs of characters, left to
     right, each character used once: /**/ is a whole empty comment, and /*/
     opens a comment and does not close it. Raise UnreadableText when a /*
     comment, a string or a raw string is still open at the end of the text.
@@ -560,7 +572,7 @@ def doc_lines(path, text):
     return [(number, line, doc_start(line)) for number, line in enumerate(text.splitlines(), 1)]
 
 
-PATTERN_FILE = pathlib.Path("tools") / "lint-a-patterns.txt"
+PATTERN_FILE = pathlib.Path("tools") / "comment-lint-patterns.txt"
 PROCESS_PART = "[process IDs]"
 CONTROL_PART = "[control IDs]"
 LANGUAGE_PART = re.compile(r"\[language ([^\]\s]+)\]")
@@ -852,7 +864,8 @@ def message_problems(text, term_pattern):
             for match in term_pattern.finditer(line):
                 problems.append(f"line {index + 1}: private term: {match.group()}")
         trailer = trailer_lines.get(index)
-        # A session name is free-form, so only its shape can look like a unit ID.
+        # The value of a trailer, such as a session name, is free-form. It can have
+        # the shape of an internal name by chance, so that check skips it.
         found = generic_problems(
             line,
             extra_emails=CO_AUTHOR_EMAILS if trailer == "co-authored-by" else frozenset(),
@@ -886,7 +899,7 @@ def commit_msg_main(argv, root=DEFAULT_ROOT):
 
 
 def main(argv):
-    """Lint a tree, or list its shell files for shellcheck."""
+    """Check the files of a tree, or list its shell files for shellcheck."""
     if argv[:1] == ["--shell-files"]:
         root = argv[1] if len(argv) > 1 else DEFAULT_ROOT
         for name in listed_files(root):
@@ -896,26 +909,26 @@ def main(argv):
         return 0
 
     if len(argv) > 1:
-        print("usage: lint-a.sh [<root>]", file=sys.stderr)
+        print("usage: comment-lint.sh [<root>]", file=sys.stderr)
         return 2
     root = argv[0] if argv else DEFAULT_ROOT
     try:
         term_pattern = load_terms(root, tree=True)
     except TermsError as error:
-        print(f"lint-a: {error}", file=sys.stderr)
+        print(f"comment-lint: {error}", file=sys.stderr)
         return 1
     try:
         patterns = read_patterns(pathlib.Path(root) / PATTERN_FILE)
     except PatternError as error:
-        print(f"lint-a: {error}", file=sys.stderr)
+        print(f"comment-lint: {error}", file=sys.stderr)
         return 1
     problems, count = lint_tree(root, term_pattern, patterns)
     if count == 0:
-        print(f"lint-a: no files found under {root}", file=sys.stderr)
+        print(f"comment-lint: no files found under {root}", file=sys.stderr)
         return 1
     if problems:
-        return report("lint-a", problems)
-    print(f"lint-a: clean, {count} files")
+        return report("comment-lint", problems)
+    print(f"comment-lint: clean, {count} files")
     return 0
 
 

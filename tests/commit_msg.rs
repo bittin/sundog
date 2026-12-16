@@ -1,6 +1,6 @@
 //! Tests of the commit-msg hook, `hooks/commit-msg`, on made-up messages
-//! under `target/`. Besides the checks of lint A, the hook refuses a subject
-//! or body line longer than 72 characters.
+//! under `target/`. Besides the checks of the comment lint, the hook refuses
+//! a subject or body line longer than 72 characters.
 
 use std::fs;
 use std::path::{Path, PathBuf};

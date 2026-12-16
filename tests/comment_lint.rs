@@ -1,8 +1,10 @@
-//! Tests of the `lint-a` stage of `make check`, `tools/lint-a.sh`, on small
-//! made-up trees under `target/`. The stage reads comments and docs for
-//! internal IDs and other process wording, and every file for the private
-//! terms. The recorded answers and computed results under `tests/data/` are
-//! not prose, so only the private terms are looked for there.
+//! Tests of the `comment-lint` stage of `make check`, `tools/comment-lint.sh`,
+//! on small made-up trees under `target/`. The stage reads comments and docs
+//! for what only the project's private records explain, such as an internal
+//! name: a short word with a digit that names a piece of work there. It reads
+//! every file for the private terms, such as host names, which come from a list
+//! outside the product. The recorded answers and computed results under
+//! `tests/data/` are not prose, so only the private terms are looked for there.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,14 +24,14 @@ impl Tree {
     /// holds `TERM`, outside the tree.
     fn new(test: &str) -> Self {
         let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("lint-a")
+            .join("comment-lint")
             .join(test);
         let _ = fs::remove_dir_all(&base);
         let root = base.join("tree");
         fs::create_dir_all(root.join("tools")).unwrap();
         fs::copy(
-            Path::new(ROOT).join("tools/lint-a-patterns.txt"),
-            root.join("tools/lint-a-patterns.txt"),
+            Path::new(ROOT).join("tools/comment-lint-patterns.txt"),
+            root.join("tools/comment-lint-patterns.txt"),
         )
         .unwrap();
         fs::write(base.join("terms.txt"), format!("{TERM}\n")).unwrap();
@@ -43,12 +45,12 @@ impl Tree {
     }
 
     fn lint(&self) -> Output {
-        Command::new(Path::new(ROOT).join("tools/lint-a.sh"))
+        Command::new(Path::new(ROOT).join("tools/comment-lint.sh"))
             .arg(&self.root)
             .env("LINT_TERMS", self.root.parent().unwrap().join("terms.txt"))
             .env_remove("CI")
             .output()
-            .expect("cannot run lint A")
+            .expect("cannot run the comment lint")
     }
 }
 
@@ -60,7 +62,7 @@ fn report(output: &Output) -> String {
     )
 }
 
-/// A geocoder field name, which has the shape of an internal ID. It is put
+/// A geocoder field name, which has the shape of an internal name. It is put
 /// together at run time so that this file itself holds no such word.
 fn admin_field() -> String {
     format!("admin{}", 1)
@@ -90,9 +92,9 @@ fn recorded_answers_are_read_for_private_terms_only() {
     assert!(text.contains("private term"), "{text}");
 }
 
-// A catalog of another language is not read at all: a private term and an
-// internal-ID shape in the German and the Esperanto catalogs, in the catalog
-// folder and among the test data, pass. The same words in the English
+// A catalog of another language is not read at all: a private term and the
+// shape of an internal name in the German and the Esperanto catalogs, in the
+// catalog folder and among the test data, pass. The same words in the English
 // catalog fail, naming it, so English is still read in full.
 #[test]
 fn only_the_english_catalog_is_read() {
@@ -148,18 +150,18 @@ fn the_same_word_in_a_doc_fails() {
     assert!(!output.status.success(), "{}", report(&output));
 }
 
-// A comment in the code that names a unit of the process fails.
+// A comment in the code that holds an internal name fails, naming the line.
 #[test]
-fn a_comment_with_a_unit_id_fails() {
+fn a_comment_with_an_internal_name_fails() {
     let tree = Tree::new("comment");
     tree.write("src/main.rs", "fn main() {}\n");
     let output = tree.lint();
     assert!(output.status.success(), "{}", report(&output));
 
-    let unit = format!("p{}i{}", 1, 1);
+    let internal = format!("p{}i{}", 1, 1);
     tree.write(
         "src/main.rs",
-        &format!("// Written for {unit}.\nfn main() {{}}\n"),
+        &format!("// Written for {internal}.\nfn main() {{}}\n"),
     );
     let output = tree.lint();
     assert!(!output.status.success());
@@ -167,18 +169,18 @@ fn a_comment_with_a_unit_id_fails() {
     assert!(text.contains("src/main.rs:1"), "{text}");
 }
 
-// A file with a NUL byte, such as a picture, is no text: a unit ID among its
-// bytes passes, while the same bytes without the NUL fail, naming the file.
-// A private term in the path of such a file still fails.
+// A file with a NUL byte, such as a picture, is no text: an internal name
+// among its bytes passes, while the same bytes without the NUL fail, naming
+// the file. A private term in the path of such a file still fails.
 #[test]
 fn a_file_with_a_nul_byte_is_checked_by_its_path_only() {
     let tree = Tree::new("binary");
-    let unit = format!("p{}i{}", 1, 1);
-    tree.write("docs/picture.png", &format!("\u{89}PNG\0 {unit} \n"));
+    let internal = format!("p{}i{}", 1, 1);
+    tree.write("docs/picture.png", &format!("\u{89}PNG\0 {internal} \n"));
     let output = tree.lint();
     assert!(output.status.success(), "{}", report(&output));
 
-    tree.write("docs/picture.png", &format!("PNG {unit} \n"));
+    tree.write("docs/picture.png", &format!("PNG {internal} \n"));
     let output = tree.lint();
     assert!(!output.status.success());
     let text = report(&output);
@@ -193,8 +195,8 @@ fn a_file_with_a_nul_byte_is_checked_by_its_path_only() {
 }
 
 // A README line that names the folder of the translated catalogs passes,
-// although the folder's name has the shape of a unit ID; a unit of the
-// process named on the next line still fails, naming that line.
+// although the folder's name has the shape of an internal name; a real one
+// on the next line still fails, naming that line.
 #[test]
 fn the_catalog_folder_in_a_doc_passes() {
     let tree = Tree::new("catalog-folder");
@@ -203,8 +205,8 @@ fn the_catalog_folder_in_a_doc_passes() {
     let output = tree.lint();
     assert!(output.status.success(), "{}", report(&output));
 
-    let unit = format!("p{}i{}", 1, 1);
-    tree.write("README.md", &format!("{line}Written for {unit}.\n"));
+    let internal = format!("p{}i{}", 1, 1);
+    tree.write("README.md", &format!("{line}Written for {internal}.\n"));
     let output = tree.lint();
     assert!(!output.status.success());
     let text = report(&output);

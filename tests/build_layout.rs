@@ -588,7 +588,7 @@ fn make_check_runs_its_stages_in_order_with_the_proxy_for_tests() {
         ),
         ("test", "cargo test --locked"),
         ("licences", "python3 tools/licences.py"),
-        ("lint-a", "tools/lint-a.sh"),
+        ("comment-lint", "tools/comment-lint.sh"),
     ];
     let mut last = None;
     for (stage, command) in stages {
@@ -734,7 +734,15 @@ fn make_check_goes_past_the_hook_in_a_copy_made_by_git_archive() {
     let output = make_in(
         &tree,
         &[
-            "-o", "clippy", "-o", "test", "-o", "licences", "-o", "lint-a", "check",
+            "-o",
+            "clippy",
+            "-o",
+            "test",
+            "-o",
+            "licences",
+            "-o",
+            "comment-lint",
+            "check",
         ],
     );
     let stdout = String::from_utf8_lossy(&output.stdout);

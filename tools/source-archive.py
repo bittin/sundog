@@ -13,8 +13,8 @@ how the source of the libraries under the Mozilla Public License is offered.
 The files of the tree are the ones git tracks when the tree is a clone, so
 that nothing left lying around in a working tree goes into a release. A tree
 that is no clone, such as an unpacked archive, gives the files that its
-.gitignore does not hide, as lint A lists them. Owner names and IDs are left
-out of the archive, since they say nothing about the source.
+.gitignore does not hide, as the comment lint lists them. Owner names and IDs
+are left out of the archive, since they say nothing about the source.
 
 usage: source-archive.py [--root DIR] [--output-dir DIR]
 
@@ -40,7 +40,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "lib"))
 
-import lint_a  # noqa: E402
+import comment_lint  # noqa: E402
 
 VERSION_FORM = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?")
 DIRECTORY_LINE = re.compile(r'^directory = ".*"$', re.MULTILINE)
@@ -67,7 +67,7 @@ class ArchiveError(Exception):
 def tree_files(root):
     """List the files of the tree, as paths relative to root."""
     if not (root / ".git").exists():
-        return lint_a.walked_files(root)
+        return comment_lint.walked_files(root)
     result = subprocess.run(["git", "-C", str(root), "ls-files", "-z"],
                             capture_output=True, text=True, check=False)
     if result.returncode != 0:
