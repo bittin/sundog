@@ -5,36 +5,35 @@
 //! each one. The last tests check that the notes on the origin of the test
 //! data are words that a reader of the public tree understands.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/cargo_files.rs"]
+mod cargo_files;
+#[path = "common/command.rs"]
+mod command;
+mod common;
+#[path = "common/make.rs"]
+mod make;
+#[path = "common/read.rs"]
+mod read;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/walk.rs"]
+mod walk;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+use cargo_files::{dependency, lock_packages, lock_versions, toml_string};
+use command::{Run, run};
+use common::{ROOT, product_path};
+use make::make;
+use read::read;
+use scratch::{scratch, write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use walk::files_under;
+
 const LIBCOSMIC_COMMIT: &str = "3479b2fdd44c91d573628afd28888beefbb62ddc";
 /// The Rust version of the Flatpak SDK's compiler. The toolchain file, the
 /// package and the Makefile must all name it, since cargo refuses a crate
 /// that needs a newer compiler than the one that builds the bundle.
 const RUST_VERSION: &str = "1.98.1";
-
-fn read(name: &str) -> String {
-    std::fs::read_to_string(Path::new(ROOT).join(name))
-        .unwrap_or_else(|error| panic!("cannot read {name}: {error}"))
-}
-
-/// The value of `key = "..."` in the first line of `text` that sets it.
-fn toml_string(text: &str, key: &str) -> Option<String> {
-    text.lines().find_map(|line| {
-        let (name, value) = line.split_once('=')?;
-        (name.trim() == key).then(|| value.trim().trim_matches('"').to_string())
-    })
-}
-
-/// The `[[package]]` blocks of Cargo.lock whose name is `name`.
-fn lock_packages(lock: &str, name: &str) -> Vec<String> {
-    lock.split("[[package]]")
-        .filter(|block| toml_string(block, "name").as_deref() == Some(name))
-        .map(str::to_string)
-        .collect()
-}
 
 // The package has its name, edition and licence and the Rust version that
 // cargo resolves against, and it builds one binary, under the name that the
@@ -218,17 +217,6 @@ fn toolchain_names_its_version_and_components() {
     assert_eq!(names, ["clippy", "rustfmt"]);
 }
 
-/// The inline table of the dependency `name` in Cargo.toml, such as
-/// `{ version = "1.1", features = ["std"] }`.
-fn dependency(manifest: &str, name: &str) -> String {
-    let section = manifest
-        .split("[dependencies]")
-        .nth(1)
-        .expect("Cargo.toml has no [dependencies]");
-    let section = section.split("\n[").next().unwrap();
-    toml_string(section, name).unwrap_or_else(|| panic!("Cargo.toml does not ask for {name}"))
-}
-
 /// The value of `key = ...` inside an inline table, up to the next comma or
 /// the end of a list. The key must follow a space, so that `features` does
 /// not find the end of `default-features`.
@@ -317,7 +305,7 @@ fn crates_ask_for_their_versions_and_tls_on_ring() {
 #[test]
 fn shipped_tree_holds_ring_and_no_aws_lc() {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-    let output = Command::new(cargo)
+    let tree = run(Command::new(cargo)
         .args([
             "tree",
             "--locked",
@@ -331,16 +319,10 @@ fn shipped_tree_holds_ring_and_no_aws_lc() {
             "--format",
             "{p}",
         ])
-        .current_dir(ROOT)
-        .output()
-        .expect("cannot run cargo tree");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let text = String::from_utf8_lossy(&output.stdout);
-    let names: Vec<&str> = text
+        .current_dir(ROOT))
+    .passed();
+    let names: Vec<&str> = tree
+        .stdout
         .lines()
         .filter_map(|line| line.split_whitespace().next())
         .collect();
@@ -366,14 +348,6 @@ fn notice_rows(notices: &str) -> Vec<Vec<&str>> {
                 .map(str::trim)
                 .collect::<Vec<_>>()
         })
-        .collect()
-}
-
-/// The version of each locked package named `name`.
-fn lock_versions(lock: &str, name: &str) -> Vec<String> {
-    lock_packages(lock, name)
-        .iter()
-        .filter_map(|block| toml_string(block, "version"))
         .collect()
 }
 
@@ -420,9 +394,7 @@ fn committed_notices_follow_the_lock_and_end_with_the_data_credit() {
         assert!(row(absent).is_empty(), "the notices name {absent}");
     }
 
-    let legal_code =
-        std::fs::read_to_string(Path::new(ROOT).join("tools/licence-texts/CC-BY-4.0.txt"))
-            .expect("cannot read the kept legal code");
+    let legal_code = read("tools/licence-texts/CC-BY-4.0.txt");
     assert!(notices.ends_with(&legal_code));
     assert_eq!(notices.matches("\n## Data\n").count(), 1);
     let data = notices.find("\n## Data\n").unwrap();
@@ -561,22 +533,28 @@ fn metainfo_passes_the_appstream_validator() {
     }
 }
 
+/// The commands that make would run for `targets` in the product's folder. A
+/// target that the Makefile lacks fails the test.
+#[track_caller]
+fn dry_run(targets: &[&str]) -> String {
+    run(make(Path::new(ROOT)).arg("--dry-run").args(targets))
+        .passed()
+        .stdout
+}
+
+/// Whether one of the commands that `targets` would run is `command`.
+#[track_caller]
+fn make_runs(targets: &[&str], command: &str) -> bool {
+    dry_run(targets).lines().any(|line| line.trim() == command)
+}
+
 // A dry run of `make check` lists the commands of its stages in the order
 // they run. Each stage is found by its command, and they must come in
 // order, with the proxy variables on the test command so that a live
 // request in a test fails.
 #[test]
 fn make_check_runs_its_stages_in_order_with_the_proxy_for_tests() {
-    let output = Command::new("make")
-        .args(["--dry-run", "--no-print-directory", "check"])
-        .current_dir(ROOT)
-        .env_remove("MAKEFLAGS")
-        .env_remove("MFLAGS")
-        .env_remove("MAKELEVEL")
-        .output()
-        .expect("cannot run make");
-    assert!(output.status.success(), "make --dry-run check failed");
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = dry_run(&["check"]);
     let lines: Vec<&str> = text.lines().collect();
     let stages = [
         ("deps", "pkg-config --exists xkbcommon"),
@@ -643,25 +621,16 @@ fn release_files_are_in_the_tree() {
 const NO_CLONE: &str = "make: not a git clone, so no commit hooks to install";
 
 /// Runs make with `args` in `tree`, a folder under the build's temporary
-/// folder, as a make started by hand there would run. The temporary folder
-/// is inside the product's own clone, so git is kept from looking above it:
-/// otherwise a git command in `tree` would find the product's repository,
-/// and a hook stage that ran git with no test for a clone would pass here
-/// and change the product's own config.
-fn make_in(tree: &Path, args: &[&str]) -> std::process::Output {
-    Command::new("make")
-        .arg("--no-print-directory")
+/// folder. The temporary folder is inside the product's own clone, so git is
+/// kept from looking above it: otherwise a git command in `tree` would find
+/// the product's repository, and a hook stage that ran git with no test for a
+/// clone would pass here and change the product's own config.
+#[track_caller]
+fn make_in(tree: &Path, args: &[&str]) -> Run {
+    run(make(tree)
         .args(args)
-        .current_dir(tree)
-        .env_remove("MAKEFLAGS")
-        .env_remove("MFLAGS")
-        .env_remove("MAKELEVEL")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env("GIT_CEILING_DIRECTORIES", tree.parent().unwrap())
-        .output()
-        .expect("cannot run make")
+        .env("GIT_CEILING_DIRECTORIES", tree.parent().unwrap()))
+    .passed()
 }
 
 // In a tree that is no git clone, as an unpacked source archive is, the
@@ -669,20 +638,10 @@ fn make_in(tree: &Path, args: &[&str]) -> std::process::Output {
 // check goes on to the build and the tests there.
 #[test]
 fn hook_stage_passes_in_a_tree_that_is_no_clone() {
-    let tree = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-clone");
-    let _ = std::fs::remove_dir_all(&tree);
-    std::fs::create_dir_all(&tree).unwrap();
-    std::fs::copy(Path::new(ROOT).join("Makefile"), tree.join("Makefile")).unwrap();
-    let output = make_in(&tree, &["hook"]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        format!("{NO_CLONE}\n")
-    );
+    let tree = scratch("no-clone");
+    std::fs::copy(product_path("Makefile"), tree.join("Makefile")).unwrap();
+    let hook = make_in(&tree, &["hook"]);
+    assert_eq!(hook.stdout, format!("{NO_CLONE}\n"));
 }
 
 // A copy of the product made by `git archive` has every tracked file and no
@@ -695,43 +654,28 @@ fn hook_stage_passes_in_a_tree_that_is_no_clone() {
 // the same case, and the test says so and passes.
 #[test]
 fn make_check_goes_past_the_hook_in_a_copy_made_by_git_archive() {
-    let root = Path::new(ROOT);
     let has_git = Command::new("git").arg("--version").output().is_ok();
-    if !root.join(".git").exists() || !has_git {
+    if !product_path(".git").exists() || !has_git {
         eprintln!("this tree is no git clone, so there is nothing to archive");
         return;
     }
-    let tree = Path::new(env!("CARGO_TARGET_TMPDIR")).join("archive-copy");
-    let _ = std::fs::remove_dir_all(&tree);
-    std::fs::create_dir_all(&tree).unwrap();
-    let archive = Command::new("git")
-        .args(["-C", ROOT, "archive", "--format=tar", "HEAD"])
-        .output()
-        .expect("cannot run git archive");
-    assert!(
-        archive.status.success(),
-        "{}",
-        String::from_utf8_lossy(&archive.stderr)
-    );
-    let mut tar = Command::new("tar")
-        .args(["-x", "-f", "-", "-C"])
-        .arg(&tree)
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .expect("cannot run tar");
-    use std::io::Write;
-    tar.stdin
-        .take()
-        .unwrap()
-        .write_all(&archive.stdout)
-        .unwrap();
-    assert!(
-        tar.wait().unwrap().success(),
-        "tar cannot unpack the archive"
-    );
+    let folder = scratch("archive-copy");
+    let archive = folder.join("archive.tar");
+    run(Command::new("git")
+        .args(["-C", ROOT, "archive", "--format=tar", "HEAD", "--output"])
+        .arg(&archive))
+    .passed();
+    let tree = folder.join("tree");
+    std::fs::create_dir(&tree).unwrap();
+    run(Command::new("tar")
+        .arg("-xf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(&tree))
+    .passed();
     assert!(tree.join("Makefile").exists() && !tree.join(".git").exists());
 
-    let output = make_in(
+    let stdout = make_in(
         &tree,
         &[
             "-o",
@@ -744,10 +688,8 @@ fn make_check_goes_past_the_hook_in_a_copy_made_by_git_archive() {
             "comment-lint",
             "check",
         ],
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stdout}\n{stderr}");
+    )
+    .stdout;
     let lines: Vec<&str> = stdout.lines().collect();
     let hook = lines.iter().position(|line| *line == NO_CLONE);
     let fmt = lines.iter().position(|line| *line == "cargo fmt --check");
@@ -769,18 +711,6 @@ fn make_check_goes_past_the_hook_in_a_copy_made_by_git_archive() {
 // before the release step that is meant to.
 #[test]
 fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
-    let dry_run = |target: &str| {
-        let output = Command::new("make")
-            .args(["--dry-run", "--no-print-directory", target])
-            .current_dir(ROOT)
-            .env_remove("MAKEFLAGS")
-            .env_remove("MFLAGS")
-            .env_remove("MAKELEVEL")
-            .output()
-            .expect("cannot run make");
-        assert!(output.status.success(), "make has no target {target}");
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
     for (target, command) in [
         ("sway-check", "tools/sway-check.sh"),
         ("flatpak", "tools/flatpak.sh package"),
@@ -790,14 +720,12 @@ fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
         ("source-archive", "python3 tools/source-archive.py"),
     ] {
         assert!(
-            dry_run(target).lines().any(|line| line.trim() == command),
+            make_runs(&[target], command),
             "make {target} does not run {command}"
         );
     }
     assert!(
-        !dry_run("package")
-            .lines()
-            .any(|line| line.trim() == "tools/flatpak.sh check"),
+        !make_runs(&["package"], "tools/flatpak.sh check"),
         "make package also runs the check of the bundle"
     );
 }
@@ -808,28 +736,15 @@ fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
 // needs that program would fail on every machine without it.
 #[test]
 fn make_screenshots_runs_its_tool_and_is_no_stage_of_check() {
-    let dry_run = |target: &str| {
-        let output = Command::new("make")
-            .args(["--dry-run", "--no-print-directory", target])
-            .current_dir(ROOT)
-            .env_remove("MAKEFLAGS")
-            .env_remove("MFLAGS")
-            .env_remove("MAKELEVEL")
-            .output()
-            .expect("cannot run make");
-        assert!(output.status.success(), "make has no target {target}");
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
-    let runs_tool = |target: &str| {
-        dry_run(target)
-            .lines()
-            .any(|line| line.trim() == "tools/screenshots.sh")
-    };
+    let tool = "tools/screenshots.sh";
     assert!(
-        runs_tool("screenshots"),
-        "make screenshots does not run tools/screenshots.sh"
+        make_runs(&["screenshots"], tool),
+        "make screenshots does not run {tool}"
     );
-    assert!(!runs_tool("check"), "make check also makes the screenshots");
+    assert!(
+        !make_runs(&["check"], tool),
+        "make check also makes the screenshots"
+    );
 }
 
 // The README shows three committed pictures: the popup, the settings page,
@@ -840,7 +755,7 @@ fn make_screenshots_runs_its_tool_and_is_no_stage_of_check() {
 fn readme_pictures_are_png_files() {
     const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
     for name in ["popup.png", "settings.png", "alerts.png"] {
-        let path = Path::new(ROOT).join("docs/screenshots").join(name);
+        let path = product_path("docs/screenshots").join(name);
         let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{name} is missing"));
         assert!(
             bytes.starts_with(&PNG_SIGNATURE),
@@ -857,19 +772,7 @@ fn readme_pictures_are_png_files() {
 // catalogs, so `make check` never runs the target.
 #[test]
 fn make_lang_fit_runs_the_check_of_the_translations_outside_make_check() {
-    let dry_run = |target: &str| {
-        let output = Command::new("make")
-            .args(["--dry-run", "--no-print-directory", target])
-            .current_dir(ROOT)
-            .env_remove("MAKEFLAGS")
-            .env_remove("MFLAGS")
-            .env_remove("MAKELEVEL")
-            .output()
-            .expect("cannot run make");
-        assert!(output.status.success(), "make has no target {target}");
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
-    let lang_fit = dry_run("lang-fit");
+    let lang_fit = dry_run(&["lang-fit"]);
     let words: Vec<&str> = lang_fit
         .split_whitespace()
         .filter(|word| *word != "\\")
@@ -901,9 +804,8 @@ fn make_lang_fit_runs_the_check_of_the_translations_outside_make_check() {
             .any(|line| line.trim().starts_with("#[ignore")),
         "the test {name} is not skipped by a plain test run"
     );
-    let check = dry_run("check");
     assert!(
-        !check.contains(name),
+        !dry_run(&["check"]).contains(name),
         "make check runs the check of the translations"
     );
 }
@@ -999,7 +901,6 @@ fn without_test_items(text: &str) -> String {
 // the font type and no path of a font file.
 #[test]
 fn fonts_of_the_tests_stay_out_of_the_bundle_and_the_code() {
-    let root = Path::new(ROOT);
     let helper = read("src/applet/font_tests.rs");
     let families = quoted_values(&helper, "name");
     let packages = quoted_values(&helper, "package");
@@ -1051,8 +952,7 @@ fn fonts_of_the_tests_stay_out_of_the_bundle_and_the_code() {
         }
     }
 
-    let mut files = Vec::new();
-    rust_files(&root.join("src"), &mut files);
+    let files = rust_files("src");
     assert!(
         files
             .iter()
@@ -1077,16 +977,12 @@ fn fonts_of_the_tests_stay_out_of_the_bundle_and_the_code() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// Adds every Rust file under `folder` to `files`.
-fn rust_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            rust_files(&path, files);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
-            files.push(path);
-        }
-    }
+/// Every Rust file under the folder `name` of the product.
+#[track_caller]
+fn rust_files(name: &str) -> Vec<PathBuf> {
+    let mut files = files_under(&product_path(name));
+    files.retain(|file| file.extension().is_some_and(|end| end == "rs"));
+    files
 }
 
 // The tests run as a user, as root in the CI container and as root of a
@@ -1107,9 +1003,7 @@ fn no_test_skips_itself_by_the_account_that_runs_it() {
         ["\"skip", "ped"].concat(),
         ["\\nskip", "ped"].concat(),
     ];
-    let mut files = Vec::new();
-    rust_files(&Path::new(ROOT).join("src"), &mut files);
-    rust_files(&Path::new(ROOT).join("tests"), &mut files);
+    let files = [rust_files("src"), rust_files("tests")].concat();
     assert!(files.iter().any(|file| file.ends_with("src/testing.rs")));
     let mut found = Vec::new();
     for file in &files {
@@ -1132,22 +1026,6 @@ fn build_commands(module: &serde_json::Value, commands: &mut Vec<String>) {
     }
     for nested in module["modules"].as_array().into_iter().flatten() {
         build_commands(nested, commands);
-    }
-}
-
-/// Adds every file under `folder` to `files`, except the compiled copies
-/// that Python leaves in `__pycache__`, which are no part of the tree.
-fn tree_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.ends_with("__pycache__") {
-            continue;
-        }
-        if path.is_dir() {
-            tree_files(&path, files);
-        } else {
-            files.push(path);
-        }
     }
 }
 
@@ -1177,12 +1055,14 @@ fn only_the_bundle_builds_the_release_profile() {
         .collect();
     assert_eq!(cargo, ["cargo build --release --locked"]);
 
-    let root = Path::new(ROOT);
-    let workflow = root.join(".github/workflows/ci.yml");
-    let mut files = vec![root.join("Makefile"), workflow.clone()];
-    tree_files(&root.join("tools"), &mut files);
+    let workflow = product_path(".github/workflows/ci.yml");
+    let mut files = files_under(&product_path("tools"));
+    // Python leaves compiled copies of its modules in this folder. They are
+    // no part of the tree.
+    files.retain(|file| !file.parent().unwrap().ends_with("__pycache__"));
+    files.extend([product_path("Makefile"), workflow.clone()]);
     for tool in ["tools/flatpak.sh", "tools/source-archive.py"] {
-        assert!(files.contains(&root.join(tool)), "{tool} was not read");
+        assert!(files.contains(&product_path(tool)), "{tool} was not read");
     }
     let mut found = Vec::new();
     for file in &files {
@@ -1197,30 +1077,16 @@ fn only_the_bundle_builds_the_release_profile() {
     }
     assert!(found.is_empty(), "{found:#?}");
 
-    let dry_run = |targets: &[&str]| -> Vec<String> {
-        let output = Command::new("make")
-            .args(["--dry-run", "--no-print-directory"])
-            .args(targets)
-            .current_dir(ROOT)
-            .env_remove("MAKEFLAGS")
-            .env_remove("MFLAGS")
-            .env_remove("MAKELEVEL")
-            .output()
-            .expect("cannot run make");
-        assert!(output.status.success(), "make --dry-run {targets:?} fails");
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .map(str::to_owned)
-            .collect()
-    };
-    let flatpak = dry_run(&["flatpak"]);
     for command in ["tools/flatpak.sh package", "tools/flatpak.sh check"] {
         assert!(
-            flatpak.iter().any(|line| line.trim() == command),
+            make_runs(&["flatpak"], command),
             "make flatpak does not run {command}"
         );
     }
-    assert_eq!(flatpak, dry_run(&["package", "package-check"]));
+    assert_eq!(
+        dry_run(&["flatpak"]),
+        dry_run(&["package", "package-check"])
+    );
 }
 
 /// Writes the shell script `name` with `body` into `folder` and makes it
@@ -1228,7 +1094,7 @@ fn only_the_bundle_builds_the_release_profile() {
 fn stand_in(folder: &Path, name: &str, body: &str) {
     use std::os::unix::fs::PermissionsExt;
     let path = folder.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    write(&path, &format!("#!/bin/sh\n{body}\n"));
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
@@ -1237,8 +1103,8 @@ fn stand_in(folder: &Path, name: &str, body: &str) {
 struct PackageRun {
     /// Holds the folders `tree`, `home` and `records`, and is the working
     /// folder of the run.
-    scratch: std::path::PathBuf,
-    output: std::process::Output,
+    scratch: PathBuf,
+    script: Run,
 }
 
 impl PackageRun {
@@ -1251,10 +1117,7 @@ impl PackageRun {
     /// scratch folder to name paths in. `name` keeps the scratch folders of
     /// tests that run at the same time apart.
     fn new(name: &str, set: impl FnOnce(&mut Command, &Path)) -> Self {
-        let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-        if scratch.exists() {
-            std::fs::remove_dir_all(&scratch).unwrap();
-        }
+        let scratch = scratch(name);
         for folder in ["tree/tools", "home", "stand-ins", "records"] {
             std::fs::create_dir_all(scratch.join(folder)).unwrap();
         }
@@ -1263,7 +1126,7 @@ impl PackageRun {
         let scratch = std::fs::canonicalize(&scratch).unwrap();
         for file in ["tools/flatpak.sh", "tools/cache-dir.sh", "VERSION"] {
             let copy = scratch.join("tree").join(file);
-            std::fs::copy(Path::new(ROOT).join(file), copy).unwrap();
+            std::fs::copy(product_path(file), copy).unwrap();
         }
         // Each stand-in writes down the Flatpak folder it sees and its
         // arguments, one to a line. The builder's then fails, so that the
@@ -1289,12 +1152,8 @@ impl PackageRun {
             .env_remove("XDG_CACHE_HOME")
             .env_remove("FLATPAK_USER_DIR");
         set(&mut command, &scratch);
-        let output = command.output().expect("cannot run bash");
-        Self { scratch, output }
-    }
-
-    fn stderr(&self) -> String {
-        String::from_utf8_lossy(&self.output.stderr).into_owned()
+        let script = run(&mut command);
+        Self { scratch, script }
     }
 
     /// The lines that the stand-in for `program` wrote: the Flatpak folder,
@@ -1303,7 +1162,10 @@ impl PackageRun {
         let record = self.scratch.join("records").join(program);
         std::fs::read_to_string(record)
             .unwrap_or_else(|error| {
-                panic!("{program} was not started ({error}): {}", self.stderr())
+                panic!(
+                    "{program} was not started ({error}): {}",
+                    self.script.stderr
+                )
             })
             .lines()
             .map(str::to_owned)
@@ -1406,8 +1268,8 @@ fn relative_cache_folder_is_refused_before_anything_runs() {
     let run = PackageRun::new("cache-relative", |command, _| {
         command.env("SUNDOG_CACHE_DIR", "relative/cache");
     });
-    let stderr = run.stderr();
-    assert_eq!(run.output.status.code(), Some(1), "{stderr}");
+    let stderr = &run.script.stderr;
+    assert_eq!(run.script.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("SUNDOG_CACHE_DIR"), "{stderr}");
     let started = entries(&run.scratch.join("records"));
     assert!(started.is_empty(), "{started:?} ran");
@@ -1478,8 +1340,7 @@ fn internal_number(text: &str) -> Option<&str> {
 // words alone.
 #[test]
 fn source_lines_of_the_test_data_name_no_internal_numbers() {
-    let mut files = Vec::new();
-    tree_files(&Path::new(ROOT).join("tests/data"), &mut files);
+    let mut files = files_under(&product_path("tests/data"));
     files.retain(|file| file.extension().is_some_and(|end| end == "meta"));
     assert!(!files.is_empty(), "no .meta file under tests/data");
     let mut found = Vec::new();
