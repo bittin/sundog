@@ -38,6 +38,11 @@ pub(super) fn page_room() -> Size {
     )
 }
 
+/// The renderer of the tests that need no font of their own.
+pub(super) fn renderer() -> cosmic::Renderer {
+    cosmic::Renderer::new(Font::default(), Pixels(14.0))
+}
+
 /// A page of the popup, or a part of one, laid out as the popup's window
 /// lays it out, with the renderer that measures and draws it.
 pub(super) struct TestPage<'a> {
@@ -54,8 +59,7 @@ impl<'a> TestPage<'a> {
     /// `element` laid out in `room`, its widgets in the state that `cache`
     /// kept of the page before, such as the focus and the scroll offsets.
     pub(super) fn on_cache(element: Element<'a, Message>, room: Size, cache: Cache) -> Self {
-        let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-        Self::with_renderer(element, room, cache, renderer)
+        Self::with_renderer(element, room, cache, renderer())
     }
 
     /// `element` as [`TestPage::on_cache`] lays it out, but measured and
