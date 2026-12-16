@@ -385,7 +385,7 @@ mod tests {
     use super::*;
     use crate::config::Settings;
     use crate::disk_cache::DiskCache;
-    use crate::refresh::tests::at;
+    use crate::refresh::tests::{at, denver_settings as here};
     use crate::refresh::{Job, Refresh};
     use crate::testing::{names_in, scratch};
     use crate::view;
@@ -397,14 +397,6 @@ mod tests {
     const START: i64 = 1_800_000_000;
     const HERE: &str = "39.74,-104.99";
     const THERE: &str = "40.00,-104.99";
-
-    fn here() -> Settings {
-        Settings {
-            latitude: Some(39.7392),
-            longitude: Some(-104.9903),
-            ..Settings::default()
-        }
-    }
 
     fn there() -> Settings {
         Settings {

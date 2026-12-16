@@ -8,21 +8,13 @@ use super::tests::{button, close_surface, set_wall, test_wall};
 use super::*;
 
 use crate::disk_cache::DiskCache;
+use crate::refresh::tests::denver_settings;
 use crate::test_provider::{Almanac, Canned, HOURLY_URL, OUTLOOK_URL, WARNINGS_URL};
 use std::path::Path;
 use std::sync::Arc;
 
 /// The place of the saved answers, as the test provider names it.
 const PLACE: &str = "39.74,-104.99";
-
-/// The settings of that place.
-fn place() -> Settings {
-    Settings {
-        latitude: Some(39.7392),
-        longitude: Some(-104.9903),
-        ..Settings::default()
-    }
-}
 
 /// The wall clock of every step, well inside the saved alert.
 fn now() -> Time {
@@ -41,7 +33,7 @@ fn save_answers(folder: &Path) {
     let mut refresh = Refresh::new(provider, Some(DiskCache::new(folder.to_owned(), "almanac")));
     refresh.start_viewed(Viewed::default());
     let clocks = Clocks::read();
-    let mut job = refresh.settings_changed(place(), clocks);
+    let mut job = refresh.settings_changed(denver_settings(), clocks);
     while let Some(next) = job {
         job = refresh.finished(next.run_at(now()), clocks);
     }
@@ -61,7 +53,7 @@ fn starting(folder: &Path) -> (Sundog, Message) {
     applet.popup = Popup::Starting(Some(Page::Forecast));
     let load = applet
         .refresh
-        .settings_changed(place(), Clocks::read())
+        .settings_changed(denver_settings(), Clocks::read())
         .expect("a place reads the disk first");
     let read = Message::Done(Box::new(load.run_at(now())));
     (applet, read)
