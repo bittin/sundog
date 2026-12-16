@@ -613,13 +613,16 @@ impl WakeUp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::refresh::tests::at;
 
-    /// A reading with no suspend so far: both clocks at `seconds`.
-    fn at(seconds: u64) -> Clocks {
-        Clocks {
-            boot: Duration::from_secs(seconds),
-            monotonic: Duration::from_secs(seconds),
-        }
+    fn secs(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
+    /// The end of a round that failed, with the wait in seconds that the
+    /// error asks for, if any.
+    fn failure(wait: Option<i64>) -> Event {
+        Event::Ended(Outcome::Failure { wait_seconds: wait })
     }
 
     /// The events of the schedule as the calls of the refresh, so that each
@@ -627,7 +630,11 @@ mod tests {
     trait Calls {
         /// A poll: gives whether it started a round.
         fn begin(&mut self, now: Clocks) -> bool;
-        fn finished(&mut self, now: Clocks, outcome: Outcome);
+        /// The round that runs ends with success.
+        fn succeeded(&mut self, now: Clocks);
+        /// The round that runs fails. `wait` is the wait in seconds that its
+        /// error asks for, if any.
+        fn failed(&mut self, now: Clocks, wait: Option<i64>);
         fn start(&mut self, now: Clocks);
         fn place_changed(&mut self, now: Clocks);
         fn interval_changed(&mut self, minutes: u32);
@@ -641,8 +648,11 @@ mod tests {
         fn begin(&mut self, now: Clocks) -> bool {
             self.step(now, Event::Poll) == Some(Effect::Start)
         }
-        fn finished(&mut self, now: Clocks, outcome: Outcome) {
-            self.step(now, Event::Ended(outcome));
+        fn succeeded(&mut self, now: Clocks) {
+            self.step(now, Event::Ended(Outcome::Success));
+        }
+        fn failed(&mut self, now: Clocks, wait: Option<i64>) {
+            self.step(now, failure(wait));
         }
         fn start(&mut self, now: Clocks) {
             self.step(now, Event::Asked);
@@ -676,13 +686,13 @@ mod tests {
 
     /// The boot times, in seconds, at which `schedule` starts a round when
     /// asked every second from `from` to `to`, each round failing at once
-    /// with `outcome`.
-    fn starts(schedule: &mut Schedule, from: u64, to: u64, outcome: Outcome) -> Vec<u64> {
+    /// with an error that asks for no wait.
+    fn starts_of_failures(schedule: &mut Schedule, from: u64, to: u64) -> Vec<u64> {
         let mut started = Vec::new();
         for second in from..=to {
             if schedule.begin(at(second)) {
                 started.push(second);
-                schedule.finished(at(second), outcome);
+                schedule.failed(at(second), None);
             }
         }
         started
@@ -717,26 +727,26 @@ mod tests {
         schedule.resumed(at(102));
         schedule.start(at(103));
         assert!(!schedule.begin(at(104)));
-        schedule.finished(at(105), Outcome::Success);
+        schedule.succeeded(at(105));
         assert!(schedule.begin(at(105)));
         assert!(!schedule.begin(at(106)));
-        schedule.finished(at(110), Outcome::Success);
+        schedule.succeeded(at(110));
 
         assert_eq!(schedule.due(), Some(Duration::from_secs(105 + 900)));
         assert!(!schedule.begin(at(1004)));
         assert!(schedule.begin(at(1005)));
-        schedule.finished(at(2000), Outcome::Success);
+        schedule.succeeded(at(2000));
         assert!(schedule.begin(at(2000)));
-        schedule.finished(at(2001), Outcome::Success);
+        schedule.succeeded(at(2001));
 
         schedule.place_changed(at(2100));
         assert!(schedule.begin(at(2100)));
-        schedule.finished(at(2101), Outcome::Success);
+        schedule.succeeded(at(2101));
 
         let mut short = Schedule::new(1);
         short.start(at(0));
         assert!(short.begin(at(0)));
-        short.finished(at(0), Outcome::Success);
+        short.succeeded(at(0));
         assert!(!short.begin(at(60)));
         assert!(!short.begin(at(299)));
         assert!(short.begin(at(300)));
@@ -749,11 +759,11 @@ mod tests {
         let mut schedule = Schedule::new(15);
         schedule.start(at(0));
         assert!(schedule.begin(at(0)));
-        schedule.finished(at(1), Outcome::Success);
+        schedule.succeeded(at(1));
         schedule.interval_changed(60);
         assert!(!schedule.begin(at(899)));
         assert!(schedule.begin(at(900)));
-        schedule.finished(at(901), Outcome::Success);
+        schedule.succeeded(at(901));
         assert_eq!(schedule.due(), Some(Duration::from_secs(900 + 3600)));
     }
 
@@ -777,12 +787,11 @@ mod tests {
     fn failed_rounds_are_retried_at_the_waits_of_the_backoff() {
         let mut schedule = Schedule::new(15);
         schedule.start(at(0));
-        let failed = Outcome::Failure { wait_seconds: None };
-        let started = starts(&mut schedule, 0, 3000, failed);
+        let started = starts_of_failures(&mut schedule, 0, 3000);
         assert_eq!(started, [0, 10, 30, 70, 150, 310, 630, 1270, 2170]);
         assert_eq!(schedule.failures(), 9);
         assert!(schedule.begin(at(3070)));
-        schedule.finished(at(3071), Outcome::Success);
+        schedule.succeeded(at(3071));
         assert_eq!(schedule.failures(), 0);
         assert_eq!(schedule.due(), Some(Duration::from_secs(3070 + 900)));
     }
@@ -795,20 +804,10 @@ mod tests {
         let mut schedule = Schedule::new(15);
         schedule.start(at(0));
         assert!(schedule.begin(at(0)));
-        schedule.finished(
-            at(0),
-            Outcome::Failure {
-                wait_seconds: Some(120),
-            },
-        );
+        schedule.failed(at(0), Some(120));
         assert!(!schedule.begin(at(119)));
         assert!(schedule.begin(at(120)));
-        schedule.finished(
-            at(120),
-            Outcome::Failure {
-                wait_seconds: Some(5 * 86400),
-            },
-        );
+        schedule.failed(at(120), Some(5 * 86400));
         assert!(!schedule.begin(at(120 + 86399)));
         assert!(schedule.begin(at(120 + 86400)));
     }
@@ -821,12 +820,7 @@ mod tests {
         let mut schedule = Schedule::new(15);
         schedule.start(at(0));
         assert!(schedule.begin(at(0)));
-        schedule.finished(
-            at(0),
-            Outcome::Failure {
-                wait_seconds: Some(86400),
-            },
-        );
+        schedule.failed(at(0), Some(86400));
         schedule.interval_changed(5);
         assert_eq!(schedule.failures(), 0);
         assert!(!schedule.begin(at(301)));
@@ -834,12 +828,7 @@ mod tests {
         assert!(!schedule.begin(at(400)));
         assert!(!schedule.begin(at(86399)));
         assert!(schedule.begin(at(86400)));
-        schedule.finished(
-            at(86400),
-            Outcome::Failure {
-                wait_seconds: Some(86400),
-            },
-        );
+        schedule.failed(at(86400), Some(86400));
 
         schedule.place_changed(at(90000));
         assert!(schedule.begin(at(90000)));
@@ -863,8 +852,7 @@ mod tests {
     fn a_jump_of_the_boot_clock_starts_a_round_and_resets_the_count() {
         let mut schedule = Schedule::new(15);
         schedule.start(at(0));
-        let failed = Outcome::Failure { wait_seconds: None };
-        starts(&mut schedule, 0, 100, failed);
+        starts_of_failures(&mut schedule, 0, 100);
         assert_eq!(schedule.failures(), 4);
         assert_eq!(schedule.due(), Some(Duration::from_secs(70 + 80)));
 
@@ -886,24 +874,14 @@ mod tests {
         let mut schedule = Schedule::new(15);
         schedule.start(at(1000));
         assert!(schedule.begin(at(1000)));
-        schedule.finished(
-            at(1000),
-            Outcome::Failure {
-                wait_seconds: Some(120),
-            },
-        );
+        schedule.failed(at(1000), Some(120));
 
         let (now, suspended) = tick_pair(&mut schedule, 1060, 50);
         assert!(suspended);
         assert_eq!(now.boot, Duration::from_secs(1110));
         assert!(!schedule.begin(now));
         assert!(schedule.begin(at(1120)));
-        schedule.finished(
-            at(1120),
-            Outcome::Failure {
-                wait_seconds: Some(120),
-            },
-        );
+        schedule.failed(at(1120), Some(120));
 
         schedule.tick(at(1150));
         let woke = Clocks {
@@ -948,16 +926,13 @@ mod tests {
             schedule.step(at(5), Event::PlaceChanged),
             Some(Effect::Abandon)
         );
-        let late = Outcome::Failure {
-            wait_seconds: Some(600),
-        };
-        schedule.finished(at(6), late);
+        schedule.failed(at(6), Some(600));
         assert_eq!(schedule.failures(), 0);
         assert_eq!(schedule.wait_until(), None);
         assert!(schedule.begin(at(6)));
 
         assert_eq!(schedule.step(at(7), Event::NoPlace), Some(Effect::Abandon));
-        schedule.finished(at(7), Outcome::Success);
+        schedule.succeeded(at(7));
         assert_eq!(schedule.state(), State::Idle);
         assert!(!schedule.begin(at(10_000)));
     }
@@ -979,13 +954,9 @@ mod tests {
 
         schedule.place_changed(at(106));
         assert!(schedule.begin(at(106)));
-        schedule.finished(at(108), Outcome::Success);
+        schedule.succeeded(at(108));
         assert_eq!(schedule.due(), Some(Duration::from_secs(106 + 15 * 60)));
         assert!(!schedule.begin(at(109)));
-    }
-
-    fn secs(seconds: u64) -> Duration {
-        Duration::from_secs(seconds)
     }
 
     /// A schedule of 15 minutes in `state`, after `failures` failed rounds,
@@ -1024,10 +995,6 @@ mod tests {
 
     fn due(at: u64) -> State {
         State::Due(secs(at))
-    }
-
-    fn failure(wait: Option<i64>) -> Event {
-        Event::Ended(Outcome::Failure { wait_seconds: wait })
     }
 
     /// A tick at 1000 s after one at 900 s, between which the boot clock
@@ -1504,7 +1471,7 @@ mod tests {
         };
         let (pause, _) = Pause::NoPause.step(&schedule, secs(1001), ended);
         assert_eq!(pause, paused(1900));
-        let lost = Event::Ended(Outcome::Failure { wait_seconds: None });
+        let lost = failure(None);
         schedule.step(at(1002), lost);
         assert!(!schedule.waits(secs(1003)));
         let poll = facts(true, false, false);
