@@ -1777,6 +1777,18 @@ pub mod tests {
         pub model: Forecast,
     }
 
+    impl Counting {
+        /// A provider with no round yet, whose rounds answer with `results`
+        /// and give `model`.
+        pub fn new(results: Vec<Result<(), ProviderError>>, model: Forecast) -> Arc<Counting> {
+            Arc::new(Counting {
+                rounds: std::sync::Mutex::new(0),
+                results,
+                model,
+            })
+        }
+    }
+
     impl Provider for Counting {
         fn identity(&self) -> &'static str {
             "counting"
@@ -1835,11 +1847,7 @@ pub mod tests {
     }
 
     fn counting(results: Vec<Result<(), ProviderError>>) -> Arc<Counting> {
-        Arc::new(Counting {
-            rounds: std::sync::Mutex::new(0),
-            results,
-            model: crate::provider::sample_model(),
-        })
+        Counting::new(results, crate::provider::sample_model())
     }
 
     // With no place in the settings, no job ever starts: no cache file is

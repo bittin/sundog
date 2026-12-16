@@ -31,6 +31,8 @@ mod settings;
 mod sky;
 mod system;
 #[cfg(test)]
+mod test_places;
+#[cfg(test)]
 mod test_provider;
 #[cfg(test)]
 mod testing;
