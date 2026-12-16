@@ -9,6 +9,7 @@ use super::font_tests::{FAMILIES, in_family};
 use super::test_applet::new_applet;
 use crate::i18n::{Catalogs, Environment, Language, Width};
 use crate::provider::ProviderError;
+use crate::test_inputs::page_inputs;
 use crate::test_provider::{Almanac, Silent};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -139,22 +140,11 @@ fn denver_view(expansions: popup::Expansions, error: Option<&ProviderError>) -> 
     let zone = popup::place_zone(model.time_zone.as_deref(), None);
     popup::forecast_view(&popup::Inputs {
         model: error.is_none().then_some(&model),
-        now: model.now,
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        place_name: None,
-        place: Some("39.74,-104.99"),
         error,
         zone: &zone,
-        alerts: None,
         alert_error: error,
-        cards: &popup::AlertCards::START,
-        clock: popup::Clock::Twelve,
-        decimal_mark: popup::DecimalMark::Point,
-        coordinates: None,
         expansions,
-        alert_source: &popup::NO_ALERT_SOURCE,
-        forecast_provider: None,
+        ..page_inputs(model.now)
     })
 }
 

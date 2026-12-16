@@ -5,14 +5,14 @@
 
 use super::*;
 use crate::config::{Settings, UnitSetting};
-use crate::popup::{self, Clock, DecimalMark, Expansions, ForecastView, Inputs};
+use crate::popup::{self, Clock, ForecastView, Inputs};
 use crate::refresh::tests::{Counting, at, denver_settings, drive};
 use crate::refresh::{Refresh, Work};
+use crate::test_inputs::page_inputs;
 use crate::time::Time;
 use crate::units::Unit;
 use crate::view::{self, Icon, Panel};
 use DataEffect as Fx;
-use jiff::tz::TimeZone;
 use std::sync::{Arc, Mutex};
 
 /// The recorded Denver forecast.
@@ -261,25 +261,11 @@ fn panel_state<'a>(data: Data<&'a Forecast, &'a ProviderError>) -> view::State<'
 /// The forecast page over `data`, given its model, error and place as the
 /// applet gives them: the place text only while the state has a place.
 fn page(data: Data<&Forecast, &ProviderError>, now: Time) -> ForecastView {
-    let zone = TimeZone::UTC;
     popup::forecast_view(&Inputs {
         model: data.model().copied(),
-        now,
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        place_name: None,
         place: data.has_place().then_some("39.74,-104.99"),
         error: data.error().copied(),
-        zone: &zone,
-        alerts: None,
-        alert_error: None,
-        cards: &popup::AlertCards::START,
-        clock: Clock::Twelve,
-        decimal_mark: DecimalMark::Point,
-        coordinates: None,
-        expansions: Expansions::default(),
-        alert_source: &popup::NO_ALERT_SOURCE,
-        forecast_provider: None,
+        ..page_inputs(now)
     })
 }
 

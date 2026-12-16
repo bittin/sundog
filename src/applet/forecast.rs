@@ -2256,7 +2256,6 @@ pub(super) mod tests {
     use crate::applet::alerts::tests::texts_in;
     use crate::applet::tests::{CONTENT_WIDTH, denver_page, page_with_alerts, popup_layout};
     use crate::applet::{muted, on_background};
-    use crate::units::Unit;
     use crate::window::POPUP_MAX_HEIGHT;
 
     /// The forecast page with the note of the mark of a place that gets no
@@ -2603,22 +2602,10 @@ pub(super) mod tests {
         let error = crate::provider::ProviderError::Data("unreadable".to_owned());
         let shown = popup::forecast_view(&popup::Inputs {
             model: Some(&model),
-            now: model.now,
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
             place_name: Some("Llanfairpwllgwyngyll, Isle of Anglesey, Wales, United Kingdom"),
             place: Some("53.22,-4.20"),
             error: Some(&error),
-            zone: &jiff::tz::TimeZone::UTC,
-            alerts: None,
-            alert_error: None,
-            cards: &popup::AlertCards::START,
-            clock: popup::Clock::Twelve,
-            decimal_mark: popup::DecimalMark::Point,
-            coordinates: None,
-            expansions: popup::Expansions::default(),
-            alert_source: &popup::NO_ALERT_SOURCE,
-            forecast_provider: None,
+            ..crate::test_inputs::page_inputs(model.now)
         });
         assert!(shown.menu);
         assert_eq!(

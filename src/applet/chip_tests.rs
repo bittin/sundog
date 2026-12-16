@@ -4,9 +4,9 @@
 use super::tests::texts_in;
 use super::*;
 use crate::applet::tests::{layout_in, leaves};
-use crate::popup::{DecimalMark, Expansions, Inputs};
-use crate::time::Time;
-use crate::units::Unit;
+use crate::popup::Inputs;
+use crate::test_inputs::{alerts_of, page_inputs};
+use crate::test_values::Fields;
 use cosmic::iced::{Font, Rectangle, Size};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -24,10 +24,6 @@ const CHIP_TEXTS: [&str; 5] = [
 /// The width of a card in the popup's body.
 const CARD_WIDTH: f32 = 416.0;
 
-fn at(text: &str) -> Time {
-    crate::time::parse_iso(text).unwrap().time
-}
-
 /// The expected alert view `name` in its 0.2 form.
 fn case(name: &str) -> Value {
     crate::testing::v02::expected(&format!("expected/alerts/view/{name}.json"))
@@ -38,11 +34,9 @@ fn case(name: &str) -> Value {
 /// The time of the last failed request and the clock do not change the
 /// chip, so the cards are built without them.
 pub(super) fn cards_of(input: &Value) -> Vec<AlertCard> {
-    let alerts = input["answer"].as_str().map(|file| {
-        crate::provider::sample_alerts_v02(file, at(input["fetched_at"].as_str().unwrap()))
-    });
+    let alerts = alerts_of(input);
     let zone = popup::place_zone(input["time_zone"].as_str(), None);
-    let now = at(input["now"].as_str().unwrap());
+    let now = input.time("now");
     let listed = popup::listed_ids(alerts.as_ref(), input["place"].as_str(), now);
     let cards = popup::AlertCards::START
         .step(popup::CardsEvent::LinePressed)
@@ -50,23 +44,11 @@ pub(super) fn cards_of(input: &Value) -> Vec<AlertCard> {
         .step(popup::CardsEvent::ListComputed(listed))
         .0;
     popup::forecast_view(&Inputs {
-        model: None,
-        now,
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        place_name: None,
         place: input["place"].as_str(),
-        error: None,
         zone: &zone,
         alerts: alerts.as_ref(),
-        alert_error: None,
         cards: &cards,
-        clock: popup::Clock::Twelve,
-        decimal_mark: DecimalMark::Point,
-        coordinates: None,
-        expansions: Expansions::default(),
-        alert_source: &popup::NO_ALERT_SOURCE,
-        forecast_provider: None,
+        ..page_inputs(now)
     })
     .alerts
     .cards
@@ -81,17 +63,12 @@ fn the_chip_names_the_severity_of_each_level() {
     crate::i18n::testing::english();
     let mixed = case("mixed");
     let cards = cards_of(&mixed["input"]);
-    let expected = mixed["alerts"]["cards"].as_array().unwrap();
+    let expected = mixed["alerts"].list("cards");
     assert_eq!(cards.len(), expected.len());
     let mut seen = BTreeSet::new();
     for (card, want) in cards.iter().zip(expected) {
-        assert_eq!(card.title, want["title"].as_str().unwrap());
-        assert_eq!(
-            card.level,
-            want["level"].as_str().unwrap(),
-            "{}",
-            card.title
-        );
+        assert_eq!(card.title, want.text("title"));
+        assert_eq!(card.level, want.text("level"), "{}", card.title);
         assert!(CHIP_TEXTS.contains(&card.level.as_str()), "{}", card.level);
         seen.insert(card.level.as_str());
 

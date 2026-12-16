@@ -14,6 +14,7 @@ use serde_json::Value;
 use super::*;
 use crate::popup::place_zone;
 use crate::provider::Condition;
+use crate::test_values::{Fields, time_of};
 use crate::testing::{data, overlay, read_tsv};
 
 /// The zone of the hand-made hours and of the hourly parts that name none.
@@ -46,21 +47,15 @@ struct Case {
     row: BTreeMap<String, String>,
 }
 
-/// The moment written in RFC 3339, such as `2026-11-25T17:00:00Z`.
-fn time_of(text: &str) -> Time {
-    let instant: jiff::Timestamp = text.parse().unwrap();
-    Time::from_unix(instant.as_second())
-}
-
 /// An hourly entry as an expected model file writes it.
 fn entry_of(value: &Value) -> HourlyEntry {
     let number = |field: &str| value[field].as_f64();
     let words = |field: &str| value[field].as_str().map(str::to_owned);
     HourlyEntry {
-        start: time_of(value["start"].as_str().unwrap()),
-        end: time_of(value["end"].as_str().unwrap()),
-        is_day: value["is_day"].as_bool().unwrap(),
-        condition: Condition::from_name(value["condition"].as_str().unwrap()).unwrap(),
+        start: value.time("start"),
+        end: value.time("end"),
+        is_day: value.flag("is_day"),
+        condition: Condition::from_name(value.text("condition")).unwrap(),
         condition_text: words("condition_text"),
         temperature_c: number("temperature_c"),
         feels_like_c: number("feels_like_c"),
@@ -103,9 +98,8 @@ fn model_hours(source: &str, case: &str) -> (TimeZone, BTreeMap<Time, HourlyEntr
     } else {
         &model
     };
-    let hours = hourly["entries"]
-        .as_array()
-        .unwrap()
+    let hours = hourly
+        .list("entries")
         .iter()
         .map(entry_of)
         .map(|entry| (entry.start, entry))

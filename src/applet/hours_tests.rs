@@ -21,7 +21,8 @@ use super::tests::{
 use super::*;
 use crate::applet::alerts::tests::texts_in;
 use crate::popup::{ForecastView, HourView};
-use crate::time::Time;
+use crate::test_inputs::page_inputs;
+use crate::test_values::{Fields, error_of};
 use cosmic::iced::core::{Background, Point};
 use cosmic::iced::font::Weight;
 
@@ -40,38 +41,24 @@ fn page_of_case_with(case: &str, expansions: popup::Expansions) -> ForecastView 
     let input = &file["input"];
     assert_eq!(input["unit"], "fahrenheit", "{case}");
     assert_eq!(input["clock"], "12", "{case}");
-    let model = match input["model"].as_str().unwrap() {
+    let model = match input.text("model") {
         "denver/model.json" => crate::provider::sample_model(),
         "om/london/model.json" => {
             crate::provider::sample_model_with_own_words("om/london/forecast")
         }
         other => panic!("no model for {other}"),
     };
-    let error = match input["last_error"]["kind"].as_str() {
-        None => None,
-        Some("network") => Some(crate::provider::ProviderError::Network),
-        Some(other) => panic!("no error for {other}"),
-    };
-    let now: jiff::Timestamp = input["now"].as_str().unwrap().parse().unwrap();
+    let error = error_of(&input["last_error"]);
     let zone = popup::place_zone(model.time_zone.as_deref(), None);
     popup::forecast_view(&popup::Inputs {
         model: Some(&model),
-        now: Time::from_unix(now.as_second()),
-        unit: Unit::Fahrenheit,
-        refresh_minutes: input["refresh_minutes"].as_u64().unwrap() as u32,
+        refresh_minutes: input.whole("refresh_minutes") as u32,
         place_name: input["place_name"].as_str(),
         place: input["place"].as_str(),
         error: error.as_ref(),
         zone: &zone,
-        alerts: None,
-        alert_error: None,
-        cards: &popup::AlertCards::START,
-        clock: popup::Clock::Twelve,
-        decimal_mark: popup::DecimalMark::Point,
-        coordinates: None,
         expansions,
-        alert_source: &popup::NO_ALERT_SOURCE,
-        forecast_provider: None,
+        ..page_inputs(input.time("now"))
     })
 }
 

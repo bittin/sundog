@@ -17,6 +17,7 @@ use crate::provider::recorded::{DENVER, DENVER_ALERTS, denver_now};
 use crate::provider::{Area, Providers, SOURCES};
 use crate::refresh::tests::{at, drive};
 use crate::test_places::{denver, entry, settings_listing};
+use crate::test_values::{Fields, date_of};
 use crate::testing::{Scenario, recorded, to_json, v02};
 use cosmic::Application;
 use cosmic::iced::Vector;
@@ -32,12 +33,6 @@ fn applet_over(pairs: &[(&str, &str)]) -> Sundog {
     let mut applet = new_applet(Refresh::with_providers(providers, None));
     applet.wall = test_wall;
     applet
-}
-
-/// The time written in an expected file, such as `2026-12-01T01:56:24Z`.
-fn time_of(value: &Value) -> Time {
-    let instant: jiff::Timestamp = value.as_str().unwrap().parse().unwrap();
-    Time::from_unix(instant.as_second())
 }
 
 /// The expected forecast page of London in `unit`, the place outside the
@@ -56,16 +51,16 @@ fn london_applet(expected: &Value, source: Option<&str>) -> Sundog {
     let url = recorded(answer).meta["url"].clone();
     let mut applet = applet_over(&[(url.as_str(), answer)]);
     let london = entry(
-        input["place_name"].as_str().unwrap(),
-        input["latitude"].as_f64().unwrap(),
-        input["longitude"].as_f64().unwrap(),
+        input.text("place_name"),
+        input.number("latitude"),
+        input.number("longitude"),
     );
     let settings = Settings {
-        unit: match input["unit"].as_str().unwrap() {
+        unit: match input.text("unit") {
             "celsius" => UnitSetting::Celsius,
             _ => UnitSetting::Fahrenheit,
         },
-        clock: match input["clock"].as_str().unwrap() {
+        clock: match input.text("clock") {
             "24" => ClockSetting::TwentyFourHour,
             _ => ClockSetting::TwelveHour,
         },
@@ -75,7 +70,7 @@ fn london_applet(expected: &Value, source: Option<&str>) -> Sundog {
             ..london
         }])
     };
-    let now = time_of(&input["now"]);
+    let now = input.time("now");
     let load = applet.refresh.settings_changed(settings, at(0));
     drive(&mut applet.refresh, load, 0, now.unix());
     assert!(applet.refresh.model().is_some(), "the round made a model");
@@ -91,16 +86,6 @@ fn expected_link(expected: &Value) -> (String, String) {
         link[0].as_str().unwrap().to_owned(),
         link[1].as_str().unwrap().to_owned(),
     )
-}
-
-/// The date written `YYYY-MM-DD`.
-fn date_of(text: &str) -> crate::time::Date {
-    let parts: Vec<u32> = text.split('-').map(|p| p.parse().unwrap()).collect();
-    crate::time::Date {
-        year: i64::from(parts[0]),
-        month: parts[1],
-        day: parts[2],
-    }
 }
 
 /// The card of the current conditions of the applet's forecast page now.
@@ -150,8 +135,8 @@ fn the_source_line_of_the_other_provider_has_its_credit_and_link() {
         let expected = london_expected(unit);
         let mut applet = london_applet(&expected, None);
         let mut views = vec![("now".to_owned(), None, expected["view"].clone())];
-        for press in expected["presses"].as_array().unwrap() {
-            let date = press["pressed"].as_str().unwrap();
+        for press in expected.list("presses") {
+            let date = press.text("pressed");
             views.push((date.to_owned(), Some(date_of(date)), press["view"].clone()));
         }
         assert_eq!(views.len(), 6, "{unit}");
@@ -344,9 +329,7 @@ fn the_link_stays_while_the_warning_line_shows() {
     crate::i18n::testing::english();
     let expected = london_expected("celsius");
     let applet = london_applet(&expected, Some(SOURCES[1]));
-    set_wall(Time::from_unix(
-        time_of(&expected["input"]["now"]).unix() + 6 * 3600,
-    ));
+    set_wall(expected["input"].time("now").plus(6 * 3600));
     let page = applet.forecast_view();
     assert!(page.header.warning.is_some(), "{:?}", page.header);
     let current = page.current.expect("the card stays");

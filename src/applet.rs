@@ -2766,6 +2766,7 @@ mod tests {
     use super::test_applet::new_applet;
     use crate::panel::PanelSize;
     use crate::refresh::tests::Counting;
+    use crate::test_inputs::{new_cards, page_inputs};
     use crate::test_provider::{Almanac, Silent};
     use crate::units::Unit;
     use cosmic::Application;
@@ -3820,22 +3821,8 @@ mod tests {
         let zone = popup::place_zone(model.time_zone.as_deref(), None);
         popup::forecast_view(&popup::Inputs {
             model: Some(&model),
-            now: model.now,
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: None,
-            place: Some("39.74,-104.99"),
-            error: None,
             zone: &zone,
-            alerts: None,
-            alert_error: None,
-            cards: &popup::AlertCards::START,
-            clock: popup::Clock::Twelve,
-            decimal_mark: popup::DecimalMark::Point,
-            coordinates: None,
-            expansions: popup::Expansions::default(),
-            alert_source: &popup::NO_ALERT_SOURCE,
-            forecast_provider: None,
+            ..page_inputs(model.now)
         })
     }
 
@@ -4322,28 +4309,13 @@ mod tests {
             crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched);
         let zone = popup::place_zone(Some("America/Los_Angeles"), None);
         let place = Some("46.97,-124.16");
-        let listed = popup::listed_ids(Some(&alerts), place, fetched);
-        let cards = popup::AlertCards::START
-            .step(popup::CardsEvent::ListComputed(listed))
-            .0;
         popup::forecast_view(&popup::Inputs {
             model,
-            now: fetched,
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            place_name: None,
             place,
-            error: None,
             zone: &zone,
             alerts: Some(&alerts),
-            alert_error: None,
-            cards: &cards,
-            clock: popup::Clock::Twelve,
-            decimal_mark: popup::DecimalMark::Point,
-            coordinates: None,
-            expansions: popup::Expansions::default(),
-            alert_source: &popup::NO_ALERT_SOURCE,
-            forecast_provider: None,
+            cards: &new_cards(Some(&alerts), place, fetched),
+            ..page_inputs(fetched)
         })
     }
 
