@@ -179,7 +179,7 @@ fn applet_with_case(case: &str, test: &str) -> Sundog {
     applet.viewed_store = Some(viewed::Store::new(
         crate::testing::scratch(&format!("alert-steps-{test}-{case}")).join("cache"),
     ));
-    let _ = applet.update(Message::Tick);
+    applet.send(Message::Tick);
     applet
 }
 
@@ -213,7 +213,7 @@ fn send(applet: &mut Sundog, message: Message) -> Vec<String> {
     for (_, message) in run_task(task) {
         if let Message::StatementOpened(id) = &message {
             opened.push(id.clone());
-            let _ = applet.update(message);
+            applet.send(message);
         }
     }
     opened

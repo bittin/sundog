@@ -1471,14 +1471,8 @@ mod tests {
         let root = scratch("config-write-order");
         let folder = Folder::Root(root.clone());
         let order = WriteOrder::default();
-        let entry = |name: &str, latitude, longitude| PlaceEntry {
-            name: Some(name.to_owned()),
-            latitude,
-            longitude,
-            ..PlaceEntry::default()
-        };
-        let denver = entry("Denver", 39.74, -104.99);
-        let leadville = entry("Leadville", 39.25, -106.29);
+        let denver = crate::test_places::entry("Denver", 39.74, -104.99);
+        let leadville = crate::test_places::leadville();
         let both = PlacesWrite {
             places: Some(vec![denver.clone(), leadville.clone()]),
             current: CurrentWrite::Set(denver),

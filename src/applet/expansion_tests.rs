@@ -28,7 +28,7 @@ fn conditions(shown: &ForecastView) -> Element<'static, Message> {
 /// An applet with the Denver forecast and its popup open.
 pub(super) fn open_applet() -> Sundog {
     let (mut applet, _) = denver_applet();
-    let _ = applet.update(Message::Pressed(button()));
+    applet.send(Message::Pressed(button()));
     assert!(applet.popup.opening().is_some());
     applet
 }

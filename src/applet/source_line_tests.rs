@@ -5,6 +5,7 @@
 
 use super::*;
 
+use super::test_applet::new_applet;
 use super::test_page::{TestPage, card_room};
 use super::tests::{
     CONTENT_WIDTH, OPENED, SCROLLING_WIDTH, accepting_opener, button, layout_in, leaves,
@@ -15,6 +16,7 @@ use crate::popup::CurrentView;
 use crate::provider::recorded::{DENVER, DENVER_ALERTS, denver_now};
 use crate::provider::{Area, Providers, SOURCES};
 use crate::refresh::tests::{at, drive};
+use crate::test_places::{denver, entry, settings_listing};
 use crate::testing::{Scenario, recorded, to_json, v02};
 use cosmic::Application;
 use cosmic::iced::Vector;
@@ -27,10 +29,7 @@ fn applet_over(pairs: &[(&str, &str)]) -> Sundog {
         Box::new(Scenario::new(pairs)),
         Box::new(Scenario::new(pairs)),
     );
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let refresh = Refresh::with_providers(providers, None);
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let mut applet = new_applet(Refresh::with_providers(providers, None));
     applet.wall = test_wall;
     applet
 }
@@ -56,22 +55,12 @@ fn london_applet(expected: &Value, source: Option<&str>) -> Sundog {
     let answer = "om/london/forecast";
     let url = recorded(answer).meta["url"].clone();
     let mut applet = applet_over(&[(url.as_str(), answer)]);
-    let name = input["place_name"].as_str().unwrap().to_owned();
-    let (latitude, longitude) = (
+    let london = entry(
+        input["place_name"].as_str().unwrap(),
         input["latitude"].as_f64().unwrap(),
         input["longitude"].as_f64().unwrap(),
     );
     let settings = Settings {
-        latitude: Some(latitude),
-        longitude: Some(longitude),
-        place_name: Some(name.clone()),
-        places: vec![PlaceEntry {
-            name: Some(name),
-            latitude,
-            longitude,
-            source: source.map(str::to_owned),
-            area: Area::Outside,
-        }],
         unit: match input["unit"].as_str().unwrap() {
             "celsius" => UnitSetting::Celsius,
             _ => UnitSetting::Fahrenheit,
@@ -80,7 +69,11 @@ fn london_applet(expected: &Value, source: Option<&str>) -> Sundog {
             "24" => ClockSetting::TwentyFourHour,
             _ => ClockSetting::TwelveHour,
         },
-        ..Settings::default()
+        ..settings_listing(vec![PlaceEntry {
+            source: source.map(str::to_owned),
+            area: Area::Outside,
+            ..london
+        }])
     };
     let now = time_of(&input["now"]);
     let load = applet.refresh.settings_changed(settings, at(0));
@@ -213,19 +206,11 @@ fn denver_applet() -> Sundog {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     let mut applet = applet_over(&pairs);
-    let settings = Settings {
-        latitude: Some(39.74),
-        longitude: Some(-104.99),
-        place_name: Some("Denver, CO".to_owned()),
-        places: vec![PlaceEntry {
-            name: Some("Denver, CO".to_owned()),
-            latitude: 39.74,
-            longitude: -104.99,
-            source: None,
-            area: Area::Inside,
-        }],
-        ..Settings::default()
-    };
+    let settings = settings_listing(vec![PlaceEntry {
+        source: None,
+        area: Area::Inside,
+        ..denver()
+    }]);
     let now = denver_now();
     let load = applet.refresh.settings_changed(settings, at(0));
     drive(&mut applet.refresh, load, 0, now.unix());
@@ -385,7 +370,7 @@ fn press_source_link(
     let expected = london_expected("fahrenheit");
     let mut applet = london_applet(&expected, None);
     applet.opener = opener;
-    let _ = applet.update(Message::Pressed(button()));
+    applet.send(Message::Pressed(button()));
     assert!(applet.popup.opening().is_some(), "the popup is open");
     let (_, address) = expected_link(&expected);
     let current = current_of(&applet);
@@ -404,7 +389,7 @@ fn press_source_link(
     let after = OPENED.with(|opened| opened.borrow().clone());
     let _ = crate::take_logged();
     for (_, message) in messages {
-        let _ = applet.update(message);
+        applet.send(message);
     }
     (applet, address, before, after, crate::take_logged())
 }

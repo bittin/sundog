@@ -7,6 +7,7 @@ use super::font_tests::Face;
 use super::tests::CONTENT_WIDTH;
 use super::{Message, POPUP_PADDING, Sundog};
 use crate::window::POPUP_MAX_HEIGHT;
+use cosmic::Element;
 use cosmic::iced::advanced::graphics::text::Text;
 use cosmic::iced::core::widget::{Id, Operation, operation};
 use cosmic::iced::core::{
@@ -15,7 +16,6 @@ use cosmic::iced::core::{
 };
 use cosmic::iced::keyboard::{self, key};
 use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
-use cosmic::{Application, Element};
 
 /// The distance between two presses of [`TestPage::sweep`], in pixels:
 /// finer than the height of a line of the smallest text of the popup, so
@@ -419,7 +419,7 @@ pub(super) fn send(element: Element<'_, Message>, room: Size, events: &[Event]) 
 /// Sends each of `messages` to `applet`.
 pub(super) fn apply(applet: &mut Sundog, messages: &[Message]) {
     for message in messages {
-        let _ = applet.update(message.clone());
+        applet.send(message.clone());
     }
 }
 

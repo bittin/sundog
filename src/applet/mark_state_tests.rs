@@ -6,6 +6,7 @@
 
 use super::*;
 
+use super::test_applet::new_applet;
 use super::tests::{at, button, set_wall, show_tooltip, test_wall};
 use crate::viewed::{Effect, Event, State};
 use std::sync::Arc;
@@ -344,15 +345,8 @@ fn freeze_warning() -> crate::provider::alerts::AlertList {
 /// neither `Started` nor its stand-in has come.
 fn unread_applet() -> Sundog {
     let model = crate::provider::sample_model();
-    let provider = Arc::new(crate::refresh::tests::Counting {
-        rounds: std::sync::Mutex::new(0),
-        results: vec![Ok(())],
-        model: model.clone(),
-    });
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let refresh = Refresh::new(provider, None);
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let provider = crate::refresh::tests::Counting::new(vec![Ok(())], model.clone());
+    let mut applet = new_applet(Refresh::new(provider, None));
     applet.wall = test_wall;
     set_wall(model.now);
     let load = applet

@@ -303,7 +303,7 @@ fn press_on_a_day_without_text_leaves_the_body() {
     let london = crate::provider::sample_model_with_own_words("om/london/forecast");
     let open = || {
         let (mut applet, _) = applet_with_model(london.clone());
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         applet
     };
     // While the body scrolls, its view takes what the room leaves under
@@ -522,7 +522,7 @@ fn day_with_no_hour_from_6_am_comes_back_at_the_left_end() {
     let after_midnight: jiff::Timestamp = "2026-11-25T09:00:00Z".parse().unwrap();
     let mut applet = open_applet();
     set_wall(Time::from_unix(after_midnight.as_second()));
-    let _ = applet.update(Message::Tick);
+    applet.send(Message::Tick);
     let room = room_in_font(&applet);
     let mut popup = Popup::new(applet, room);
     let monday = popup.day(4);

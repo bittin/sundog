@@ -17,12 +17,6 @@ fn base() -> Settings {
 
 /// Settings that differ from `base` in every key.
 fn other() -> Settings {
-    let leadville = PlaceEntry {
-        name: Some("Leadville".to_owned()),
-        latitude: 39.25,
-        longitude: -106.29,
-        ..PlaceEntry::default()
-    };
     Settings {
         latitude: Some(39.25),
         longitude: Some(-106.29),
@@ -32,7 +26,7 @@ fn other() -> Settings {
         alert_mark: AlertMark::Steady,
         clock: ClockSetting::TwentyFourHour,
         decimal_mark: DecimalMarkSetting::Comma,
-        places: vec![leadville],
+        places: vec![crate::test_places::leadville()],
         new_place_source: Some("another-source".to_owned()),
         alerts_with_other_sources: false,
     }

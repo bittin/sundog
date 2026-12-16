@@ -54,7 +54,7 @@ fn blinking_from(mark: AlertMark, millis: i64) -> Sundog {
     let _ = applet.write_key(KeyWrite::AlertMark(mark));
     let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", start);
     applet.refresh.hold_alerts(Some(alerts), None);
-    let _ = applet.update(Message::Blink);
+    applet.send(Message::Blink);
     applet
 }
 
@@ -62,7 +62,7 @@ fn blinking_from(mark: AlertMark, millis: i64) -> Sundog {
 /// the tick of the timer that makes a new view.
 fn frame_at(applet: &mut Sundog, start: Time, second: i64) -> Frame {
     set_wall(start.plus(second));
-    let _ = applet.update(Message::Blink);
+    applet.send(Message::Blink);
     drawn_frame(applet)
 }
 
@@ -138,7 +138,7 @@ fn each_frame_changes_at_its_period_from_the_start_and_not_before() {
         let began = start + offset;
         let mut applet = blinking_from(AlertMark::Blink(seconds), began);
         set_wall_millis(began + after);
-        let _ = applet.update(Message::Blink);
+        applet.send(Message::Blink);
         assert_eq!(
             drawn_frame(&applet),
             frame,
@@ -173,7 +173,7 @@ fn the_timer_runs_at_the_period_and_only_while_the_mark_blinks() {
 
     let mut applet = blinking_applet(AlertMark::Blink(3), start);
     let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", start);
-    let _ = applet.update(Message::StatementOpened(alerts.alerts[0].id.clone()));
+    applet.send(Message::StatementOpened(alerts.alerts[0].id.clone()));
     assert_eq!(blink_timers(&applet), Vec::<i64>::new());
     assert_eq!(frame_at(&mut applet, start, 3), Frame::Badged);
 }
@@ -191,7 +191,7 @@ fn a_new_period_starts_the_blink_again_from_the_badged_frame() {
     set_wall(start.plus(3));
     let _ = applet.write_key(KeyWrite::AlertMark(AlertMark::Blink(4)));
     // The blink follows the settings in the pass after each message.
-    let _ = applet.update(Message::Blink);
+    applet.send(Message::Blink);
     assert_eq!(drawn_frame(&applet), Frame::Badged);
     assert_eq!(blink_timers(&applet), [4]);
     assert_eq!(frame_at(&mut applet, start, 6), Frame::Badged);
@@ -212,8 +212,8 @@ fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period()
     crate::i18n::testing::english();
     let start = at("2026-11-24T20:36:49Z");
     let mut applet = blinking_applet(AlertMark::default(), start);
-    let _ = applet.update(Message::Pressed(super::tests::button()));
-    let _ = applet.update(Message::Show(Page::Settings));
+    applet.send(Message::Pressed(super::tests::button()));
+    applet.send(Message::Show(Page::Settings));
     let files = settings_files(&applet);
     std::fs::create_dir_all(&files).unwrap();
 
@@ -228,7 +228,7 @@ fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period()
         let (settings, _) = Settings::read(&files);
         let watched = Settings {
             alert_mark: settings.alert_mark,
-            ..applet.refresh.settings().unwrap().clone()
+            ..applet.settings_in_force().clone()
         };
         super::tests::watched(applet, watched);
         let choice = applet.settings_view().alert_mark;
@@ -261,8 +261,8 @@ fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period()
         let chosen_at = start.plus(100 * (index as i64 + 1));
         set_wall(chosen_at);
         if applet.popup.opening().is_none() {
-            let _ = applet.update(Message::Pressed(super::tests::button()));
-            let _ = applet.update(Message::Show(Page::Settings));
+            applet.send(Message::Pressed(super::tests::button()));
+            applet.send(Message::Show(Page::Settings));
         }
         let value = page::ALERT_MARKS[index];
         run_task(applet.update(Message::AlertMark(value)));
@@ -273,12 +273,12 @@ fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period()
         // The open popup read the alert it held. An update of the alert
         // that comes after the popup closed is not read, so the mark shows
         // the chosen frames from that moment.
-        let _ = applet.update(Message::Pressed(super::tests::button()));
+        applet.send(Message::Pressed(super::tests::button()));
         let mut updated =
             crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", chosen_at);
         updated.alerts[0].id = format!("{}.{index}", updated.alerts[0].id);
         applet.refresh.hold_alerts(Some(updated), None);
-        let _ = applet.update(Message::Blink);
+        applet.send(Message::Blink);
         let shown = applet.mark_frames(chosen_at).expect("an alert is active");
         assert_eq!(shown.name(), frames, "{entry}");
 

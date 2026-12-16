@@ -2763,7 +2763,9 @@ mod watch_tests;
 mod tests {
     use super::*;
 
+    use super::test_applet::new_applet;
     use crate::panel::PanelSize;
+    use crate::refresh::tests::Counting;
     use crate::test_provider::{Almanac, Silent};
     use crate::units::Unit;
     use cosmic::Application;
@@ -2833,13 +2835,13 @@ mod tests {
             let (mut applet, _) = Sundog::new(Core::default(), panel, Refresh::new(provider, None));
             assert_eq!(applet.window_limits().max(), Size::new(free, free));
             let message = bound_message(bound).expect("the bound makes a message");
-            let _ = applet.update(message);
+            applet.send(message);
             assert_eq!(
                 applet.window_limits().max(),
                 expected,
                 "{anchor:?} {bound:?}"
             );
-            let _ = applet.update(bound_message(None).unwrap());
+            applet.send(bound_message(None).unwrap());
             assert_eq!(applet.window_limits().max(), Size::new(free, free));
         }
         let focus = Event::Window(window::Event::Focused);
@@ -2880,7 +2882,7 @@ mod tests {
             let mut longest = Duration::ZERO;
             for message in messages {
                 let start = Instant::now();
-                let _ = applet.update(message);
+                applet.send(message);
                 let _ = applet.view();
                 longest = longest.max(start.elapsed());
             }
@@ -2911,13 +2913,13 @@ mod tests {
         };
         let (mut applet, _) = Sundog::new(core, panel, Refresh::new(provider, None));
         let place = crate::refresh::tests::denver_settings();
-        let _ = applet.update(Message::Settings(place));
+        applet.send(Message::Settings(place));
         for _ in 0..3 {
             if applet.refresh.idle() {
                 break;
             }
             let job = applet.refresh.running_job().unwrap();
-            let _ = applet.update(Message::Lost(job));
+            applet.send(Message::Lost(job));
         }
         assert!(applet.refresh.idle());
         applet
@@ -2956,7 +2958,7 @@ mod tests {
     /// rather than sending the message themselves.
     pub(super) fn close_surface(applet: &mut Sundog, id: window::Id) {
         if let Some(message) = applet.on_close_requested(id) {
-            let _ = applet.update(message);
+            applet.send(message);
         }
     }
 
@@ -2977,7 +2979,7 @@ mod tests {
             repeat: false,
         });
         if let Some(message) = window_events(event, event::Status::Ignored, id) {
-            let _ = applet.update(message);
+            applet.send(message);
         }
     }
 
@@ -3060,7 +3062,7 @@ mod tests {
         let mut applet = idle_applet(Anchor::Top);
         let due = applet.refresh.due(Clocks::read());
         let press = |applet: &mut Sundog| {
-            let _ = applet.update(Message::Pressed(button()));
+            applet.send(Message::Pressed(button()));
             applet.popup.surface()
         };
 
@@ -3086,15 +3088,15 @@ mod tests {
         assert_eq!(applet.popup.surface(), None);
 
         press(&mut applet).unwrap();
-        let _ = applet.update(Message::Show(Page::Settings));
+        applet.send(Message::Show(Page::Settings));
         assert_eq!(applet.popup.surface().unwrap().page, Page::Settings);
         assert_eq!(press(&mut applet), None);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
-        let _ = applet.update(Message::Show(Page::Settings));
+        applet.send(Message::Show(Page::Settings));
         let fourth = applet.popup.surface().unwrap();
         close_surface(&mut applet, fourth.id);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
-        let _ = applet.update(Message::Show(Page::Forecast));
+        applet.send(Message::Show(Page::Forecast));
         assert_eq!(applet.popup.surface().unwrap().page, Page::Forecast);
 
         assert!(applet.refresh.idle(), "a popup action started a round");
@@ -3111,16 +3113,16 @@ mod tests {
         assert_eq!(labels, ["Settings", "About Sundog"]);
         let mut applet = idle_applet(Anchor::Top);
         let press = |applet: &mut Sundog| {
-            let _ = applet.update(Message::Pressed(button()));
+            applet.send(Message::Pressed(button()));
             applet.popup.surface()
         };
         press(&mut applet).unwrap();
         for (label, _, page) in popup::MENU {
-            let _ = applet.update(Message::Show(page));
+            applet.send(Message::Show(page));
             assert_eq!(applet.popup.surface().unwrap().page, page, "{label}");
-            let _ = applet.update(Message::Show(Page::Forecast));
+            applet.send(Message::Show(Page::Forecast));
         }
-        let _ = applet.update(Message::Show(Page::About));
+        applet.send(Message::Show(Page::About));
         applet.popup.opening_mut().unwrap().pressed_day = PressedDay::Day(crate::time::Date {
             year: 2026,
             month: 11,
@@ -3134,7 +3136,7 @@ mod tests {
         );
         assert_eq!(applet.forecast_view().pressed, None);
         for other in [Page::About, Page::Settings] {
-            let _ = applet.update(Message::Show(other));
+            applet.send(Message::Show(other));
             let open = applet.popup.surface().unwrap();
             close_surface(&mut applet, open.id);
             assert_eq!(
@@ -3158,7 +3160,7 @@ mod tests {
             let mut longest = Duration::ZERO;
             let mut step = |applet: &mut Sundog, message: Message| {
                 let start = Instant::now();
-                let _ = applet.update(message);
+                applet.send(message);
                 if let Some(open) = applet.popup.surface() {
                     let _ = applet.view_window(open.id);
                 }
@@ -3302,14 +3304,14 @@ mod tests {
             .refresh
             .finished(load.run_at(model.now), Clocks::read())
             .expect("the first round follows the read of the disk");
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         let open = applet.popup.surface().expect("a press opens the popup");
         let waiting = page_of(&applet);
         assert_eq!(waiting.message.as_deref(), Some(view::WAITING));
         assert!(waiting.hourly.is_empty());
 
         // The round ends: its forecast shows in the open popup.
-        let _ = applet.update(Message::Done(Box::new(round.run_at(model.now))));
+        applet.send(Message::Done(Box::new(round.run_at(model.now))));
         let before = page_of(&applet);
         assert_eq!(before.message, None);
         assert_eq!(before.pressed, None);
@@ -3319,7 +3321,7 @@ mod tests {
 
         // The tick past the end of the first hour.
         set_wall(first.end.plus(30));
-        let _ = applet.update(Message::Tick);
+        applet.send(Message::Tick);
         let after = page_of(&applet);
         assert_eq!(after.pressed, None);
         assert_eq!(after.hourly.len(), 24);
@@ -3335,7 +3337,7 @@ mod tests {
 
         // The third day of the row is pressed.
         let third = after.daily[2].date;
-        let _ = applet.update(Message::DayPressed(third));
+        applet.send(Message::DayPressed(third));
         let pressed = page_of(&applet);
         assert_eq!(pressed.pressed, Some(third));
         assert!(pressed.hours_back);
@@ -3345,7 +3347,7 @@ mod tests {
             unit: UnitSetting::Celsius,
             ..place
         };
-        let _ = applet.update(Message::Settings(celsius));
+        applet.send(Message::Settings(celsius));
         let in_celsius = page_of(&applet);
         assert_eq!(in_celsius.pressed, Some(third), "the unit let the day go");
         assert_eq!(in_celsius.hours_title, pressed.hours_title);
@@ -3372,7 +3374,7 @@ mod tests {
             .refresh
             .poll(due)
             .expect("a round is due an hour later");
-        let _ = applet.update(Message::Done(Box::new(next.run_at(first.end.plus(30)))));
+        applet.send(Message::Done(Box::new(next.run_at(first.end.plus(30)))));
         let renewed = page_of(&applet);
         assert_ne!(renewed.current, in_celsius.current);
         assert_ne!(renewed.hourly, in_celsius.hourly);
@@ -3385,10 +3387,10 @@ mod tests {
 
         // Closed, the popup keeps no page; opened again a day later, its
         // page is computed at that time, with no day pressed.
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         assert_eq!(applet.popup, Popup::Closed);
         set_wall(first.end.plus(86_400));
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         let reopened = page_of(&applet);
         assert_eq!(reopened.pressed, None);
         assert_ne!(reopened.hourly.first(), renewed.hourly.first());
@@ -3409,7 +3411,7 @@ mod tests {
         ];
         for (anchor, edge, gravity, offset) in cases {
             let mut applet = idle_applet(anchor);
-            let _ = applet.update(Message::Pressed(button()));
+            applet.send(Message::Pressed(button()));
             let open = applet.popup.surface().unwrap();
             let settings = applet.popup_settings().unwrap();
             assert_eq!(settings.id, open.id);
@@ -4136,7 +4138,7 @@ mod tests {
             move |_| applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button()),
             None,
         );
-        let _ = applet.update(Message::Surface(open));
+        applet.send(Message::Surface(open));
         applet.shown_tooltip.borrow().clone()
     }
 
@@ -4154,7 +4156,7 @@ mod tests {
         set_wall(fetched);
         let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         applet.refresh.hold_alerts(Some(alerts.clone()), None);
-        let _ = applet.update(Message::Blink);
+        applet.send(Message::Blink);
         assert_eq!(drawn_frame(&applet), Frame::Badged);
         let view::Icon::File(file) = drawn_icon(&applet) else {
             panic!("a theme icon with a forecast");
@@ -4168,7 +4170,7 @@ mod tests {
         let mut frames = BTreeSet::new();
         for second in 1..=30 {
             set_wall(fetched.plus(second));
-            let _ = applet.update(Message::Blink);
+            applet.send(Message::Blink);
             frames.insert(format!("{:?}", drawn_frame(&applet)));
         }
         assert_eq!(frames.len(), 2);
@@ -4219,18 +4221,18 @@ mod tests {
         let without = subscriptions(&applet);
         let t0 = at("2026-11-24T20:36:49Z");
         set_wall(t0);
-        let _ = applet.update(Message::Blink);
+        applet.send(Message::Blink);
         assert_eq!(drawn_frame(&applet), Frame::Plain);
         assert_eq!(subscriptions(&applet), without);
 
         let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", t0);
         let id = alerts.alerts[0].id.clone();
         applet.refresh.hold_alerts(Some(alerts.clone()), None);
-        let _ = applet.update(Message::Blink);
+        applet.send(Message::Blink);
         assert_eq!(subscriptions(&applet), without + 1);
         let at_second = |applet: &mut Sundog, second: i64| {
             set_wall(t0.plus(second));
-            let _ = applet.update(Message::Blink);
+            applet.send(Message::Blink);
             drawn_frame(applet)
         };
         assert_eq!(at_second(&mut applet, 0), Frame::Badged);
@@ -4243,20 +4245,20 @@ mod tests {
         moderate.alerts[0].level = Level::Moderate;
         set_wall(t0.plus(15));
         applet.refresh.hold_alerts(Some(moderate.clone()), None);
-        let _ = applet.update(Message::Blink);
+        applet.send(Message::Blink);
         assert_eq!(drawn_frame(&applet), Frame::Plain);
         assert_eq!(at_second(&mut applet, 20), Frame::Badged);
 
         assert_eq!(at_second(&mut applet, 24), Frame::Badged);
         assert_eq!(at_second(&mut applet, 26), Frame::Plain);
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         assert!(applet.refresh.viewed().contains(&id));
         assert_eq!(subscriptions(&applet), without);
         assert_eq!(drawn_frame(&applet), Frame::Badged);
         assert_eq!(at_second(&mut applet, 27), Frame::Badged);
-        let _ = applet.update(Message::StatementOpened(id.clone()));
+        applet.send(Message::StatementOpened(id.clone()));
         assert_eq!(at_second(&mut applet, 30), Frame::Badged);
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         assert_eq!(at_second(&mut applet, 31), Frame::Badged);
 
         let mut update = moderate;
@@ -4266,7 +4268,7 @@ mod tests {
         // badged frame there and the plain one 2 s later.
         set_wall(t0.plus(38));
         applet.refresh.hold_alerts(Some(update), None);
-        let _ = applet.update(Message::Blink);
+        applet.send(Message::Blink);
         assert!(!applet.refresh.viewed().contains(&id));
         assert_eq!(subscriptions(&applet), without + 1);
         assert_eq!(at_second(&mut applet, 38), Frame::Badged);
@@ -4281,7 +4283,7 @@ mod tests {
                 ..crate::refresh::tests::denver_settings()
             };
             watched(&mut applet, settings);
-            assert_eq!(applet.refresh.settings().unwrap().alert_mark, mark);
+            assert_eq!(applet.settings_in_force().alert_mark, mark);
             assert_eq!(subscriptions(&applet), without, "{mark:?}");
             for second in [40, 43, 46] {
                 assert_eq!(at_second(&mut applet, second), frame, "{mark:?}");
@@ -4298,7 +4300,7 @@ mod tests {
     /// watch of the settings applies nothing until this answer has come.
     pub(super) fn start_watch(applet: &mut Sundog) {
         let settings = applet.refresh.settings().cloned().unwrap_or_default();
-        let _ = applet.update(Message::Started(settings, Viewed::default()));
+        applet.send(Message::Started(settings, Viewed::default()));
     }
 
     /// Hands `settings` to the applet as a reading of the watch of the
@@ -4308,8 +4310,8 @@ mod tests {
         if matches!(applet.watch.state, watch::WatchState::Starting { .. }) {
             start_watch(applet);
         }
-        let _ = applet.update(Message::Watched(settings));
-        let _ = applet.update(Message::Settled(applet.watch.last));
+        applet.send(Message::Watched(settings));
+        applet.send(Message::Settled(applet.watch.last));
     }
 
     /// The forecast page of the Denver forecast, or of no forecast, with the
@@ -4465,7 +4467,7 @@ mod tests {
         applet
             .refresh
             .hold_alerts(Some(ocean_shores(fetched)), None);
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         let open = applet.popup.surface().expect("a press opens the popup");
 
         let rows = |applet: &Sundog| -> Vec<(String, bool)> {
@@ -4488,7 +4490,7 @@ mod tests {
         };
         let press = |applet: &mut Sundog, id: &str| {
             let job = applet.refresh.running_job();
-            let _ = applet.update(Message::CardPressed(id.to_owned()));
+            applet.send(Message::CardPressed(id.to_owned()));
             assert_eq!(applet.refresh.running_job(), job, "a press started a round");
         };
 
@@ -4504,17 +4506,17 @@ mod tests {
         assert_eq!(opened(&applet), [warning.clone(), last.clone()]);
 
         set_wall(fetched.plus(30));
-        let _ = applet.update(Message::Tick);
+        applet.send(Message::Tick);
         assert_eq!(opened(&applet), [warning.clone(), last.clone()]);
         applet
             .refresh
             .hold_alerts(Some(ocean_shores(fetched.plus(600))), None);
-        let _ = applet.update(Message::Tick);
+        applet.send(Message::Tick);
         assert_eq!(opened(&applet), [warning.clone(), last.clone()]);
 
         // The Coastal Flood Warning ends at 23:00 UTC.
         set_wall(at("2026-11-24T23:00:30Z"));
-        let _ = applet.update(Message::Tick);
+        applet.send(Message::Tick);
         let ids: Vec<String> = rows(&applet).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids.len(), 4);
         assert!(!ids.contains(&warning));
@@ -4523,12 +4525,12 @@ mod tests {
 
         let dallas = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
         applet.refresh.hold_alerts(Some(dallas), None);
-        let _ = applet.update(Message::Tick);
+        applet.send(Message::Tick);
         assert!(opened(&applet).is_empty());
         applet
             .refresh
             .hold_alerts(Some(ocean_shores(fetched.plus(600))), None);
-        let _ = applet.update(Message::Tick);
+        applet.send(Message::Tick);
         assert!(rows(&applet).iter().any(|(id, _)| *id == last));
         assert!(opened(&applet).is_empty());
 
@@ -4539,9 +4541,9 @@ mod tests {
         press(&mut applet, &last);
         assert_eq!(applet.popup.surface(), Some(open), "the popup was reopened");
 
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         assert_eq!(applet.popup, Popup::Closed);
-        let _ = applet.update(Message::Pressed(button()));
+        applet.send(Message::Pressed(button()));
         assert!(rows(&applet).iter().all(|(_, expanded)| !expanded));
         assert_eq!(rows(&applet).len(), 4);
     }
@@ -4574,10 +4576,10 @@ mod tests {
             applet.wall = test_wall;
             set_wall(fetched);
             applet.refresh.hold_alerts(Some(list.clone()), None);
-            let _ = applet.update(Message::Pressed(button()));
+            applet.send(Message::Pressed(button()));
             applet.wall = ticking_wall;
             set_wall(warning_ends.plus(-before));
-            let _ = applet.update(Message::Tick);
+            applet.send(Message::Tick);
 
             let open = applet.popup.opening().expect("the popup stays open");
             let held: Vec<&String> = every
@@ -4595,41 +4597,45 @@ mod tests {
     /// An applet that shows the recorded clear Denver forecast after one
     /// round, with the test's wall clock, and the provider that counts its
     /// rounds.
-    pub(super) fn denver_applet() -> (Sundog, Arc<crate::refresh::tests::Counting>) {
+    pub(super) fn denver_applet() -> (Sundog, Arc<Counting>) {
         applet_with_model(crate::provider::sample_model())
     }
 
     /// An applet at the Denver place that shows `model` after one round,
     /// with the test's wall clock at the model's moment, and the provider
     /// that counts its rounds.
-    pub(super) fn applet_with_model(
+    pub(super) fn applet_with_model(model: crate::provider::Forecast) -> (Sundog, Arc<Counting>) {
+        let (applet, provider) = applet_after_round(Ok(()), model);
+        assert!(applet.refresh.model().is_some());
+        assert_eq!(applet.refresh.running_job(), None);
+        (applet, provider)
+    }
+
+    /// An applet at the Denver place whose one round ended with `result`,
+    /// which gives `model` when it is good, with the test's wall clock at
+    /// the model's moment, and the provider that counts its rounds.
+    #[track_caller]
+    fn applet_after_round(
+        result: Result<(), crate::provider::ProviderError>,
         model: crate::provider::Forecast,
-    ) -> (Sundog, Arc<crate::refresh::tests::Counting>) {
-        let provider = Arc::new(crate::refresh::tests::Counting {
-            rounds: std::sync::Mutex::new(0),
-            results: vec![Ok(())],
-            model: model.clone(),
-        });
-        let mut core = Core::default();
-        core.set_main_window_id(Some(window::Id::unique()));
-        let refresh = Refresh::new(provider.clone(), None);
-        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    ) -> (Sundog, Arc<Counting>) {
+        let now = model.now;
+        let provider = Counting::new(vec![result], model);
+        let mut applet = new_applet(Refresh::new(provider.clone(), None));
         // The read alerts start as the read at start of an empty store
         // leaves them, so that a change is written.
         applet.refresh.start_viewed(Viewed::default());
         applet.wall = test_wall;
-        set_wall(model.now);
+        set_wall(now);
         let load = applet
             .refresh
             .settings_changed(crate::refresh::tests::denver_settings(), Clocks::read())
             .unwrap();
         let round = applet
             .refresh
-            .finished(load.run_at(model.now), Clocks::read())
+            .finished(load.run_at(now), Clocks::read())
             .expect("the first round follows the read of the disk");
-        let _ = applet.update(Message::Done(Box::new(round.run_at(model.now))));
-        assert!(applet.refresh.model().is_some());
-        assert_eq!(applet.refresh.running_job(), None);
+        applet.send(Message::Done(Box::new(round.run_at(now))));
         (applet, provider)
     }
 
@@ -4710,31 +4716,9 @@ mod tests {
 
     /// An applet at the Denver place whose first round failed on the
     /// network, with no forecast to show, and the test's wall clock.
-    fn failed_applet() -> (Sundog, Arc<crate::refresh::tests::Counting>) {
-        let model = crate::provider::sample_model();
-        let provider = Arc::new(crate::refresh::tests::Counting {
-            rounds: std::sync::Mutex::new(0),
-            results: vec![Err(crate::provider::ProviderError::Network)],
-            model: model.clone(),
-        });
-        let mut core = Core::default();
-        core.set_main_window_id(Some(window::Id::unique()));
-        let refresh = Refresh::new(provider.clone(), None);
-        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
-        // The read alerts start as the read at start of an empty store
-        // leaves them, so that a change is written.
-        applet.refresh.start_viewed(Viewed::default());
-        applet.wall = test_wall;
-        set_wall(model.now);
-        let load = applet
-            .refresh
-            .settings_changed(crate::refresh::tests::denver_settings(), Clocks::read())
-            .unwrap();
-        let round = applet
-            .refresh
-            .finished(load.run_at(model.now), Clocks::read())
-            .expect("the first round follows the read of the disk");
-        let _ = applet.update(Message::Done(Box::new(round.run_at(model.now))));
+    fn failed_applet() -> (Sundog, Arc<Counting>) {
+        let network = Err(crate::provider::ProviderError::Network);
+        let (applet, provider) = applet_after_round(network, crate::provider::sample_model());
         assert!(applet.refresh.model().is_none());
         assert!(applet.refresh.error().is_some());
         (applet, provider)
@@ -4776,7 +4760,7 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for row in &rows {
             set_wall(at(&row["moment"]));
-            let _ = applet.update(Message::Tick);
+            applet.send(Message::Tick);
             let expected = clear_file(row);
             let view::Icon::File(file) = drawn_icon(&applet) else {
                 panic!("{}: a theme icon", row["moment"]);
@@ -4799,10 +4783,10 @@ mod tests {
         // Sunset at Denver on 2026-11-24 is at 23:39:35Z, so its window
         // begins at 23:09:35Z.
         set_wall(at("2026-11-24T23:09:20Z"));
-        let _ = applet.update(Message::Tick);
+        applet.send(Message::Tick);
         assert_eq!(drawn_icon(&applet), view::Icon::File("clear-day.svg"));
         set_wall(at("2026-11-24T23:09:50Z"));
-        let _ = applet.update(Message::Tick);
+        applet.send(Message::Tick);
         assert_eq!(drawn_icon(&applet), view::Icon::File("clear-sunset.svg"));
         assert_eq!(*provider.rounds.lock().unwrap(), 1);
         assert_eq!(applet.refresh.running_job(), None);
@@ -4832,7 +4816,7 @@ mod tests {
                 continue;
             }
             set_wall(before);
-            let _ = applet.update(Message::Tick);
+            applet.send(Message::Tick);
             assert_eq!(
                 drawn_icon(&applet),
                 view::Icon::File("clear-night-moondown.svg"),
@@ -4842,7 +4826,7 @@ mod tests {
             let dark_sky = applet.shown_tooltip.borrow().clone();
             assert!(dark_sky.contains("\nClear\n"), "{dark_sky}");
             set_wall(after);
-            let _ = applet.update(Message::Tick);
+            applet.send(Message::Tick);
             let phase = crate::sky::phase_seen(after, 39.74).name();
             let view::Icon::File(file) = drawn_icon(&applet) else {
                 panic!("a theme icon");
@@ -4906,19 +4890,13 @@ mod tests {
         use crate::provider::ProviderError;
         use crate::refresh::tests::at;
         let model = crate::provider::sample_model();
-        let provider = Arc::new(crate::refresh::tests::Counting {
-            rounds: std::sync::Mutex::new(0),
-            results: vec![
-                Err(ProviderError::Network),
-                Ok(()),
-                Err(ProviderError::Network),
-            ],
-            model: model.clone(),
-        });
-        let mut core = Core::default();
-        core.set_main_window_id(Some(window::Id::unique()));
-        let refresh = Refresh::new(provider, None);
-        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        let results = vec![
+            Err(ProviderError::Network),
+            Ok(()),
+            Err(ProviderError::Network),
+        ];
+        let provider = Counting::new(results, model.clone());
+        let mut applet = new_applet(Refresh::new(provider, None));
         applet.wall = test_wall;
         let now = model.now;
         set_wall(now);

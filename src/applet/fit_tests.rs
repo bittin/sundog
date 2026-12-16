@@ -6,10 +6,10 @@
 use super::*;
 
 use super::font_tests::{FAMILIES, in_family};
+use super::test_applet::new_applet;
 use crate::i18n::{Catalogs, Environment, Language, Width};
 use crate::provider::ProviderError;
 use crate::test_provider::{Almanac, Silent};
-use cosmic::Application;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -72,10 +72,7 @@ fn choose_esperanto(folder: &Path) {
 /// the forecast page that says that no place is set.
 fn applet_with_no_place() -> Sundog {
     let provider = Arc::new(Almanac::new(Arc::new(Silent)));
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let (applet, _) = Sundog::new(core, PanelInputs::default(), Refresh::new(provider, None));
-    applet
+    new_applet(Refresh::new(provider, None))
 }
 
 /// The lines that the applet with no place logs from the moment its popup
@@ -86,14 +83,14 @@ fn logged_when_shown(by_start_option: bool) -> Vec<String> {
     let main = applet.core.main_window_id().unwrap();
     if by_start_option {
         applet.popup = Popup::Starting(Some(Page::Forecast));
-        let _ = applet.update(Message::Opened(main, Size::new(40.0, 36.0)));
+        applet.send(Message::Opened(main, Size::new(40.0, 36.0)));
     } else {
-        let _ = applet.update(Message::Opened(main, Size::new(40.0, 36.0)));
-        let _ = applet.update(Message::Pressed(super::tests::button()));
+        applet.send(Message::Opened(main, Size::new(40.0, 36.0)));
+        applet.send(Message::Pressed(super::tests::button()));
     }
     let open = applet.popup.surface().expect("the popup opens");
     let _ = crate::take_logged();
-    let _ = applet.update(Message::Opened(open.id, Size::new(480.0, 400.0)));
+    applet.send(Message::Opened(open.id, Size::new(480.0, 400.0)));
     crate::take_logged()
 }
 

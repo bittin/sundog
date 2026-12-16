@@ -101,7 +101,7 @@ fn a_tooltip_whose_delay_ends_after_a_press_does_not_open() {
             "pressed {pressed}: the delay gives no message"
         );
         if pressed {
-            let _ = applet.update(Message::Pressed(button()));
+            applet.send(Message::Pressed(button()));
             assert!(applet.popup.opening().is_some());
         }
         let message = back.into_iter().next().unwrap();

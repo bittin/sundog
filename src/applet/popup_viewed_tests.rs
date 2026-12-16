@@ -10,6 +10,7 @@
 use super::*;
 
 use super::alert_steps_tests::{card_parts, click_card, drawn_cards, middle};
+use super::test_applet::new_applet;
 use super::tests::{at, button, run_task, set_wall, show_tooltip, test_wall};
 use crate::test_provider::{Almanac, Canned, HOURLY_URL, OUTLOOK_URL, WARNINGS_URL};
 use cosmic::Application;
@@ -38,11 +39,8 @@ impl Replay {
     /// fresh folder under the build's own folder.
     fn new(start: Viewed, folder: &str) -> Replay {
         let transport = Canned::new();
-        let mut core = Core::default();
-        core.set_main_window_id(Some(window::Id::unique()));
         let provider = Arc::new(Almanac::with_warnings(transport.clone()));
-        let refresh = Refresh::new(provider, None);
-        let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+        let mut applet = new_applet(Refresh::new(provider, None));
         applet.wall = test_wall;
         applet.refresh.start_viewed(start);
         let store = crate::testing::scratch(folder).join("cache");

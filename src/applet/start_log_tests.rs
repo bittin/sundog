@@ -3,12 +3,12 @@
 //! option. The headless check reads these lines, since it can see no
 //! pixels of the panel.
 
+use super::test_applet::new_applet;
 use super::tests::{button, close_surface, set_wall, test_wall};
 use super::*;
 
 use crate::disk_cache::DiskCache;
 use crate::test_provider::{Almanac, Canned, HOURLY_URL, OUTLOOK_URL, WARNINGS_URL};
-use cosmic::Application;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -54,10 +54,7 @@ fn save_answers(folder: &Path) {
 fn starting(folder: &Path) -> (Sundog, Message) {
     let provider = Arc::new(Almanac::with_warnings(Canned::new()));
     let disk = DiskCache::new(folder.to_owned(), "almanac");
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
-    let refresh = Refresh::new(provider, Some(disk));
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let mut applet = new_applet(Refresh::new(provider, Some(disk)));
     applet.wall = test_wall;
     set_wall(now());
     applet.refresh.start_viewed(Viewed::default());
@@ -74,7 +71,7 @@ fn starting(folder: &Path) -> (Sundog, Message) {
 /// mark that it logged.
 fn mark_lines(applet: &mut Sundog, message: Message) -> Vec<String> {
     crate::take_logged();
-    let _ = applet.update(message);
+    applet.send(message);
     crate::take_logged()
         .into_iter()
         .filter(|line| line.contains("alert mark"))

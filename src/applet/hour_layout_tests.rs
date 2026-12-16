@@ -300,13 +300,12 @@ fn shown_part(boxes: &Boxes) -> (f32, f32) {
 /// Shores answer above its hours, so that its body is taller than the view
 /// and scrolls.
 fn denver_with_alerts_at_cap() -> Popup {
-    use cosmic::Application;
     let (mut applet, _) = crate::applet::tests::denver_applet();
     let now = crate::provider::sample_model().now;
     let alerts = crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", now);
     applet.refresh.hold_alerts(Some(alerts), None);
-    let _ = applet.update(Message::Tick);
-    let _ = applet.update(Message::Pressed(crate::applet::tests::button()));
+    applet.send(Message::Tick);
+    applet.send(Message::Pressed(crate::applet::tests::button()));
     let room = room_in_font(&applet);
     let popup = Popup::new(applet, room);
     assert!(!shown(&popup).alerts.cards.is_empty(), "no alert card");

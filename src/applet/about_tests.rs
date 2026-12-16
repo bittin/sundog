@@ -6,6 +6,7 @@ use super::*;
 
 use super::alert_steps_tests::middle;
 use super::settings_tests::{gap_after, padding_of};
+use super::test_applet::new_applet;
 use super::test_page::{TestPage, card_room, click};
 use super::tests::{
     CONTENT_WIDTH, OPENED, accepting_opener, button, denver_applet, layout_in, leaves,
@@ -29,7 +30,7 @@ fn applet_in_case(case: &str) -> Sundog {
     applet_in_case_searched(case, |applet, error| {
         applet.last_search = 7;
         let outcome = error.map_or(Ok(Vec::new()), Err);
-        let _ = applet.update(Message::Found(7, "Denver".to_owned(), outcome));
+        applet.send(Message::Found(7, "Denver".to_owned(), outcome));
     })
 }
 
@@ -42,10 +43,8 @@ fn applet_in_case_searched(
     answer: impl FnOnce(&mut Sundog, Option<geocoder::SearchError>),
 ) -> Sundog {
     let input = about_case(case);
-    let mut core = Core::default();
-    core.set_main_window_id(Some(window::Id::unique()));
     let refresh = Refresh::with_providers(crate::about::tests::providers(), None);
-    let (mut applet, _) = Sundog::new(core, PanelInputs::default(), refresh);
+    let mut applet = new_applet(refresh);
     applet.wall = test_wall;
     let settings = Settings {
         places: input.places.clone(),
@@ -88,14 +87,14 @@ fn a_search_that_finds_no_place_leaves_only_its_age_on_the_about_page() {
             url.as_str(),
             "geo/live/no-match",
         )])));
-        let _ = applet.update(Message::Pressed(Rectangle::new(
+        applet.send(Message::Pressed(Rectangle::new(
             cosmic::iced::Point::new(0.0, 0.0),
             Size::new(40.0, 30.0),
         )));
-        let _ = applet.update(Message::Show(Page::Settings));
-        let _ = applet.update(Message::SearchInput(typed.to_owned()));
+        applet.send(Message::Show(Page::Settings));
+        applet.send(Message::SearchInput(typed.to_owned()));
         let answer = applet.search().expect("a search was sent").run();
-        let _ = applet.update(answer);
+        applet.send(answer);
         let shown = applet.settings_view();
         assert!(shown.results.is_empty(), "{:?}", shown.results);
         assert!(
@@ -177,12 +176,12 @@ fn presses_of_the_body(applet: &Sundog) -> Vec<String> {
 #[test]
 fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
     let (mut applet, _) = denver_applet();
-    let _ = applet.update(Message::Pressed(button()));
+    applet.send(Message::Pressed(button()));
     let entry = popup::MENU
         .iter()
         .find(|(label, _, _)| *label == "About Sundog")
         .unwrap();
-    let _ = applet.update(Message::Show(entry.2));
+    applet.send(Message::Show(entry.2));
     assert_eq!(
         applet.popup.surface().map(|open| open.page),
         Some(Page::About)
@@ -204,7 +203,7 @@ fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
         matches!(sent.as_slice(), [Message::Show(Page::Forecast)]),
         "{sent:?}"
     );
-    let _ = applet.update(sent.into_iter().next().unwrap());
+    applet.send(sent.into_iter().next().unwrap());
     assert_eq!(
         applet.popup.surface().map(|open| open.page),
         Some(Page::Forecast)
@@ -238,8 +237,8 @@ fn the_about_page_of_each_case_comes_from_the_applet_state() {
 fn the_about_page_shows_no_app_icon() {
     for case in cases().iter().map(String::as_str) {
         let mut applet = applet_in_case(case);
-        let _ = applet.update(Message::Pressed(button()));
-        let _ = applet.update(Message::Show(Page::About));
+        applet.send(Message::Pressed(button()));
+        applet.send(Message::Show(Page::About));
         let parts = leaves(&layout_in(applet.popup_content(Page::About), CONTENT_WIDTH));
         assert!(parts.len() > 20, "{case}: {}", parts.len());
         for part in parts {
@@ -255,8 +254,8 @@ fn the_about_page_shows_no_app_icon() {
 #[test]
 fn the_page_sends_the_four_links_and_copy_details() {
     let mut applet = applet_in_case("source-dev-waiting");
-    let _ = applet.update(Message::Pressed(button()));
-    let _ = applet.update(Message::Show(Page::About));
+    applet.send(Message::Pressed(button()));
+    applet.send(Message::Show(Page::About));
     let links = &expected("source-dev-waiting")["view"]["links"];
     let mut wanted = Vec::new();
     for link in links.as_array().unwrap() {
@@ -419,8 +418,8 @@ fn press_credit_link(
 ) -> (Sundog, Vec<String>, Vec<String>, Vec<String>) {
     let mut applet = applet_in_case(case);
     applet.opener = opener;
-    let _ = applet.update(Message::Pressed(button()));
-    let _ = applet.update(Message::Show(Page::About));
+    applet.send(Message::Pressed(button()));
+    applet.send(Message::Show(Page::About));
     let press = Message::OpenLink(address.to_owned());
     assert!(
         swept_presses(&applet).contains(&format!("{press:?}")),
@@ -433,7 +432,7 @@ fn press_credit_link(
     let after = OPENED.with(|opened| opened.borrow().clone());
     let _ = crate::take_logged();
     for (_, message) in messages {
-        let _ = applet.update(message);
+        applet.send(message);
     }
     (applet, before, after, crate::take_logged())
 }
@@ -512,8 +511,8 @@ fn the_notices_link_points_at_the_file_of_the_notices() {
 /// opener was asked for before the task ran, after it ran, and the lines
 /// that the answer of the opener logged.
 fn press_link(applet: &mut Sundog, address: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let _ = applet.update(Message::Pressed(button()));
-    let _ = applet.update(Message::Show(Page::About));
+    applet.send(Message::Pressed(button()));
+    applet.send(Message::Show(Page::About));
     OPENED.with(|opened| opened.borrow_mut().clear());
     let task = applet.update(Message::OpenLink(address.to_owned()));
     assert!(
@@ -525,7 +524,7 @@ fn press_link(applet: &mut Sundog, address: &str) -> (Vec<String>, Vec<String>, 
     let after = OPENED.with(|opened| opened.borrow().clone());
     let _ = crate::take_logged();
     for (_, message) in messages {
-        let _ = applet.update(message);
+        applet.send(message);
     }
     (before, after, crate::take_logged())
 }
@@ -569,8 +568,8 @@ fn a_failed_opener_logs_one_line_and_the_popup_still_closes() {
 fn copy_details_writes_the_text_of_each_case_to_the_clipboard() {
     for case in cases().iter().map(String::as_str) {
         let mut applet = applet_in_case(case);
-        let _ = applet.update(Message::Pressed(button()));
-        let _ = applet.update(Message::Show(Page::About));
+        applet.send(Message::Pressed(button()));
+        applet.send(Message::Show(Page::About));
         let sent = click(
             about_ui::copy_button(),
             middle(&leaves(&layout_in(about_ui::copy_button(), CONTENT_WIDTH))[0]),

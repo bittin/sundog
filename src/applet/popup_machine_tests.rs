@@ -10,7 +10,6 @@ use crate::config::PlaceEntry;
 use crate::popup::RowDay;
 use crate::settings::{Adding, Field, PageEvent};
 use crate::time::Date;
-use cosmic::Application;
 
 const NO_SCROLL: DayScrolls = DayScrolls {
     strip: None,
@@ -528,18 +527,18 @@ fn a_new_opening_keeps_nothing_of_the_last() {
 #[test]
 fn a_press_before_the_start_opens_one_popup_and_a_closed_popup_takes_no_text() {
     let mut applet = open_applet();
-    let _ = applet.update(Message::Pressed(button()));
+    applet.send(Message::Pressed(button()));
     applet.popup = Popup::Starting(Some(Page::Settings));
-    let _ = applet.update(Message::Pressed(button()));
+    applet.send(Message::Pressed(button()));
     let pressed = surface_of(&applet.popup);
     assert_eq!((pressed.page, pressed.grab), (Page::Forecast, true));
     let main = applet.core.main_window_id().unwrap();
-    let _ = applet.update(Message::Opened(main, cosmic::iced::Size::new(40.0, 30.0)));
+    applet.send(Message::Opened(main, cosmic::iced::Size::new(40.0, 30.0)));
     assert_eq!(surface_of(&applet.popup), pressed);
 
-    let _ = applet.update(Message::Pressed(button()));
-    let _ = applet.update(Message::SearchInput("Leadville".to_owned()));
-    let _ = applet.update(Message::Pressed(button()));
+    applet.send(Message::Pressed(button()));
+    applet.send(Message::SearchInput("Leadville".to_owned()));
+    applet.send(Message::Pressed(button()));
     assert_eq!(applet.settings_view().search_field, "");
 }
 
@@ -1254,7 +1253,7 @@ fn an_act_of_the_forecast_page_counts_only_while_it_is_shown() {
     apply(&mut applet, &[Message::BodyScrolled(140.0)]);
     assert_eq!(body_offset_of(&applet), 140.0);
     let before = applet.popup.clone();
-    let _ = applet.update(Message::CopyDetails);
+    applet.send(Message::CopyDetails);
     assert_eq!(applet.popup, before);
     assert_eq!(
         applet.popup.step(PopupEvent::Act(PageAct::CopyDetails)),
