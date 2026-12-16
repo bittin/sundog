@@ -425,6 +425,19 @@ pub fn recorded(name: &str) -> Recorded {
     recorded_in(data, name)
 }
 
+/// The time of the recorded answer `name` in Unix seconds, from its `Date`
+/// header, as the wall clock of a test refresh takes it.
+#[track_caller]
+pub fn dated(name: &str) -> i64 {
+    answered_in(data, name).unix()
+}
+
+#[track_caller]
+fn answered_in(resolve: Resolve, name: &str) -> Time {
+    let date = &recorded_in(resolve, name).meta["date"];
+    parse_http_date(date).unwrap_or_else(|| panic!("{name}: the date is {date:?}"))
+}
+
 fn recorded_in(resolve: Resolve, name: &str) -> Recorded {
     let body = read(resolve, &format!("{name}.json"));
     let meta = String::from_utf8(read(resolve, &format!("{name}.meta"))).unwrap();
@@ -666,6 +679,13 @@ pub mod v02 {
 
     pub fn recorded(name: &str) -> Recorded {
         recorded_in(overlay, name)
+    }
+
+    /// The time of the recorded answer `name`, from its `Date` header, which
+    /// is when the test transport delivers it.
+    #[track_caller]
+    pub fn answered_at(name: &str) -> Time {
+        answered_in(overlay, name)
     }
 
     pub fn answer(name: &str) -> Answer {

@@ -151,9 +151,9 @@ mod tests {
     };
     use super::*;
     use crate::provider::{Answer, Forecast, ProviderError, Source};
-    use crate::testing::v02::{answer, expected, recorded};
+    use crate::testing::v02::{answer, answered_at, expected, recorded};
     use crate::testing::{assert_matches_expected, to_json};
-    use crate::time::{Time, parse_http_date};
+    use crate::time::Time;
 
     /// The answers of a round, by file name under `tests/data/`.
     struct Files<'a> {
@@ -222,18 +222,14 @@ mod tests {
         make_model(now, &round)
     }
 
-    /// Now in the expected models: the date of the last observation read.
-    fn date_of(file: &str) -> Time {
-        parse_http_date(&recorded(file).meta["date"]).unwrap()
-    }
-
+    // Now in the expected models is the time of the last observation read.
     pub(super) fn denver() -> Forecast {
-        model_at(date_of("nws/denver/observation-kapa"), &denver_files()).unwrap()
+        model_at(answered_at("nws/denver/observation-kapa"), &denver_files()).unwrap()
     }
 
     pub(super) fn leadville() -> Forecast {
         model_at(
-            date_of("nws/leadville/observation-klxv"),
+            answered_at("nws/leadville/observation-klxv"),
             &leadville_files(),
         )
         .unwrap()
@@ -417,7 +413,7 @@ mod tests {
             forecast: "nws/derived/forecast-overnight",
             ..denver_files()
         };
-        let model = model_at(date_of("nws/derived/forecast-overnight"), &overnight).unwrap();
+        let model = model_at(answered_at("nws/derived/forecast-overnight"), &overnight).unwrap();
         assert_matches_expected(
             &to_json(&model.daily),
             &expected("expected/denver/daily-overnight.json"),
@@ -438,7 +434,7 @@ mod tests {
             hourly: gap,
             ..denver_files()
         };
-        let now = date_of(gap);
+        let now = answered_at(gap);
         let model = model_at(now, &files).unwrap();
         assert_matches_expected(
             &to_json(&model.daily),
@@ -463,7 +459,7 @@ mod tests {
             forecast: "nws/denver/forecast-legacy",
             ..denver_files()
         };
-        let model = model_at(date_of("nws/denver/observation-kapa"), &legacy).unwrap();
+        let model = model_at(answered_at("nws/denver/observation-kapa"), &legacy).unwrap();
         assert_matches_expected(
             &to_json(&model.daily),
             &expected("expected/denver/daily-legacy.json"),
@@ -497,11 +493,11 @@ mod tests {
                 expected("expected/leadville/model.json")["daily"].clone(),
             ),
             (
-                model_at(date_of("nws/denver/observation-kapa"), &legacy).unwrap(),
+                model_at(answered_at("nws/denver/observation-kapa"), &legacy).unwrap(),
                 expected("expected/denver/daily-legacy.json"),
             ),
             (
-                model_at(date_of("nws/derived/forecast-overnight"), &overnight).unwrap(),
+                model_at(answered_at("nws/derived/forecast-overnight"), &overnight).unwrap(),
                 expected("expected/denver/daily-overnight.json"),
             ),
         ];
@@ -522,7 +518,7 @@ mod tests {
             forecast: "nws/derived/forecast-no-text",
             ..denver_files()
         };
-        let model = model_at(date_of("nws/derived/forecast-no-text"), &no_text).unwrap();
+        let model = model_at(answered_at("nws/derived/forecast-no-text"), &no_text).unwrap();
         assert_matches_expected(
             &to_json(&model.daily),
             &expected("expected/denver/daily-no-text.json"),
@@ -557,7 +553,7 @@ mod tests {
             hourly: "nws/derived/hourly-humidity-gap",
             ..denver_files()
         };
-        let kapa = date_of("nws/denver/observation-kapa");
+        let kapa = answered_at("nws/denver/observation-kapa");
         let cases = [
             (
                 denver(),
@@ -573,19 +569,23 @@ mod tests {
             ),
             (
                 model_at(
-                    date_of("nws/derived/forecast-overnight"),
+                    answered_at("nws/derived/forecast-overnight"),
                     &with_forecast("nws/derived/forecast-overnight"),
                 )
                 .unwrap(),
                 expected("expected/denver/daily-overnight.json"),
             ),
             (
-                model_at(date_of("nws/derived/hourly-humidity-gap"), &humidity_gap).unwrap(),
+                model_at(
+                    answered_at("nws/derived/hourly-humidity-gap"),
+                    &humidity_gap,
+                )
+                .unwrap(),
                 expected("expected/denver/daily-humidity.json"),
             ),
             (
                 model_at(
-                    date_of("nws/derived/forecast-no-text"),
+                    answered_at("nws/derived/forecast-no-text"),
                     &with_forecast("nws/derived/forecast-no-text"),
                 )
                 .unwrap(),
@@ -722,7 +722,7 @@ mod tests {
     // current conditions: graupel, a thunderstorm, and graupel by the text.
     #[test]
     fn the_denver_round_with_graupel_at_kapa_gives_the_expected_current_conditions() {
-        let now = date_of("nws/denver/observation-kapa");
+        let now = answered_at("nws/denver/observation-kapa");
         let cases: [(&str, ObservationFile); 3] = [
             ("current-graupel", |id| {
                 denver_with_kapa(id, "nws/derived/observation-graupel")
@@ -765,7 +765,7 @@ mod tests {
                 hourly,
                 ..denver_files()
             };
-            let result = model_at(date_of("nws/denver/observation-kapa"), &files);
+            let result = model_at(answered_at("nws/denver/observation-kapa"), &files);
             let error = result.unwrap_err();
             assert_eq!(error.kind(), "data", "{hourly}: {error:?}");
         }
@@ -779,7 +779,7 @@ mod tests {
             griddata: None,
             ..denver_files()
         };
-        let model = model_at(date_of("nws/denver/observation-kapa"), &files).unwrap();
+        let model = model_at(answered_at("nws/denver/observation-kapa"), &files).unwrap();
         assert!(
             model
                 .hourly

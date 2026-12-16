@@ -4,7 +4,7 @@
 //! after a wake-up could not start.
 
 use super::alert_source_tests::{
-    ONE_ALERT, OTHER, UNAVAILABLE, applet_over, dated, denver, other_forecast,
+    ONE_ALERT, OTHER, UNAVAILABLE, applet_over, denver, other_forecast,
 };
 use super::tests::run_task;
 use super::*;
@@ -12,6 +12,7 @@ use crate::provider::Area;
 use crate::provider::recorded::DENVER_ALERTS;
 use crate::refresh::tests::{at, drive};
 use crate::schedule::{Sleep, Wake};
+use crate::testing::dated;
 use cosmic::Application;
 use std::cell::Cell;
 

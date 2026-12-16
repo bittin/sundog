@@ -23,8 +23,7 @@ use crate::provider::recorded::{
     UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
 };
 use crate::test_places::{list_value, settings_listing, start_of};
-use crate::testing::{Scenario, assert_matches_expected, recorded, scratch};
-use crate::time::parse_http_date;
+use crate::testing::{Scenario, assert_matches_expected, dated, recorded, scratch};
 use serde_json::{Value, json};
 
 /// The sequences of the expected source files.
@@ -419,13 +418,6 @@ const OTHER: &str = crate::provider::SOURCES[1];
 /// answer.
 fn other_answer(file: &'static str) -> (String, &'static str) {
     (recorded(file).meta["url"].clone(), file)
-}
-
-/// The time of a recorded answer, from its `Date` header.
-fn dated(file: &str) -> i64 {
-    parse_http_date(&recorded(file).meta["date"])
-        .unwrap()
-        .unix()
 }
 
 fn entry(

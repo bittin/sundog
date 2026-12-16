@@ -9,8 +9,8 @@ use super::wmo;
 use crate::icons;
 use crate::provider::{Answer, Condition, Forecast, Source};
 use crate::testing::to_json;
-use crate::testing::v02::{expected, read_tsv, recorded};
-use crate::time::{OffsetTime, Time, parse_http_date, parse_iso};
+use crate::testing::v02::{answered_at, expected, read_tsv, recorded};
+use crate::time::{OffsetTime, Time, parse_iso};
 
 /// The four recorded places and the UTC offset of each answer.
 const PLACES: [(&str, i64); 4] = [
@@ -20,17 +20,12 @@ const PLACES: [(&str, i64); 4] = [
     ("wellington", 46_800),
 ];
 
-/// The time of the `Date` header of a recorded answer, when it arrived.
-fn date_of(file: &str) -> Time {
-    parse_http_date(&recorded(file).meta["date"]).unwrap()
-}
-
 /// The model of a recorded answer at `now`, the answer fetched at its
 /// `Date` and fresh for the provider's lifetime.
 fn model_at(file: &str, now: Time) -> Forecast {
     let recorded = recorded(file);
     let body = answer::read(&recorded.body).unwrap();
-    let fetched_at = date_of(file);
+    let fetched_at = answered_at(file);
     let answer = Answer {
         body: recorded.body,
         fetched_at,
@@ -41,7 +36,7 @@ fn model_at(file: &str, now: Time) -> Forecast {
 
 /// The model of a recorded answer at the moment it arrived.
 fn model_of(file: &str) -> Forecast {
-    model_at(file, date_of(file))
+    model_at(file, answered_at(file))
 }
 
 fn instant(text: &str) -> Time {

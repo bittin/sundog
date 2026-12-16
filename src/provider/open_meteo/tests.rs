@@ -6,9 +6,8 @@ use super::request::{LIFETIME_SECONDS, url};
 use super::*;
 use crate::disk_cache::{self, DiskCache};
 use crate::http::USER_AGENT;
-use crate::testing::v02::{expected, read_tsv, recorded, scenario};
+use crate::testing::v02::{answered_at, expected, read_tsv, recorded, scenario};
 use crate::testing::{Scenario, assert_matches_expected, overlay, scratch, to_json};
-use crate::time::parse_http_date;
 use std::sync::atomic::AtomicBool;
 
 /// The four recorded places, each with coordinates of more decimals than
@@ -55,12 +54,6 @@ const ABSENT_VALUES: [&str; 5] = [
     "om/derived/summer-time-change",
 ];
 
-/// The time of the `Date` header of a recorded answer, which is when the
-/// test transport delivers it.
-fn date_of(file: &str) -> Time {
-    parse_http_date(&recorded(file).meta["date"]).unwrap()
-}
-
 /// A round of `place` at `now` whose request is answered by `file`.
 fn round_with(
     file: &str,
@@ -78,7 +71,7 @@ fn round_with(
 /// `Date`, with the change to the disk of that round already taken.
 fn cache_with_denver() -> MemoryCache {
     let mut cache = MemoryCache::new();
-    let (result, _) = round_with(DENVER, &denver(), date_of(DENVER), &mut cache);
+    let (result, _) = round_with(DENVER, &denver(), answered_at(DENVER), &mut cache);
     assert!(result.is_ok(), "{result:?}");
     cache.take_disk_changes();
     cache
@@ -88,7 +81,7 @@ fn cache_with_denver() -> MemoryCache {
 fn assert_denver_kept(cache: &MemoryCache, case: &str) {
     let kept = cache.get(&url(&denver())).expect(case);
     assert_eq!(kept.body, recorded(DENVER).body, "{case}");
-    assert_eq!(kept.fetched_at, date_of(DENVER), "{case}");
+    assert_eq!(kept.fetched_at, answered_at(DENVER), "{case}");
 }
 
 // The provider names itself `open-meteo`, has the one kind `forecast`,
@@ -124,7 +117,7 @@ fn a_cold_round_asks_the_one_url_of_each_place_with_two_headers() {
         let mut cache = MemoryCache::new();
         cache.set_place(&place.text);
         let scenario = scenario(&[(&recorded_url, &file)]);
-        let now = date_of(&file);
+        let now = answered_at(&file);
         assert!(
             round(Some(&scenario), &mut cache, &place, now).is_ok(),
             "{name}"
@@ -176,7 +169,7 @@ fn a_cold_round_asks_only_the_seven_daily_values_that_the_model_reads() {
         cache.set_place(&place.text);
         let recorded_url = recorded(&file).meta["url"].clone();
         let scenario = scenario(&[(&recorded_url, &file)]);
-        let result = round(Some(&scenario), &mut cache, &place, date_of(&file));
+        let result = round(Some(&scenario), &mut cache, &place, answered_at(&file));
         assert!(result.is_ok(), "{name}: {result:?}");
         let asked = &scenario.asked()[0].url;
         assert_eq!(asked, &recorded_url, "{name}");
@@ -208,7 +201,7 @@ fn a_cold_round_asks_only_the_seven_daily_values_that_the_model_reads() {
     let body: serde_json::Value = serde_json::from_slice(&recorded(file).body).unwrap();
     assert!(body["daily"].get("snowfall_sum").is_none());
     let mut cache = MemoryCache::new();
-    let (result, _) = round_with(file, &denver(), date_of(DENVER), &mut cache);
+    let (result, _) = round_with(file, &denver(), answered_at(DENVER), &mut cache);
     assert!(matches!(result, Err(ProviderError::Data(_))), "{result:?}");
     assert!(cache.get(&url(&denver())).is_none());
 }
@@ -239,7 +232,7 @@ fn a_cold_round_asks_the_dew_point_and_amount_of_each_hour() {
     assert!(body["hourly"].get("dew_point_2m").is_none());
     assert!(body["hourly"].get("precipitation").is_some());
     let mut cache = MemoryCache::new();
-    let (result, _) = round_with(file, &denver(), date_of(DENVER), &mut cache);
+    let (result, _) = round_with(file, &denver(), answered_at(DENVER), &mut cache);
     assert!(matches!(result, Err(ProviderError::Data(_))), "{result:?}");
     assert!(cache.get(&url(&denver())).is_none());
 }
@@ -259,7 +252,7 @@ fn each_answer_gives_its_row_of_the_error_table() {
     for row in rows {
         let file = row["file"].strip_suffix(".json").unwrap();
         let mut cache = cache_with_denver();
-        let now = date_of(DENVER).plus(3600);
+        let now = answered_at(DENVER).plus(3600);
         let (result, scenario) = round_with(file, &place, now, &mut cache);
         assert_eq!(scenario.urls(), [url(&place)], "{file}");
         assert_eq!(row["redirect_to"], "", "{file}");
@@ -298,7 +291,7 @@ fn the_errors_of_the_handwritten_answers_have_their_status_and_wait() {
     ];
     for (file, status, wait_seconds) in cases {
         let mut cache = MemoryCache::new();
-        let (result, _) = round_with(file, &denver(), date_of(DENVER), &mut cache);
+        let (result, _) = round_with(file, &denver(), answered_at(DENVER), &mut cache);
         assert_eq!(
             result.unwrap_err(),
             ProviderError::Service {
@@ -309,7 +302,12 @@ fn the_errors_of_the_handwritten_answers_have_their_status_and_wait() {
         );
     }
     let mut cache = MemoryCache::new();
-    let (result, _) = round_with("om/hand/timeout", &denver(), date_of(DENVER), &mut cache);
+    let (result, _) = round_with(
+        "om/hand/timeout",
+        &denver(),
+        answered_at(DENVER),
+        &mut cache,
+    );
     assert_eq!(result.unwrap_err(), ProviderError::Network);
 }
 
@@ -347,12 +345,17 @@ fn a_wait_above_one_day_is_one_day() {
                 .map(|&(name, value)| (name.to_owned(), value.to_owned()))
                 .collect(),
             body: br#"{"error":true,"reason":"Too many concurrent requests"}"#.to_vec(),
-            received_at: date_of(DENVER),
+            received_at: answered_at(DENVER),
         };
         let place = denver();
         let mut cache = MemoryCache::new();
         cache.set_place(&place.text);
-        let result = round(Some(&Built(response)), &mut cache, &place, date_of(DENVER));
+        let result = round(
+            Some(&Built(response)),
+            &mut cache,
+            &place,
+            answered_at(DENVER),
+        );
         assert_eq!(
             result.unwrap_err(),
             ProviderError::Service {
@@ -368,7 +371,7 @@ fn a_wait_above_one_day_is_one_day() {
 fn logged_by(file: &str) -> Vec<String> {
     crate::take_logged();
     let mut cache = MemoryCache::new();
-    let _ = round_with(file, &denver(), date_of(DENVER), &mut cache);
+    let _ = round_with(file, &denver(), answered_at(DENVER), &mut cache);
     crate::take_logged()
 }
 
@@ -442,7 +445,7 @@ fn each_body_that_breaks_a_rule_is_a_data_error_and_keeps_the_answer_before() {
     let provider = OpenMeteo::new(Box::new(scenario(&[])));
     for file in UNREADABLE {
         let mut cache = cache_with_denver();
-        let now = date_of(DENVER).plus(900);
+        let now = answered_at(DENVER).plus(900);
         let (result, _) = round_with(file, &denver(), now, &mut cache);
         assert!(
             matches!(result, Err(ProviderError::Data(_))),
@@ -525,7 +528,7 @@ fn each_body_with_absent_values_reads_each_value_by_its_type() {
 #[test]
 fn each_body_with_absent_values_gives_its_expected_model() {
     for file in ABSENT_VALUES {
-        let now = date_of(file);
+        let now = answered_at(file);
         let mut cache = MemoryCache::new();
         let (result, _) = round_with(file, &denver(), now, &mut cache);
         let name = file.rsplit('/').next().unwrap();
@@ -554,7 +557,7 @@ fn every_answer_that_reads_lives_840_seconds_whatever_its_headers() {
         assert_eq!(row["kind"], KIND);
         let lifetime: i64 = row["lifetime_s"].parse().unwrap();
         let mut cache = MemoryCache::new();
-        let now = date_of(file);
+        let now = answered_at(file);
         let (result, _) = round_with(file, &denver(), now, &mut cache);
         assert!(result.is_ok(), "{file}");
         let kept = cache.get(&url(&denver())).unwrap();
@@ -588,7 +591,7 @@ fn every_answer_that_reads_goes_to_disk_as_the_one_file_of_the_provider() {
     let provider = OpenMeteo::new(Box::new(scenario(&[(&url(&denver()), DENVER)])));
     let disk = DiskCache::new(folder.clone(), provider.identity());
     let mut cache = MemoryCache::new();
-    let now = date_of(DENVER).plus(900);
+    let now = answered_at(DENVER).plus(900);
     let result = disk_cache::round(
         &provider,
         Some(&disk),
@@ -639,15 +642,15 @@ fn start_with(
 // line, and gives no model.
 #[test]
 fn at_start_only_the_good_cache_file_is_used() {
-    let now = date_of(DENVER).plus(240);
+    let now = answered_at(DENVER).plus(240);
     let (model, cache, folder, logged) = start_with("forecast-good", now);
     assert!(model.is_some());
     assert_eq!(logged, Vec::<String>::new());
     let kept = cache.get(&url(&denver())).unwrap();
     assert_eq!(kept.kind, KIND);
     assert_eq!(kept.body, recorded(DENVER).body);
-    assert_eq!(kept.fetched_at, date_of(DENVER));
-    assert_eq!(kept.fresh_until, date_of(DENVER).plus(840));
+    assert_eq!(kept.fetched_at, answered_at(DENVER));
+    assert_eq!(kept.fresh_until, answered_at(DENVER).plus(840));
     assert_eq!(names_in(&folder), ["open-meteo-forecast.json"]);
 
     for file in [
@@ -669,7 +672,7 @@ fn at_start_only_the_good_cache_file_is_used() {
 // gives the expected Denver model.
 #[test]
 fn the_good_cache_file_alone_gives_the_denver_model() {
-    let (model, _, _, _) = start_with("forecast-good", date_of(DENVER));
+    let (model, _, _, _) = start_with("forecast-good", answered_at(DENVER));
     let expected = expected("expected/om/denver/model.json");
     assert_matches_expected(&to_json(&model.unwrap()), &expected);
 }
@@ -681,7 +684,7 @@ fn the_good_cache_file_alone_gives_the_denver_model() {
 #[test]
 fn a_model_of_the_provider_has_no_station_texts_nearby_or_daily_direction() {
     let mut cache = MemoryCache::new();
-    let (result, _) = round_with(DENVER, &denver(), date_of(DENVER), &mut cache);
+    let (result, _) = round_with(DENVER, &denver(), answered_at(DENVER), &mut cache);
     let model = result.unwrap();
     assert_eq!(model.nearby, None);
     let current = model.current.expect("current conditions");

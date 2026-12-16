@@ -208,8 +208,7 @@ pub(super) mod tests {
     #[test]
     fn a_cold_round_asks_in_order_and_a_fresh_answer_is_not_asked_again() {
         use crate::testing::v02;
-        let now =
-            parse_http_date(&v02::recorded("nws/denver/observation-kapa").meta["date"]).unwrap();
+        let now = v02::answered_at("nws/denver/observation-kapa");
         let mut cache = MemoryCache::new();
         cache.set_place(&denver().text);
         let scenario = v02::scenario(&DENVER);
