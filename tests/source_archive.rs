@@ -3,12 +3,20 @@
 //! no dependencies in a folder under `target/`, so that cargo vendor has
 //! nothing to fetch, and runs the tool on it; `tar` reads the result.
 
+#[path = "common/command.rs"]
+mod command;
+mod common;
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use command::{Run, run};
+use common::product_path;
+use scratch::{scratch, write};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
-const TOOL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/source-archive.py");
 const ARCHIVE: &str = "sundog-2.3.4-source.tar.gz";
 
 struct Tree {
@@ -21,10 +29,7 @@ impl Tree {
     /// executable, a .gitignore like the product's, and build output and an
     /// earlier bundle that must stay out of the archive.
     fn new(test: &str) -> Self {
-        let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("source-archive")
-            .join(test);
-        let _ = fs::remove_dir_all(&base);
+        let base = scratch(&format!("source-archive/{test}"));
         let root = base.join("tree");
         let tree = Tree { base, root };
         tree.write(
@@ -49,62 +54,50 @@ impl Tree {
         tree
     }
 
+    #[track_caller]
     fn write(&self, name: &str, text: &str) {
-        let path = self.root.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
+        write(&self.root.join(name), text);
     }
 
     fn out(&self) -> PathBuf {
         self.base.join("out")
     }
 
-    fn run(&self) -> Output {
-        Command::new("python3")
-            .arg(TOOL)
+    #[track_caller]
+    fn run(&self) -> Run {
+        run(Command::new("python3")
+            .arg(product_path("tools/source-archive.py"))
             .arg("--root")
             .arg(&self.root)
             .arg("--output-dir")
-            .arg(self.out())
-            .output()
-            .expect("cannot run the source archive tool")
+            .arg(self.out()))
     }
 
     /// The names in the archive, read by tar.
+    #[track_caller]
     fn listing(&self) -> Vec<String> {
-        let output = Command::new("tar")
+        run(Command::new("tar")
             .arg("-tzf")
-            .arg(self.out().join(ARCHIVE))
-            .output()
-            .expect("cannot run tar");
-        assert!(output.status.success());
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .map(|line| line.trim_end_matches('/').to_string())
-            .collect()
+            .arg(self.out().join(ARCHIVE)))
+        .passed()
+        .stdout
+        .lines()
+        .map(|line| line.trim_end_matches('/').to_string())
+        .collect()
     }
 
+    #[track_caller]
     fn unpack(&self) -> PathBuf {
         let target = self.base.join("unpacked");
         fs::create_dir_all(&target).unwrap();
-        let status = Command::new("tar")
+        run(Command::new("tar")
             .arg("-xzf")
             .arg(self.out().join(ARCHIVE))
             .arg("-C")
-            .arg(&target)
-            .status()
-            .expect("cannot run tar");
-        assert!(status.success());
+            .arg(&target))
+        .passed();
         target.join("sundog-2.3.4")
     }
-}
-
-fn text(output: &Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
 }
 
 // In a tree that is no clone, the archive is the one new file in the output
@@ -116,16 +109,11 @@ fn text(output: &Output) -> String {
 #[test]
 fn archive_holds_the_tree_the_crates_and_their_config() {
     let tree = Tree::new("walked");
-    let output = tree.run();
-    assert!(output.status.success(), "{}", text(&output));
+    let printed = tree.run().passed().stdout;
     let files: Vec<_> = fs::read_dir(tree.out()).unwrap().collect();
     assert_eq!(files.len(), 1, "{files:?}");
-    let last = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .last()
-        .unwrap()
-        .to_string();
-    assert_eq!(Path::new(&last), tree.out().join(ARCHIVE));
+    let last = printed.lines().last().unwrap();
+    assert_eq!(Path::new(last), tree.out().join(ARCHIVE));
 
     let names = tree.listing();
     assert!(names.iter().all(|name| name.starts_with("sundog-2.3.4/")));
@@ -163,12 +151,11 @@ fn archive_holds_the_tree_the_crates_and_their_config() {
         .mode();
     assert_eq!(mode & 0o111, 0o111, "the script lost its mode");
 
-    let output = Command::new("tar")
+    let listing = run(Command::new("tar")
         .args(["--numeric-owner", "-tvzf"])
-        .arg(tree.out().join(ARCHIVE))
-        .output()
-        .expect("cannot run tar");
-    let listing = String::from_utf8_lossy(&output.stdout);
+        .arg(tree.out().join(ARCHIVE)))
+    .passed()
+    .stdout;
     assert!(
         listing.lines().all(|line| line.contains(" 0/0 ")),
         "{listing}"
@@ -180,9 +167,8 @@ fn archive_holds_the_tree_the_crates_and_their_config() {
 #[test]
 fn a_second_run_replaces_the_archive() {
     let tree = Tree::new("again");
-    assert!(tree.run().status.success());
-    let output = tree.run();
-    assert!(output.status.success(), "{}", text(&output));
+    tree.run().passed();
+    tree.run().passed();
     assert_eq!(fs::read_dir(tree.out()).unwrap().count(), 1);
 }
 
@@ -197,7 +183,7 @@ fn a_bad_version_fails_and_writes_nothing() {
         tree.write("VERSION", &format!("{version}\n"));
         let output = tree.run();
         assert!(!output.status.success(), "{version} was taken");
-        assert!(text(&output).contains("VERSION"), "{}", text(&output));
+        assert!(output.text().contains("VERSION"), "{}", output.text());
         assert!(
             !tree.out().exists() || fs::read_dir(tree.out()).unwrap().count() == 0,
             "{version} left a file"
@@ -217,19 +203,12 @@ fn in_a_clone_only_tracked_files_are_archived() {
     }
     let tree = Tree::new("clone");
     let git = |args: &[&str]| {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(&tree.root)
-            .args(args)
-            .output()
-            .expect("cannot run git");
-        assert!(output.status.success(), "{}", text(&output));
+        run(Command::new("git").arg("-C").arg(&tree.root).args(args)).passed();
     };
     git(&["init", "-q"]);
     git(&["add", "-A"]);
     tree.write("notes.txt", "never added\n");
-    let output = tree.run();
-    assert!(output.status.success(), "{}", text(&output));
+    tree.run().passed();
     let names = tree.listing();
     assert!(names.contains(&"sundog-2.3.4/src/main.rs".to_string()));
     assert!(!names.contains(&"sundog-2.3.4/notes.txt".to_string()));

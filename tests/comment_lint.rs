@@ -6,11 +6,17 @@
 //! outside the product. The recorded answers and computed results under
 //! `tests/data/` are not prose, so only the private terms are looked for there.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+#[path = "common/command.rs"]
+mod command;
+mod common;
+#[path = "common/scratch.rs"]
+mod scratch;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+use command::{Run, run};
+use common::product_path;
+use scratch::{scratch, write};
+use std::path::PathBuf;
+use std::process::Command;
 
 /// A made-up private term, written to the tree's own terms file.
 const TERM: &str = "quillbramble";
@@ -23,43 +29,27 @@ impl Tree {
     /// A new tree with the pattern file of the product and a terms file that
     /// holds `TERM`, outside the tree.
     fn new(test: &str) -> Self {
-        let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("comment-lint")
-            .join(test);
-        let _ = fs::remove_dir_all(&base);
+        let base = scratch(&format!("comment-lint/{test}"));
         let root = base.join("tree");
-        fs::create_dir_all(root.join("tools")).unwrap();
-        fs::copy(
-            Path::new(ROOT).join("tools/comment-lint-patterns.txt"),
-            root.join("tools/comment-lint-patterns.txt"),
-        )
-        .unwrap();
-        fs::write(base.join("terms.txt"), format!("{TERM}\n")).unwrap();
+        let patterns = "tools/comment-lint-patterns.txt";
+        std::fs::create_dir_all(root.join("tools")).unwrap();
+        std::fs::copy(product_path(patterns), root.join(patterns)).unwrap();
+        write(&base.join("terms.txt"), &format!("{TERM}\n"));
         Tree { root }
     }
 
+    #[track_caller]
     fn write(&self, name: &str, text: &str) {
-        let path = self.root.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
+        write(&self.root.join(name), text);
     }
 
-    fn lint(&self) -> Output {
-        Command::new(Path::new(ROOT).join("tools/comment-lint.sh"))
+    #[track_caller]
+    fn lint(&self) -> Run {
+        run(Command::new(product_path("tools/comment-lint.sh"))
             .arg(&self.root)
             .env("LINT_TERMS", self.root.parent().unwrap().join("terms.txt"))
-            .env_remove("CI")
-            .output()
-            .expect("cannot run the comment lint")
+            .env_remove("CI"))
     }
-}
-
-fn report(output: &Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
 }
 
 /// A geocoder field name, which has the shape of an internal name. It is put
@@ -78,8 +68,7 @@ fn recorded_answers_are_read_for_private_terms_only() {
         admin_field()
     );
     tree.write("tests/data/geo/denver.json", &answer);
-    let output = tree.lint();
-    assert!(output.status.success(), "{}", report(&output));
+    tree.lint().passed();
 
     tree.write(
         "tests/data/geo/denver.json",
@@ -87,7 +76,7 @@ fn recorded_answers_are_read_for_private_terms_only() {
     );
     let output = tree.lint();
     assert!(!output.status.success());
-    let text = report(&output);
+    let text = output.text();
     assert!(text.contains("tests/data/geo/denver.json"), "{text}");
     assert!(text.contains("private term"), "{text}");
 }
@@ -104,13 +93,12 @@ fn only_the_english_catalog_is_read() {
     tree.write("i18n/en/sundog.ftl", english);
     tree.write("i18n/de/sundog.ftl", &foreign);
     tree.write("tests/data/loc/eo/sundog.ftl", &foreign);
-    let output = tree.lint();
-    assert!(output.status.success(), "{}", report(&output));
+    tree.lint().passed();
 
     tree.write("i18n/en/sundog.ftl", &format!("{english}{foreign}"));
     let output = tree.lint();
     assert!(!output.status.success());
-    let text = report(&output);
+    let text = output.text();
     assert!(text.contains("i18n/en/sundog.ftl"), "{text}");
     assert!(!text.contains("i18n/de/"), "{text}");
 }
@@ -124,8 +112,7 @@ fn both_notices_files_are_read_for_private_terms_only() {
         let tree = Tree::new(name);
         let text = "Distributed under the licence, Section 2 of which applies.\n";
         tree.write(name, text);
-        let output = tree.lint();
-        assert!(output.status.success(), "{name}: {}", report(&output));
+        tree.lint().passed();
 
         tree.write(name, &format!("{text}{TERM}\n"));
         let output = tree.lint();
@@ -133,7 +120,7 @@ fn both_notices_files_are_read_for_private_terms_only() {
             !output.status.success(),
             "{name} passed with a private term"
         );
-        assert!(report(&output).contains(name), "{}", report(&output));
+        assert!(output.text().contains(name), "{}", output.text());
     }
 }
 
@@ -147,7 +134,7 @@ fn the_same_word_in_a_doc_fails() {
         &format!("The {} field holds the state.\n", admin_field()),
     );
     let output = tree.lint();
-    assert!(!output.status.success(), "{}", report(&output));
+    assert!(!output.status.success(), "{}", output.text());
 }
 
 // A comment in the code that holds an internal name fails, naming the line.
@@ -155,8 +142,7 @@ fn the_same_word_in_a_doc_fails() {
 fn a_comment_with_an_internal_name_fails() {
     let tree = Tree::new("comment");
     tree.write("src/main.rs", "fn main() {}\n");
-    let output = tree.lint();
-    assert!(output.status.success(), "{}", report(&output));
+    tree.lint().passed();
 
     let internal = format!("p{}i{}", 1, 1);
     tree.write(
@@ -165,7 +151,7 @@ fn a_comment_with_an_internal_name_fails() {
     );
     let output = tree.lint();
     assert!(!output.status.success());
-    let text = report(&output);
+    let text = output.text();
     assert!(text.contains("src/main.rs:1"), "{text}");
 }
 
@@ -177,20 +163,19 @@ fn a_file_with_a_nul_byte_is_checked_by_its_path_only() {
     let tree = Tree::new("binary");
     let internal = format!("p{}i{}", 1, 1);
     tree.write("docs/picture.png", &format!("\u{89}PNG\0 {internal} \n"));
-    let output = tree.lint();
-    assert!(output.status.success(), "{}", report(&output));
+    tree.lint().passed();
 
     tree.write("docs/picture.png", &format!("PNG {internal} \n"));
     let output = tree.lint();
     assert!(!output.status.success());
-    let text = report(&output);
+    let text = output.text();
     assert!(text.contains("docs/picture.png:1"), "{text}");
 
-    fs::remove_file(tree.root.join("docs/picture.png")).unwrap();
+    std::fs::remove_file(tree.root.join("docs/picture.png")).unwrap();
     tree.write(&format!("docs/{TERM}.png"), "\u{89}PNG\0\n");
     let output = tree.lint();
     assert!(!output.status.success());
-    let text = report(&output);
+    let text = output.text();
     assert!(text.contains("private term in the path"), "{text}");
 }
 
@@ -202,13 +187,12 @@ fn the_catalog_folder_in_a_doc_passes() {
     let tree = Tree::new("catalog-folder");
     let line = "Each language is the file `i18n/<tag>/sundog.ftl`.\n";
     tree.write("README.md", line);
-    let output = tree.lint();
-    assert!(output.status.success(), "{}", report(&output));
+    tree.lint().passed();
 
     let internal = format!("p{}i{}", 1, 1);
     tree.write("README.md", &format!("{line}Written for {internal}.\n"));
     let output = tree.lint();
     assert!(!output.status.success());
-    let text = report(&output);
+    let text = output.text();
     assert!(text.contains("README.md:2"), "{text}");
 }

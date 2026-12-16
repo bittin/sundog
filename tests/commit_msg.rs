@@ -2,36 +2,32 @@
 //! under `target/`. Besides the checks of the comment lint, the hook refuses
 //! a subject or body line longer than 72 characters.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Output;
+#[path = "common/command.rs"]
+mod command;
+mod common;
+#[path = "common/scratch.rs"]
+mod scratch;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+use command::{Run, run};
+use common::product_path;
+use scratch::{scratch, write};
+use std::process::Command;
 
-/// A folder of its own for one test, with a terms file that holds one
-/// made-up term, so that the hook runs the same with and without the
-/// project's private terms.
-fn folder(test: &str) -> PathBuf {
-    let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("commit-msg")
-        .join(test);
-    let _ = fs::remove_dir_all(&base);
-    fs::create_dir_all(&base).unwrap();
-    fs::write(base.join("terms.txt"), "quillbramble\n").unwrap();
-    base
-}
-
-/// Runs the hook on `message`, written as the message file of a commit.
-fn hook(test: &str, message: &str) -> Output {
-    let base = folder(test);
-    let file = base.join("COMMIT_EDITMSG");
-    fs::write(&file, message).unwrap();
-    std::process::Command::new(Path::new(ROOT).join("hooks/commit-msg"))
+/// Runs the hook on `message`, written as the message file of a commit in a
+/// folder of its own for the test. The terms file there holds one made-up
+/// term, so that the hook runs the same with and without the project's
+/// private terms.
+#[track_caller]
+fn hook(test: &str, message: &str) -> Run {
+    let folder = scratch(&format!("commit-msg/{test}"));
+    let terms = folder.join("terms.txt");
+    write(&terms, "quillbramble\n");
+    let file = folder.join("COMMIT_EDITMSG");
+    write(&file, message);
+    run(Command::new(product_path("hooks/commit-msg"))
         .arg(&file)
-        .env("LINT_TERMS", base.join("terms.txt"))
-        .env_remove("CI")
-        .output()
-        .expect("cannot run the commit-msg hook")
+        .env("LINT_TERMS", &terms)
+        .env_remove("CI"))
 }
 
 const TRAILER: &str = "Co-Authored-By: Claude <noreply@anthropic.com>";
@@ -47,12 +43,7 @@ fn lines_of_72_characters_and_long_trailers_and_comments_pass() {
         "{line}\n\n{line}\n\n{TRAILER} {long}\n# {long}\n\
          # ------------------------ >8 ------------------------\n{long}\n"
     );
-    let output = hook("pass", &message);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    hook("pass", &message).passed();
 }
 
 // A subject of 73 characters fails, and so does a body line of 73
@@ -66,7 +57,7 @@ fn a_subject_or_body_line_of_73_characters_fails() {
     ] {
         let output = hook(test, &message);
         assert!(!output.status.success(), "{test}");
-        let report = String::from_utf8_lossy(&output.stderr);
+        let report = output.stderr;
         assert!(
             report.contains(&format!("line {number}: 73 characters, more than 72")),
             "{test}: {report}"
