@@ -11,7 +11,8 @@ use super::tests::{
     CONTENT_WIDTH, at, button, denver_applet, layout_in, leaves, page_of, run_task, set_wall,
     show_tooltip, sizes_in, test_wall,
 };
-use crate::provider::ProviderError;
+use crate::test_inputs::alerts_of;
+use crate::test_values::{Fields, error_of};
 use cosmic::Application;
 use cosmic::iced::Point;
 
@@ -161,21 +162,10 @@ fn applet_with_case(case: &str, test: &str) -> Sundog {
     let input =
         crate::testing::v02::expected(&format!("expected/alerts/view/{case}.json"))["input"]
             .clone();
-    set_wall(at(input["now"].as_str().unwrap()));
-    let alerts = input["answer"].as_str().map(|answer| {
-        let fetched = at(input["fetched_at"].as_str().unwrap());
-        crate::provider::sample_alerts_v02(answer, fetched)
-    });
-    let failed = &input["last_error"];
-    let error = failed["kind"].as_str().map(|kind| match kind {
-        "network" => ProviderError::Network,
-        "service" => ProviderError::Service {
-            status: u16::try_from(failed["status"].as_u64().unwrap()).unwrap(),
-            wait_seconds: None,
-        },
-        other => panic!("unknown error kind {other}"),
-    });
-    applet.refresh.hold_alerts(alerts, error);
+    set_wall(input.time("now"));
+    applet
+        .refresh
+        .hold_alerts(alerts_of(&input), error_of(&input["last_error"]));
     applet.viewed_store = Some(viewed::Store::new(
         crate::testing::scratch(&format!("alert-steps-{test}-{case}")).join("cache"),
     ));

@@ -12,6 +12,7 @@ use crate::http::{Response, Transport, TransportError};
 use crate::provider::recorded::{
     DENVER, DENVER_ALERTS, LEADVILLE, LEADVILLE_ALERTS, POINTS, denver_now,
 };
+use crate::test_values::Fields;
 use crate::testing::Scenario;
 use cosmic::Application;
 use serde_json::Value;
@@ -155,16 +156,6 @@ fn names_in(folder: &Path) -> Option<BTreeSet<String>> {
     )
 }
 
-/// The texts of a list of the expected results.
-fn texts(value: &Value) -> Vec<&str> {
-    value
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap())
-        .collect()
-}
-
 /// The key files of the applet's settings with their texts; none before
 /// the first write.
 fn key_files(applet: &Sundog) -> Vec<(String, String)> {
@@ -250,14 +241,14 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
         Some(row.subtitle.unwrap()),
         views["row"]["subtitle"].as_str()
     );
-    assert_eq!(row.buttons, texts(&views["row"]["buttons"]));
+    assert_eq!(row.buttons, views["row"].texts("buttons"));
     for (state, name) in [
         (page::Restore::Question, "question"),
         (page::Restore::Done, "done"),
     ] {
         let shown = page::restore_row(state);
         assert_eq!(shown.text, views[name]["text"].as_str());
-        assert_eq!(shown.buttons, texts(&views[name]["buttons"]));
+        assert_eq!(shown.buttons, views[name].texts("buttons"));
         assert_eq!((shown.title, shown.subtitle), (None, None));
     }
 
@@ -344,10 +335,7 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
     run_task(task);
 
     let (shown_for, message) = first_message_of_new_subscription(&applet, &at_rest);
-    assert_eq!(
-        shown_for,
-        Duration::from_millis(expected["done_ms"].as_u64().unwrap())
-    );
+    assert_eq!(shown_for, Duration::from_millis(expected.whole("done_ms")));
     assert!(matches!(message, Message::RestoredShown));
     applet.send(message);
     assert_eq!(state(&applet), page::Restore::Row);
@@ -421,7 +409,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
             }
         }
         let mut viewed = Viewed::default();
-        for id in texts(&start["viewed"]) {
+        for id in start.texts("viewed") {
             viewed.open(id, place_before.as_deref().unwrap_or("39.74,-104.99"));
         }
         applet.refresh.start_viewed(viewed);
@@ -461,11 +449,11 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
                     .collect()
             });
         assert_eq!(names_in(&cache), cache_after, "{name}");
-        for file in texts(&expected["removed"]) {
+        for file in expected.texts("removed") {
             assert!(!cache.join(file).exists(), "{name}: {file} is still there");
         }
 
-        assert_eq!(texts(&expected["viewed_after"]), Vec::<&str>::new());
+        assert_eq!(expected.texts("viewed_after"), Vec::<&str>::new());
         assert_eq!(applet.refresh.viewed(), &Viewed::default(), "{name}");
         assert_eq!(applet.refresh.alerts(), None, "{name}");
         for (url, _) in recorded_pairs() {
@@ -475,7 +463,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
         let place_after = applet.refresh.place().map(|p| p.text.clone());
         assert_eq!(
             place_after != place_before,
-            expected["place_changed"].as_bool().unwrap(),
+            expected.flag("place_changed"),
             "{name}"
         );
         assert_eq!(expected["round_started"], false);
@@ -501,7 +489,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
             }
         }
         let view = applet.settings_view();
-        assert_eq!(view.places.len(), after["rows"].as_array().unwrap().len());
+        assert_eq!(view.places.len(), after.list("rows").len());
         assert_eq!(view.places_note, after["note"].as_str(), "{name}");
         assert_eq!(
             serde_json::to_value(view.restore.state).unwrap(),
