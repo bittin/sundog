@@ -133,19 +133,10 @@ fn settings_of(input: &Case) -> Settings {
 /// The About page of the input of `name`, with the states that a refresh
 /// kept in place of the input's own, at `now`.
 fn view_with(name: &str, states: &[SourceState], now: Time) -> AboutView {
-    let input = case(name);
-    let providers = providers();
     about_view(&Inputs {
-        version: &input.version,
-        package: input.package.as_deref(),
-        places: &input.places,
-        new_place_source: input.new_place_source.as_deref(),
-        alerts_with_other_sources: input.alerts_with_other_sources,
-        providers: &providers,
         states,
         now,
-        search: input.search.clone(),
-        search_source: crate::geocoder::geocoder().source(),
+        ..case(name).inputs(&providers())
     })
 }
 
@@ -707,16 +698,11 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
     let left = places::my_places(restored.settings().expect("the restore keeps settings"));
     let providers = providers();
     let no_places = about_view(&Inputs {
-        version: &input.version,
-        package: input.package.as_deref(),
         places: &left,
         new_place_source: None,
-        alerts_with_other_sources: input.alerts_with_other_sources,
-        providers: &providers,
         states: restored.source_states(),
         now: Time::from_unix(wall),
-        search: input.search.clone(),
-        search_source: crate::geocoder::geocoder().source(),
+        ..input.inputs(&providers)
     });
     let us = providers.all()[area_checker()].source();
     assert_eq!(no_places.sources[0].name, (us.name)());
@@ -746,16 +732,12 @@ fn us_line_of(refresh: &Refresh, input: &Case, now: Time) -> (String, bool) {
         .unwrap_or_default();
     let providers = providers();
     let view = about_view(&Inputs {
-        version: &input.version,
-        package: input.package.as_deref(),
         places: &places,
         new_place_source: None,
         alerts_with_other_sources: refresh.settings().unwrap().alerts_with_other_sources,
-        providers: &providers,
         states: refresh.source_states(),
         now,
-        search: input.search.clone(),
-        search_source: crate::geocoder::geocoder().source(),
+        ..input.inputs(&providers)
     });
     let us = providers.all()[area_checker()].source();
     let row = view

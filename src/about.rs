@@ -647,6 +647,25 @@ pub(crate) mod tests {
         pub search: SearchState,
     }
 
+    impl Case {
+        /// The inputs of the About page of this case at `NOW`, with the
+        /// sources that `providers` and the applet's own geocoder describe.
+        pub fn inputs<'a>(&'a self, providers: &'a Providers) -> Inputs<'a> {
+            Inputs {
+                version: &self.version,
+                package: self.package.as_deref(),
+                places: &self.places,
+                new_place_source: self.new_place_source.as_deref(),
+                alerts_with_other_sources: self.alerts_with_other_sources,
+                providers,
+                states: &self.states,
+                now: NOW,
+                search: self.search.clone(),
+                search_source: crate::geocoder::geocoder().source(),
+            }
+        }
+    }
+
     /// The providers of the applet, over transports that are never asked.
     pub(crate) fn providers() -> Providers {
         Providers::over(
@@ -718,20 +737,7 @@ pub(crate) mod tests {
     /// The About page of `case`, with the sources that the applet's own
     /// providers and geocoder describe.
     pub(crate) fn view_of(case: &str) -> AboutView {
-        let input = self::case(case);
-        let providers = providers();
-        about_view(&Inputs {
-            version: &input.version,
-            package: input.package.as_deref(),
-            places: &input.places,
-            new_place_source: input.new_place_source.as_deref(),
-            alerts_with_other_sources: input.alerts_with_other_sources,
-            providers: &providers,
-            states: &input.states,
-            now: NOW,
-            search: input.search,
-            search_source: crate::geocoder::geocoder().source(),
-        })
+        about_view(&self::case(case).inputs(&providers()))
     }
 
     /// The parts of the view of `case` named by `fields`, beside the same
