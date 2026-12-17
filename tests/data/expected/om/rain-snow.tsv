@@ -1,0 +1,84 @@
+code	precipitation	snowfall	condition	condition_text
+51	1.3	0.77	rain_snow	Rain and snow
+51	1.3	0.0	drizzle	Light drizzle
+51	1.1	0.77	drizzle	Light drizzle
+53	1.3	0.77	rain_snow	Rain and snow
+53	1.3	0.0	drizzle	Drizzle
+53	1.1	0.77	drizzle	Drizzle
+55	1.3	0.77	rain_snow	Rain and snow
+55	1.3	0.0	drizzle	Heavy drizzle
+55	1.1	0.77	drizzle	Heavy drizzle
+61	1.3	0.77	rain_snow	Rain and snow
+61	1.3	0.0	rain	Light rain
+61	1.1	0.77	rain	Light rain
+63	1.3	0.77	rain_snow	Rain and snow
+63	1.3	0.0	rain	Moderate rain
+63	1.1	0.77	rain	Moderate rain
+65	1.3	0.77	rain_snow	Rain and snow
+65	1.3	0.0	rain	Heavy rain
+65	1.1	0.77	rain	Heavy rain
+71	1.3	0.77	rain_snow	Rain and snow
+71	1.3	0.0	snow	Light snow
+71	1.1	0.77	snow	Light snow
+73	1.3	0.77	rain_snow	Rain and snow
+73	1.3	0.0	snow	Moderate snow
+73	1.1	0.77	snow	Moderate snow
+75	1.3	0.77	rain_snow	Rain and snow
+75	1.3	0.0	snow	Heavy snow
+75	1.1	0.77	snow	Heavy snow
+80	1.3	0.77	rain_snow	Rain and snow
+80	1.3	0.0	showers	Light rain showers
+80	1.1	0.77	showers	Light rain showers
+81	1.3	0.77	rain_snow	Rain and snow
+81	1.3	0.0	showers	Rain showers
+81	1.1	0.77	showers	Rain showers
+82	1.3	0.77	rain_snow	Rain and snow
+82	1.3	0.0	showers	Violent rain showers
+82	1.1	0.77	showers	Violent rain showers
+85	1.3	0.77	rain_snow	Rain and snow
+85	1.3	0.0	snow_showers	Light snow showers
+85	1.1	0.77	snow_showers	Light snow showers
+86	1.3	0.77	rain_snow	Rain and snow
+86	1.3	0.0	snow_showers	Heavy snow showers
+86	1.1	0.77	snow_showers	Heavy snow showers
+61	0.6	0.14	rain_snow	Rain and snow
+61	0.4	0.14	rain_snow	Rain and snow
+61	0.6	0.35	rain	Light rain
+61	0.2	0.07	rain	Light rain
+61	0.34	0.14	rain	Light rain
+61	0.36	0.14	rain_snow	Rain and snow
+61	1.0	0.06	rain	Light rain
+61	1.0	0.07	rain_snow	Rain and snow
+61	0.0	0.0	rain	Light rain
+61	null	0.77	rain	Light rain
+61	1.3	null	rain	Light rain
+61	null	null	rain	Light rain
+71	0.6	0.14	rain_snow	Rain and snow
+71	0.4	0.14	rain_snow	Rain and snow
+71	0.6	0.35	snow	Light snow
+71	0.2	0.07	snow	Light snow
+71	0.34	0.14	snow	Light snow
+71	0.36	0.14	rain_snow	Rain and snow
+71	1.0	0.06	snow	Light snow
+71	1.0	0.07	rain_snow	Rain and snow
+71	0.0	0.0	snow	Light snow
+71	null	0.77	snow	Light snow
+71	1.3	null	snow	Light snow
+71	null	null	snow	Light snow
+0	1.3	0.77	clear	Clear
+1	1.3	0.77	mostly_clear	Mostly clear
+2	1.3	0.77	partly_cloudy	Partly cloudy
+3	1.3	0.77	cloudy	Overcast
+45	1.3	0.77	fog	Fog
+48	1.3	0.77	fog	Freezing fog
+56	1.3	0.77	freezing_rain	Light freezing drizzle
+57	1.3	0.77	freezing_rain	Heavy freezing drizzle
+66	1.3	0.77	freezing_rain	Light freezing rain
+67	1.3	0.77	freezing_rain	Heavy freezing rain
+77	1.3	0.77	snow_grains	Snow grains
+95	1.3	0.77	thunderstorm	Thunderstorm
+96	1.3	0.77	hail	Thunderstorm with hail
+97	1.3	0.77	thunderstorm	Heavy thunderstorm
+99	1.3	0.77	hail	Thunderstorm with heavy hail
+50	1.3	0.77	unknown	
+null	1.3	0.77	unknown	

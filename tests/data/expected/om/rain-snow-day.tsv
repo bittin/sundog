@@ -1,0 +1,27 @@
+case	code	hours	condition	condition_text
+both-in-one-hour	85	3/0.0/0.0 85/2.4/0.84	rain_snow	Rain and snow
+rain-then-snow	73	61/1.0/0.0 73/0.9/0.63	rain_snow	Rain and snow
+rain-then-snow-code-of-rain	61	61/1.0/0.0 61/1.0/0.0 71/0.9/0.63	rain_snow	Rain and snow
+snow-then-rain-showers	80	71/0.5/0.35 80/1.0/0.0	rain_snow	Rain and snow
+rain-0.4-snow-code	71	61/0.2/0.0 61/0.2/0.0 71/1.0/0.7	snow	Light snow
+rain-0.5-snow-code	71	61/0.2/0.0 61/0.3/0.0 71/1.0/0.7	rain_snow	Rain and snow
+snow-0.28-rain-code	61	61/2.0/0.0 71/0.2/0.14 71/0.2/0.14	rain	Light rain
+snow-0.35-rain-code	61	61/2.0/0.0 71/0.2/0.14 71/0.3/0.21	rain_snow	Rain and snow
+much-rain-little-snow-snow-code	85	80/8.7/0.0 85/0.1/0.07	rain_snow	Rain and snow
+much-snow-little-rain-rain-code	61	61/0.2/0.0 61/0.0/0.0 71/9.0/6.3	rain_snow	Rain and snow
+rounding-rests	85	85/0.2/0.07 85/0.2/0.07 85/0.2/0.07 85/0.2/0.07 85/0.2/0.07 85/0.2/0.07 85/0.2/0.07 85/0.2/0.07 85/0.2/0.07	snow_showers	Light snow showers
+traces-of-snow	61	61/1.0/0.06 61/1.0/0.06 61/1.0/0.06 61/1.0/0.06 61/1.0/0.06 61/1.0/0.06 61/1.0/0.06 61/1.0/0.06 61/1.0/0.06	rain	Light rain
+snow-alone	73	73/1.0/0.7 73/1.0/0.7 73/1.0/0.7	snow	Moderate snow
+rain-alone	63	63/1.0/0.0 63/1.0/0.0 63/1.0/0.0	rain	Moderate rain
+freezing-rain-then-snow	71	66/1.0/0.0 67/2.0/0.0 71/0.5/0.35	snow	Light snow
+snow-of-a-freezing-hour	61	61/1.0/0.0 66/1.5/0.7	rain_snow	Rain and snow
+rain-of-a-cloudy-hour	71	3/0.6/0.0 71/0.5/0.35	rain_snow	Rain and snow
+hour-without-a-code	71	null/0.6/0.0 71/0.5/0.35	rain_snow	Rain and snow
+absent-amounts-of-one-hour	71	61/null/0.0 61/0.6/0.0 71/null/0.35	rain_snow	Rain and snow
+absent-snowfall	71	61/1.0/null 71/0.5/0.35	snow	Light snow
+every-amount-absent	71	61/null/null 71/null/null	snow	Light snow
+thunderstorm	95	61/1.0/0.0 71/0.5/0.35 95/3.0/0.0	thunderstorm	Thunderstorm
+snow-grains	77	61/1.0/0.0 77/0.5/0.35	snow_grains	Snow grains
+freezing-code	66	61/1.0/0.0 71/0.5/0.35 66/1.0/0.0	freezing_rain	Light freezing rain
+cloudy-code	3	61/1.0/0.0 71/0.5/0.35 3/0.0/0.0	cloudy	Overcast
+absent-code	null	61/1.0/0.0 71/0.5/0.35	unknown	
