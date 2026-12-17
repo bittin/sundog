@@ -197,9 +197,18 @@ mod tests {
     /// of the station list in order until one gives a usable observation,
     /// as a round does.
     fn model_at(now: Time, files: &Files<'_>) -> Result<Forecast, ProviderError> {
+        model_with(now, files, &answer(files.forecast), &answer(files.hourly))
+    }
+
+    /// The model as `model_at` makes it, with `forecast` and `hourly` in
+    /// place of the answers that `files` names for them.
+    fn model_with(
+        now: Time,
+        files: &Files<'_>,
+        forecast: &Answer,
+        hourly: &Answer,
+    ) -> Result<Forecast, ProviderError> {
         let points = answer(files.points);
-        let forecast = answer(files.forecast);
-        let hourly = answer(files.hourly);
         let griddata = files.griddata.map(answer);
         let mut observations: Vec<(String, Answer)> = Vec::new();
         for station in stations(&recorded(files.stations).body) {
@@ -215,8 +224,8 @@ mod tests {
         }
         let round = Round {
             points: &points,
-            forecast: &forecast,
-            hourly: &hourly,
+            forecast,
+            hourly,
             griddata: griddata.as_ref(),
             observations: observations.iter().map(|(s, a)| (s.clone(), a)).collect(),
         };
@@ -699,6 +708,97 @@ mod tests {
             });
             assert_eq!(got, row["condition"], "{file}");
         }
+    }
+
+    // The KAPA observation with the icon and the text of each row of the
+    // table of pairs, and an empty present weather, gives the condition of
+    // the row by itself, so a text that names rain and snow counts for the
+    // current conditions as it does for a forecast. A row that says unknown
+    // gives none, and the hour decides. With graupel in the present weather,
+    // the observation is graupel although its text names rain and snow.
+    #[test]
+    fn an_observation_takes_its_condition_from_its_icon_and_text_together() {
+        let observed = |link: &str, text: &str, present: serde_json::Value| {
+            let cell = |value: &str| match value {
+                "" => serde_json::Value::Null,
+                value => value.into(),
+            };
+            let mut body: serde_json::Value =
+                serde_json::from_slice(&recorded("nws/denver/observation-kapa").body).unwrap();
+            let properties = &mut body["properties"];
+            properties["icon"] = cell(link);
+            properties["textDescription"] = cell(text);
+            properties["presentWeather"] = present;
+            observation_condition(&serde_json::to_vec(&body).unwrap())
+        };
+
+        let rows = crate::testing::v02::read_tsv("expected/condition-pairs.tsv");
+        assert_eq!(rows.len(), 108);
+        assert!(rows.iter().any(|r| r["condition"] == "unknown"));
+        for row in &rows {
+            let (link, text) = (&row["link"], &row["text"]);
+            let got = observed(link, text, serde_json::json!([]));
+            let got = got.map_or("unknown", |condition| condition.name());
+            assert_eq!(got, row["condition"], "{link:?} {text:?}");
+        }
+
+        let mixed = rows
+            .iter()
+            .find(|r| r["link"].contains("/snow,40?") && r["text"] == "Chance Rain And Snow")
+            .unwrap();
+        let pellets = serde_json::json!([{ "weather": "snow_pellets", "rawString": "-GS" }]);
+        assert_eq!(
+            observed(&mixed["link"], &mixed["text"], pellets),
+            Some(crate::provider::Condition::Graupel)
+        );
+    }
+
+    /// A recorded answer as the product keeps it, with the lifetime that its
+    /// own headers give. The answers with rain and snow are not in the
+    /// expected table of lifetimes, from which `answer` takes it.
+    fn kept_answer(name: &str) -> Answer {
+        let meta = recorded(name).meta;
+        let kind = Kind::from_name(&meta["kind"]).unwrap();
+        let response = crate::testing::v02::response(name).unwrap();
+        let lifetime = request::lifetime(kind, &response);
+        MemoryCache::new().add(&meta["url"], kind.name(), &response, lifetime)
+    }
+
+    // The Denver round with an hourly and a 12-hour answer in which some
+    // periods have rain and snow in their text and the code of snow or of
+    // rain in their link, at the time of those answers, gives the expected
+    // hours, days and half-day periods. Rain with snow shows in each of the
+    // three, the period that starts dry keeps its sky, and the one with snow
+    // showers alone stays snow.
+    #[test]
+    fn a_round_with_rain_and_snow_in_its_texts_gives_the_expected_forecast() {
+        let forecast = kept_answer("nws-mix/forecast-rain-and-snow");
+        let hourly = kept_answer("nws-mix/hourly-rain-and-snow");
+        let now = hourly.fetched_at;
+        let model = model_with(now, &denver_files(), &forecast, &hourly).unwrap();
+        let (hourly, daily) = (to_json(&model.hourly), to_json(&model.daily));
+        let mixed = |list: &[serde_json::Value]| {
+            list.iter()
+                .filter(|entry| entry["condition"] == "rain_snow")
+                .count()
+        };
+        assert_eq!(
+            [
+                mixed(hourly.list("entries")),
+                mixed(daily.list("entries")),
+                mixed(daily.list("periods")),
+            ],
+            [2, 2, 3],
+            "rain with snow in the hours, the days and the half-day periods"
+        );
+        assert_matches_expected(
+            &hourly,
+            &expected("expected/denver/hourly-rain-and-snow.json"),
+        );
+        assert_matches_expected(
+            &daily,
+            &expected("expected/denver/daily-rain-and-snow.json"),
+        );
     }
 
     /// The observation file of each Denver station, with `kapa` served for

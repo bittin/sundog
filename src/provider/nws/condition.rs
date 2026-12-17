@@ -2,8 +2,9 @@
 //!
 //! NWS gives two hints: an icon link, whose path holds a weather code and
 //! whether it is day or night, and a short English text. The code is the
-//! more exact of the two, so it is read first; the text is the fallback for
-//! a link of another form or a code this table does not know.
+//! more exact of the two, so it decides in most cases. The text decides for
+//! a link of another form or a code this table does not know, and where it
+//! names a mix such as rain and snow while the code names only one of them.
 
 use crate::provider::Condition;
 
@@ -253,8 +254,19 @@ pub fn from_text(text: &str) -> Condition {
 }
 
 /// The condition from an icon link and a text, either of which may be
-/// missing: the link's when it gives a known code, else the text's. Day or
-/// night comes from the link alone, when it has the form to say.
+/// missing: the link's when it gives a known code, else the text's, except
+/// that a code for one kind of precipitation gives way to a text that names
+/// a mix. Day or night comes from the link alone, when it has the form to
+/// say.
+///
+/// The exception is there because NWS sends the code of snow for a text
+/// such as "Chance Rain And Snow", so the code alone would hide the rain.
+/// Sleet and freezing rain give way only to a mix that still names them:
+/// ice is the part of the weather that a reader must not lose, and "Rain
+/// And Snow" would hide it. Every other code stays, whatever the text says.
+/// A storm matters more than the kind of precipitation. A sky code stands
+/// for a dry first part of the period, as in "Mostly Sunny then Chance Rain
+/// And Snow Showers", and the mix must not be shown before it is due.
 ///
 /// By day NWS's codes stand one step cloudier than its words for the same
 /// period: `few` comes with "Sunny", `sct` with "Mostly Sunny". Each is
@@ -262,12 +274,32 @@ pub fn from_text(text: &str) -> Condition {
 /// clearer than the same period with it. NWS marks the link as deprecated;
 /// it is read while NWS still sends it.
 pub fn condition(icon: Option<&str>, text: Option<&str>) -> (Condition, Option<bool>) {
-    let from_link = icon.and_then(from_icon);
-    let is_day = from_link.map(|(_, is_day)| is_day);
-    match from_link {
-        Some((condition, _)) if condition != Condition::Unknown => (condition, is_day),
-        _ => (text.map_or(Condition::Unknown, from_text), is_day),
-    }
+    let of_text = text.map_or(Condition::Unknown, from_text);
+    let Some((of_link, is_day)) = icon.and_then(from_icon) else {
+        return (of_text, None);
+    };
+    // Each code has a condition of its own, so the condition of the link
+    // stands for its code here.
+    let text_wins = match of_link {
+        Condition::Unknown => true,
+        Condition::Snow | Condition::Rain | Condition::Showers | Condition::ShowersMostlyClear => {
+            matches!(
+                of_text,
+                Condition::RainSnow
+                    | Condition::RainSleet
+                    | Condition::SnowSleet
+                    | Condition::RainFreezingRain
+                    | Condition::SnowFreezingRain
+            )
+        }
+        Condition::Sleet => matches!(of_text, Condition::RainSleet | Condition::SnowSleet),
+        Condition::FreezingRain => matches!(
+            of_text,
+            Condition::RainFreezingRain | Condition::SnowFreezingRain
+        ),
+        _ => false,
+    };
+    (if text_wins { of_text } else { of_link }, Some(is_day))
 }
 
 #[cfg(test)]
@@ -393,6 +425,68 @@ mod tests {
                 "text" => assert_eq!(from_text(value).name(), row["condition"], "{value:?}"),
                 other => panic!("unknown input {other}"),
             }
+        }
+    }
+
+    // Each pair of a link and a text gives the condition of its row, and
+    // day or night as the link alone says. An empty cell is a link or a
+    // text that is absent. The table holds each of the 34 codes of the NWS
+    // icon list with a text that names rain and snow. It also holds each of
+    // the six codes for one kind of precipitation with all five mixes, so
+    // that a code that gives way to too many or too few of them shows, and
+    // a period whose first part is dry. These are checked first, because a
+    // table without them would pass and prove little.
+    #[test]
+    fn a_link_and_a_text_together_give_their_condition() {
+        let rows = read_tsv("expected/condition-pairs.tsv");
+        assert_eq!(rows.len(), 108);
+        let first_code = |link: &str| -> Option<String> {
+            let (_, codes) = link.strip_prefix(ICON_PREFIX)?.split_once('/')?;
+            Some(codes.split(['/', ',', '?']).next()?.to_owned())
+        };
+        let pairs: BTreeSet<(String, &str)> = rows
+            .iter()
+            .filter_map(|r| Some((first_code(&r["link"])?, from_text(&r["text"]).name())))
+            .collect();
+        let codes = icon_codes();
+        assert_eq!(codes.len(), 34);
+        for code in codes {
+            assert!(pairs.contains(&(code.clone(), "rain_snow")), "{code}");
+        }
+        for code in [
+            "rain",
+            "rain_showers",
+            "rain_showers_hi",
+            "snow",
+            "sleet",
+            "fzra",
+        ] {
+            for mix in [
+                "rain_snow",
+                "rain_sleet",
+                "snow_sleet",
+                "rain_freezing_rain",
+                "snow_freezing_rain",
+            ] {
+                assert!(pairs.contains(&(code.to_owned(), mix)), "{code} {mix}");
+            }
+        }
+        assert!(rows.iter().any(|r| {
+            r["link"].contains("/day/sct/snow,30?")
+                && r["text"] == "Mostly Sunny then Chance Rain And Snow Showers"
+                && r["condition"] == "partly_cloudy"
+        }));
+
+        for row in &rows {
+            let cell = |name: &str| Some(row[name].as_str()).filter(|value| !value.is_empty());
+            let (link, text) = (cell("link"), cell("text"));
+            let (got, is_day) = condition(link, text);
+            assert_eq!(got.name(), row["condition"], "{link:?} {text:?}");
+            let link_is_day = link.and_then(|link| {
+                let rest = link.strip_prefix(ICON_PREFIX)?;
+                Some(rest.starts_with("day/"))
+            });
+            assert_eq!(is_day, link_is_day, "{link:?} {text:?}");
         }
     }
 

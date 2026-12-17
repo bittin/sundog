@@ -244,9 +244,10 @@ impl Observation {
 
     /// The condition that the observation gives by itself, and day or night
     /// when its icon link says: graupel by its present weather, else the
-    /// condition of its icon link, else of its text. The present weather
-    /// comes first because NWS draws an observation with graupel by another
-    /// icon code. `Unknown` leaves the choice to the forecast of the hour.
+    /// condition that its icon link and its text give together. The present
+    /// weather comes first because NWS draws an observation with graupel by
+    /// another icon code. `Unknown` leaves the choice to the forecast of the
+    /// hour.
     fn own_condition(&self) -> (Condition, Option<bool>) {
         let (from_link_or_text, is_day) = condition(self.icon.as_deref(), self.text.as_deref());
         if self.graupel {
