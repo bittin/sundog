@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "cosmic-ext-applet-sundog"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "ashpd",
  "i18n-embed",

@@ -2,6 +2,35 @@
 
 The changes of each release of Sundog, the newest first.
 
+## 1.0.3
+
+What changed: a forecast of rain and snow together now has the icon and
+the words for rain and snow, on the panel, in its tooltip, and in the
+hours and days of the popup. Before, Sundog showed only snow or only
+rain.
+
+The US National Weather Service can send its code for snow with a text
+such as "Chance Rain And Snow", and Sundog went by the code. It now reads
+the text too when the code names one kind of precipitation. The same
+holds for rain or snow mixed with sleet or with freezing rain. A period
+that starts dry keeps the icon of its first part.
+
+Open-Meteo has no code for rain and snow together, so Sundog now looks at
+the hourly amounts of precipitation and of snow. A day with rain in the
+morning and snow in the evening shows both. A trace of one kind does not
+change the icon.
+
+For people who build Sundog: the check of the comments and docs is now
+`make comment-lint`, and its script is `tools/comment-lint.sh`. They were
+`make lint-a` and `tools/lint-a.sh`. What the check refuses is the same.
+
+Files and formats: no new setting and no new request to a weather
+service. The settings, the cache and the alerts that were seen keep their
+files and their format. The release has the bundle sundog-1.0.3.flatpak
+and the source archive sundog-1.0.3-source.tar.gz.
+
+Migration: none needed.
+
 ## 1.0.2
 
 What changed: the program is now named `cosmic-ext-applet-sundog`; it was
