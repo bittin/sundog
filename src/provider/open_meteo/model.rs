@@ -82,7 +82,7 @@ fn snow_mm(cm: Option<f64>) -> Option<f64> {
 fn hourly_entry(hourly: &Table<OffsetTime>, row: usize, is_day: bool) -> HourlyEntry {
     let start = hourly.times[row].time;
     let number = |name| hourly.number(name, row);
-    let (condition, condition_text) = wmo::condition(hourly.integer("weather_code", row));
+    let (condition, condition_text) = wmo::of_hour(&wmo::Hour::of_row(hourly, row));
     HourlyEntry {
         start,
         end: start.plus(HOUR),
@@ -101,8 +101,8 @@ fn hourly_entry(hourly: &Table<OffsetTime>, row: usize, is_day: bool) -> HourlyE
         // Already in mm of water, unlike the snowfall, which comes in cm of
         // snow.
         precip_mm: number("precipitation"),
-        // The words of the code serve both as the words of the condition
-        // and as the words of the hour.
+        // The same words serve both as the words of the condition and as
+        // the words of the hour.
         short_text: condition_text,
     }
 }
@@ -110,10 +110,14 @@ fn hourly_entry(hourly: &Table<OffsetTime>, row: usize, is_day: bool) -> HourlyE
 /// The current conditions: the service's values for the quarter hour that
 /// held the request. They are always a forecast, as the service has no
 /// stations. It gives no chance of rain and no snow for them, so those
-/// come from the hour that holds now, and are absent without one.
+/// come from the hour that holds now, and are absent without one. That
+/// hour also says whether rain and snow fall together.
 fn current(body: &Body, answer: &Answer, holding_now: Option<&HourlyEntry>) -> Current {
     let values = &body.current;
-    let (condition, condition_text) = wmo::condition(values.integer("weather_code"));
+    let (condition, condition_text) = wmo::of_now(
+        values.integer("weather_code"),
+        holding_now.map(|hour| hour.condition),
+    );
     Current {
         source: Source::Forecast,
         station: None,
@@ -139,9 +143,12 @@ fn current(body: &Body, answer: &Answer, holding_now: Option<&HourlyEntry>) -> C
 
 /// One entry for each local date of the daily list, from its midnight to
 /// the next, kept until that next midnight has passed. The condition is
-/// the service's code for the day, its most severe weather. The feels-like
-/// range and the humidity come from the hours of that date, those before
-/// now among them; the service gives no direction of the wind for a day.
+/// the service's code for the day, its most severe weather, except that a
+/// day whose hours hold both rain and snow shows both. Those amounts, the
+/// feels-like range and the humidity come from the hours of that date,
+/// those before now among them, so that a day of morning rain and evening
+/// snow keeps its icon through the afternoon. The service gives no
+/// direction of the wind for a day.
 fn daily_entries(body: &Body, now: Time) -> Vec<DailyEntry> {
     let daily = &body.daily;
     let hourly = &body.hourly;
@@ -165,7 +172,10 @@ fn daily_entries(body: &Body, now: Time) -> Vec<DailyEntry> {
             let feels_like = of_hours("apparent_temperature");
             let humidity = of_hours("relative_humidity_2m");
             let number = |name| daily.number(name, row);
-            let (condition, condition_text) = wmo::condition(daily.integer("weather_code", row));
+            let (condition, condition_text) = wmo::of_hours(
+                daily.integer("weather_code", row),
+                hours.iter().map(|&hour| wmo::Hour::of_row(hourly, hour)),
+            );
             Some(DailyEntry {
                 date,
                 start,

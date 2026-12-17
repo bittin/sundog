@@ -24,15 +24,19 @@ const PLACES: [(&str, i64); 4] = [
 /// The model of a recorded answer at `now`, the answer fetched at its
 /// `Date` and fresh for the provider's lifetime.
 fn model_at(file: &str, now: Time) -> Forecast {
-    let recorded = recorded(file);
-    let body = answer::read(&recorded.body).unwrap();
-    let fetched_at = answered_at(file);
+    model_with(recorded(file).body, answered_at(file), now)
+}
+
+/// The model of an answer with the body `body` at `now`, the answer fresh
+/// for the provider's lifetime from `fetched_at`.
+fn model_with(body: Vec<u8>, fetched_at: Time, now: Time) -> Forecast {
+    let read = answer::read(&body).unwrap();
     let answer = Answer {
-        body: recorded.body,
+        body,
         fetched_at,
         fresh_until: fetched_at.plus(LIFETIME_SECONDS),
     };
-    model(&body, &answer, now)
+    model(&read, &answer, now)
 }
 
 /// The model of a recorded answer at the moment it arrived.
@@ -539,4 +543,185 @@ fn the_words_of_each_entry_come_from_its_code() {
     let tonight = &london.daily.periods[2];
     assert_eq!(tonight.name.as_deref(), Some("Tonight"));
     assert_eq!(tonight.condition_text.as_deref(), Some("Overcast"));
+}
+
+/// The Denver answer with rain and snow written into some of its hours,
+/// days and current conditions.
+const RAIN_AND_SNOW: &str = "om-mix/rain-and-snow";
+
+/// The model of that answer at the moment it arrived, 19:29 local on 7
+/// December, with its expected model.
+fn rain_and_snow() -> (Forecast, serde_json::Value) {
+    (
+        model_of(RAIN_AND_SNOW),
+        expected("expected/om/denver/rain-and-snow.json"),
+    )
+}
+
+/// An amount of a table row: a number, or `null` for none.
+fn amount_of(text: &str) -> Option<f64> {
+    (text != "null").then(|| text.parse().unwrap())
+}
+
+/// An hour from its code, its precipitation and its snowfall, as the
+/// tables of rain and snow write them.
+fn hour_of(code: &str, precipitation: &str, snowfall: &str) -> wmo::Hour {
+    wmo::Hour {
+        code: code_of(code),
+        precipitation_mm: amount_of(precipitation),
+        snowfall_cm: amount_of(snowfall),
+    }
+}
+
+/// Fails unless the condition and the words are those of the table row.
+fn assert_row(got: &(Condition, Option<String>), row: &std::collections::BTreeMap<String, String>) {
+    assert_eq!(got.0.name(), row["condition"], "{row:?}");
+    let words = got.1.as_deref().unwrap_or_default();
+    assert_eq!(words, row["condition_text"], "{row:?}");
+}
+
+// Each row of the table of hours, a code with an amount of precipitation
+// and one of snow, gives its condition and its words: rain and snow when
+// both fall and the code is one of rain or of snow, else the weather of
+// the code. The table holds each of those 14 codes with both amounts.
+#[test]
+fn an_hour_with_rain_and_snow_shows_both() {
+    let rows = read_tsv("expected/om/rain-snow.tsv");
+    assert_eq!(rows.len(), 83);
+    for code in [51, 53, 55, 61, 63, 65, 71, 73, 75, 80, 81, 82, 85, 86] {
+        let code = code.to_string();
+        let both = |row: &&std::collections::BTreeMap<String, String>| {
+            row["code"] == code && row["precipitation"] == "1.3" && row["snowfall"] == "0.77"
+        };
+        let row = rows.iter().find(both).expect(&code);
+        assert_eq!(row["condition"], "rain_snow", "{code}");
+    }
+    for row in &rows {
+        let hour = hour_of(&row["code"], &row["precipitation"], &row["snowfall"]);
+        assert_row(&wmo::of_hour(&hour), row);
+    }
+}
+
+// Every hour of the answer with rain and snow equals that of its expected
+// model, two of them with both, and each hour has the same words for its
+// condition as for the hour.
+#[test]
+fn the_hours_of_an_answer_with_rain_and_snow_show_both_where_both_fall() {
+    let (model, want) = rain_and_snow();
+    assert_parts("rain and snow", &model, &want, &["hourly"]);
+    let hours = &model.hourly.entries;
+    let mixed = |e: &&crate::provider::HourlyEntry| e.condition == Condition::RainSnow;
+    assert_eq!(hours.iter().filter(mixed).count(), 2);
+    for hour in hours {
+        assert_eq!(hour.short_text, hour.condition_text, "{}", hour.start);
+    }
+}
+
+// The words "Rain and snow", which no code has, still have a message, so
+// that the view shows them in the language in use and not in English.
+#[test]
+fn the_words_of_rain_and_snow_have_their_message() {
+    assert_eq!(
+        wmo::words("Rain and snow"),
+        Some(crate::i18n::fl!("cond-rain-and-snow"))
+    );
+}
+
+// The current conditions have no amounts of their own. With a code of snow
+// and an hour that holds both, they show rain and snow. One hour later the
+// hour that holds now is dry, and they are the light snow of their code.
+// With a code of overcast they stay overcast beside the same mixed hour.
+#[test]
+fn the_current_conditions_show_both_only_with_the_hour_that_holds_now() {
+    let shown = |model: &Forecast| {
+        let current = model.current.as_ref().unwrap();
+        (current.condition, current.condition_text.clone())
+    };
+    let words = |text: &str| Some(text.to_owned());
+
+    let (model, want) = rain_and_snow();
+    assert_parts("rain and snow", &model, &want, &["now", "current"]);
+    assert_eq!(shown(&model), (Condition::RainSnow, words("Rain and snow")));
+
+    let fetched_at = answered_at(RAIN_AND_SNOW);
+    let later = model_at(RAIN_AND_SNOW, fetched_at.plus(3600));
+    assert_eq!(shown(&later), (Condition::Snow, words("Light snow")));
+
+    let body = recorded(RAIN_AND_SNOW).body;
+    let mut value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    value["current"]["weather_code"] = 3.into();
+    let body = serde_json::to_vec(&value).unwrap();
+    let overcast = model_with(body, fetched_at, fetched_at);
+    assert_eq!(overcast.hourly.entries[0].condition, Condition::RainSnow);
+    assert_eq!(shown(&overcast), (Condition::Cloudy, words("Overcast")));
+}
+
+// Each row of the table of days, a code with the hours of the day, gives
+// its condition and its words: both kinds count when they fall in
+// different hours, and a trace of the kind that the code does not name,
+// the rests of rounding and freezing rain do not.
+#[test]
+fn a_day_with_rain_and_snow_in_its_hours_shows_both() {
+    let rows = read_tsv("expected/om/rain-snow-day.tsv");
+    assert_eq!(rows.len(), 26);
+    for row in &rows {
+        let hours = row["hours"].split(' ').map(|hour| {
+            let parts: Vec<&str> = hour.split('/').collect();
+            let [code, precipitation, snowfall] = parts[..] else {
+                panic!("an hour with other than three parts: {hour}");
+            };
+            hour_of(code, precipitation, snowfall)
+        });
+        assert_row(&wmo::of_hours(code_of(&row["code"]), hours), row);
+    }
+}
+
+// The days of the answer with rain and snow equal those of its expected
+// model: 8, 9 and 10 December show both. The days with a trace of the
+// other kind, with a rest of rounding in each hour of snow, and with
+// freezing rain before the snow keep the words of their codes.
+#[test]
+fn the_days_of_an_answer_with_rain_and_snow_show_both_where_both_fall() {
+    let (model, want) = rain_and_snow();
+    assert_parts("rain and snow", &model, &want, &["daily.entries"]);
+    let days = &model.daily.entries;
+    let mixed: Vec<_> = days
+        .iter()
+        .filter(|d| d.condition == Condition::RainSnow)
+        .map(|d| d.date.to_string())
+        .collect();
+    assert_eq!(mixed, ["2026-12-08", "2026-12-09", "2026-12-10"]);
+}
+
+// The periods of the answer with rain and snow equal those of its expected
+// model: only `Thursday`, with five hours of rain and then four of snow,
+// shows both. Friday, with a rest of rounding in each hour of snow,
+// Saturday, with freezing rain before the snow, and Sunday, with a trace
+// of snow, keep the words of their codes.
+#[test]
+fn the_periods_of_an_answer_with_rain_and_snow_show_both_where_both_fall() {
+    let (model, want) = rain_and_snow();
+    assert_parts("rain and snow", &model, &want, &["daily.periods"]);
+    let periods = &model.daily.periods;
+    let mixed: Vec<_> = periods
+        .iter()
+        .filter(|p| p.condition == Condition::RainSnow)
+        .map(|p| p.name.as_deref().unwrap())
+        .collect();
+    assert_eq!(mixed, ["Thursday"]);
+}
+
+// On 10 December rain falls first and snow after it. At 14:30 local that
+// day the hours of rain have ended and have no hourly entry any more, but
+// the day and its period `Today` still show both.
+#[test]
+fn hours_that_ended_before_now_still_count_for_the_day_and_its_period() {
+    let model = model_at(RAIN_AND_SNOW, time_of("2026-12-10T14:30:00-07:00"));
+    let both = (Condition::RainSnow, Some("Rain and snow"));
+    let day = &model.daily.entries[0];
+    assert_eq!(day.date.to_string(), "2026-12-10");
+    assert_eq!((day.condition, day.condition_text.as_deref()), both);
+    let period = &model.daily.periods[0];
+    assert_eq!(period.name.as_deref(), Some("Today"));
+    assert_eq!((period.condition, period.condition_text.as_deref()), both);
 }

@@ -79,7 +79,13 @@ pub fn periods(
         } else {
             temperatures.reduce(f64::min)
         };
-        let (condition, condition_text) = wmo::condition(most_common_code(hourly, rows.clone()));
+        // Every row of the run counts, those that ended before now too, so
+        // that a day of morning rain and evening snow keeps its icon
+        // through the afternoon.
+        let (condition, condition_text) = wmo::of_hours(
+            most_common_code(hourly, rows.clone()),
+            rows.clone().map(|row| wmo::Hour::of_row(hourly, row)),
+        );
         let start = first.time;
         let end = hourly.times[run.last].time.plus(3600);
         if end <= now {
