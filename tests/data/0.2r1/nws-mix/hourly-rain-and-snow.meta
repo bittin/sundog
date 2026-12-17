@@ -1,0 +1,9 @@
+status: 200
+source: derived: nws/denver/hourly.json with the icon code and the shortForecast of four periods changed: rain with snow under the code snow at 20:00 local on 2026-11-23, rain and then rain with snow at 21:00, a dry start before them at 10:00 on 2026-11-24, and snow alone at 11:00
+kind: hourly
+url: https://api.weather.gov/gridpoints/BOU/63,62/forecast/hourly
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:31:47 GMT
+last-modified: Tue, 24 Nov 2026 01:00:00 GMT
+cache-control: public, max-age=3600, s-maxage=3600
+expires: Tue, 24 Nov 2026 02:31:47 GMT

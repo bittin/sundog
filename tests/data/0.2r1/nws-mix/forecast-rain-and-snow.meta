@@ -1,0 +1,9 @@
+status: 200
+source: derived: nws/denver/forecast.json with the icon code and the shortForecast of five periods changed: rain with snow under the code snow on Tuesday, rain and then rain with snow on Tuesday night and Wednesday, a dry start before them on Thursday, and snow alone on Friday
+kind: forecast
+url: https://api.weather.gov/gridpoints/BOU/63,62/forecast
+content-type: application/geo+json
+date: Tue, 24 Nov 2026 01:31:47 GMT
+last-modified: Tue, 24 Nov 2026 01:00:00 GMT
+cache-control: public, max-age=3600, s-maxage=3600
+expires: Tue, 24 Nov 2026 02:31:47 GMT
