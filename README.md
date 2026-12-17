@@ -1,5 +1,7 @@
 # Sundog
 
+[![CI](https://github.com/elalonde/sundog/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/elalonde/sundog/actions/workflows/ci.yml)
+
 ![The Sundog app icon: a yellow sun with short rays, a puppy's face and floppy brown ears](data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg)
 
 Sundog is a weather applet for the COSMIC panel. It shows the current
