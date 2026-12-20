@@ -34,9 +34,17 @@ temperature and conditions on the panel. Clicking it opens the forecast:
 
 ## Install
 
-Download `sundog-<version>.flatpak` from the
-[release page](https://github.com/elalonde/sundog/releases) and install it
-for your account:
+Open COSMIC Store, search for Sundog and install it. To do the same from a
+terminal:
+
+```
+flatpak remote-add --if-not-exists --user cosmic https://apt.pop-os.org/cosmic/cosmic.flatpakrepo
+flatpak install --user cosmic io.github.elalonde.sundog
+```
+
+The [release page](https://github.com/elalonde/sundog/releases) has a bundle
+for x86_64. A new version can appear there before it reaches COSMIC Store.
+Download `sundog-<version>.flatpak` and install it for your account:
 
 ```
 flatpak install --user sundog-<version>.flatpak
