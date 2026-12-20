@@ -2254,7 +2254,9 @@ pub(super) mod tests {
 
     use super::*;
     use crate::applet::alerts::tests::texts_in;
-    use crate::applet::tests::{CONTENT_WIDTH, denver_page, page_with_alerts, popup_layout};
+    use crate::applet::tests::{
+        CONTENT_WIDTH, denver_page, page_with_alerts, popup_layout, popup_layout_under,
+    };
     use crate::applet::{muted, on_background};
     use crate::testing::names_in;
     use crate::window::POPUP_MAX_HEIGHT;
@@ -2595,7 +2597,12 @@ pub(super) mod tests {
     // be read, for a place with a long name: the warning line and the
     // place line are long enough to wrap in the popup's width, and the
     // menu, as tall as its row of buttons under the divider, is laid out
-    // whole within the popup's largest height.
+    // whole within the popup's largest height. That height and the width are
+    // measured from the page, as the applet measures them, and are not fixed
+    // numbers: when the theme's font is not installed, the system draws the
+    // texts in another font, and one with taller lines makes the popup
+    // taller. A page built for that height but laid out in a lower popup
+    // would have its menu squeezed, which the applet never does.
     #[test]
     fn the_menu_stays_in_view_with_a_long_warning() {
         crate::i18n::testing::english();
@@ -2613,10 +2620,11 @@ pub(super) mod tests {
             shown.header.warning.as_deref(),
             Some("The weather service sent an answer that could not be read")
         );
-        let (size, menu) = popup_layout(forecast_page(shown));
-        assert_eq!(size.height, POPUP_MAX_HEIGHT);
+        let (width, cap) = (popup_width(&shown), cap_of(&shown));
+        let (size, menu) = popup_layout_under(forecast_page(shown), width, cap);
+        assert_eq!(size.height, cap);
         assert_eq!(menu.height, menu_height(&cosmic::theme::spacing()));
-        assert_eq!(menu.y + menu.height, POPUP_MAX_HEIGHT - POPUP_PADDING);
+        assert_eq!(menu.y + menu.height, cap - POPUP_PADDING);
     }
 
     // The drawn forecast page of the recorded Denver forecast, collapsed:
