@@ -2,6 +2,29 @@
 
 The changes of each release of Sundog, the newest first.
 
+## 1.0.4
+
+What changed: some of the Swedish texts are better. The wind tile now says
+"vindbyar" for gusts. It said "byar", which can also mean showers or
+villages. Hours are "tim" in a sentence, such as "Uppdaterad för 5 tim
+sedan", and in the choices for how often Sundog refreshes.
+
+Old data is now marked "Inaktuellt", and the high and the low of the day
+are "Högsta" and "Lägsta". Today and tonight are "Idag" and "Ikväll".
+
+Thanks to Luna Jernberg (bittin on GitHub) for work on the Swedish texts.
+Corrections to any language are welcome.
+
+Sundog can now also be installed from COSMIC Store. The README has the
+steps.
+
+Files and formats: no new setting. The settings, the cache and the alerts
+that were seen keep their files and their format. The release has the
+bundle sundog-1.0.4.flatpak and the source archive
+sundog-1.0.4-source.tar.gz.
+
+Migration: none needed.
+
 ## 1.0.3
 
 What changed: a forecast of rain and snow together now has the icon and
